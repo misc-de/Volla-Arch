@@ -204,7 +204,7 @@ screen. Flathub adds several hundred more apps; switch it on under **Settings �
 
 Many service providers offer no app for Linux at all, and that can get in the way. Their website
 often does the same job: under **Settings › Apps › Web Apps** any website becomes an app with its
-own icon, without the browser's bars and with a profile of its own. That closes much of the gap.
+own icon and a profile of its own. That closes much of the gap.
 
 </details>
 
