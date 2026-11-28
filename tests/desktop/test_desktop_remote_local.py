@@ -28,12 +28,12 @@ class FakeUInput:
 
 
 def _ecodes():
-    """The kernel's event codes (EV_*, KEY_*, BTN_*, REL_*), as python-evdev has them."""
+    """The kernel's event codes (EV_*, KEY_*, BTN_*, REL_*, ABS_*), as python-evdev has them."""
     names = {}
     for line in open("/usr/include/linux/input-event-codes.h"):
         parts = line.split()
         if len(parts) >= 3 and parts[0] == "#define" and parts[1].startswith(
-                ("EV_", "KEY_", "BTN_", "REL_")):
+                ("EV_", "KEY_", "BTN_", "REL_", "ABS_")):
             try:
                 names[parts[1]] = int(parts[2], 0)
             except ValueError:
@@ -46,12 +46,23 @@ ECODES = _ecodes()
 
 
 def fake_evdev():
-    return types.SimpleNamespace(ecodes=ECODES, UInput=FakeUInput)
+    return types.SimpleNamespace(ecodes=ECODES, UInput=FakeUInput,
+                                 AbsInfo=lambda **info: info)
+
+
+# The phone in portrait at 0,0 and the TV's screen at 1100,0 (plinius-desktop)
+TV = (1100, 0, 1920, 1080)
+LAYOUT = (0, 0, 3020, 1080)
 
 
 @pytest.fixture
 def local(mod):  # noqa: F811
-    return mod.LocalInput(fake_evdev())
+    return mod.LocalInput(fake_evdev(), screens=lambda: (TV, LAYOUT))
+
+
+def absolute(x, y):
+    """The axis values that put the pointer at layout pixel x, y (libinput: value / 32768)."""
+    return round(x * 32768 / LAYOUT[2]), round(y * 32768 / LAYOUT[3])
 
 
 def keys(events, e):
@@ -68,7 +79,10 @@ def test_the_device_has_every_key_button_and_axis(mod, local):  # noqa: F811
     assert {e.KEY_A, e.KEY_LEFTSHIFT, e.BTN_LEFT, e.BTN_EXTRA, e.KEY_PLAYPAUSE,
             e.KEY_HOMEPAGE} <= set(caps[e.EV_KEY])
     assert 0 not in caps[e.EV_KEY]
-    assert caps[e.EV_REL] == [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL]
+    # An absolute pointer (it stays on the desktop's screen), a relative wheel
+    axis = dict(value=0, min=0, max=32767, fuzz=0, flat=0, resolution=0)
+    assert caps[e.EV_ABS] == [(e.ABS_X, axis), (e.ABS_Y, axis)]
+    assert caps[e.EV_REL] == [e.REL_WHEEL, e.REL_HWHEEL]
 
 
 def test_the_table_is_the_kernels(mod):  # noqa: F811
@@ -101,9 +115,39 @@ def test_mouse_reports_move_scroll_and_click(mod, local):  # noqa: F811
     local.send(mod.RID_MOUSE, report)
     local.send(mod.RID_MOUSE, bytes([4]) + bytes(6))      # left up, middle down, no motion
     ev = [x for x in local.device.events if x != "syn"]
-    assert ev == [(e.EV_KEY, e.BTN_LEFT, 1), (e.EV_REL, e.REL_X, 5), (e.EV_REL, e.REL_Y, -3),
+    # The first motion starts from the middle of the TV
+    x, y = absolute(1100 + 960 + 5, 540 - 3)
+    assert ev == [(e.EV_KEY, e.BTN_LEFT, 1), (e.EV_ABS, e.ABS_X, x), (e.EV_ABS, e.ABS_Y, y),
                   (e.EV_REL, e.REL_WHEEL, 2), (e.EV_REL, e.REL_HWHEEL, -1),
                   (e.EV_KEY, e.BTN_LEFT, 0), (e.EV_KEY, e.BTN_MIDDLE, 1)]
+    assert local.pos == (2065, 537)
+
+
+def motion(dx, dy):
+    return bytes([0]) + dx.to_bytes(2, "little", signed=True) \
+        + dy.to_bytes(2, "little", signed=True) + bytes(2)
+
+
+def test_the_pointer_never_leaves_the_tv(mod, local):  # noqa: F811
+    e = local.ecodes
+    local.send(mod.RID_MOUSE, motion(-30000, -30000))      # far to the phone's side, up
+    assert local.pos == (1100, 0)
+    assert local.device.events[:2] == [(e.EV_ABS, e.ABS_X, absolute(1100, 0)[0]),
+                                       (e.EV_ABS, e.ABS_Y, 0)]
+    local.send(mod.RID_MOUSE, motion(30000, 30000))        # past the right and lower edges
+    assert local.pos == (3019, 1079)
+    assert local.device.events[-3:-1] == [(e.EV_ABS, e.ABS_X, 32757), (e.EV_ABS, e.ABS_Y, 32738)]
+    # A layout ending at the TV's right edge never asks for more than the axis' maximum
+    local.screens = lambda: ((0, 0, 100, 100), (0, 0, 100, 100))
+    local.pos = None
+    local.send(mod.RID_MOUSE, motion(500, 500))
+    assert local.device.events[-3:-1] == [(e.EV_ABS, e.ABS_X, 32440), (e.EV_ABS, e.ABS_Y, 32440)]
+
+
+def test_without_a_desktop_the_pointer_stays(mod, local):  # noqa: F811
+    local.screens = lambda: None
+    local.send(mod.RID_MOUSE, motion(5, 5))
+    assert local.device.events == ["syn"] and local.pos is None
 
 
 def test_media_keys(mod, local):  # noqa: F811
@@ -117,11 +161,13 @@ def test_media_keys(mod, local):  # noqa: F811
 
 def test_the_pointer_goes_to_the_middle_of_the_tv(mod, local):  # noqa: F811
     e = local.ecodes
+    local.send(mod.RID_MOUSE, motion(300, 0))
+    local.device.events.clear()
     local.pointer_to_tv()
-    # The TV lies right of the phone: against the far edges, then half a TV back
-    assert local.device.events == [(e.EV_REL, e.REL_X, 100000), (e.EV_REL, e.REL_Y, -100000),
-                                   "syn", (e.EV_REL, e.REL_X, -960), (e.EV_REL, e.REL_Y, 540),
-                                   "syn"]
+    # Wherever it was: straight to the middle of the TV's screen
+    x, y = absolute(2060, 540)
+    assert local.device.events == [(e.EV_ABS, e.ABS_X, x), (e.EV_ABS, e.ABS_Y, y), "syn"]
+    assert (x, y) == (22352, 16384)
 
 
 def test_closing_lets_go_of_held_keys(mod, local):  # noqa: F811
@@ -141,12 +187,19 @@ def test_the_real_evdev_is_imported_when_none_is_given(mod, monkeypatch):  # noq
 
 # ----- the app in desktop mode -----
 
+GEOMETRY = {"DSI-1": (0, 0, 477, 1059), "HEADLESS-1": TV}
+
+
 class Monitor:
     def __init__(self, connector):
         self.connector = connector
 
     def get_connector(self):
         return self.connector
+
+    def get_geometry(self):
+        x, y, width, height = GEOMETRY.get(self.connector, (0, 0, 10, 10))
+        return types.SimpleNamespace(x=x, y=y, width=width, height=height)
 
 
 class Monitors:
@@ -256,6 +309,18 @@ def test_desktop_mode_is_a_window_that_feeds_the_virtual_devices(mod, desktop): 
     # A second start (the app's icon while it runs) keeps the one device and the one watch
     start(desktop)
     assert len(desktop.devices) == 1 and len(desktop.screens.handlers) == 1
+
+
+def test_a_start_from_the_icon_while_a_desktop_is_up_works_it(mod, desktop):  # noqa: F811
+    """main() picked the desktop's app id: without --desktop it stayed with Bluetooth, no
+    virtual mouse and keyboard."""
+    line = types.SimpleNamespace(get_arguments=lambda: ["plinius-remote"])
+    desktop.desktop_mode = False
+    assert desktop.do_command_line(line) == 0
+    assert desktop.devices == []
+    desktop.desktop_mode = True
+    assert desktop.do_command_line(line) == 0
+    assert len(desktop.devices) == 1 and desktop.title.props_["subtitle"] == "Desktop"
 
 
 def test_without_a_virtual_device_it_says_so(mod, desktop, monkeypatch):  # noqa: F811
@@ -385,8 +450,8 @@ def test_the_desktop_window_has_a_hidden_entry_for_the_overview(mod):  # noqa: F
     assert "gtk4-layer-shell" not in pkgbuild               # no layer surface any more
 
 
-def test_no_own_acceleration_on_the_phones_desktop(mod, desktop):  # noqa: F811
-    """phoc accelerates the virtual mouse itself; twice felt sluggish when moving slowly."""
+def test_the_desktop_is_accelerated_as_a_bluetooth_host(mod, desktop):  # noqa: F811
+    """The absolute pointer gets no acceleration from phoc: the app's own applies there too."""
     moves = []
     desktop.reports.move = lambda dx, dy: moves.append((dx, dy))
     desktop.speed = 1.5
@@ -397,5 +462,11 @@ def test_no_own_acceleration_on_the_phones_desktop(mod, desktop):  # noqa: F811
     desktop.glib.advance_ms(10)
     desktop.on_drag_update(None, 80.0, 0.0)             # the same, on the desktop
     bluetooth, local = moves
-    assert bluetooth[0] > 40.0 * 1.5                    # accelerated for a Bluetooth host
-    assert local == (40.0 * 1.5, 0.0)                   # speed only on the phone's desktop
+    assert bluetooth[0] > 40.0 * 1.5 and local == bluetooth
+
+
+def test_screen_boxes_from_the_screens(mod, screens):  # noqa: F811
+    assert mod.screen_boxes() == (TV, LAYOUT)
+    screens.change("DSI-1")
+    assert mod.screen_boxes() is None
+

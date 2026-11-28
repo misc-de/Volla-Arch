@@ -1,7 +1,7 @@
 # plinius-remote: the HID report map and report lengths, key layouts and what a character takes
 # to type on the host, report pacing, the BlueZ peripheral's state machine (GATT, advertising,
-# pairing agent) against a fake system bus, the history and the portrait keyboard, and the
-# touchpad's gestures. GTK, Gdk, Gsk and Adw are faked; nothing reaches BlueZ.
+# pairing agent) against a fake system bus, the portrait keyboard, and the touchpad's
+# gestures. GTK, Gdk, Gsk and Adw are faked; nothing reaches BlueZ.
 
 import types
 
@@ -580,78 +580,6 @@ def test_authorize_service_only_for_paired_devices(mod, per, paired, ok):
     assert (inv.error is None) is ok and inv.answered == 1
 
 
-# ----- history of what was typed -----
-
-class Row:
-    def __init__(self, *a, **k):
-        self.tooltip = None
-
-    def set_child(self, child):
-        pass
-
-    def set_tooltip_text(self, text):
-        self.tooltip = text
-
-    def get_tooltip_text(self):
-        return self.tooltip
-
-    def set_visible(self, visible):
-        self.visible = visible
-
-
-@pytest.fixture
-def history(mod, glib, monkeypatch):
-    monkeypatch.setattr(mod.Gtk, "ListBoxRow", Row)
-    replayed, changes = [], []
-    h = mod.InputHistory(replayed.append, lambda: changes.append(1))
-    h.replayed = replayed
-    return h
-
-
-def entries(h):
-    return [(row.get_tooltip_text(), strokes) for row, strokes in h.entries]
-
-
-def test_history_entries(mod, history):
-    h = history
-    for ch, usage in (("h", 0x0B), ("i", 0x0C), ("x", 0x1B)):
-        h.add(ch, [(usage, 0)])
-    h.backspace()
-    h.add("⏎", [(0x28, 0)])
-    h.close()
-    assert entries(h) == [("hi⏎", [(0x0B, 0), (0x0C, 0), (0x28, 0)])]
-    h.shortcut("Ctrl+C", [(0x06, 1)])
-    h.add("a", [(0x04, 0)])
-    h.shortcut("Ctrl+C", [(0x06, 1)])  # typed again: the older copy goes
-    assert [e[0] for e in entries(h)] == ["hi⏎", "a", "Ctrl+C"]
-    assert not h.empty()
-
-
-def test_history_replay_moves_the_entry_last(mod, history):
-    h = history
-    h.shortcut("one", [(1, 0)])
-    h.shortcut("two", [(2, 0)])
-    h.add("p", [(0x13, 0)])
-    first_row = h.entries[0][0]
-    h.on_row_activated(None, first_row)
-    # What was being typed is closed first
-    assert [e[0] for e in entries(h)] == ["two", "p", "one"]
-    assert h.replayed == [[(1, 0)]]
-    h.on_row_activated(None, Row())  # not an entry
-    assert len(h.replayed) == 1
-
-
-def test_history_is_bounded_and_clears(mod, history):
-    h = history
-    for i in range(mod.InputHistory.MAX_ENTRIES + 5):
-        h.shortcut(str(i), [(i, 0)])
-    assert len(h.entries) == mod.InputHistory.MAX_ENTRIES
-    assert entries(h)[0][0] == "5"
-    h.add("x", [(0x1B, 0)])
-    h.clear()
-    assert h.empty()
-
-
 # ----- the portrait keyboard -----
 
 class Toggle:
@@ -714,21 +642,12 @@ class KeyReports:
         self.sent.append(("consumer", usage))
 
 
-class History:
-    def __init__(self):
-        self.log = []
-
-    def __getattr__(self, name):
-        return lambda *args: self.log.append((name,) + args)
-
-
 @pytest.fixture
 def keyboard(mod, glib):
     def make(layout="us"):
         kb = mod.PhoneKeyboard.__new__(mod.PhoneKeyboard)
         kb.reports = KeyReports()
         kb.get_reports = lambda: kb.reports
-        kb.history = History()
         kb.layout, kb.strokes = None, {}
         kb.shift, kb.shift_time, kb.shift_key = kb.SHIFT_OFF, 0, None
         kb.letter_labels, kb.held, kb.pending = [], [], None
@@ -761,7 +680,6 @@ def test_typing_letters_and_shift(mod, keyboard, glib):
     key(kb, "i").tap()
     key(kb, "j").tap()  # shift was for one letter
     assert kb.reports.sent == [("key", 0, 0x0B), ("key", 2, 0x0C), ("key", 0, 0x0D)]
-    assert [e[1] for e in kb.history.log] == ["h", "I", "j"]
 
 
 def test_double_shift_locks(mod, keyboard, glib):
@@ -787,7 +705,6 @@ def test_ctrl_goes_with_the_last_stroke_only(mod, keyboard, glib):
     kb.modifiers[mod.MOD_CTRL].active = True
     kb.type("é")
     assert kb.reports.sent == [("key", 0, 0x2E), ("key", mod.MOD_CTRL, 0x08)]
-    assert kb.history.log == [("shortcut", "Strg+É", [(0x2E, 0), (0x08, mod.MOD_CTRL)])]
     assert not kb.modifiers[mod.MOD_CTRL].active
 
 
@@ -815,7 +732,7 @@ def test_long_press_types_nothing_itself(mod, keyboard, glib):
     assert kb.reports.sent == [] and kb.pending is None
 
 
-def test_held_keys_and_the_history(mod, keyboard, glib):
+def test_held_keys_stay_down_while_touched(mod, keyboard, glib):
     kb = keyboard("us")
     backspace = key(kb, "⌫")
     enter = key(kb, "⏎")
@@ -825,12 +742,10 @@ def test_held_keys_and_the_history(mod, keyboard, glib):
     backspace.up(backspace)
     assert kb.reports.sent == [("keys", 0, [0x2A]), ("keys", 0, [0x2A, 0x28]),
                                ("keys", 0, [0x2A]), ("keys", 0, [])]
-    assert [e[0] for e in kb.history.log] == ["backspace", "add", "close"]
     kb.modifiers[mod.MOD_ALT].active = True
     tab_space = key(kb, "")  # the space bar's label is the layout name, set afterwards
     tab_space.tap()
     assert kb.reports.sent[-2] == ("keys", mod.MOD_ALT, [0x2C])
-    assert kb.history.log[-1] == ("shortcut", "Alt+␣", [(0x2C, mod.MOD_ALT)])
 
 
 def test_release_lets_go_of_held_keys(mod, keyboard, glib):
@@ -844,9 +759,6 @@ def test_release_lets_go_of_held_keys(mod, keyboard, glib):
 def test_unknown_layout_labels(mod, keyboard):
     kb = keyboard("de")
     assert kb.label(mod.KEY_DELETE) == "Entf" and kb.label(0x99) == "?"
-    assert kb.combo_label(mod.MOD_CTRL | mod.MOD_ALT, "Entf") == "Strg+Alt+Entf"
-    us = keyboard("us")
-    assert us.combo_label(mod.MOD_CTRL, "c") == "Ctrl+C"
 
 
 # ----- the landscape layout -----
@@ -884,8 +796,11 @@ def test_landscape_keyboard_layout(mod, size, media_shown, kb_size):
 # ----- the touchpad -----
 
 class Gesture:
-    def __init__(self, center=(100.0, 100.0), scale=1.0):
-        self.center, self.scale = center, scale
+    def __init__(self, center=(100.0, 100.0), scale=1.0, widget=None):
+        self.center, self.scale, self.widget = center, scale, widget
+
+    def get_widget(self):
+        return self.widget
 
     def set_state(self, state):
         pass
@@ -905,7 +820,6 @@ def pad(mod, glib, monkeypatch):
     app.reports = mod.Reports(lambda rid, data: sent.append((rid, bytes(data))))
     app.sent = sent
     app.pad = fakes.Stub()
-    app.hold_toggle = Toggle(on_toggled=app.on_hold_toggled)
     app.glib = glib
     return app
 
@@ -938,12 +852,12 @@ def test_slow_move_is_precise_and_fast_move_goes_far(mod, pad):
     pad.glib.advance_ms(100)
     pad.on_drag_update(None, 10, 0)  # 0.1 px/ms: below the threshold
     assert pad.reports.dx + sum(int.from_bytes(d[1:3], "little", signed=True)
-                                for r, d in pad.sent) == pytest.approx(16.0)
+                                for r, d in pad.sent) == pytest.approx(15.0)
     pad.glib.advance_ms(10)
     pad.on_drag_update(None, 110, 0)  # 10 px/ms: the gain is capped
     total = pad.reports.dx + sum(int.from_bytes(d[1:3], "little", signed=True)
                                  for r, d in pad.sent)
-    assert total == pytest.approx(16.0 + 100 * 1.6 * (1 + 1.6 * 2.5))
+    assert total == pytest.approx(15.0 + 100 * 1.5 * (1 + 1.6 * 2.5))
     pad.glib.advance_ms(300)
     pad.on_drag_end(None, 110, 0)
     assert buttons(flush(pad)) == []  # moved: no click
@@ -1067,12 +981,12 @@ def test_three_finger_tap_is_a_middle_click(mod, pad):
 def test_settings_round_trip(mod, pad, tmp_path, monkeypatch):
     path = tmp_path / "config" / "plinius-remote" / "settings.ini"
     monkeypatch.setattr(mod, "SETTINGS_FILE", str(path))
-    pad.speed, pad.natural, pad.layout = 2.25, False, "de"
+    pad.speed, pad.natural, pad.layout = 3.0, False, "de"
     pad.known_hosts = {HOST, "/org/bluez/hci0/dev_00"}
     pad.save_settings()
     other = mod.RemoteApp()
     other.load_settings()
-    assert (other.speed, other.natural, other.layout) == (2.25, False, "de")
+    assert (other.speed, other.natural, other.layout) == (3.0, False, "de")
     assert other.known_hosts == pad.known_hosts
 
 
@@ -1081,10 +995,19 @@ def test_settings_partly_missing(mod, pad, tmp_path, monkeypatch):
     path.write_text("[touchpad]\nspeed=abc\nnatural-scrolling=false\n")
     monkeypatch.setattr(mod, "SETTINGS_FILE", str(path))
     pad.load_settings()
-    assert (pad.speed, pad.natural, pad.layout, pad.known_hosts) == (1.6, False, "us", set())
+    assert (pad.speed, pad.natural, pad.layout, pad.known_hosts) == (1.5, False, "us", set())
     monkeypatch.setattr(mod, "SETTINGS_FILE", str(tmp_path / "none.ini"))
     pad.load_settings()
-    assert pad.speed == 1.6
+    assert pad.speed == 1.5
+
+
+def test_a_speed_of_the_old_slider_comes_to_the_nearest_factor(mod, pad, tmp_path, monkeypatch):
+    path = tmp_path / "settings.ini"
+    monkeypatch.setattr(mod, "SETTINGS_FILE", str(path))
+    for stored, factor in (("1.6", 1.5), ("2.6", 3.0), ("0.1", 0.5), ("12", 8.0)):
+        path.write_text(f"[touchpad]\nspeed={stored}\n")
+        pad.load_settings()
+        assert pad.speed == factor
 
 
 # ----- the peripheral: less common answers and signals from BlueZ -----
@@ -1474,13 +1397,6 @@ def test_zoom_sends_the_motion_first(mod, reports, glib):
     assert reports.queue[0] == mouse(x=3) and reports.queue[2] == mouse(wheel=1)
 
 
-def test_history_backspace_with_nothing_typed(mod, history):
-    changes = []
-    history.changed = lambda: changes.append(1)
-    history.backspace()
-    assert changes == [] and history.empty()
-
-
 # ----- the touchpad: the rest of the gestures -----
 
 def test_two_fingers_move_no_pointer(mod, pad):
@@ -1491,14 +1407,43 @@ def test_two_fingers_move_no_pointer(mod, pad):
     assert pad.reports.dx == 0 and pad.sent == []
 
 
-def test_tap_while_the_button_is_held_lets_go(mod, pad):
-    pad.hold_toggle.set_active(True)
-    pad.on_drag_begin(Gesture(), 0, 0)
-    pad.glib.advance_ms(50)
+class Surface:
+    def __init__(self):
+        self.css = set()
+
+    def add_css_class(self, css):
+        self.css.add(css)
+
+    def remove_css_class(self, css):
+        self.css.discard(css)
+
+
+def test_the_touched_surface_shows_the_touch_and_the_hold(mod, pad):
+    # Two surfaces (the touchpad page, the room above the keyboard): the one touched lights up
+    page, above_keys = Surface(), Surface()
+    pad.on_drag_begin(Gesture(widget=above_keys), 0, 0)
+    assert above_keys.css == {"touched"} and page.css == set()
+    pad.glib.advance_ms(mod.LONG_PRESS_MS)
+    pad.glib.fire(pad.long_press)
+    assert above_keys.css == {"touched", "holding"} and pad.reports.buttons == 1
     pad.on_drag_end(None, 0, 0)
-    assert not pad.hold_toggle.get_active()
-    assert buttons(flush(pad)) == [1, 0]  # held, then let go: no extra click
-    assert pad.last_tap == 0
+    assert above_keys.css == set() and pad.reports.buttons == 0
+    pad.on_drag_begin(Gesture(widget=page), 0, 0)
+    assert page.css == {"touched"} and pad.touched_pad is page
+    # A gesture without its widget (a test's) counts as the touchpad page's
+    pad.on_drag_end(None, 0, 0)
+    pad.on_drag_begin(None, 0, 0)
+    assert pad.touched_pad is pad.pad
+
+
+def test_a_host_gone_while_holding_lets_go(mod, pad):
+    pad.on_drag_begin(Gesture(), 0, 0)
+    pad.glib.fire(pad.long_press)
+    assert pad.holding
+    pad.let_go()
+    assert not pad.holding and pad.reports.buttons == 0
+    pad.let_go()                                         # nothing held: nothing to do
+    assert buttons(flush(pad)) == [1, 0]
 
 
 def test_long_press_after_moving_holds_nothing(mod, pad):

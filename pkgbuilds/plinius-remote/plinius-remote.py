@@ -16,12 +16,15 @@ visible nor pairable through this app, and BlueZ's adapter settings are as befor
 "--desktop": the touchpad and keyboard work this phone's own desktop on a TV or over VNC instead
 (Phosh's cast quick setting starts the app like this once the TV shows it, through Schwupp and
 plinius-desktop). The app does the same when it is started while such a desktop is up. The same
-reports go to a virtual mouse and keyboard (uinput). The app is an ordinary window on the phone:
-the phone stays usable beside it (phoc leaves the keyboard with the window on the desktop, see
-phoc's setting keyboard-elsewhere), and the app ends when the desktop's screen goes away.
+reports go to a virtual mouse and keyboard (uinput); the pointer is set absolutely and stays on
+the desktop's screen, whatever the phone's own screen does. The app is an ordinary window on the
+phone: the phone stays usable beside it (phoc leaves the keyboard with the window on the
+desktop, see phoc's setting keyboard-elsewhere), and the app ends when the desktop's screen goes
+away.
 """
 
 import gettext
+import locale
 import math
 import os
 import signal
@@ -32,8 +35,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
-gi.require_version("Pango", "1.0")
-from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gsk, Gtk  # noqa: E402
 
 APP_ID = "org.plinius.Remote"
 
@@ -330,10 +332,11 @@ CC_AC_HOME, CC_AC_BACK = 0x223, 0x224
 # ----- The desktop on a TV or over VNC (--desktop) -----
 
 UINPUT_NAME = "Plinius Remote Input"
-# The TV's screen lies right of the phone's: the pointer goes there, to the middle of it, a
-# moment after the window is up (phoc puts a new window on the screen with the pointer)
-POINTER_TO_TV = (100000, -100000, -960, 540)
+# The pointer goes to the middle of the desktop's screen a moment after the window is up (phoc
+# puts a new window on the screen with the pointer)
 POINTER_DELAY_MS = 500
+# Range of the absolute axes: wlroots spreads it over the box around all screens
+ABS_MAX = 32767
 # --desktop is an app id of its own: phoc gives windows of org.plinius.Remote.Desktop no keyboard
 # focus (its setting keyboard-elsewhere), what the app types reaches the desktop's window
 DESKTOP_APP_ID = APP_ID + ".Desktop"
@@ -377,18 +380,28 @@ class LocalInput:
 
     Takes the same reports that go to a Bluetooth host, so the touchpad and keyboard behave
     the same; the compositor sees one more mouse and keyboard, as with a Bluetooth one.
+
+    The pointer is absolute, like a tablet in a virtual machine: this class keeps its place on
+    the desktop's screen and moves it by the report's motion, never past the screen's edges.
+    Relative motion went wherever the screens' layout led, onto the phone and into gaps it could
+    not cross back, and phoc accelerated it a second time.
     """
 
-    def __init__(self, evdev=None):
+    def __init__(self, evdev=None, screens=None):
         if evdev is None:
             import evdev
         self.ecodes = e = evdev.ecodes
         keys = sorted({k for k in HID_TO_EVDEV if k}
                       | {getattr(e, name) for name in MOUSE_BUTTONS}
                       | {getattr(e, name) for name in CONSUMER_KEYS.values()})
+        axis = evdev.AbsInfo(value=0, min=0, max=ABS_MAX, fuzz=0, flat=0, resolution=0)
         self.device = evdev.UInput({e.EV_KEY: keys,
-                                    e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL]},
+                                    e.EV_ABS: [(e.ABS_X, axis), (e.ABS_Y, axis)],
+                                    e.EV_REL: [e.REL_WHEEL, e.REL_HWHEEL]},
                                    name=UINPUT_NAME)
+        # () -> (screen, layout) as (x, y, width, height) in layout pixels, or None
+        self.screens = screens or screen_boxes
+        self.pos = None              # the pointer's place in the layout, None: not placed yet
         self.keys = set()            # Linux key codes held now
         self.buttons = 0
 
@@ -413,9 +426,11 @@ class LocalInput:
                 if (data[0] ^ self.buttons) >> bit & 1:
                     self.write(e.EV_KEY, getattr(e, name), data[0] >> bit & 1)
             self.buttons = data[0]
-            for code, value in ((e.REL_X, int.from_bytes(data[1:3], "little", signed=True)),
-                                (e.REL_Y, int.from_bytes(data[3:5], "little", signed=True)),
-                                (e.REL_WHEEL, int.from_bytes(data[5:6], "little", signed=True)),
+            dx = int.from_bytes(data[1:3], "little", signed=True)
+            dy = int.from_bytes(data[3:5], "little", signed=True)
+            if dx or dy:
+                self.move(dx, dy)
+            for code, value in ((e.REL_WHEEL, int.from_bytes(data[5:6], "little", signed=True)),
                                 (e.REL_HWHEEL, int.from_bytes(data[6:7], "little",
                                                               signed=True))):
                 if value:
@@ -429,14 +444,26 @@ class LocalInput:
             self.write(e.EV_KEY, getattr(e, name), 0)
         self.device.syn()
 
-    def pointer_to_tv(self):
-        """Move the pointer onto the TV: against the far edges, then back to the middle."""
+    def move(self, dx, dy):
+        """The pointer this far on, inside the desktop's screen."""
+        boxes = self.screens()
+        if boxes is None:
+            return                   # no desktop (any more): nowhere to point
+        (sx, sy, sw, sh), (lx, ly, lw, lh) = boxes
+        x, y = self.pos if self.pos else (sx + sw / 2, sy + sh / 2)
+        x = min(max(x + dx, sx), sx + sw - 1)
+        y = min(max(y + dy, sy), sy + sh - 1)
+        self.pos = (x, y)
+        # libinput hands on value / (max + 1), wlroots puts that into the layout's box
         e = self.ecodes
-        far_x, far_y, back_x, back_y = POINTER_TO_TV
-        for dx, dy in ((far_x, far_y), (back_x, back_y)):
-            self.write(e.EV_REL, e.REL_X, dx)
-            self.write(e.EV_REL, e.REL_Y, dy)
-            self.device.syn()
+        self.write(e.EV_ABS, e.ABS_X, min(round((x - lx) * (ABS_MAX + 1) / lw), ABS_MAX))
+        self.write(e.EV_ABS, e.ABS_Y, min(round((y - ly) * (ABS_MAX + 1) / lh), ABS_MAX))
+
+    def pointer_to_tv(self):
+        """The pointer to the middle of the desktop's screen."""
+        self.pos = None
+        self.move(0, 0)
+        self.device.syn()
 
     def close(self):
         for code in sorted(self.keys):
@@ -458,6 +485,12 @@ SCROLL_STEP = 22.0       # pixels of two-finger movement per wheel detent
 DOUBLE_TAP_MS = 400      # touching again this soon after a tap holds the button (tap and drag)
 SWIPE_STEP = 90.0        # pixels of three-finger movement per window switch
 ZOOM_STEP = 0.12         # change of the pinch's spread per zoom step (Ctrl + wheel)
+# Pointer speed factors of the list in the header bar
+SPEED_FACTORS = (0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0)
+SPEED_DEFAULT = 1.5
+# The phone's desktop on a TV is far wider than the pad: it has a speed of its own that starts
+# faster
+DESKTOP_SPEED_DEFAULT = 2.0
 REPORT_INTERVAL_MS = 15  # at most one report per typical BLE connection interval
 
 # ----- D-Bus interfaces we export -----
@@ -1336,12 +1369,6 @@ CSS = """
 }
 .touchpad.touched { background: alpha(currentColor, 0.10); }
 .touchpad.holding { background: alpha(@accent_bg_color, 0.25); }
-.pad-button {
-  background: alpha(currentColor, 0.08);
-  border-radius: 12px;
-  min-height: 56px;
-}
-.pad-button.pressed { background: alpha(@accent_bg_color, 0.35); }
 .key {
   background: alpha(currentColor, 0.10);
   border-radius: 6px;
@@ -1439,138 +1466,6 @@ class LandscapeKeyboard(Gtk.Widget):
                 self.snapshot_child(child, snapshot)
 
 
-class InputHistory(Gtk.Box):
-    """What was typed on the portrait keyboard, to send again with one tap.
-
-    An entry runs up to Enter (included); a shortcut with Ctrl or Alt is an entry of its own;
-    Esc, arrows and the other navigation keys end an entry without being kept. The entry being
-    typed is shown last, dimmed. Each entry keeps the strokes that were sent, so a tap sends
-    exactly the same keys again. Tapping an entry moves it to the end, typing it again
-    replaces the older copy.
-
-    What is typed can include passwords: the history lives in memory only, it is gone when
-    the app quits, and the button in its header clears it.
-    """
-
-    MAX_ENTRIES = 50
-
-    def __init__(self, replay, changed):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4, vexpand=True)
-        self.replay = replay         # replay(strokes): send the strokes to the host
-        self.changed = changed       # changed(): entries came or went
-        self.entries = []            # (row, strokes), oldest first
-        self.current = []            # (label, strokes) of the entry being typed
-        header = Gtk.Box(spacing=6)
-        header.append(Gtk.Label(label=_("History"), xalign=0, hexpand=True,
-                                css_classes=["heading", "dim-label"]))
-        clear = Gtk.Button(icon_name="edit-clear-all-symbolic", tooltip_text=_("Clear history"),
-                           css_classes=["flat"])
-        clear.connect("clicked", lambda _b: self.clear())
-        header.append(clear)
-        self.append(header)
-        # Bottom-aligned, like a chat: the newest entry right above the keyboard
-        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.END,
-                                css_classes=["boxed-list"])
-        self.list.connect("row-activated", self.on_row_activated)
-        self.scrolled = Gtk.ScrolledWindow(child=self.list, vexpand=True,
-                                           hscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.append(self.scrolled)
-        self.current_row = Gtk.ListBoxRow(activatable=False, visible=False)
-        self.current_label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END,
-                                       margin_start=12, margin_end=12, margin_top=10,
-                                       margin_bottom=10, css_classes=["dim-label"])
-        self.current_row.set_child(self.current_label)
-        self.list.append(self.current_row)
-
-    def empty(self):
-        return not self.entries and not self.current
-
-    # ----- Recording -----
-
-    def add(self, label, strokes):
-        """One more character or key of the entry being typed."""
-        self.current.append((label, strokes))
-        self.show_current()
-
-    def backspace(self):
-        """Backspace takes the last character back, as it does on the host."""
-        if self.current:
-            self.current.pop()
-            self.show_current()
-
-    def close(self):
-        """The entry being typed is finished: it becomes a history entry."""
-        if self.current:
-            label = "".join(lab for lab, _strokes in self.current)
-            strokes = [st for _lab, part in self.current for st in part]
-            self.current = []
-            self.show_current()
-            self.add_entry(label, strokes)
-
-    def shortcut(self, label, strokes):
-        self.close()
-        self.add_entry(label, strokes)
-
-    def show_current(self):
-        text = "".join(lab for lab, _strokes in self.current)
-        self.current_label.set_label(text + "…")
-        self.current_row.set_visible(bool(self.current))
-        self.scroll_down()
-        self.changed()
-
-    def add_entry(self, label, strokes):
-        for row, old in list(self.entries):
-            if old == strokes:
-                self.remove_entry(row)
-        row = Gtk.ListBoxRow()
-        box = Gtk.Box(spacing=8, margin_start=12, margin_end=12, margin_top=10, margin_bottom=10)
-        # Spaces at the end of an entry would be invisible
-        shown = label.replace(" ", "␣") if not label.strip() else label
-        box.append(Gtk.Label(label=shown, xalign=0, hexpand=True,
-                             ellipsize=Pango.EllipsizeMode.END))
-        box.append(Gtk.Image(icon_name="media-playlist-repeat-symbolic",
-                             css_classes=["dim-label"]))
-        row.set_child(box)
-        row.set_tooltip_text(label)
-        # Before the row of the entry being typed, which stays last
-        self.list.insert(row, len(self.entries))
-        self.entries.append((row, strokes))
-        while len(self.entries) > self.MAX_ENTRIES:
-            self.remove_entry(self.entries[0][0])
-        self.scroll_down()
-        self.changed()
-
-    def remove_entry(self, row):
-        self.entries = [(r, st) for r, st in self.entries if r is not row]
-        self.list.remove(row)
-
-    def clear(self):
-        for row, _strokes in list(self.entries):
-            self.remove_entry(row)
-        self.current = []
-        self.show_current()
-
-    def scroll_down(self):
-        def down():
-            adj = self.scrolled.get_vadjustment()
-            adj.set_value(adj.get_upper())
-            return False
-        GLib.idle_add(down)
-
-    # ----- Sending again -----
-
-    def on_row_activated(self, _list, row):
-        strokes = next((st for r, st in self.entries if r is row), None)
-        if strokes is None:
-            return
-        # What was being typed goes before the repeated entry, on the host and here
-        self.close()
-        self.replay(strokes)
-        label = row.get_tooltip_text()
-        self.remove_entry(row)
-        self.add_entry(label, strokes)
-
-
 class PhoneKeyboard(Gtk.Box):
     """The keyboard page in a portrait window: the phone's own keyboard (Stevia) with media
     keys and a row of Esc, Tab, Ctrl, Alt and arrows above it.
@@ -1587,13 +1482,12 @@ class PhoneKeyboard(Gtk.Box):
     UNITS = 10      # key units per row, as on the phone: ten letters in the top row
     COLUMNS = 2     # grid columns per key unit, for keys of 1.5 units
 
-    def __init__(self, get_reports, history):
+    def __init__(self, get_reports):
         # vexpand set explicitly: the keys expand to fill their rows, which must not make the
-        # whole keyboard take room from the history above it
+        # whole keyboard take room from the touchpad above it
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.END,
                          vexpand=False)
         self.get_reports = get_reports
-        self.history = history       # InputHistory: what is typed here is recorded there
         self.layout = None
         self.strokes = {}
         self.shift = self.SHIFT_OFF
@@ -1783,7 +1677,6 @@ class PhoneKeyboard(Gtk.Box):
             if reports and usage not in self.held:
                 self.held.append(usage)
                 reports.keys(self.latched(), self.held)
-                self.record_key(usage, self.latched())
 
         def up(_box):
             reports = self.get_reports()
@@ -1816,47 +1709,8 @@ class PhoneKeyboard(Gtk.Box):
                 for i, (usage, mods) in enumerate(strokes)]
         for usage, mods in sent:
             reports.key(mods, usage)
-        if latched:
-            self.history.shortcut(self.combo_label(latched, char), sent)
-        else:
-            self.history.add(char, sent)
         if self.shift == self.SHIFT_ONCE:
             self.set_shift(self.SHIFT_OFF)
-
-    def record_key(self, usage, mods):
-        """Note a held key in the history: space, Tab and Enter belong to the text, Backspace
-        takes a character back, a shortcut is an entry of its own, the other keys end the
-        entry being typed."""
-        if mods:
-            self.history.shortcut(self.combo_label(mods, self.label(usage) or "␣"),
-                                  [(usage, mods)])
-        elif usage == KEY_SPACE:
-            self.history.add(" ", [(KEY_SPACE, 0)])
-        elif usage == KEY_TAB:
-            self.history.add("⇥", [(KEY_TAB, 0)])
-        elif usage == KEY_ENTER:
-            self.history.add("⏎", [(KEY_ENTER, 0)])
-            self.history.close()
-        elif usage == KEY_BACKSPACE:
-            self.history.backspace()
-        else:
-            self.history.close()
-
-    def combo_label(self, mods, text):
-        """"Strg+Alt+C" and the like, for shortcuts in the history."""
-        names = []
-        if mods & MOD_CTRL:
-            names.append("Strg" if self.layout == "de" else "Ctrl")
-        if mods & MOD_ALT:
-            names.append("Alt")
-        return "+".join(names + [text.upper() if len(text) == 1 else text])
-
-    def replay(self, strokes):
-        """Send recorded strokes again, see InputHistory."""
-        reports = self.get_reports()
-        if reports:
-            for usage, mods in strokes:
-                reports.key(mods, usage)
 
     def flush(self):
         """Type the key that waits for its finger to lift."""
@@ -1974,7 +1828,7 @@ class RemoteApp(Adw.Application):
         self.reports = None
         self.dialog = None
         self.dialog_key = None
-        self.speed = 1.6
+        self.speed = DESKTOP_SPEED_DEFAULT if desktop else SPEED_DEFAULT
         self.natural = True
         self.known_hosts = set()
         self.shown_state = None
@@ -1989,6 +1843,8 @@ class RemoteApp(Adw.Application):
         self.zoom_moved = 0.0
         self.long_press = 0
         self.holding = False          # left button held by a long press
+        self.pads = []                # the touchpad surfaces (touchpad page, above the keyboard)
+        self.touched_pad = None       # the one of them touched last
         # Full keyboard: key labels after the host's layout, keys held right now
         self.layout = default_layout()
         self.held_keys = []
@@ -2018,7 +1874,8 @@ class RemoteApp(Adw.Application):
         except GLib.Error:
             return
         # Each key on its own, so one missing key does not lose the others
-        for read in (lambda: setattr(self, "speed", kf.get_double("touchpad", "speed")),
+        for read in (lambda: setattr(self, "speed",
+                                     nearest_speed(kf.get_double("touchpad", self.speed_key()))),
                      lambda: setattr(self, "natural",
                                      kf.get_boolean("touchpad", "natural-scrolling")),
                      lambda: self.known_hosts.update(kf.get_string_list("hosts", "known")),
@@ -2028,9 +1885,18 @@ class RemoteApp(Adw.Application):
             except GLib.Error:
                 pass
 
+    def speed_key(self):
+        """The desktop on a TV and a Bluetooth host each keep their own pointer speed."""
+        return "desktop-speed" if self.desktop_mode else "speed"
+
     def save_settings(self):
         kf = GLib.KeyFile()
-        kf.set_double("touchpad", "speed", self.speed)
+        try:
+            # What the other instance (Bluetooth or desktop) keeps stays
+            kf.load_from_file(SETTINGS_FILE, GLib.KeyFileFlags.KEEP_COMMENTS)
+        except GLib.Error:
+            pass
+        kf.set_double("touchpad", self.speed_key(), self.speed)
         kf.set_boolean("touchpad", "natural-scrolling", self.natural)
         kf.set_string("keyboard", "layout", self.layout)
         # BlueZ object paths of hosts that used us, to recognise them when they reconnect
@@ -2049,7 +1915,9 @@ class RemoteApp(Adw.Application):
         for page in ("touchpad", "keyboard"):
             if "--" + page in args:
                 self.stack.set_visible_child_name(page)
-        if "--desktop" in args:
+        # Started from its icon while the desktop is up, the app is the desktop's too (main()
+        # picked the desktop's app id): without --desktop it stayed with Bluetooth
+        if "--desktop" in args or self.desktop_mode:
             self.start_local()
         return 0
 
@@ -2089,8 +1957,8 @@ class RemoteApp(Adw.Application):
         self.switch.set_sensitive(False)
         self.title.set_subtitle(_("Desktop"))
         self.pad_label.set_label(_("Move the pointer on the desktop with one finger, tap to "
-                                   "click. Two fingers: tap for the right button, move to "
-                                   "scroll."))
+                                   "click, hold still or tap and touch again to drag. Two "
+                                   "fingers: tap for the right button, move to scroll."))
 
     def on_monitors_changed(self, *_args):
         """The desktop's screen went away: the app ends unless it is back in a moment."""
@@ -2133,6 +2001,13 @@ class RemoteApp(Adw.Application):
         self.switch_handler = self.switch.connect("notify::active", self.on_switch)
         header.pack_start(self.switch)
         header.pack_end(self.build_menu())
+        # The pointer speed at hand on the touchpad page
+        self.speed_list = Gtk.DropDown.new_from_strings([speed_label(f) for f in SPEED_FACTORS])
+        self.speed_list.set_selected(SPEED_FACTORS.index(self.speed))
+        self.speed_list.set_tooltip_text(_("Pointer speed"))
+        self.speed_list.set_valign(Gtk.Align.CENTER)
+        self.speed_list.connect("notify::selected", self.on_speed)
+        header.pack_end(self.speed_list)
         toolbar.add_top_bar(header)
 
         self.stack = Adw.ViewStack()
@@ -2140,6 +2015,7 @@ class RemoteApp(Adw.Application):
                                         "input-touchpad-symbolic")
         self.stack.add_titled_with_icon(self.build_keyboard(), "keyboard", _("Keyboard"),
                                         "input-keyboard-symbolic")
+        self.stack.connect("notify::visible-child-name", self.on_page)
         self.toast_overlay = Adw.ToastOverlay(child=self.stack)
         toolbar.set_content(self.toast_overlay)
         switcher_bar = Adw.ViewSwitcherBar(stack=self.stack, reveal=True)
@@ -2168,15 +2044,9 @@ class RemoteApp(Adw.Application):
         win.set_focus(None)
 
     def build_menu(self):
-        """Pointer speed and scroll direction, in a popover from the header bar."""
+        """Scroll direction and key labels, in a popover from the header bar."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6,
                       margin_bottom=6, margin_start=6, margin_end=6)
-        box.append(Gtk.Label(label=_("Pointer speed"), xalign=0))
-        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.5, 4.0, 0.1)
-        scale.set_value(self.speed)
-        scale.set_size_request(220, -1)
-        scale.connect("value-changed", self.on_speed)
-        box.append(scale)
         natural = Gtk.CheckButton(label=_("Natural scrolling"), active=self.natural)
         natural.connect("toggled", self.on_natural)
         box.append(natural)
@@ -2191,22 +2061,35 @@ class RemoteApp(Adw.Application):
         return Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text=_("Settings"),
                               popover=Gtk.Popover(child=box))
 
-    def on_speed(self, scale):
-        self.speed = round(scale.get_value(), 1)
+    def on_speed(self, dropdown, *_args):
+        self.speed = SPEED_FACTORS[dropdown.get_selected()]
         self.save_settings()
+
+    def on_page(self, stack, *_args):
+        """The speed list belongs to the touchpad: on the keyboard it is out of the way."""
+        self.speed_list.set_visible(stack.get_visible_child_name() == "touchpad")
 
     def on_natural(self, check):
         self.natural = check.get_active()
         self.save_settings()
 
     def build_touchpad(self):
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8,
-                       margin_bottom=8, margin_start=12, margin_end=12)
-        self.pad = Gtk.Box(vexpand=True, hexpand=True, css_classes=["touchpad"])
+        """The touchpad page: one surface, worked with gestures only (no mouse buttons)."""
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=8, margin_bottom=8,
+                       margin_start=12, margin_end=12)
         self.pad_label = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, hexpand=True,
                                    valign=Gtk.Align.CENTER, margin_start=24, margin_end=24,
                                    css_classes=["dim-label"], can_target=False)
-        self.pad.append(self.pad_label)
+        self.pad = self.build_pad(self.pad_label)
+        page.append(self.pad)
+        return page
+
+    def build_pad(self, label):
+        """A touchpad surface with every gesture: the touchpad page, and in portrait the room
+        above the keyboard."""
+        pad = Gtk.Box(vexpand=True, hexpand=True, css_classes=["touchpad"])
+        pad.append(label)
+        self.pads.append(pad)
 
         # One finger: GestureDrag. Two fingers: GestureZoom, which tracks the centre of both.
         # Neither grouped nor claimed: GestureDrag handles one touch only and ended at the
@@ -2226,62 +2109,26 @@ class RemoteApp(Adw.Application):
         # date when the gestures above see the same events
         legacy = Gtk.EventControllerLegacy()
         legacy.connect("event", self.on_pad_event)
-        self.pad.add_controller(legacy)
-        self.pad.add_controller(drag)
-        self.pad.add_controller(zoom)
-        page.append(self.pad)
-
-        bar = Gtk.Box(spacing=8, homogeneous=False)
-        bar.append(self.pad_button(_("Left"), 1))
-        self.hold_toggle = Gtk.ToggleButton(icon_name="object-select-symbolic",
-                                            tooltip_text=_("Hold the left button"),
-                                            css_classes=["pad-button"], width_request=64)
-        self.hold_toggle.connect("toggled", self.on_hold_toggled)
-        bar.append(self.hold_toggle)
-        bar.append(self.pad_button(_("Right"), 2))
-        page.append(bar)
-        return page
-
-    def pad_button(self, label, button):
-        """A mouse button: pressed while the finger is on it, so it can drag together with
-        the pad. A plain Gtk.Button would only report the click after release."""
-        box = Gtk.Box(hexpand=True, css_classes=["pad-button"])
-        box.append(Gtk.Label(label=label, hexpand=True, can_target=False))
-        gesture = Gtk.GestureDrag()
-
-        def down(*_):
-            box.add_css_class("pressed")
-            if self.reports:
-                self.reports.set_buttons(self.reports.buttons | button)
-
-        def up(*_):
-            box.remove_css_class("pressed")
-            if self.reports:
-                self.reports.set_buttons(self.reports.buttons & ~button)
-        gesture.connect("drag-begin", down)
-        gesture.connect("drag-end", up)
-        gesture.connect("cancel", up)
-        box.add_controller(gesture)
-        return box
+        pad.add_controller(legacy)
+        pad.add_controller(drag)
+        pad.add_controller(zoom)
+        return pad
 
     def build_keyboard(self):
         """Portrait: a keyboard like the phone's own, media keys above it. Landscape: a full
         keyboard without number pad, F-keys on top; media keys above it when there is room."""
-        # The free room above the portrait keyboard: the history of what was typed, or as
-        # long as there is none, a hint where the keys go
-        self.history = InputHistory(lambda strokes: self.phone.replay(strokes),
-                                    self.on_history_changed)
-        self.phone = PhoneKeyboard(lambda: self.reports, self.history)
+        self.phone = PhoneKeyboard(lambda: self.reports)
         self.phone.set_layout(self.layout)
-        self.kb_label = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, vexpand=True,
+        # The free room above the portrait keyboard is a touchpad too, with a hint where the
+        # keys go
+        self.kb_label = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, hexpand=True,
                                   valign=Gtk.Align.CENTER, margin_start=24, margin_end=24,
-                                  css_classes=["dim-label"])
+                                  css_classes=["dim-label"], can_target=False)
+        self.kb_pad = self.build_pad(self.kb_label)
         portrait = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6,
                            margin_bottom=6, margin_start=6, margin_end=6)
-        portrait.append(self.kb_label)
-        portrait.append(self.history)
+        portrait.append(self.kb_pad)
         portrait.append(self.phone)
-        self.on_history_changed()
         # Not homogeneous: the landscape keyboard must not get the portrait page's height,
         # it decides from its own height whether the media row fits
         self.kb_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
@@ -2291,11 +2138,6 @@ class RemoteApp(Adw.Application):
         self.kb_stack.connect("notify::visible-child-name",
                               lambda *_: (self.release_keys(), self.phone.release()))
         return self.kb_stack
-
-    def on_history_changed(self):
-        empty = self.history.empty()
-        self.history.set_visible(not empty)
-        self.kb_label.set_visible(empty)
 
     def build_landscape_keyboard(self):
         """A full keyboard without number pad, F-keys on top; media keys above it when there
@@ -2446,7 +2288,7 @@ class RemoteApp(Adw.Application):
             if self.shown_state == p.CONNECTED and self.reports:
                 self.phone.release()
                 self.reports.reset()
-                self.hold_toggle.set_active(False)
+                self.let_go()
             self.shown_state = state
         self.title.set_subtitle(subtitle)
         self.pad_label.set_label(hint)
@@ -2514,18 +2356,19 @@ class RemoteApp(Adw.Application):
 
     # ----- Touchpad gestures -----
 
-    def on_drag_begin(self, _gesture, _x, _y):
+    def on_drag_begin(self, gesture, _x, _y):
         now = GLib.get_monotonic_time()
+        # The surface touched: the touchpad page or the room above the keyboard
+        self.touched_pad = (gesture.get_widget() if gesture else None) or self.pad
         self.drag_last = (0.0, 0.0)
         self.drag_time = self.touch_start = now
         self.moved = 0.0
         self.two_fingers = False
-        self.pad.add_css_class("touched")
+        self.touched_pad.add_css_class("touched")
         self.cancel_long_press()
         # Tap and drag: touching again right after a tap holds the left button; lifting
         # without moving makes it the second click of a double click
-        self.tap_drag = (not self.hold_toggle.get_active()
-                         and (now - self.last_tap) / 1000.0 < DOUBLE_TAP_MS)
+        self.tap_drag = (now - self.last_tap) / 1000.0 < DOUBLE_TAP_MS
         if self.tap_drag:
             self.reports.set_buttons(self.reports.buttons | 1)
         else:
@@ -2542,13 +2385,11 @@ class RemoteApp(Adw.Application):
         self.moved += abs(dx) + abs(dy)
         if self.moved > TAP_SLOP:
             self.cancel_long_press()
-        # Pointer acceleration: slow movement stays precise, a quick swipe goes far. Not on
-        # this phone's own desktop: phoc accelerates the virtual mouse itself, twice felt
-        # sluggish when moving slowly
-        gain = self.speed
-        if self.local is None:
-            speed = math.hypot(dx, dy) / dt
-            gain *= 1.0 + ACCEL_GAIN * min(max(speed - ACCEL_THRESHOLD, 0.0), ACCEL_CAP)
+        # Pointer acceleration: slow movement stays precise, a quick swipe goes far. On this
+        # phone's desktop too: phoc does not accelerate the absolute pointer of LocalInput
+        speed = math.hypot(dx, dy) / dt
+        gain = self.speed * (1.0 + ACCEL_GAIN * min(max(speed - ACCEL_THRESHOLD, 0.0),
+                                                    ACCEL_CAP))
         self.reports.move(dx * gain, dy * gain)
 
     def on_drag_end(self, _gesture, _ox, _oy):
@@ -2563,19 +2404,14 @@ class RemoteApp(Adw.Application):
             self.reports.set_buttons(self.reports.buttons & ~1)
             self.last_tap = now if tap else 0
         elif tap:
-            if self.hold_toggle.get_active():
-                # A tap ends a held button instead of clicking
-                self.hold_toggle.set_active(False)
-            else:
-                self.reports.click(1)
-                self.last_tap = now
+            self.reports.click(1)
+            self.last_tap = now
 
     def end_touch(self):
         self.cancel_long_press()
-        self.pad.remove_css_class("touched")
-        if self.holding:
-            self.holding = False
-            self.hold_toggle.set_active(False)
+        if self.touched_pad:
+            self.touched_pad.remove_css_class("touched")
+        self.let_go()
 
     def cancel_long_press(self):
         if self.long_press:
@@ -2587,16 +2423,15 @@ class RemoteApp(Adw.Application):
         self.long_press = 0
         if not self.two_fingers and self.moved < TAP_SLOP:
             self.holding = True
-            self.hold_toggle.set_active(True)
+            self.touched_pad.add_css_class("holding")
+            self.reports.set_buttons(self.reports.buttons | 1)
         return False
 
-    def on_hold_toggled(self, toggle):
-        if toggle.get_active():
-            self.pad.add_css_class("holding")
-            self.reports.set_buttons(self.reports.buttons | 1)
-        else:
-            self.pad.remove_css_class("holding")
+    def let_go(self):
+        """The finger is up (or the host gone): a button held by a long press goes up."""
+        if self.holding:
             self.holding = False
+            self.touched_pad.remove_css_class("holding")
             self.reports.set_buttons(self.reports.buttons & ~1)
 
     def on_two_begin(self, gesture, _sequence):
@@ -2746,6 +2581,31 @@ class RemoteApp(Adw.Application):
         if self.peripheral:
             self.peripheral.stop(sync=True)
         Adw.Application.do_shutdown(self)
+
+
+def nearest_speed(value):
+    """The factor of the list closest to a speed (the slider of earlier versions had any)."""
+    return min(SPEED_FACTORS, key=lambda factor: abs(factor - value))
+
+
+def speed_label(factor):
+    """1.5 as "1.5×", or "1,5×" where the decimal mark is a comma (GTK set up the locale)."""
+    return locale.format_string("%g", factor) + "×"
+
+
+def screen_boxes():
+    """(desktop's screen, box around all screens) as (x, y, width, height) in layout pixels,
+    or None without a desktop."""
+    screen = desktop_screen()
+    if screen is None:
+        return None
+    monitors = Gdk.Display.get_default().get_monitors()
+    rects = [monitors.get_item(i).get_geometry() for i in range(monitors.get_n_items())]
+    left, top = min(r.x for r in rects), min(r.y for r in rects)
+    right = max(r.x + r.width for r in rects)
+    bottom = max(r.y + r.height for r in rects)
+    g = screen.get_geometry()
+    return (g.x, g.y, g.width, g.height), (left, top, right - left, bottom - top)
 
 
 def desktop_screen():

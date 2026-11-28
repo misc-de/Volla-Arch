@@ -2,7 +2,7 @@
 
 pkgname=plinius-remote
 pkgver=0.8
-pkgrel=1
+pkgrel=2
 pkgdesc="Use the phone as Bluetooth touchpad and keyboard for a computer, tablet or TV (HID over GATT), or for its own desktop on a TV"
 arch=(any)
 license=(MIT)
@@ -14,7 +14,7 @@ source=(plinius-remote.py
 	org.plinius.Remote-symbolic.svg
 	LICENSE
 	70-plinius-remote-uinput.rules)
-sha256sums=('accc4bedb5bc174608c6e6420402e62e36409312be0f0256f634acec07e93199'
+sha256sums=('bf0d18b2b6a6e2a466a5953a8eaf2b64b16c4db4794f9ad7f4ed7a90a437097e'
 	'e3d4354bfb1a8994406eb82f3ecf70b6c6fb6468054106a4444f3dc5a824d2c7'
 	'e8105c3ba238cbddf0cd41cf83189552a9ff093dfc6472f4bf694acc4cd99a68'
 	'1d2404cb0bac5da02b1e6c51577d78a7c543f162e6939ce824d2ccb15cacd320'

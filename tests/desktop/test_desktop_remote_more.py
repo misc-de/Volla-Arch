@@ -132,6 +132,7 @@ class W(metaclass=_NS):
 
     def add_controller(self, controller):
         self.controllers.append(controller)
+        controller.props_["widget"] = self
 
     def add_css_class(self, css):
         self.css.add(css)
@@ -236,6 +237,18 @@ class Scale(W):
         return cls(range=(lower, upper, step))
 
 
+class DropDown(W):
+    @classmethod
+    def new_from_strings(cls, strings):
+        return cls(strings=list(strings))
+
+    def set_selected(self, index):
+        changed = index != self.props_.get("selected")
+        self.props_["selected"] = index
+        if changed:
+            self.emit("notify::selected", None)
+
+
 class Popover(W):
     def measure(self, _orientation, _for_size):
         # As wide as its buttons
@@ -303,7 +316,7 @@ class ApplicationWindow(W):
 
 Gtk = _NS("Gtk", (W,), {"ToggleButton": ToggleButton, "CheckButton": CheckButton,
                          "Switch": Switch, "Stack": Stack, "ScrolledWindow": ScrolledWindow,
-                         "Scale": Scale, "Popover": Popover, "StyleContext": StyleContext})
+                         "DropDown": DropDown, "Popover": Popover, "StyleContext": StyleContext})
 Adw = _NS("Adw", (W,), {"Application": Application, "ApplicationWindow": ApplicationWindow,
                          "ViewStack": Stack})
 Gdk = _NS("Gdk", (W,), {})
@@ -542,7 +555,9 @@ def test_leaving_the_host_lets_go_of_everything(mod, app):
     p.notify_count = 1
     p.update_connection()
     assert p.state == p.CONNECTED
-    app.hold_toggle.set_active(True)
+    # A long press on the pad holds the left button
+    gesture(app.pad).emit("drag-begin", 0.0, 0.0)
+    app.glib.fire(app.long_press)
     app.reports.timer = 99  # a report just went out: the rest waits
     app.reports.key(0, 0x04)
     assert app.reports.buttons == 1 and app.reports.queue
@@ -551,7 +566,7 @@ def test_leaving_the_host_lets_go_of_everything(mod, app):
     assert p.state == p.VISIBLE
     # The key waiting to go out is dropped; only the button's release is left to send
     assert app.reports.queue == [(mod.RID_MOUSE, bytes(7))] and app.reports.buttons == 0
-    assert app.hold_toggle.get_active() is False
+    assert not app.holding and "holding" not in app.pad.css
 
 
 def test_reports_reach_the_peripheral(mod, app):
@@ -641,20 +656,68 @@ def walk_header(app):
     return [args[0] for name, args in header.calls if name in ("pack_start", "pack_end")]
 
 
+def speed_list(app):
+    (dropdown,) = [w for w in walk_header(app) if isinstance(w, DropDown)]
+    return dropdown
+
+
 def test_menu_changes_are_saved(mod, app):
     box = menu_box(app)
-    (scale,) = [w for w in box.children if isinstance(w, Scale)]
-    assert scale.props_["range"] == (0.5, 4.0, 0.1) and scale.props_["value"] == 1.6
-    scale.set_value(2.345)
-    scale.emit("value-changed")
-    assert app.speed == 2.3
-    (natural,) = find(box, "Natural scrolling")
+    (natural,) = find(box, "Natural scrolling", CheckButton)
     natural.set_active(False)
     assert app.natural is False
     kf = GLib.KeyFile()
     kf.load_from_file(str(app.tmp / "settings.ini"), GLib.KeyFileFlags.NONE)
-    assert kf.get_double("touchpad", "speed") == 2.3
     assert kf.get_boolean("touchpad", "natural-scrolling") is False
+    # The speed is no longer in the menu but in the header bar
+    assert not [w for w in walk(box) if type(w).__name__ == "Scale"]
+
+
+def test_speed_list_in_the_header_bar(mod, app):
+    dropdown = speed_list(app)
+    assert dropdown.props_["strings"] == ["0.5×", "1×", "1.5×", "2×", "3×", "4×", "6×", "8×"]
+    assert dropdown.props_["tooltip_text"] == "Pointer speed"
+    assert dropdown.get_selected() == 2 and app.speed == 1.5
+    dropdown.set_selected(5)
+    assert app.speed == 4.0
+    kf = GLib.KeyFile()
+    kf.load_from_file(str(app.tmp / "settings.ini"), GLib.KeyFileFlags.NONE)
+    assert kf.get_double("touchpad", "speed") == 4.0
+    # A reopened app shows the stored factor
+    other = mod.RemoteApp()
+    other.activate()
+    assert speed_list(other).get_selected() == 5
+
+
+def test_speed_list_only_on_the_touchpad_page(mod, app):
+    dropdown = speed_list(app)
+    app.stack.set_visible_child_name("keyboard")
+    assert dropdown.props_["visible"] is False
+    app.stack.set_visible_child_name("touchpad")
+    assert dropdown.props_["visible"] is True
+
+
+def test_the_desktop_keeps_a_faster_speed_of_its_own(mod, app):
+    # The Bluetooth instance stored 3x; the desktop's instance starts at its own default ...
+    speed_list(app).set_selected(4)
+    desk = mod.RemoteApp(desktop=True)
+    desk.activate()
+    assert desk.speed == 2.0 and speed_list(desk).get_selected() == 3
+    # ... and what it stores leaves the Bluetooth speed alone
+    speed_list(desk).set_selected(6)
+    kf = GLib.KeyFile()
+    kf.load_from_file(str(app.tmp / "settings.ini"), GLib.KeyFileFlags.NONE)
+    assert kf.get_double("touchpad", "speed") == 3.0
+    assert kf.get_double("touchpad", "desktop-speed") == 6.0
+    again = mod.RemoteApp(desktop=True)
+    again.load_settings()
+    assert again.speed == 6.0
+
+
+def test_speed_labels_follow_the_decimal_mark(mod, monkeypatch):
+    monkeypatch.setattr(mod.locale, "format_string",
+                        lambda fmt, value: (fmt % value).replace(".", ","))
+    assert mod.speed_label(1.5) == "1,5×"
 
 
 def test_key_labels_follow_the_layout(mod, app):
@@ -822,7 +885,7 @@ def test_shift_relabels_the_letters(mod, app):
 
 
 def test_typing_on_the_portrait_keyboard(mod, app):
-    sent = capture(app, mod)
+    capture(app, mod)
     tap(phone_key(app, "h"))
     tap(phone_key(app, "i"))
     enter = phone_key(app, "⏎")
@@ -830,37 +893,7 @@ def test_typing_on_the_portrait_keyboard(mod, app):
     assert keyboard_reports(flush(app)) == [
         bytes([0, 0, 0x0B]) + bytes(5), bytes(8), bytes([0, 0, 0x0C]) + bytes(5), bytes(8),
         bytes([0, 0, 0x28]) + bytes(5), bytes(8)]
-    # The history shows the entry; tapping it types it again
-    h = app.history
-    assert [row.props_["tooltip_text"] for row, _st in h.entries] == ["hi⏎"]
-    assert h.props_["visible"] is True and app.kb_label.props_["visible"] is False
-    sent.clear()
-    h.list.emit("row-activated", h.entries[0][0])
-    assert keyboard_reports(flush(app)) == [
-        bytes([0, 0, 0x0B]) + bytes(5), bytes(8), bytes([0, 0, 0x0C]) + bytes(5), bytes(8),
-        bytes([0, 0, 0x28]) + bytes(5), bytes(8)]
-    # Each change scrolls the history down to the newest entry
-    for sid in app.glib.of_kind("idle"):
-        app.glib.fire(sid)
-    assert h.scrolled.adj.value == 640
-    # The clear button empties it, and the hint comes back
-    (clear,) = [w for w in h.children[0].children
-                if w.props_.get("tooltip_text") == "Clear history"]
-    clear.emit("clicked")
-    assert h.empty() and h.props_["visible"] is False and app.kb_label.props_["visible"] is True
-    assert h.current_row.props_["visible"] is False
 
-
-def test_tab_and_arrows_in_the_history(mod, app):
-    capture(app, mod)
-    nav = app.phone.children[1]
-    tab, left = nav.children[1], nav.children[4]
-    tap(phone_key(app, "x"))
-    tap(tab)
-    assert app.history.current == [("x", [(0x1B, 0)]), ("⇥", [(mod.KEY_TAB, 0)])]
-    tap(left)  # an arrow ends the entry without being kept
-    assert app.history.current == [] and [st for _r, st in app.history.entries] == [
-        [(0x1B, 0), (mod.KEY_TAB, 0)]]
 
 
 def test_keys_without_a_host(mod, app):
@@ -868,8 +901,7 @@ def test_keys_without_a_host(mod, app):
     tap(phone_key(app, "h"))
     nav = app.phone.children[1]
     tap(nav.children[0])
-    app.phone.replay([(0x04, 0)])
-    assert app.history.empty() and app.phone.held == []
+    assert app.phone.held == []
 
 
 def long_press(app, mod, label):
@@ -902,10 +934,9 @@ def test_long_press_offers_the_alternates(mod, app):
     ae.emit("clicked")
     assert ("popdown", ()) in popover.calls
     assert keyboard_reports(flush(app)) == [bytes([0, 0, 0x34]) + bytes(5), bytes(8)]
-    for sid in app.glib.of_kind("idle"):  # the history scrolls, the closed popover goes
+    for sid in app.glib.of_kind("idle"):  # the closed popover goes
         app.glib.fire(sid)
     assert app.phone.popover is None and ("unparent", ()) in popover.calls
-    assert app.history.current[-1][0] == "ä"
 
 
 def test_quick_tap_on_a_key_with_alternates(mod, app):
@@ -1000,24 +1031,37 @@ def test_touchpad_controllers(mod, app):
     assert app.touches == {1: (0.0, 0.0)}
 
 
-def test_pad_buttons(mod, app):
+def test_the_touchpad_page_has_no_buttons(mod, app):
+    # Gestures only: the pad is all there is on the page
+    page = app.pad.parent
+    assert page.children == [app.pad] and "touchpad" in app.pad.css
+    assert not [w for w in walk(page) if type(w).__name__ == "ToggleButton"]
+
+
+def test_the_room_above_the_portrait_keyboard_is_a_touchpad(mod, app):
+    portrait = app.kb_stack.get_child_by_name("portrait")
+    assert portrait.children == [app.kb_pad, app.phone]
+    assert "touchpad" in app.kb_pad.css and app.kb_label in app.kb_pad.children
+    assert app.pads == [app.pad, app.kb_pad]
     capture(app, mod)
-    bar = app.pad.parent.children[1]
-    left, hold, right = bar.children
-    assert hold is app.hold_toggle
-    press(left)
-    press(right)
-    assert "pressed" in left.css and app.reports.buttons == 3
-    lift(left)
-    lift(right)
-    assert "pressed" not in right.css and app.reports.buttons == 0
-    hold.set_active(True)
-    assert "holding" in app.pad.css and app.reports.buttons == 1
-    hold.set_active(False)
-    assert "holding" not in app.pad.css and app.reports.buttons == 0
-    app.reports = None
-    tap(left)  # no host: the button only looks pressed
-    assert "pressed" not in left.css
+    drag = gesture(app.kb_pad)
+    drag.emit("drag-begin", 0.0, 0.0)
+    assert "touched" in app.kb_pad.css and "touched" not in app.pad.css
+    app.glib.advance_ms(200)
+    drag.emit("drag-update", 20.0, 0.0)                 # slow: 1.5 times, no acceleration
+    drag.emit("drag-end", 20.0, 0.0)
+    assert "touched" not in app.kb_pad.css
+    sent = flush(app)
+    assert sum(int.from_bytes(d[1:3], "little", signed=True)
+               for r, d in sent if r == mod.RID_MOUSE) == 30
+    assert all(d[0] == 0 for r, d in sent if r == mod.RID_MOUSE)   # moved: no click
+    # A tap there clicks, as on the touchpad page
+    app.sent.clear()
+    app.glib.advance_ms(1000)
+    drag.emit("drag-begin", 0.0, 0.0)
+    app.glib.advance_ms(50)
+    drag.emit("drag-end", 0.0, 0.0)
+    assert [d[0] for r, d in flush(app) if r == mod.RID_MOUSE] == [1, 0]
 
 
 # ----- settings, layout, start and quit -----
