@@ -17,8 +17,12 @@ window#waybar { background: rgba(20, 22, 28, 0.82); color: #eeeeee; }
 #clock { font-weight: bold; margin-right: 10px; margin-left: 6px; }
 #custom-to-phone, #custom-to-desktop { padding: 0 12px; margin: 5px 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); }
 #custom-to-phone:hover, #custom-to-desktop:hover { background: rgba(23, 147, 209, 0.45); }
-#custom-fullscreen, #custom-settings { padding: 0 12px; margin: 5px 2px; border-radius: 8px; font-size: 18px; }
-#custom-fullscreen:hover, #custom-settings:hover { background: rgba(255, 255, 255, 0.10); }
+#custom-settings { padding: 0 12px; margin: 5px 2px; border-radius: 8px; font-size: 18px; }
+#custom-settings:hover { background: rgba(255, 255, 255, 0.10); }
+/* On a TV: one pixel that changes every second, so the screencast gets frames (tick.sh) */
+#custom-tick { min-width: 1px; padding: 0; margin: 0; font-size: 1px; color: transparent; }
+#custom-tick.a { background: rgba(20, 22, 28, 0.82); }
+#custom-tick.b { background: rgba(21, 23, 29, 0.82); }
 
 
 /* Wi-Fi: the theme's symbolic icon for the signal, drawn in the bar's color */
@@ -35,6 +39,36 @@ window#waybar { background: rgba(20, 22, 28, 0.82); color: #eeeeee; }
 #custom-wifi.weak { background-image: -gtk-icontheme("network-wireless-signal-weak-symbolic"); }
 #custom-wifi.none { background-image: -gtk-icontheme("network-wireless-signal-none-symbolic"); }
 #custom-wifi.offline { background-image: -gtk-icontheme("network-wireless-offline-symbolic"); }
+/* Without Wi-Fi, the mobile network's signal while mobile data are on */
+#custom-wifi.cell-excellent { background-image: -gtk-icontheme("network-cellular-signal-excellent-symbolic"); }
+#custom-wifi.cell-good { background-image: -gtk-icontheme("network-cellular-signal-good-symbolic"); }
+#custom-wifi.cell-ok { background-image: -gtk-icontheme("network-cellular-signal-ok-symbolic"); }
+#custom-wifi.cell-weak { background-image: -gtk-icontheme("network-cellular-signal-weak-symbolic"); }
+#custom-wifi.cell-none { background-image: -gtk-icontheme("network-cellular-signal-none-symbolic"); }
+
+/* Sound, Bluetooth and notifications: symbolic icons tinted like the Wi-Fi icon */
+#custom-sound, #custom-bluetooth, #custom-notifications {
+  min-width: 30px; padding: 0 6px; margin: 5px 2px; border-radius: 8px;
+  color: #eeeeee; font-size: 1px;
+  background-repeat: no-repeat; background-position: center; background-size: 20px 20px;
+}
+#custom-sound:hover, #custom-bluetooth:hover, #custom-notifications:hover { background-color: rgba(255, 255, 255, 0.10); }
+#custom-sound.muted { background-image: -gtk-icontheme("audio-volume-muted-symbolic"); }
+#custom-sound.low { background-image: -gtk-icontheme("audio-volume-low-symbolic"); }
+#custom-sound.medium { background-image: -gtk-icontheme("audio-volume-medium-symbolic"); }
+#custom-sound.high { background-image: -gtk-icontheme("audio-volume-high-symbolic"); }
+#custom-sound.overamplified { background-image: -gtk-icontheme("audio-volume-overamplified-symbolic"); }
+#custom-bluetooth.off { background-image: -gtk-icontheme("bluetooth-disabled-symbolic"); }
+#custom-bluetooth.on { background-image: -gtk-icontheme("bluetooth-active-symbolic"); }
+/* Something connected: the icon in the accent color */
+#custom-bluetooth.connected { background-image: -gtk-icontheme("bluetooth-active-symbolic"); color: #1793d1; }
+#custom-notifications.none { background-image: -gtk-icontheme("preferences-system-notifications-symbolic"); }
+/* Unread ones: the icon on the left, their number next to it */
+#custom-notifications.unread {
+  background-image: -gtk-icontheme("preferences-system-notifications-symbolic");
+  background-position: 6px center; padding-left: 30px; padding-right: 8px;
+  font-size: 13px; font-weight: bold; color: #ffffff; background-color: rgba(23, 147, 209, 0.45);
+}
 
 /* Battery: the theme's symbolic level icons, tinted like the Wi-Fi icon */
 #custom-battery {

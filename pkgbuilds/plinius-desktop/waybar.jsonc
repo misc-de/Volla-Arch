@@ -7,7 +7,8 @@
   "height": 42,
   "spacing": 6,
   "modules-left": ["custom/apps", "wlr/taskbar"],
-  "modules-right": ["custom/wifi", "custom/battery", "custom/fullscreen", "custom/settings", "clock"],
+  "modules-right": ["custom/notifications", "custom/sound", "custom/wifi", "custom/bluetooth",
+                    "custom/settings", "custom/battery", "clock"],
   "custom/apps": {
     "format": "▣",
     "tooltip": false,
@@ -22,10 +23,34 @@
     "on-click-right": "minimize",
     "on-click-middle": "close"
   },
-  "custom/fullscreen": {
-    "format": "⛶",
+  // The notifications the phone got, with the number of unread ones (desk-notifications.py
+  // --daemon keeps them and refreshes this through its signal)
+  "custom/notifications": {
+    "exec": "/usr/lib/plinius-desktop/notifications-status.sh",
+    "return-type": "json",
+    "interval": 30,
+    "signal": 9,
     "tooltip": false,
-    "on-click": "/usr/lib/plinius-desktop/fullscreen.sh"
+    "on-click": "/usr/lib/plinius-desktop/desk-notifications.py"
+  },
+  // The volume of the output in use; scrolling over it changes it
+  "custom/sound": {
+    "exec": "/usr/lib/plinius-desktop/sound-status.sh",
+    "return-type": "json",
+    "interval": 5,
+    "signal": 8,
+    "tooltip": false,
+    "on-click": "/usr/lib/plinius-desktop/desk-sound.py",
+    "on-scroll-up": "/usr/lib/plinius-desktop/volume.sh up",
+    "on-scroll-down": "/usr/lib/plinius-desktop/volume.sh down"
+  },
+  "custom/bluetooth": {
+    "exec": "/usr/lib/plinius-desktop/bluetooth-status.sh",
+    "return-type": "json",
+    "interval": 10,
+    "signal": 10,
+    "tooltip": false,
+    "on-click": "/usr/lib/plinius-desktop/desk-bluetooth.py"
   },
   "custom/settings": {
     "format": "⚙",

@@ -1,5 +1,6 @@
-# The bar's menus of plinius-desktop: the Wi-Fi and battery cards (nmcli/upower parsing), the
-# app menu's categories and search, the settings menu's handlers. GTK is faked (see
+# The bar's menus of plinius-desktop: the network and battery cards (nmcli/oFono/upower parsing),
+# the app menu's categories and search, the settings menu's handlers, the sound card's volume,
+# the Bluetooth card's devices, the notifications the daemon keeps. GTK is faked (see
 # desktop_fakes), the menus' windows are never built.
 
 import locale
@@ -27,8 +28,11 @@ def mods():
         network = load_script(DESK / "desk-network.py", "desk_network_under_test")
         apps = fakes.load_gui(DESK / "desk-apps.py", "desk_apps_under_test")
         settings = fakes.load_gui(DESK / "desk-settings.py", "desk_settings_under_test")
+        sound = load_script(DESK / "desk-sound.py", "desk_sound_under_test")
+        bluetooth = load_script(DESK / "desk-bluetooth.py", "desk_bluetooth_under_test")
+        notes = load_script(DESK / "desk-notifications.py", "desk_notifications_under_test")
     return types.SimpleNamespace(common=common, battery=battery, network=network, apps=apps,
-                                 settings=settings)
+                                 settings=settings, sound=sound, bluetooth=bluetooth, notes=notes)
 
 
 # ----- desk-network.py -----
@@ -392,37 +396,12 @@ def settings_menu(mods, monkeypatch):
     common = mods.settings.common
     saved, sounds, sizes = [], [], []
     monkeypatch.setattr(common, "save", lambda values: saved.append(dict(values)))
-    monkeypatch.setattr(common, "set_sound", lambda target: sounds.append(target) or True)
     monkeypatch.setattr(common, "set_resolution", sizes.append)
     m = types.SimpleNamespace(settings={"resolution": "1920x1080", "scale": "1.5",
                                         "sound": "phone", "keyboard": "us"},
-                              sound_phone=Toggle(True), sound_desktop=Toggle(False),
                               saved=saved, sounds=sounds, sizes=sizes)
     m.store = lambda key, value: mods.settings.Menu.store(m, key, value)
     return m
-
-
-def test_sound_to_the_desktop(mods, settings_menu):
-    m = settings_menu
-    m.sound_desktop.active = True
-    mods.settings.Menu.on_sound(m, m.sound_desktop, "desktop")
-    assert m.sound_phone.active is False and m.sounds == ["desktop"]
-    assert m.saved[-1]["sound"] == "desktop"
-
-
-def test_one_sound_button_stays_pressed(mods, settings_menu):
-    m = settings_menu
-    m.sound_phone.active = False  # the user unpressed the pressed one
-    mods.settings.Menu.on_sound(m, m.sound_phone, "phone")
-    assert m.sound_phone.active is True and m.sounds == [] and m.saved == []
-
-
-def test_sound_not_stored_when_it_cannot_switch(mods, settings_menu, monkeypatch):
-    m = settings_menu
-    monkeypatch.setattr(mods.settings.common, "set_sound", lambda target: False)
-    m.sound_desktop.active = True
-    mods.settings.Menu.on_sound(m, m.sound_desktop, "desktop")
-    assert m.saved == []
 
 
 def test_resolution_is_stored_and_applied(mods, settings_menu):
@@ -444,3 +423,252 @@ def test_resolutions_and_scales_are_well_formed(mods):
     assert common.DEFAULTS["resolution"] in dict(common.RESOLUTIONS)
     assert common.DEFAULTS["scale"] in dict(common.SCALES)
     assert len({k for k, _ in common.LAYOUTS}) == len(common.LAYOUTS)
+
+
+def test_the_settings_menu_has_no_sound_any_more():
+    # Sound has an icon of its own on the bar
+    text = (DESK / "desk-settings.py").read_text()
+    assert "on_sound" not in text and "set_sound" not in text
+
+
+# ----- desk-network.py: the mobile network -----
+
+MODEM = {"Online": True, "Interfaces": ["org.ofono.NetworkRegistration", "org.ofono.NetworkMonitor",
+                                        "org.ofono.ConnectionManager"]}
+
+
+def ofono_answers(modems, reg=None, cell=None, data=None):
+    def ofono(path, interface, method):
+        if method == "GetModems":
+            return modems
+        return {"org.ofono.NetworkRegistration": reg, "org.ofono.NetworkMonitor": cell,
+                "org.ofono.ConnectionManager": data}[interface].get(path, {})
+    return ofono
+
+
+def test_mobile_network_of_one_sim(mods, monkeypatch):
+    monkeypatch.setattr(mods.network, "ofono", ofono_answers(
+        [("/ril_0", MODEM), ("/ril_1", {"Online": False})],
+        reg={"/ril_0": {"Status": "registered", "Name": "Operator X", "Technology": "lte",
+                        "Strength": 62}},
+        cell={"/ril_0": {"ReferenceSignalReceivedPower": 45,
+                         "ReferenceSignalReceivedQuality": 44}},
+        data={"/ril_0": {"Attached": True, "Powered": True}}))
+    # RSRQ 44 lies outside 3GPP's range: left out rather than shown wrong
+    assert mods.network.mobile() == [
+        ("Mobile network", None), ("Operator", "Operator X"), ("Network", "4G (LTE)"),
+        ("Signal", "62 %"), ("RSRP", "-95 dBm"), ("Registration", "Home network"),
+        ("Mobile data", "Connected")]
+
+
+def test_mobile_network_of_two_sims(mods, monkeypatch):
+    monkeypatch.setattr(mods.network, "ofono", ofono_answers(
+        [("/ril_0", MODEM), ("/ril_1", {"Online": True,
+                                         "Interfaces": ["org.ofono.NetworkRegistration"]})],
+        reg={"/ril_0": {"Status": "roaming", "Technology": "umts"},
+             "/ril_1": {"Status": "busy", "Technology": "x"}},
+        cell={}, data={"/ril_0": {"Attached": False, "Powered": True},
+                       "/ril_1": {"Powered": False}}))
+    assert mods.network.mobile() == [
+        ("SIM 1", None), ("Network", "3G (UMTS)"), ("Registration", "Roaming"),
+        ("Mobile data", "Not connected"),
+        ("SIM 2", None), ("Network", "X"), ("Registration", "busy"), ("Mobile data", "Off")]
+
+
+def test_no_mobile_network_without_ofono(mods, monkeypatch):
+    monkeypatch.setattr(mods.network, "ofono", lambda *a: {})
+    assert mods.network.mobile() == []
+
+
+@pytest.mark.parametrize("value, power", [(0, "-140 dBm"), (97, "-43 dBm"), (98, None),
+                                          (-1, None), (None, None)])
+def test_rsrp_from_its_index(mods, value, power):
+    assert mods.network.rsrp(value) == power
+
+
+@pytest.mark.parametrize("value, quality", [(0, "-20 dB"), (34, "-3 dB"), (13, "-13.5 dB"),
+                                            (35, None), (None, None)])
+def test_rsrq_from_its_index(mods, value, quality):
+    assert mods.network.rsrq(value) == quality
+
+
+@pytest.mark.parametrize("wifi, mobile, expected", [
+    (None, [], "Not connected"),
+    ([("Network", "Home")], [], [("Network", "Home")]),
+    ([("Network", "Home")], [("Mobile network", None), ("Signal", "5 %")],
+     [("Wi-Fi", None), ("Network", "Home"), ("Mobile network", None), ("Signal", "5 %")]),
+    (None, [("Mobile network", None)], [("Mobile network", None)]),
+])
+def test_network_card_content(mods, monkeypatch, wifi, mobile, expected):
+    monkeypatch.setattr(mods.network, "details", lambda: wifi)
+    monkeypatch.setattr(mods.network, "mobile", lambda: mobile)
+    assert mods.network.content() == expected
+
+
+def test_ofono_answers_and_errors(mods, monkeypatch):
+    calls = []
+
+    class Bus:
+        def call_sync(self, *args):
+            calls.append(args[:4])
+            if args[3] == "Broken":
+                raise GLib.Error("no oFono")
+            return GLib.Variant("(a{sv})", ({"Strength": GLib.Variant("y", 7)},))
+    gio = sys.modules["gi.repository"].Gio
+    monkeypatch.setattr(gio, "bus_get_sync", lambda *a: Bus())
+    assert mods.network.ofono("/ril_0", "org.ofono.NetworkRegistration", "GetProperties") == {
+        "Strength": 7}
+    assert mods.network.ofono("/ril_0", "org.ofono.X", "Broken") == {}
+    assert calls[0] == ("org.ofono", "/ril_0", "org.ofono.NetworkRegistration", "GetProperties")
+
+
+# ----- desk-sound.py -----
+
+def pactl_answers(mods, monkeypatch, volume_out, mute_out):
+    ran = []
+
+    def run(cmd):
+        ran.append(cmd)
+        out = {"get-sink-volume": volume_out, "get-sink-mute": mute_out}.get(cmd[1], "")
+        return types.SimpleNamespace(stdout=out, returncode=0)
+    monkeypatch.setattr(mods.sound.common, "run", run)
+    return ran
+
+
+def test_volume_of_the_output_in_use(mods, monkeypatch):
+    pactl_answers(mods, monkeypatch, "Volume: front-left: 1 /  42% / -1 dB,   front-right: 1 /  40%\n",
+                  "Mute: yes\n")
+    assert mods.sound.volume() == (42, True)
+    pactl_answers(mods, monkeypatch, "", "Mute: no\n")
+    assert mods.sound.volume() == (0, False)
+
+
+def test_set_volume_and_mute_refresh_the_bar(mods, monkeypatch):
+    ran = pactl_answers(mods, monkeypatch, "", "")
+    mods.sound.set_volume(55.4)
+    mods.sound.set_mute(True)
+    mods.sound.set_mute(False)
+    assert ran == [["pactl", "set-sink-volume", "@DEFAULT_SINK@", "55%"],
+                   ["pkill", "-RTMIN+8", "-x", "waybar"],
+                   ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "1"],
+                   ["pkill", "-RTMIN+8", "-x", "waybar"],
+                   ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"],
+                   ["pkill", "-RTMIN+8", "-x", "waybar"]]
+
+
+@pytest.mark.parametrize("percent, muted, icon", [
+    (50, True, "muted"), (0, False, "muted"), (20, False, "low"), (50, False, "medium"),
+    (90, False, "high")])
+def test_sound_icon(mods, percent, muted, icon):
+    assert mods.sound.icon_name(percent, muted) == f"audio-volume-{icon}-symbolic"
+
+
+# ----- desk-bluetooth.py -----
+
+def bt_objects():
+    return {
+        "/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": True}},
+        "/org/bluez/hci0/dev_1": {"org.bluez.Device1": {"Paired": True, "Alias": "zebra phones",
+                                                         "Icon": "audio-headphones"}},
+        "/org/bluez/hci0/dev_2": {"org.bluez.Device1": {"Bonded": True, "Name": "Car",
+                                                         "Connected": True},
+                                  "org.bluez.Battery1": {"Percentage": 80}},
+        "/org/bluez/hci0/dev_3": {"org.bluez.Device1": {"Paired": True,
+                                                         "Address": "AA:BB:CC:DD:EE:FF"}},
+        "/org/bluez/hci0/dev_4": {"org.bluez.Device1": {"Name": "Stranger"}},
+    }
+
+
+def test_known_devices_connected_first_then_by_name(mods):
+    assert mods.bluetooth.known_devices(bt_objects()) == [
+        ("/org/bluez/hci0/dev_2", "Car", "bluetooth-active-symbolic", True, 80),
+        ("/org/bluez/hci0/dev_3", "AA:BB:CC:DD:EE:FF", "bluetooth-active-symbolic", False, None),
+        ("/org/bluez/hci0/dev_1", "zebra phones", "audio-headphones-symbolic", False, None)]
+
+
+def test_the_first_adapter(mods):
+    assert mods.bluetooth.adapter(bt_objects()) == ("/org/bluez/hci0", {"Powered": True})
+    assert mods.bluetooth.adapter({}) == (None, {})
+
+
+@pytest.mark.parametrize("args, text", [
+    ((True, 80), "Connected · battery 80 %"), ((True, None), "Connected"),
+    ((False, None), "Not connected"), ((False, None, "Connecting…"), "Connecting…"),
+    ((False, None, None, True), "Could not connect")])
+def test_bluetooth_status_line(mods, args, text):
+    assert mods.bluetooth.status(*args) == text
+
+
+# ----- desk-notifications.py: what the daemon keeps -----
+
+def test_store_keeps_newest_first_and_counts_the_unread(mods):
+    changes = []
+    store = mods.notes.Store(lambda: changes.append(1))
+    store.add(1, "Chats", "", "Hi", "Text", {"desktop-entry": "org.example.Chats"}, now=10)
+    store.add(2, "", "mail", "Mail", "", {"desktop-entry": "org.example.Mail"}, now=20)
+    assert [i["id"] for i in store.newest_first()] == [2, 1]
+    assert store.newest_first()[0]["app"] == "org.example.Mail"  # no name: its desktop entry
+    assert store.unread() == 2 and len(changes) == 2
+    store.mark_read(1)
+    store.mark_read(1)
+    store.mark_read(9)
+    assert store.unread() == 1 and len(changes) == 3
+    store.mark_all_read()
+    store.mark_all_read()
+    assert store.unread() == 0 and len(changes) == 4
+    # A replacement comes to the top again, unread
+    store.add(1, "Chats", "", "Hi again", "", {}, now=30)
+    assert [i["id"] for i in store.newest_first()] == [1, 2] and store.unread() == 1
+    store.remove(2)
+    store.remove(2)
+    assert list(store.items) == [1] and len(changes) == 6
+
+
+def test_store_skips_transient_ones_and_forgets_the_oldest(mods, monkeypatch):
+    store = mods.notes.Store(lambda: None)
+    store.add(1, "App", "", "Gone soon", "", {"transient": True})
+    assert store.items == {}
+    monkeypatch.setattr(mods.notes, "KEEP", 3)
+    for nid in range(1, 6):
+        store.add(nid, "App", "", f"#{nid}", "", {}, now=nid)
+    assert list(store.items) == [3, 4, 5]
+    assert store.items[5]["time"] == 5 and store.items[5]["read"] is False
+
+
+def test_watcher_pairs_each_notify_with_its_answer(mods):
+    store = mods.notes.Store(lambda: None)
+    watcher = mods.notes.Watcher(store)
+    watcher.call(":1.5", 7, ("Chats", 0, "icon", "Hi", "Body", [], {"desktop-entry": "x"}, -1))
+    watcher.answer(":1.6", 7, (41,))     # someone else's answer with the same serial
+    watcher.answer(":1.5", 8, (42,))     # another call's answer
+    assert store.items == {}
+    watcher.answer(":1.5", 7, (43,))
+    assert store.items[43]["summary"] == "Hi" and store.items[43]["entry"] == "x"
+    watcher.answer(":1.5", 7, (43,))     # only once
+    watcher.call(":1.5", 9, ("A", 0, "", "S", "", [], {}, -1))
+    watcher.answer(":1.5", 9, ())        # an error has no id
+    assert list(store.items) == [43]
+    watcher.closed(43)
+    assert store.items == {}
+
+
+def test_watcher_forgets_calls_never_answered(mods):
+    watcher = mods.notes.Watcher(mods.notes.Store(lambda: None))
+    for serial in range(60):
+        watcher.call(":1.5", serial, ("A", 0, "", "S", "", [], {}, -1))
+    assert len(watcher.pending) == 50 and (":1.5", 59) in watcher.pending
+
+
+def test_when_today_and_before(mods):
+    import time
+    now = time.mktime((2026, 11, 28, 19, 0, 0, 0, 0, -1))
+    assert mods.notes.when(now - 3600, now) == "18:00"
+    assert mods.notes.when(now - 86400, now).endswith("19:00")
+    assert mods.notes.when(now - 86400, now) != "19:00"
+    assert ":" in mods.notes.when(time.time())
+
+
+def test_count_file_is_replaced_whole(mods, tmp_path):
+    path = tmp_path / "screen" / "notifications-unread"
+    mods.notes.write_count(4, str(path))
+    assert path.read_text() == "4\n" and not (tmp_path / "screen" / "notifications-unread.new").exists()

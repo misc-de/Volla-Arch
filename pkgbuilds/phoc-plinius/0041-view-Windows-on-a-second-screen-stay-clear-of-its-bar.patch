@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 19:30:00 +0100
+Subject: [PATCH] view: Windows on a second screen stay clear of its bar
+
+On the desktop on a TV or over VNC a window could open under the
+taskbar at the top of the virtual screen, and be dragged under it, its
+title bar then out of reach: a window higher than the free area came
+centered with its top above it, the geometry remembered per app (0020)
+was checked against the whole screen, and moving had no limit at all.
+
+A floating window on a screen other than the phone's panel now keeps
+its top inside that screen's usable area: never above it (below a bar
+at the top) and at least 48 pixels above its end (a bar at the bottom).
+phoc_view_move() and phoc_view_move_resize() keep it there, so this
+holds for a new window, centering, the remembered place, moving and
+resizing. Maximized, tiled and fullscreen windows and the phone's own
+panel are not touched.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/view.c | 56 ++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+
+diff --git a/src/view.c b/src/view.c
+index 18248902..6160c40e 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -845,9 +845,64 @@ phoc_view_resize (PhocView *self, uint32_t width, uint32_t height)
+   g_signal_emit (self, signals[SIZE_CHANGED], 0);
+ }
+ 
++static gboolean view_output_is_phone (PhocOutput *output);
++
++/* How much of a window's top stays on a second screen above a bar at its bottom edge */
++#define VIEW_TOP_IN_REACH 48
++
++/*
++ * A floating window on a second screen keeps its top inside that screen's
++ * usable area: below a bar at the top (the desktop's taskbar), so it
++ * neither opens nor slides under it, and its title bar stays in reach above
++ * a bar at the bottom. x and y are the view's new position; the screen is
++ * the one under the middle of its top edge there. The phone's panel is left
++ * alone.
++ */
++static void
++view_keep_in_usable_area (PhocView *self, double *x, double *y)
++{
++  PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
++  PhocViewPrivate *priv = phoc_view_get_instance_private (self);
++  const struct wlr_output_layout_output *l_output;
++  struct wlr_output *wlr_output;
++  PhocOutput *output = NULL;
++  struct wlr_box geom;
++  double scale = priv->scale > 0 ? priv->scale : 1.0;
++  double top, min_top, max_top;
++
++  if (!phoc_view_is_floating (self))
++    return;
++
++  phoc_view_get_geometry (self, &geom);
++  top = (*y + geom.y) * scale;
++  wlr_output = wlr_output_layout_output_at (desktop->layout,
++                                            (*x + geom.x) * scale + geom.width * scale / 2,
++                                            top);
++  if (wlr_output)
++    output = PHOC_OUTPUT (wlr_output->data);
++  if (output == NULL)
++    output = phoc_view_get_output (self);
++  if (output == NULL || view_output_is_phone (output))
++    return;
++
++  l_output = wlr_output_layout_get (desktop->layout, output->wlr_output);
++  if (l_output == NULL || output->usable_area.height <= 0)
++    return;
++
++  min_top = l_output->y + output->usable_area.y;
++  max_top = MAX (min_top, min_top + output->usable_area.height - VIEW_TOP_IN_REACH);
++  if (top < min_top)
++    top = min_top;
++  else if (top > max_top)
++    top = max_top;
++  *y = top / scale - geom.y;
++}
++
+ void
+ phoc_view_move_resize (PhocView *self, double x, double y, uint32_t width, uint32_t height)
+ {
++  view_keep_in_usable_area (self, &x, &y);
++
+   bool update_x = x != self->box.x;
+   bool update_y = y != self->box.y;
+   bool update_width = width != self->box.width;
+@@ -2899,6 +2954,7 @@ phoc_view_move (PhocView *self, double x, double y)
+ {
+   g_assert (PHOC_IS_VIEW (self));
+ 
++  view_keep_in_usable_area (self, &x, &y);
+   if (self->box.x == x && self->box.y == y)
+     return;
+ 
+-- 
+2.56.1
+

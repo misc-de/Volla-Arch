@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -67,6 +67,7 @@ source=(
 	0038-input-method-relay-The-OSK-only-for-the-phone-s-own-.patch
 	0039-backend-drm-A-dozing-panel-leaves-its-low-power-mode-for-a-modeset.patch
 	0040-seat-A-window-that-types-into-another-screen-leaves-the-keyboard-there.patch
+	0041-view-Windows-on-a-second-screen-stay-clear-of-its-bar.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -106,7 +107,8 @@ sha256sums=('SKIP'
 	'47bfb6fdd682f1e4d293f999ab1754af68f862dfa02c994ba7b48db1d59641a9'
 	'41da21271531577d4a0aee94621c59f8fe4768b9bf2b8a5722557819a14a926e'
 	'853a8c2c0fb7f7bd64117b40c0205dd143e6b0d091394c4eb76027b739aa26b9'
-	'7a796230c9c7dbe9a78619ad72c54db2eb4adfd9d07e23bef9719aaccd2a496d')
+	'7a796230c9c7dbe9a78619ad72c54db2eb4adfd9d07e23bef9719aaccd2a496d'
+	'1ce398237406ae037df44048cdd25e42f513832d0695864307f76de9f0106cf5')
 
 prepare() {
 	# Place the subprojects where phoc's .wrap files expect them (no download during build)
@@ -229,6 +231,8 @@ prepare() {
 	# phone; what it types (a virtual keyboard) reaches the desktop's window, not itself: phoc's
 	# setting keyboard-elsewhere lists such apps
 	patch -d phoc -Np1 -i "$srcdir/0040-seat-A-window-that-types-into-another-screen-leaves-the-keyboard-there.patch"
+	# On the desktop on a TV or over VNC a window neither opens nor slides under the taskbar
+	patch -d phoc -Np1 -i "$srcdir/0041-view-Windows-on-a-second-screen-stay-clear-of-its-bar.patch"
 }
 
 build() {

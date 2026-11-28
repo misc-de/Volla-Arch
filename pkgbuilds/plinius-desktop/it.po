@@ -1,10 +1,45 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: plinius-desktop\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-28 19:45+0100\n"
 "Language: it\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+msgid "English (US)"
+msgstr "Inglese (USA)"
+
+msgid "English (UK)"
+msgstr "Inglese (Regno Unito)"
+
+msgid "German"
+msgstr "Tedesco"
+
+msgid "German (Switzerland)"
+msgstr "Tedesco (Svizzera)"
+
+msgid "French"
+msgstr "Francese"
+
+msgid "Spanish"
+msgstr "Spagnolo"
+
+msgid "Italian"
+msgstr "Italiano"
+
+msgid "Dutch"
+msgstr "Olandese"
+
+msgid "Polish"
+msgstr "Polacco"
+
+msgid "Portuguese"
+msgstr "Portoghese"
+
+msgid "Russian"
+msgstr "Russo"
 
 msgid "Favorites"
 msgstr "Preferiti"
@@ -72,6 +107,21 @@ msgstr "Batteria"
 msgid "Power Settings"
 msgstr "Impostazioni energia"
 
+msgid "Home network"
+msgstr "Rete dell’operatore"
+
+msgid "Roaming"
+msgstr "Roaming"
+
+msgid "Searching"
+msgstr "Ricerca in corso"
+
+msgid "Not registered"
+msgstr "Non registrato"
+
+msgid "Registration denied"
+msgstr "Registrazione rifiutata"
+
 msgid "Network"
 msgstr "Rete"
 
@@ -99,14 +149,45 @@ msgstr "Gateway"
 msgid "DNS"
 msgstr "DNS"
 
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
+msgid "Mobile network"
+msgstr "Rete mobile"
+
+#, python-format
+msgid "SIM %d"
+msgstr "SIM %d"
+
+msgid "Operator"
+msgstr "Operatore"
+
+msgid "RSRP"
+msgstr "RSRP"
+
+msgid "RSRQ"
+msgstr "RSRQ"
+
+msgid "Registration"
+msgstr "Registrazione"
+
+msgid "Mobile data"
+msgstr "Dati mobili"
+
+msgid "Connected"
+msgstr "Connesso"
 
 msgid "Not connected"
 msgstr "Non connesso"
 
+msgid "Off"
+msgstr "Disattivato"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
 msgid "Wi-Fi Settings"
 msgstr "Impostazioni Wi-Fi"
+
+msgid "Mobile Network"
+msgstr "Rete mobile"
 
 msgid "Desktop"
 msgstr "Desktop"
@@ -117,12 +198,6 @@ msgstr "Risoluzione"
 msgid "Scale"
 msgstr "Scala"
 
-msgid "Sound"
-msgstr "Audio"
-
-msgid "Phone"
-msgstr "Telefono"
-
 msgid "Keyboard"
 msgstr "Tastiera"
 
@@ -132,49 +207,82 @@ msgstr "Si applica dopo la riconnessione"
 msgid "Reconnect now"
 msgstr "Riconnetti ora"
 
-msgid "English (US)"
-msgstr "Inglese (USA)"
+msgid "Mute"
+msgstr "Disattiva audio"
 
-msgid "English (UK)"
-msgstr "Inglese (Regno Unito)"
+msgid "Output"
+msgstr "Uscita"
 
-msgid "German"
-msgstr "Tedesco"
+msgid "Phone"
+msgstr "Telefono"
 
-msgid "German (Switzerland)"
-msgstr "Tedesco (Svizzera)"
+msgid "Sound"
+msgstr "Audio"
 
-msgid "French"
-msgstr "Francese"
+msgid "Sound Settings"
+msgstr "Impostazioni audio"
 
-msgid "Spanish"
-msgstr "Spagnolo"
+msgid "Could not connect"
+msgstr "Impossibile connettersi"
 
-msgid "Italian"
-msgstr "Italiano"
+#, python-format
+msgid "Connected · battery %d %%"
+msgstr "Connesso · batteria %d %%"
 
-msgid "Dutch"
-msgstr "Olandese"
+msgid "No Bluetooth adapter"
+msgstr "Nessun adattatore Bluetooth"
 
-msgid "Polish"
-msgstr "Polacco"
+msgid "Bluetooth is off"
+msgstr "Bluetooth disattivato"
 
-msgid "Portuguese"
-msgstr "Portoghese"
+msgid "No known devices"
+msgstr "Nessun dispositivo noto"
 
-msgid "Russian"
-msgstr "Russo"
+msgid "Disconnect"
+msgstr "Disconnetti"
 
+msgid "Connect"
+msgstr "Connetti"
+
+msgid "Connecting…"
+msgstr "Connessione…"
+
+msgid "Disconnecting…"
+msgstr "Disconnessione…"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Bluetooth Settings"
+msgstr "Impostazioni Bluetooth"
+
+msgid "Mark all as read"
+msgstr "Segna tutto come letto"
+
+msgid "Clear all"
+msgstr "Cancella tutto"
+
+msgid "Notifications are not available"
+msgstr "Notifiche non disponibili"
+
+msgid "No notifications"
+msgstr "Nessuna notifica"
+
+msgid "Mark as read"
+msgstr "Segna come letto"
+
+msgid "Delete"
+msgstr "Elimina"
+
+msgid "Notifications"
+msgstr "Notifiche"
+
+msgid "Notification Settings"
+msgstr "Impostazioni notifiche"
+
+#, python-brace-format
 msgid "A computer at {address} is using this phone."
 msgstr "Un computer all’indirizzo {address} sta usando questo telefono."
 
 msgid "Desktop connected"
 msgstr "Desktop connesso"
-
-#. The quick setting in Phosh
-msgid "VNC Desktop"
-msgstr "Desktop VNC"
-
-#. The quick setting in Phosh while a viewer is connected
-msgid "VNC Desktop connected"
-msgstr "Desktop VNC connesso"

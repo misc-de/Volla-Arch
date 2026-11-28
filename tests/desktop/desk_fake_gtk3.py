@@ -74,10 +74,18 @@ class Toolkit:
                 image.icon_name, image.icon_size = name, size
                 return image
 
+            @classmethod
+            def new_from_gicon(cls, gicon, size):
+                image = cls()
+                image.gicon, image.icon_size = gicon, size
+                return image
+
         ns = types.SimpleNamespace(
             Window=Window, Box=Widget, Label=Label, Button=Button, ToggleButton=ToggleButton,
             ComboBoxText=ComboBoxText, ListBox=ListBox, ListBoxRow=ListBoxRow,
-            SearchEntry=Entry, ScrolledWindow=Widget, Grid=Grid, Image=Image,
+            SearchEntry=Entry, ScrolledWindow=Widget, Grid=Grid, Image=Image, Scale=Scale,
+            Switch=Switch, Align=types.SimpleNamespace(CENTER="center"),
+            ReliefStyle=types.SimpleNamespace(NONE="none"),
             CssProvider=CssProvider, Settings=Settings, StyleContext=StyleContext,
             Orientation=types.SimpleNamespace(VERTICAL="vertical", HORIZONTAL="horizontal"),
             IconSize=types.SimpleNamespace(MENU="menu", DND="dnd"),
@@ -412,9 +420,49 @@ class Grid(Widget):
         self.cells[(column, row)] = child
 
     def rows(self):
+        """[(label, value)]; a heading across both columns has the value None."""
         n = 1 + max((r for _c, r in self.cells), default=-1)
-        return [(self.cells[(0, r)].get_label(), self.cells[(1, r)].get_label())
+        return [(self.cells[(0, r)].get_label(),
+                 self.cells[(1, r)].get_label() if (1, r) in self.cells else None)
                 for r in range(n)]
+
+
+class Scale(Widget):
+    def __init__(self, *args, **props):
+        super().__init__(*args, **props)
+        self.value = 0
+
+    @classmethod
+    def new_with_range(cls, orientation, low, high, step):
+        scale = cls()
+        scale.range = (orientation, low, high, step)
+        return scale
+
+    def get_value(self):
+        return self.value
+
+    def set_value(self, value):
+        # Like GTK: "value-changed" only on a change
+        if value != self.value:
+            self.value = value
+            self.emit("value-changed")
+
+
+class Switch(Widget):
+    def __init__(self, *args, **props):
+        super().__init__(*args, **props)
+        self.active = False
+
+    def get_active(self):
+        return self.active
+
+    def set_active(self, active):
+        if bool(active) != self.active:
+            self.active = bool(active)
+            self.emit("notify::active", None)
+
+    def click(self):
+        self.set_active(not self.active)
 
 
 def spawn_marked(*marker):

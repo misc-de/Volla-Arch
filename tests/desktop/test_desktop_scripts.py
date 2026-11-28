@@ -1,5 +1,6 @@
 # The shell scripts of plinius-desktop: the firewall switch (plinius-desktop-set, as a copy with
-# its paths in tmp_path), the bar's Wi-Fi and battery status, fullscreen, the VNC keys.
+# its paths in tmp_path), the bar's network, battery, sound, Bluetooth and notification status,
+# the volume on scrolling, the TV's tick, the VNC keys.
 
 import json
 import os
@@ -121,18 +122,69 @@ def test_usage_errors(dset, args):
 
 # ----- wifi-status.sh -----
 
+def nmcli_stub(fake_bin, wifi, devices=""):
+    """nmcli answering the Wi-Fi list and the device states."""
+    fake_bin.stub("nmcli", f"""
+case "$*" in
+  *IN-USE,SIGNAL*) printf '{wifi}' ;;
+  *TYPE,STATE*) printf '{devices}' ;;
+esac""")
+
+
+def run_wifi(fake_bin):
+    r = subprocess.run(["sh", str(DESK / "wifi-status.sh")], capture_output=True, text=True,
+                       env=fake_bin.env(isolated=True))
+    return json.loads(r.stdout)["class"]
+
+
 @pytest.mark.parametrize("listing, cls", [
     ("", "offline"), (" :70\n", "offline"),
     ("*:92\n", "excellent"), ("*:80\n", "excellent"), (" :99\n*:79\n", "good"),
     ("*:55\n", "good"), ("*:30\n", "ok"), ("*:5\n", "weak"), ("*:4\n", "none"),
 ])
 def test_wifi_status(fake_bin, listing, cls):
-    fake_bin.stub("nmcli", f"printf '{listing}'")
+    nmcli_stub(fake_bin, listing)
+    fake_bin.stub("busctl", "exit 1")
     r = subprocess.run(["sh", str(DESK / "wifi-status.sh")], capture_output=True, text=True,
                        env=fake_bin.env(isolated=True))
     assert json.loads(r.stdout) == {"text": "▣", "class": cls}
-    assert fake_bin.calls("nmcli") == [["-t", "-f", "IN-USE,SIGNAL", "dev", "wifi", "list",
-                                        "--rescan", "no"]]
+    assert fake_bin.calls("nmcli")[0] == ["-t", "-f", "IN-USE,SIGNAL", "dev", "wifi", "list",
+                                          "--rescan", "no"]
+
+
+# oFono's answers as busctl prints them: two SIMs, data on the second one
+BUSCTL = r"""
+case "$*" in
+  *GetModems*) echo 'a(oa{sv}) 2 "/ril_0" 1 "Online" b true "/ril_1" 1 "Online" b true' ;;
+  *"/ril_0 org.ofono.ConnectionManager"*) echo 'a{sv} 2 "Attached" b false "Powered" b true' ;;
+  *"/ril_1 org.ofono.ConnectionManager"*) echo 'a{sv} 2 "Attached" b true "Powered" b true' ;;
+  *"/ril_1 org.ofono.NetworkRegistration"*)
+    echo 'a{sv} 3 "Status" s "registered" "Technology" s "lte" "Strength" y '"$STRENGTH" ;;
+  *) exit 1 ;;
+esac"""
+
+
+@pytest.mark.parametrize("strength, cls", [("85", "cell-excellent"), ("40", "cell-ok"),
+                                           ("4", "cell-none")])
+def test_without_wifi_the_mobile_signal_of_the_sim_with_data(fake_bin, strength, cls):
+    nmcli_stub(fake_bin, " :70\n", "wifi:disconnected\ngsm:connected\n")
+    fake_bin.stub("busctl", f"STRENGTH={strength}\n" + BUSCTL)
+    assert run_wifi(fake_bin) == cls
+    asked = [c[3] for c in fake_bin.calls("busctl")]
+    assert "/ril_0" in asked and asked[-1] == "/ril_1"
+
+
+def test_mobile_data_without_an_answer_from_ofono(fake_bin):
+    nmcli_stub(fake_bin, "", "gsm:connected\n")
+    fake_bin.stub("busctl", "exit 1")
+    assert run_wifi(fake_bin) == "cell-none"
+
+
+def test_a_modem_not_connected_is_offline(fake_bin):
+    nmcli_stub(fake_bin, "", "gsm:unavailable\nwifi:disconnected\n")
+    fake_bin.stub("busctl", "exit 1")
+    assert run_wifi(fake_bin) == "offline"
+    assert fake_bin.calls("busctl") == []
 
 
 # ----- battery-status.sh -----
@@ -170,11 +222,112 @@ cat <<'EOF'
     assert fake_bin.calls("upower")[1] == ["-i", "/org/freedesktop/UPower/devices/battery_battery"]
 
 
-def test_fullscreen_sends_super_f11(fake_bin):
-    fake_bin.stub("wtype")
-    subprocess.run(["sh", str(DESK / "fullscreen.sh")], check=True,
-                   env=fake_bin.env(isolated=True))
-    assert fake_bin.calls("wtype") == [["-M", "logo", "-k", "F11", "-m", "logo"]]
+# ----- sound-status.sh and volume.sh -----
+
+def pactl_stub(fake_bin, volume, mute="no"):
+    fake_bin.stub("pactl", f"""
+case "$1" in
+  get-sink-volume) echo "Volume: front-left: 32768 /  {volume}% / -18.06 dB,   front-right: 1 /   1% / 0 dB" ;;
+  get-sink-mute) echo "Mute: {mute}" ;;
+esac""")
+
+
+@pytest.mark.parametrize("volume, mute, cls", [
+    ("50", "no", "medium"), ("0", "no", "muted"), ("80", "yes", "muted"), ("33", "no", "low"),
+    ("34", "no", "medium"), ("67", "no", "high"), ("100", "no", "high"),
+    ("120", "no", "overamplified"),
+])
+def test_sound_status(fake_bin, volume, mute, cls):
+    pactl_stub(fake_bin, volume, mute)
+    r = subprocess.run(["sh", str(DESK / "sound-status.sh")], capture_output=True, text=True,
+                       env=fake_bin.env(isolated=True))
+    # The first channel counts
+    assert json.loads(r.stdout) == {"text": "▣", "class": cls}
+
+
+def test_sound_status_without_pactl_answers(fake_bin):
+    fake_bin.stub("pactl", "exit 1")
+    r = subprocess.run(["sh", str(DESK / "sound-status.sh")], capture_output=True, text=True,
+                       env=fake_bin.env(isolated=True))
+    assert json.loads(r.stdout)["class"] == "muted"
+
+
+@pytest.mark.parametrize("direction, volume, result", [
+    ("up", "50", "55%"), ("up", "98", "100%"), ("up", "130", "100%"),
+    ("down", "50", "45%"), ("down", "3", "0%"),
+])
+def test_scrolling_changes_the_volume_by_steps_up_to_100(fake_bin, direction, volume, result):
+    pactl_stub(fake_bin, volume)
+    fake_bin.stub("pkill")
+    r = subprocess.run(["sh", str(DESK / "volume.sh"), direction], capture_output=True,
+                       text=True, env=fake_bin.env(isolated=True))
+    assert r.returncode == 0
+    calls = fake_bin.calls("pactl")
+    assert calls[1:] == [["set-sink-mute", "@DEFAULT_SINK@", "0"],
+                         ["set-sink-volume", "@DEFAULT_SINK@", result]]
+    # The bar's icon at once, through the module's signal
+    assert fake_bin.calls("pkill") == [["-RTMIN+8", "-x", "waybar"]]
+
+
+def test_volume_needs_a_direction(fake_bin):
+    pactl_stub(fake_bin, "50")
+    r = subprocess.run(["sh", str(DESK / "volume.sh"), "sideways"], capture_output=True,
+                       text=True, env=fake_bin.env(isolated=True))
+    assert r.returncode == 2 and "usage" in r.stderr
+    assert [c[0] for c in fake_bin.calls("pactl")] == ["get-sink-volume"]
+
+
+# ----- bluetooth-status.sh -----
+
+@pytest.mark.parametrize("show, connected, cls", [
+    ("Controller 00:00 phone\n\tPowered: yes\n", "Device AA:BB Headset\n", "connected"),
+    ("\tPowered: yes\n", "", "on"),
+    ("\tPowered: no\n", "Device AA:BB Headset\n", "off"),
+    ("", "", "off"),
+])
+def test_bluetooth_status(fake_bin, show, connected, cls):
+    fake_bin.stub("timeout", 'shift; exec "$@"')
+    fake_bin.stub("bluetoothctl", f"""
+case "$*" in
+  show) printf '{show}' ;;
+  "devices Connected") printf '{connected}' ;;
+esac""")
+    r = subprocess.run(["sh", str(DESK / "bluetooth-status.sh")], capture_output=True,
+                       text=True, env=fake_bin.env(isolated=True))
+    assert json.loads(r.stdout) == {"text": "▣", "class": cls}
+    # bluetoothctl waits forever for a bluetoothd that is not there
+    assert all(c[0] == "3" for c in fake_bin.calls("timeout"))
+
+
+# ----- notifications-status.sh -----
+
+@pytest.mark.parametrize("content, expected", [
+    ("3\n", {"text": "3", "class": "unread"}),
+    ("0\n", {"text": "▣", "class": "none"}),
+    ("x\n", {"text": "▣", "class": "none"}),
+    (None, {"text": "▣", "class": "none"}),
+])
+def test_notifications_status(tmp_path, fake_bin, content, expected):
+    if content is not None:
+        (tmp_path / "plinius-desktop-screen").mkdir()
+        (tmp_path / "plinius-desktop-screen" / "notifications-unread").write_text(content)
+    r = subprocess.run(["sh", str(DESK / "notifications-status.sh")], capture_output=True,
+                       text=True, env=fake_bin.env(isolated=True, XDG_RUNTIME_DIR=tmp_path))
+    assert json.loads(r.stdout) == expected
+
+
+# ----- tick.sh -----
+
+def test_tick_changes_every_second(tmp_path, fake_bin):
+    """On a TV the screencast needs a change on the screen for each frame."""
+    count = tmp_path / "sleeps"
+    # The third second ends the loop
+    fake_bin.stub("sleep", f'echo "$1" >> "{count}"; [ $(wc -l < "{count}") -lt 3 ] || kill $PPID')
+    r = subprocess.run(["sh", str(DESK / "tick.sh")], capture_output=True, text=True,
+                       env=fake_bin.env(isolated=True))
+    lines = [json.loads(l) for l in r.stdout.splitlines()]
+    assert [l["class"] for l in lines] == ["a", "b", "a"]
+    assert count.read_text().split() == ["1", "1", "1"]
 
 
 # ----- plinius-desktop-keys -----

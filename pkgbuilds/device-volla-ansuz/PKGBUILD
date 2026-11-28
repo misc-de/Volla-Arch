@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=98
+pkgrel=99
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -152,7 +152,7 @@ sha256sums=(
 	'e733d925947ee350e658b27a7bd3d2f4a736e21e1d5061bb837269e44963ae27'
 	'97a1a001b382c144dba199bd690dcd546866069f84b11cb72f3bef2947119fbe'
 	'8ed960bac965cf6e43ba21e994576d7519a4c08d3cc48452123149df664f7875'
-	'67d1bc9302da879bd9f229983b0e2a7d011aef1203895c048d190f29b32df18b'
+	'2dae13c9def0c8f033646e3723ee41991f7afe22ae2777da1d44d75c12a1a49e'
 	'539d85c41c4fff1eddc7dd6392d7051066eede6bac66ec31486d3b8a55223919'
 	'bb5006cf00c848b410da0252db89eb1a72ca538a692a444aeaa7475e70aa06c0'
 	'ae029955e5022897df62964297f7cc7e6795d5a4ee1321d8a86a3c2c5037f2fe'

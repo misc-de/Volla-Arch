@@ -2,7 +2,7 @@
 
 pkgname=plinius-desktop
 pkgver=0.1
-pkgrel=20
+pkgrel=21
 pkgdesc="A desktop on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -13,7 +13,8 @@ license=(MIT)
 # and TV show one desktop, the first session to end ends it for both (phoc has one virtual
 # screen). The screen's name moved to $XDG_RUNTIME_DIR/plinius-desktop-screen, which outlives
 # the VNC session's runtime directory.
-depends=(bash glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
+# The bar's Bluetooth icon asks bluetoothctl, its network icon oFono over busctl (systemd)
+depends=(bash bluez-utils glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
 	'phoc-plinius>=0.59.0-7' python python-cairo python-gobject systemd upower waybar
 	'wayvnc-plinius>=0.10.2-1' wlr-randr wtype)
 makedepends=(gettext)
@@ -29,9 +30,16 @@ source=(plinius-desktop-session
 	desk-battery.py
 	desk-network.py
 	desk-settings.py
+	desk-sound.py
+	desk-bluetooth.py
+	desk-notifications.py
 	battery-status.sh
 	wifi-status.sh
-	fullscreen.sh
+	sound-status.sh
+	volume.sh
+	bluetooth-status.sh
+	notifications-status.sh
+	tick.sh
 	waybar.jsonc
 	waybar.css
 	plinius-desktop.socket
@@ -44,36 +52,43 @@ source=(plinius-desktop-session
 	org.plinius.desktop.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('41f5942957c22940f15fb4ed6197ffa12e0899f1b6219d29184055b4cae294a0'
+sha256sums=('ba2f7c14b75b360eab8860e58b759aeb42e58fcda97664395ea5dadf7884d71f'
 	'8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
 	'017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-	'3d3789211f6bbbd107b226ffa53278ba49d007e6e8371abfb25ff9afc406ccd5'
+	'32386d29e3454a40d6ec7d2cdde0ef67d1f6df92c93d5adebc6a82e91d5bf463'
 	'daff96d3774b35fcfed31be51257d420ed233dc7528b1077dfd8d7cd95a50d8a'
 	'f77faa29335da93200775b8b346d7690d0e5c090f5e20344f1eecd9dad261148'
 	'f51b896e7a87b53054608acd8ce864655673723e395b5f4b0d33d9c9477b2ffe'
-	'113f40d258415566d78d21e70969a541db72f98185ceffbd5dfafcc35d0be893'
-	'e548ef760b4063c4b0a2703a8d4942bbf90f715de8f6134f3eacf26347b9f141'
+	'8a4e94da80bfb29e5d54381ede4015a7804c6187ffd414b90566ce78a6ba4623'
+	'8c7b937bbababdcd2d89a915dac57fa1327b97c0ad285b715601691fc68c6662'
+	'904eecfd7d546928bea8a84fd09e24f1bf5d92eeee226dc8a25f9a8e95c745a1'
+	'fb80ac5c15250fe30609eedf6b26277657e7f800eb09a68576135eb7f6a3d323'
+	'0fb948fed4afc3ae5578975b0ec79b0841c061a4444e9f2a1a4bb42a7c4a9dd5'
 	'2a97408cd8063649acf4d1d45972c9127faf2858b3fddd5c4c432a436c797c74'
-	'a7792f55649196882becc9549d61399b63610ba9ab32a2045033d1c5008e8f48'
-	'9c374a21768435ca00e572fc3614077616006a5b3bd28dfedd725df93a6767fe'
-	'34480d7edcabdbbe8d30cdc6fe6b4255767fa830fb5a641b279fe06f5753ec42'
-	'9d43938f882c55e39c3a26c744fd0af2b3e319aaabf826bc27a00518b54efc89'
+	'1f2ceb91b0f974b890285b74eae1a3a409ea2c1024edc867bde9c64a0dee08ba'
+	'8dd705ac727e54601339584ffe0708a264b6dfebb11cf7e7467a1740793af9d3'
+	'feef13d7c75d422c6792b8bc3824ede296fa357b3a7f46dbcc5d6420e8becb83'
+	'2f394acabac445393b1b7b21f21e4ff4537d2187e88a2910ad610fb7a7d3d3f2'
+	'0be7584f03e55d7a3fa46aa7a59c5fa4f5cfef1b5598fdca76748ec6dff36ad2'
+	'8e186ad39c2b19ac209edbbc84f3e508364a887f1452e0e505c6cffa88ad20f6'
+	'2061161e05d249d7bc404bfe02c64cc96389eff1a5f5b62b356d3074c647f431'
+	'fc12305b8ed9e904c838298094db49ebab298f4bf480caa6f54ae42f1fe4aeb2'
 	'633df96e0a957c567b31c86cb0aade2b822d60fae8f620c1c007c7969bdbcc56'
 	'3709e9f56c6de363e5eb0d35666b52bf1203733409b5818a9ea1eddea04299d5'
 	'3f89344e2a0c7480fb9919f8f78d8f26a1a62b50a1614274bc24d48f9063c4f2'
 	'34cb1db108b6f4a2fef4dabdc775b101f6069033f62ae06e9ddfb39e18436af0'
 	'421257ac2f9833ca652e11db676cddfb6b8fdf55b314cfc19761fbbb54afd4bf'
 	'1cb5235f7c8b567e7ee840e665a5ff72b095f041a13bea34f5b5c08f04d4fddd'
-	'6419a67730bad7a9d88a51a572b38e153b72a182dbc4dcb626fcfba8948bb662'
+	'd919ae4bebd48264999ab94384024564f851eec6c94badd017d64b9f99370219'
 	'b49933a18d391cf055451138277b10bc30a1023fe71fd6d450b895d251a5aee4'
-	'824b81be2ebaceceb910a76dec610bc3a5562d629fc96bbe36282eb2fc1ab291'
-	'0ccd219032de1b5b5f06fddd69f0f005bc54c8ec1c32d2b344168dc9648dbeff'
-	'07e406ff2a6c05f1a39ebe9c132ff5c2ca30910e2f063037a55d6323a3347aaf'
-	'1c0afb52fe77a4aa07893007808b85e1f6893370610ac698e518e492493e8ec4'
-	'b2dcd3d2482c7579c6d9af97843e7a69a9f4d06278a40f059b1b6fb29650c77e'
-	'9067a93184fa5d7bde438c7dc17cd34b3c0f397f882d43ec8b4bc4cefab3b4e5'
-	'45ce115361ac02bc6437bec3e6c3e91a825778fc7888c9239915b4a97385add4'
-	'4cdc6f3a6e1f8c3a0cfc8b9cf0cbab9cf6a8130b82f90a5217fb64c2f94ece25'
+	'f4dd5f6bcdba87b60a26618098831f52bff55b3653b657f75000dd045121e5aa'
+	'1720df026b2ffe7ee410a531f2710fa44a496ac558887a22ea00ded329d635be'
+	'972aa3358666966c17cb86b3d9d27abeb8ab1a52c6c6e955e1f9e245e3e63bea'
+	'6c40e7152223b071b52a7c284ba5c2f4aca3719577d46a79de012246eef372e4'
+	'64c56153c65a4efd53d06f97af247cb907383ac4a3f5322ae3486ace85859ceb'
+	'ce114cdbc3d1d12287f09516ea95f27b0ec4e0b6576f99661091aeebb5023c6f'
+	'f7f5bb0162508a5b62629c8d3d1881470929d0c04dd159734058290435eacfd4'
+	'61b2a69a09c1c2d378d1c4106c494dc31ca5050ef22064e04c32e14c86631bae'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -86,7 +101,8 @@ package() {
 	local lib=$pkgdir/usr/lib/plinius-desktop
 	install -Dm755 -t "$lib" plinius-desktop-session plinius-desktop-keys plinius-desktop-set \
 		desk-apps.py desk-apps-toggle desk-battery.py desk-network.py desk-settings.py \
-		battery-status.sh wifi-status.sh fullscreen.sh
+		desk-sound.py desk-bluetooth.py desk-notifications.py battery-status.sh wifi-status.sh \
+		sound-status.sh volume.sh bluetooth-status.sh notifications-status.sh tick.sh
 	install -Dm644 -t "$lib" desk_common.py
 	install -Dm644 -t "$pkgdir/usr/share/plinius-desktop" waybar.jsonc waybar.css
 	install -Dm644 -t "$pkgdir/usr/lib/systemd/user" plinius-desktop.socket plinius-desktop.service \

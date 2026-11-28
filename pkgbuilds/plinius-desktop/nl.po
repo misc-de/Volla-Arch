@@ -1,10 +1,45 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: plinius-desktop\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-28 19:45+0100\n"
 "Language: nl\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+msgid "English (US)"
+msgstr "Engels (VS)"
+
+msgid "English (UK)"
+msgstr "Engels (VK)"
+
+msgid "German"
+msgstr "Duits"
+
+msgid "German (Switzerland)"
+msgstr "Duits (Zwitserland)"
+
+msgid "French"
+msgstr "Frans"
+
+msgid "Spanish"
+msgstr "Spaans"
+
+msgid "Italian"
+msgstr "Italiaans"
+
+msgid "Dutch"
+msgstr "Nederlands"
+
+msgid "Polish"
+msgstr "Pools"
+
+msgid "Portuguese"
+msgstr "Portugees"
+
+msgid "Russian"
+msgstr "Russisch"
 
 msgid "Favorites"
 msgstr "Favorieten"
@@ -72,6 +107,21 @@ msgstr "Batterij"
 msgid "Power Settings"
 msgstr "Energie-instellingen"
 
+msgid "Home network"
+msgstr "Eigen netwerk"
+
+msgid "Roaming"
+msgstr "Roaming"
+
+msgid "Searching"
+msgstr "Zoeken"
+
+msgid "Not registered"
+msgstr "Niet aangemeld"
+
+msgid "Registration denied"
+msgstr "Aanmelding geweigerd"
+
 msgid "Network"
 msgstr "Netwerk"
 
@@ -99,14 +149,45 @@ msgstr "Gateway"
 msgid "DNS"
 msgstr "DNS"
 
-msgid "Wi-Fi"
-msgstr "Wifi"
+msgid "Mobile network"
+msgstr "Mobiel netwerk"
+
+#, python-format
+msgid "SIM %d"
+msgstr "SIM %d"
+
+msgid "Operator"
+msgstr "Provider"
+
+msgid "RSRP"
+msgstr "RSRP"
+
+msgid "RSRQ"
+msgstr "RSRQ"
+
+msgid "Registration"
+msgstr "Aanmelding"
+
+msgid "Mobile data"
+msgstr "Mobiele data"
+
+msgid "Connected"
+msgstr "Verbonden"
 
 msgid "Not connected"
 msgstr "Niet verbonden"
 
+msgid "Off"
+msgstr "Uit"
+
+msgid "Wi-Fi"
+msgstr "Wifi"
+
 msgid "Wi-Fi Settings"
 msgstr "Wifi-instellingen"
+
+msgid "Mobile Network"
+msgstr "Mobiel netwerk"
 
 msgid "Desktop"
 msgstr "Bureaublad"
@@ -117,12 +198,6 @@ msgstr "Resolutie"
 msgid "Scale"
 msgstr "Schaal"
 
-msgid "Sound"
-msgstr "Geluid"
-
-msgid "Phone"
-msgstr "Telefoon"
-
 msgid "Keyboard"
 msgstr "Toetsenbord"
 
@@ -132,49 +207,82 @@ msgstr "Geldt na opnieuw verbinden"
 msgid "Reconnect now"
 msgstr "Nu opnieuw verbinden"
 
-msgid "English (US)"
-msgstr "Engels (VS)"
+msgid "Mute"
+msgstr "Dempen"
 
-msgid "English (UK)"
-msgstr "Engels (VK)"
+msgid "Output"
+msgstr "Uitvoer"
 
-msgid "German"
-msgstr "Duits"
+msgid "Phone"
+msgstr "Telefoon"
 
-msgid "German (Switzerland)"
-msgstr "Duits (Zwitserland)"
+msgid "Sound"
+msgstr "Geluid"
 
-msgid "French"
-msgstr "Frans"
+msgid "Sound Settings"
+msgstr "Geluidsinstellingen"
 
-msgid "Spanish"
-msgstr "Spaans"
+msgid "Could not connect"
+msgstr "Verbinden mislukt"
 
-msgid "Italian"
-msgstr "Italiaans"
+#, python-format
+msgid "Connected · battery %d %%"
+msgstr "Verbonden · accu %d %%"
 
-msgid "Dutch"
-msgstr "Nederlands"
+msgid "No Bluetooth adapter"
+msgstr "Geen Bluetooth-adapter"
 
-msgid "Polish"
-msgstr "Pools"
+msgid "Bluetooth is off"
+msgstr "Bluetooth staat uit"
 
-msgid "Portuguese"
-msgstr "Portugees"
+msgid "No known devices"
+msgstr "Geen bekende apparaten"
 
-msgid "Russian"
-msgstr "Russisch"
+msgid "Disconnect"
+msgstr "Verbreken"
 
+msgid "Connect"
+msgstr "Verbinden"
+
+msgid "Connecting…"
+msgstr "Verbinden…"
+
+msgid "Disconnecting…"
+msgstr "Verbreken…"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Bluetooth Settings"
+msgstr "Bluetooth-instellingen"
+
+msgid "Mark all as read"
+msgstr "Alles als gelezen markeren"
+
+msgid "Clear all"
+msgstr "Alles wissen"
+
+msgid "Notifications are not available"
+msgstr "Meldingen zijn niet beschikbaar"
+
+msgid "No notifications"
+msgstr "Geen meldingen"
+
+msgid "Mark as read"
+msgstr "Als gelezen markeren"
+
+msgid "Delete"
+msgstr "Verwijderen"
+
+msgid "Notifications"
+msgstr "Meldingen"
+
+msgid "Notification Settings"
+msgstr "Meldingsinstellingen"
+
+#, python-brace-format
 msgid "A computer at {address} is using this phone."
 msgstr "Een computer op {address} gebruikt deze telefoon."
 
 msgid "Desktop connected"
 msgstr "Bureaublad verbonden"
-
-#. The quick setting in Phosh
-msgid "VNC Desktop"
-msgstr "VNC-bureaublad"
-
-#. The quick setting in Phosh while a viewer is connected
-msgid "VNC Desktop connected"
-msgstr "VNC-bureaublad verbonden"

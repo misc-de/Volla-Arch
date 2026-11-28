@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=34
+pkgrel=35
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -302,7 +302,7 @@ sha256sums=('SKIP'
 	'b6c4353b9cfded061b2238695832b8b2cee647466dc168d06a32edae0e7bf4d2'
 	'6d69d73c34a5c83950f29cc144636413e4537d223c5839008b5711153eda2bcf'
 	'56a79acf6b3c2177ce32ed32174825114ef621134734397f8188cacb2f9e395b'
-	'235902e23961278dbc5769cbc6a9c565dceb0e313314233c6ce026b6a63d03a2'
+	'f040a93814038e0309f5111b1634a522d6f7689ab38a7de0e47cd7451d07d615'
 	'ebb9c179b37634f52e86b23e4377fee34a0120618c0674f662693d3bc764bbbc'
 	'cc1523ae7f391c0f391e1958efa1a0ad2b9396537347723c86d29552a20a69fe'
 	'65a910a1fcb0235d037d98864d90b795a3a8f69add0335e576c07abbce4deb0e'

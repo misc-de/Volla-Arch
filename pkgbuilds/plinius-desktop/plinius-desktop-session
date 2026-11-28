@@ -44,7 +44,11 @@ _ = gettext.translation("plinius-desktop", fallback=True).gettext
 # The viewer that started this has this long to log in; a port scan ends here too
 LOGIN_WAIT = 60.0
 GRACE = 10.0
-# Right of the phone even in landscape (1058 logical pixels wide)
+# A fixed place right of the phone even in landscape (1059 logical pixels wide): the screen
+# overlaps the phone in no orientation and stays where it is. Phosh sends the whole layout when
+# the phone turns, so a screen placed automatically was pinned where it happened to be and lay
+# over the landscape phone, its windows jumping. Remote Input points there absolutely and does
+# not need the screens to touch
 POSITION = (1100, 0)
 # How long wayvnc may take to learn the new screen's name
 SWITCH_WAIT = 5.0
@@ -57,13 +61,18 @@ POWER_POLL = 10.0
 CAST_RESOLUTION = "1920x1080"
 
 WAYBAR_TEMPLATE = "/usr/share/plinius-desktop/waybar.jsonc"
-# On a TV the clock shows the seconds: the screencast only gets a frame when something on the
-# screen changes, and an idle desktop changed only once a minute, so the TV stayed black that long
-CLOCK_MINUTES = '"clock": { "format": "{:%a %d %b  %H:%M}", "tooltip": false }'
-CLOCK_SECONDS = '"clock": { "format": "{:%a %d %b  %H:%M:%S}", "interval": 1, "tooltip": false }'
+# On a TV one pixel of the bar changes every second (tick.sh): the screencast only gets a frame
+# when something on the screen changes, and an idle desktop changed only once a minute, so the TV
+# stayed black that long. The clock shows no seconds for it
+CLOCK = '"clock": {'
+BAR_END = '"custom/battery", "clock"]'
+TICK = ('"custom/tick": { "exec": "/usr/lib/plinius-desktop/tick.sh", "return-type": "json", '
+        '"tooltip": false },')
 WAYBAR_STYLE = "/usr/share/plinius-desktop/waybar.css"
 # The app menu, started hidden with the bar so its button opens it at once
 APPS_MENU = "/usr/lib/plinius-desktop/desk-apps.py"
+# Keeps the notifications for the bar's message icon while the desktop is up
+NOTIFICATIONS = "/usr/lib/plinius-desktop/desk-notifications.py"
 KEYS_TOOL = "/usr/lib/plinius-desktop/plinius-desktop-keys"
 
 
@@ -82,6 +91,7 @@ class Session:
         self.wayvnc = None
         self.waybar = None
         self.apps_menu = None
+        self.notifications = None
         self.output = None
         self.inhibitor = None
         self.notification = 0
@@ -179,6 +189,8 @@ class Session:
 
     def start_desktop(self):
         """What the owner of the screen puts on it."""
+        # Keeps the phone's notifications for the bar from now on, also when the bar starts again
+        self.notifications = subprocess.Popen([NOTIFICATIONS, "--daemon"])
         self.start_bar()
         threading.Thread(target=self.watch_bar_position, daemon=True).start()
         threading.Thread(target=self.keep_layout, daemon=True).start()
@@ -213,7 +225,8 @@ class Session:
         with open(WAYBAR_TEMPLATE) as template, open(path, "w") as config:
             text = template.read().replace("@OUTPUT@", self.output)
             if self.mode == "cast":
-                text = text.replace(CLOCK_MINUTES, CLOCK_SECONDS)
+                text = text.replace(BAR_END, '"custom/battery", "custom/tick", "clock"]')
+                text = text.replace(CLOCK, TICK + "\n  " + CLOCK)
             config.write(text.replace("@POSITION@", position))
         log("bar at the", position)
         self.waybar = subprocess.Popen(["waybar", "-c", path, "-s", WAYBAR_STYLE])
@@ -398,12 +411,12 @@ class Session:
     def stop(self):
         """In reverse order; each step goes on after a failure of the one before."""
         self.stopping.set()
-        for process in (self.waybar, self.apps_menu, self.wayvnc,
+        for process in (self.waybar, self.apps_menu, self.notifications, self.wayvnc,
                         getattr(self, "events_process", None),
                         getattr(self, "monitor_process", None)):
             if process and process.poll() is None:
                 process.terminate()
-        for process in (self.waybar, self.apps_menu, self.wayvnc):
+        for process in (self.waybar, self.apps_menu, self.notifications, self.wayvnc):
             if process:
                 try:
                     process.wait(timeout=3)

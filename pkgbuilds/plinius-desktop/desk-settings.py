@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Settings menu of the virtual desktop, at the bar's gear.
 
-Resolution of the virtual screen, sound on the phone or the desktop, keyboard
-layout of the VNC keyboard. A second click on the gear closes it.
+Resolution and scale of the virtual screen, keyboard layout of the VNC keyboard (sound has
+an icon of its own, desk-sound.py). A second click on the gear closes it.
 """
 import os
 import signal
@@ -102,20 +102,6 @@ class Menu(Gtk.Window):
         scale.connect("changed", self.on_scale)
         card.pack_start(scale, False, False, 0)
 
-        card.pack_start(self.label(_("Sound")), False, False, 4)
-        sound = Gtk.Box(spacing=0)
-        sound.get_style_context().add_class("linked")
-        self.sound_phone = Gtk.ToggleButton(label=_("Phone"))
-        self.sound_desktop = Gtk.ToggleButton(label=_("Desktop"))
-        for button in (self.sound_phone, self.sound_desktop):
-            button.get_style_context().add_class("toggle")
-            sound.pack_start(button, True, True, 0)
-        self.sound_phone.set_active(self.settings["sound"] != "desktop")
-        self.sound_desktop.set_active(self.settings["sound"] == "desktop")
-        self.sound_phone.connect("toggled", self.on_sound, "phone")
-        self.sound_desktop.connect("toggled", self.on_sound, "desktop")
-        card.pack_start(sound, False, False, 0)
-
         card.pack_start(self.label(_("Keyboard")), False, False, 4)
         keyboard = Gtk.ComboBoxText()
         for key, text in common.LAYOUTS:
@@ -154,18 +140,6 @@ class Menu(Gtk.Window):
     def on_scale(self, combo):
         # plinius-desktop-session applies it, together with the viewer's window size
         self.store("scale", combo.get_active_id())
-
-    def on_sound(self, button, target):
-        if not button.get_active():
-            # One of the two stays pressed
-            other = self.sound_desktop if target == "phone" else self.sound_phone
-            if not other.get_active():
-                button.set_active(True)
-            return
-        other = self.sound_desktop if target == "phone" else self.sound_phone
-        other.set_active(False)
-        if common.set_sound(target):
-            self.store("sound", target)
 
     def on_keyboard(self, combo):
         self.store("keyboard", combo.get_active_id())

@@ -242,7 +242,8 @@ def start_in_scope(app_id, argv, env=None):
 
 
 MENU_PIDFILES = ["plinius-desk-apps.pid", "plinius-desk-settings.pid", "plinius-desk-network.pid",
-                 "plinius-desk-battery.pid"]
+                 "plinius-desk-battery.pid", "plinius-desk-sound.pid", "plinius-desk-bluetooth.pid",
+                 "plinius-desk-notifications.pid"]
 # The app menu that waits hidden for the whole session (desk-apps.py --resident): SIGUSR1 shows
 # or hides it, SIGUSR2 only hides it, SIGTERM ends it
 RESIDENT_APPS_PIDFILE = "plinius-desk-apps.resident"
@@ -351,7 +352,22 @@ window.desk-info { background: transparent; }
 }
 .desk-title { font-size: 16px; font-weight: bold; }
 .desk-key { opacity: 0.65; }
+.desk-section { font-weight: bold; margin-top: 8px; }
+.desk-dim { opacity: 0.65; font-size: 12px; }
+.desk-unread { font-weight: bold; }
+.desk-card button.toggle:checked { background: #1793d1; color: #ffffff; }
+.desk-card button.flat { padding: 2px 6px; min-height: 0; min-width: 0; }
+.desk-card scale { min-width: 200px; }
+.desk-item { padding: 4px 0; }
 """
+
+# The bar's modules that a menu changes: waybar refreshes one on SIGRTMIN + its "signal"
+BAR_SIGNALS = {"sound": 8, "notifications": 9, "bluetooth": 10}
+
+
+def refresh_bar(module):
+    """The bar shows a change made in a menu at once, not at its next interval."""
+    run(["pkill", f"-RTMIN+{BAR_SIGNALS[module]}", "-x", "waybar"])
 
 
 def virtual_monitor(display):
@@ -363,15 +379,19 @@ def virtual_monitor(display):
     return None
 
 
-def info_popup(pidname, title, rows, button_label, button_cmd):
-    """A card with details at the bar's right end: rows() gives [(label, value)] or a
-    text; a click on the icon again, next to the card or another menu closes it."""
+def open_card(pidname, title):
+    """The window of a bar menu at the bar's right end: a card with the title on top.
+
+    Returns (window, card, header, pidfile), or None when nothing opens: a click on the
+    icon again closes the open card, and no card opens above the lock screen or without the
+    virtual screen. header is the title's row, for a switch next to it. A click next to the
+    card or another menu closes it (run_card shows it)."""
     import signal
     import gi
     gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     gi.require_version("GtkLayerShell", "0.1")
-    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
+    from gi.repository import Gdk, Gtk, GtkLayerShell
 
     pidfile = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), pidname)
     try:
@@ -380,14 +400,14 @@ def info_popup(pidname, title, rows, button_label, button_cmd):
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             if b"desk-" in f.read():
                 os.kill(pid, signal.SIGTERM)
-                return
+                return None
     except (OSError, ValueError):
         pass
     if not close_when_locked(Gtk.main_quit):
-        return
+        return None
     monitor = virtual_monitor(Gdk.Display.get_default())
     if monitor is None:
-        return
+        return None
     close_other_menus(pidname)
     with open(pidfile, "w") as f:
         f.write(str(os.getpid()))
@@ -415,31 +435,35 @@ def info_popup(pidname, title, rows, button_label, button_cmd):
     card.get_style_context().add_class("desk-card")
     card.set_size_request(320, -1)
     window.add(card)
+    header = Gtk.Box(spacing=8)
     label = Gtk.Label(label=title, xalign=0)
     label.get_style_context().add_class("desk-title")
-    card.pack_start(label, False, False, 0)
+    header.pack_start(label, True, True, 0)
+    card.pack_start(header, False, False, 0)
+    return window, card, header, pidfile
 
-    content = rows()
-    if isinstance(content, str):
-        card.pack_start(Gtk.Label(label=content, xalign=0), False, False, 0)
-    else:
-        grid = Gtk.Grid(column_spacing=16, row_spacing=6)
-        for i, (key, value) in enumerate(content):
-            k = Gtk.Label(label=key, xalign=0)
-            k.get_style_context().add_class("desk-key")
-            v = Gtk.Label(label=value, xalign=0)
-            v.set_line_wrap(True)
-            grid.attach(k, 0, i, 1, 1)
-            grid.attach(v, 1, i, 1, 1)
-        card.pack_start(grid, False, False, 0)
 
-    def on_button(_button):
-        start_in_scope(os.path.basename(button_cmd[0]), button_cmd)
-        Gtk.main_quit()
+def settings_buttons(card, buttons):
+    """The buttons at a card's foot, each opening a page of GNOME Settings (or another
+    program) in a scope of its own and closing the card: [(label, argv)]."""
+    from gi.repository import Gtk
 
-    button = Gtk.Button(label=button_label)
-    button.connect("clicked", on_button)
-    card.pack_start(button, False, False, 4)
+    row = Gtk.Box(spacing=8)
+    for label, argv in buttons:
+        def on_button(_button, argv=argv):
+            start_in_scope(os.path.basename(argv[0]), argv)
+            Gtk.main_quit()
+
+        button = Gtk.Button(label=label)
+        button.connect("clicked", on_button)
+        row.pack_start(button, True, True, 0)
+    card.pack_start(row, False, False, 4)
+
+
+def run_card(window, pidfile):
+    """Shows a card from open_card until it closes, then forgets its pid."""
+    import signal
+    from gi.repository import GLib, Gtk
 
     window.connect("destroy", Gtk.main_quit)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
@@ -449,3 +473,35 @@ def info_popup(pidname, title, rows, button_label, button_cmd):
         os.unlink(pidfile)
     except OSError:
         pass
+
+
+def info_popup(pidname, title, rows, button_label, button_cmd, more_buttons=()):
+    """A card with details at the bar's right end: rows() gives [(label, value)] or a
+    text; a row with the value None heads a section. A click on the icon again, next to
+    the card or another menu closes it."""
+    opened = open_card(pidname, title)
+    if opened is None:
+        return
+    window, card, _header, pidfile = opened
+    from gi.repository import Gtk
+
+    content = rows()
+    if isinstance(content, str):
+        card.pack_start(Gtk.Label(label=content, xalign=0), False, False, 0)
+    else:
+        grid = Gtk.Grid(column_spacing=16, row_spacing=6)
+        for i, (key, value) in enumerate(content):
+            k = Gtk.Label(label=key, xalign=0)
+            if value is None:
+                k.get_style_context().add_class("desk-section")
+                grid.attach(k, 0, i, 2, 1)
+                continue
+            k.get_style_context().add_class("desk-key")
+            v = Gtk.Label(label=value, xalign=0)
+            v.set_line_wrap(True)
+            grid.attach(k, 0, i, 1, 1)
+            grid.attach(v, 1, i, 1, 1)
+        card.pack_start(grid, False, False, 0)
+
+    settings_buttons(card, [(button_label, button_cmd), *more_buttons])
+    run_card(window, pidfile)

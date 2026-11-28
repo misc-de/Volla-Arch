@@ -1,10 +1,45 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: plinius-desktop\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-28 19:45+0100\n"
 "Language: ru\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+msgid "English (US)"
+msgstr "Английская (США)"
+
+msgid "English (UK)"
+msgstr "Английская (Великобритания)"
+
+msgid "German"
+msgstr "Немецкая"
+
+msgid "German (Switzerland)"
+msgstr "Немецкая (Швейцария)"
+
+msgid "French"
+msgstr "Французская"
+
+msgid "Spanish"
+msgstr "Испанская"
+
+msgid "Italian"
+msgstr "Итальянская"
+
+msgid "Dutch"
+msgstr "Нидерландская"
+
+msgid "Polish"
+msgstr "Польская"
+
+msgid "Portuguese"
+msgstr "Португальская"
+
+msgid "Russian"
+msgstr "Русская"
 
 msgid "Favorites"
 msgstr "Избранное"
@@ -72,6 +107,21 @@ msgstr "Батарея"
 msgid "Power Settings"
 msgstr "Настройки питания"
 
+msgid "Home network"
+msgstr "Домашняя сеть"
+
+msgid "Roaming"
+msgstr "Роуминг"
+
+msgid "Searching"
+msgstr "Поиск"
+
+msgid "Not registered"
+msgstr "Не зарегистрирован"
+
+msgid "Registration denied"
+msgstr "Регистрация отклонена"
+
 msgid "Network"
 msgstr "Сеть"
 
@@ -99,14 +149,45 @@ msgstr "Шлюз"
 msgid "DNS"
 msgstr "DNS"
 
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
+msgid "Mobile network"
+msgstr "Мобильная сеть"
+
+#, python-format
+msgid "SIM %d"
+msgstr "SIM %d"
+
+msgid "Operator"
+msgstr "Оператор"
+
+msgid "RSRP"
+msgstr "RSRP"
+
+msgid "RSRQ"
+msgstr "RSRQ"
+
+msgid "Registration"
+msgstr "Регистрация"
+
+msgid "Mobile data"
+msgstr "Мобильные данные"
+
+msgid "Connected"
+msgstr "Подключено"
 
 msgid "Not connected"
 msgstr "Нет подключения"
 
+msgid "Off"
+msgstr "Выкл."
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
 msgid "Wi-Fi Settings"
 msgstr "Настройки Wi-Fi"
+
+msgid "Mobile Network"
+msgstr "Мобильная сеть"
 
 msgid "Desktop"
 msgstr "Рабочий стол"
@@ -117,12 +198,6 @@ msgstr "Разрешение"
 msgid "Scale"
 msgstr "Масштаб"
 
-msgid "Sound"
-msgstr "Звук"
-
-msgid "Phone"
-msgstr "Телефон"
-
 msgid "Keyboard"
 msgstr "Клавиатура"
 
@@ -132,49 +207,82 @@ msgstr "Применится после переподключения"
 msgid "Reconnect now"
 msgstr "Переподключить"
 
-msgid "English (US)"
-msgstr "Английская (США)"
+msgid "Mute"
+msgstr "Без звука"
 
-msgid "English (UK)"
-msgstr "Английская (Великобритания)"
+msgid "Output"
+msgstr "Выход"
 
-msgid "German"
-msgstr "Немецкая"
+msgid "Phone"
+msgstr "Телефон"
 
-msgid "German (Switzerland)"
-msgstr "Немецкая (Швейцария)"
+msgid "Sound"
+msgstr "Звук"
 
-msgid "French"
-msgstr "Французская"
+msgid "Sound Settings"
+msgstr "Настройки звука"
 
-msgid "Spanish"
-msgstr "Испанская"
+msgid "Could not connect"
+msgstr "Не удалось подключиться"
 
-msgid "Italian"
-msgstr "Итальянская"
+#, python-format
+msgid "Connected · battery %d %%"
+msgstr "Подключено · батарея %d %%"
 
-msgid "Dutch"
-msgstr "Нидерландская"
+msgid "No Bluetooth adapter"
+msgstr "Нет адаптера Bluetooth"
 
-msgid "Polish"
-msgstr "Польская"
+msgid "Bluetooth is off"
+msgstr "Bluetooth выключен"
 
-msgid "Portuguese"
-msgstr "Португальская"
+msgid "No known devices"
+msgstr "Нет известных устройств"
 
-msgid "Russian"
-msgstr "Русская"
+msgid "Disconnect"
+msgstr "Отключить"
 
+msgid "Connect"
+msgstr "Подключить"
+
+msgid "Connecting…"
+msgstr "Подключение…"
+
+msgid "Disconnecting…"
+msgstr "Отключение…"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Bluetooth Settings"
+msgstr "Настройки Bluetooth"
+
+msgid "Mark all as read"
+msgstr "Отметить все как прочитанные"
+
+msgid "Clear all"
+msgstr "Очистить все"
+
+msgid "Notifications are not available"
+msgstr "Уведомления недоступны"
+
+msgid "No notifications"
+msgstr "Нет уведомлений"
+
+msgid "Mark as read"
+msgstr "Отметить как прочитанное"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Notifications"
+msgstr "Уведомления"
+
+msgid "Notification Settings"
+msgstr "Настройки уведомлений"
+
+#, python-brace-format
 msgid "A computer at {address} is using this phone."
 msgstr "Компьютер по адресу {address} использует этот телефон."
 
 msgid "Desktop connected"
 msgstr "Рабочий стол подключён"
-
-#. The quick setting in Phosh
-msgid "VNC Desktop"
-msgstr "Рабочий стол VNC"
-
-#. The quick setting in Phosh while a viewer is connected
-msgid "VNC Desktop connected"
-msgstr "Рабочий стол VNC подключён"

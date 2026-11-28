@@ -1,8 +1,9 @@
 # The windows of plinius-desktop's bar menus, built against a recording GTK 3 stand-in
 # (desk_fake_gtk3): what the settings and app menus show, what a click or a key does, how their
 # main() opens and closes them, the details card (info_popup) and the click catcher of
-# desk_common, and the Wi-Fi and battery cards' entry points. Settings and sound go to tmp_path
-# and stub programs; nothing opens a window.
+# desk_common, the network and battery cards' entry points, and the sound, Bluetooth and
+# notification cards with the notification daemon. Settings and sound go to tmp_path and stub
+# programs, D-Bus to stand-ins; nothing opens a window.
 
 import os
 import subprocess
@@ -14,7 +15,8 @@ from gi.repository import Gio, GLib
 
 import desktop_fakes as fakes
 from conftest import PKG, load_script
-from desk_fake_gtk3 import Button, ComboBoxText, Grid, ToggleButton, Toolkit, spawn_marked
+from desk_fake_gtk3 import (Button, ComboBoxText, Grid, Label, Scale, Switch, ToggleButton,
+                            Toolkit, spawn_marked)
 
 DESK = PKG / "plinius-desktop"
 
@@ -89,9 +91,9 @@ def test_settings_menu_shows_the_stored_settings(settings_mod, common, tk):
     # The phone's own layout is not in the list: it is added so it stays selected
     assert keyboard.items == common.LAYOUTS + [("de-nodeadkeys", "de-nodeadkeys")]
     assert keyboard.get_active_id() == "de-nodeadkeys"
-    assert menu.sound_desktop.get_active() and not menu.sound_phone.get_active()
-    assert [w.get_label() for w in menu.find(ToggleButton)] == ["Phone", "Desktop"]
-    assert menu.texts()[:5] == ["Desktop", "Resolution", "Scale", "Sound", "Keyboard"]
+    # Sound has an icon of its own on the bar
+    assert menu.find(ToggleButton) == []
+    assert menu.texts()[:4] == ["Desktop", "Resolution", "Scale", "Keyboard"]
     # The reconnect note waits for a keyboard change
     assert menu.keyboard_note.called("set_no_show_all") == [(True,)]
     assert "desk-settings" in menu.classes
@@ -122,7 +124,6 @@ def test_settings_menu_keyboard_in_the_list_is_not_added_twice(settings_mod, com
     menu = settings_mod.Menu()
     keyboard = combos(menu)[2]
     assert keyboard.items == common.LAYOUTS and keyboard.get_active_id() == "fr"
-    assert menu.sound_phone.get_active() and not menu.sound_desktop.get_active()
 
 
 def stored(common):
@@ -150,35 +151,6 @@ case "$*" in
 "list sink-inputs short") printf '{inputs}' ;;
 esac
 exit 0""")
-
-
-def test_settings_menu_sound_to_the_desktop_and_back(settings_mod, common):
-    pactl_stub(common, sinks="0\thal_output\n1\tplinius_desktop\n")
-    menu = settings_mod.Menu()
-    menu.sound_desktop.click()
-    assert menu.sound_desktop.get_active() and not menu.sound_phone.get_active()
-    assert stored(common)["sound"] == "desktop"
-    menu.sound_phone.click()
-    assert menu.sound_phone.get_active() and not menu.sound_desktop.get_active()
-    assert stored(common)["sound"] == "phone"
-    defaults = [c[1] for c in common.fake_bin.calls("pactl") if c[0] == "set-default-sink"]
-    assert defaults == ["plinius_desktop", "hal_output"]
-
-
-def test_settings_menu_pressed_sound_button_stays_pressed(settings_mod, common):
-    pactl_stub(common)
-    menu = settings_mod.Menu()
-    menu.sound_phone.click()  # unpress the pressed one
-    assert menu.sound_phone.get_active() and not menu.sound_desktop.get_active()
-
-
-def test_settings_menu_sound_without_a_viewer_is_not_stored(settings_mod, common):
-    pactl_stub(common)
-    common.fake_bin.stub("wayvncctl", "echo '[]'")
-    menu = settings_mod.Menu()
-    menu.sound_desktop.click()
-    assert not os.path.exists(common.SETTINGS) and stored(common)["sound"] == "phone"
-    assert [c for c in common.fake_bin.calls("pactl") if c[0] != "list"] == []
 
 
 def test_settings_menu_keyboard_change_offers_a_reconnect(settings_mod, common, tk, monkeypatch):
@@ -839,8 +811,8 @@ def test_outputs_skips_indented_lines_before_the_first_output(common):
 def popups(common, monkeypatch):
     calls = []
 
-    def info_popup(pidname, title, rows, button_label, button_cmd):
-        calls.append((pidname, title, rows(), button_label, button_cmd))
+    def info_popup(pidname, title, rows, button_label, button_cmd, more_buttons=()):
+        calls.append((pidname, title, rows(), button_label, button_cmd, *more_buttons))
     monkeypatch.setattr(common, "info_popup", info_popup)
     return calls
 
@@ -851,8 +823,10 @@ def test_network_card_as_a_program_when_not_connected(common, popups):
         import runpy
         runpy.run_path(str(DESK / "desk-network.py"), run_name="__main__")
     assert exit_.value.code is None
-    assert popups == [("plinius-desk-network.pid", "Wi-Fi", "Not connected", "Wi-Fi Settings",
-                       ["gnome-control-center", "wifi"])]
+    # Without oFono there is no mobile network either (this test's system bus has none)
+    assert popups == [("plinius-desk-network.pid", "Network", "Not connected", "Wi-Fi Settings",
+                       ["gnome-control-center", "wifi"],
+                       ("Mobile Network", ["gnome-control-center", "wwan"]))]
 
 
 def test_network_details_without_a_connected_device_or_band(common, popups):
@@ -865,6 +839,7 @@ esac""")
     # No frequency to name a band, no security (an open network), no device with addresses
     assert network.details() == [("Network", "Cafe"), ("Signal", "30 %"), ("Band", "unknown"),
                                  ("Security", "Open")]
+    network.ofono = lambda *a: {}
     network.main()
     assert popups[0][2] == network.details()
 

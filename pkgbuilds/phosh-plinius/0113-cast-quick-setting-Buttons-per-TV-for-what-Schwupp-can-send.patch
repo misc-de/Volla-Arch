@@ -16,17 +16,23 @@ The buttons stay while a TV is in use, the one it gets right now marked
 stops. A row with buttons takes taps only on them. The row says what the
 TV gets: the screen, the desktop, a video or a link. Once the desktop
 shows on the TV, the quick settings fold away and the touchpad and
-keyboard for it open (plinius-remote, its desktop action).
+keyboard for it open (plinius-remote, its desktop action), in front on
+the phone: with a second screen a new window keeps the overview open
+(0060), so the shell folds it as for an app from the app grid
+(phosh_shell_fold_home, exported for the plugin).
 
 The spinner of the list runs from the moment the list is open: D-Bus
 starts Schwupp on demand, and until it reported its search the list
 looked idle for several seconds.
 ---
- .../cast-quick-setting/cast-quick-setting.c   | 186 ++++++++++++++++--
- 1 file changed, 173 insertions(+), 13 deletions(-)
+ plugins/cast-quick-setting/cast-quick-setting.c | 190 ++++++++++++++++++++--
+ src/phosh-exported-symbols.txt.in               |   3 +
+ src/shell.c                                     |  21 +++
+ src/shell.h                                     |   1 +
+ 4 files changed, 202 insertions(+), 13 deletions(-)
 
 diff --git a/plugins/cast-quick-setting/cast-quick-setting.c b/plugins/cast-quick-setting/cast-quick-setting.c
-index c771639..b1f0b5c 100644
+index c771639d..69bf52b6 100644
 --- a/plugins/cast-quick-setting/cast-quick-setting.c
 +++ b/plugins/cast-quick-setting/cast-quick-setting.c
 @@ -6,12 +6,14 @@
@@ -101,7 +107,7 @@ index c771639..b1f0b5c 100644
  
  static char *
  get_string (PhoshCastQuickSetting *self, const char *name)
-@@ -76,13 +111,124 @@ get_discovering (PhoshCastQuickSetting *self)
+@@ -76,13 +111,128 @@ get_discovering (PhoshCastQuickSetting *self)
  }
  
  
@@ -187,15 +193,19 @@ index c771639..b1f0b5c 100644
 +
 +
 +/* Once the TV shows the desktop: fold the quick settings and open the touchpad and keyboard for
-+ * it (plinius-remote), in full screen */
++ * it (plinius-remote). Its window comes to the front of the phone: with a second screen a new
++ * window keeps the overview open, so it folds as for an app from the app grid */
 +static void
 +on_desktop_shown (PhoshCastQuickSetting *self)
 +{
 +  g_autoptr (GDesktopAppInfo) remote = g_desktop_app_info_new (REMOTE_APP);
++  PhoshShell *shell = phosh_shell_get_default ();
 +
-+  phosh_shell_fold_top_panel (phosh_shell_get_default ());
-+  if (remote)
++  phosh_shell_fold_top_panel (shell);
++  if (remote) {
 +    g_desktop_app_info_launch_action (remote, REMOTE_ACTION, NULL);
++    phosh_shell_fold_home (shell);
++  }
 +}
 +
 +
@@ -228,7 +238,7 @@ index c771639..b1f0b5c 100644
  {
    GtkWidget *row = hdy_action_row_new ();
    GtkWidget *icon = gtk_image_new_from_icon_name (icon_name, GTK_ICON_SIZE_BUTTON);
-@@ -94,15 +240,19 @@ create_row (const char *id,
+@@ -94,15 +244,19 @@ create_row (const char *id,
  
    if (!active) {
      hdy_action_row_set_subtitle (HDY_ACTION_ROW (row), description);
@@ -256,7 +266,7 @@ index c771639..b1f0b5c 100644
    } else {
      GtkWidget *spinner = gtk_spinner_new ();
  
-@@ -127,10 +277,12 @@ update (PhoshCastQuickSetting *self)
+@@ -127,10 +281,12 @@ update (PhoshCastQuickSetting *self)
    g_autofree char *active = get_string (self, "ActiveDevice");
    g_autofree char *state = get_string (self, "State");
    g_autofree char *error = get_string (self, "Error");
@@ -269,7 +279,7 @@ index c771639..b1f0b5c 100644
    GVariantIter iter;
    const char *id, *name, *description, *icon_name;
    guint n_rows = 0;
-@@ -152,11 +304,18 @@ update (PhoshCastQuickSetting *self)
+@@ -152,11 +308,18 @@ update (PhoshCastQuickSetting *self)
        if (is_active)
          active_name = g_strdup (name);
        gtk_list_box_insert (self->list_box,
@@ -289,7 +299,7 @@ index c771639..b1f0b5c 100644
    /* Tile: the TV while mirroring, otherwise what is going on */
    phosh_quick_setting_set_active (PHOSH_QUICK_SETTING (self), busy);
    if (!busy)
-@@ -168,8 +327,9 @@ update (PhoshCastQuickSetting *self)
+@@ -168,8 +331,9 @@ update (PhoshCastQuickSetting *self)
    else
      phosh_status_icon_set_info (self->info, _("Connecting…"));
  
@@ -301,3 +311,60 @@ index c771639..b1f0b5c 100644
      gtk_spinner_start (self->spinner);
    else
      gtk_spinner_stop (self->spinner);
+diff --git a/src/phosh-exported-symbols.txt.in b/src/phosh-exported-symbols.txt.in
+index d6576eba..ee429240 100644
+--- a/src/phosh-exported-symbols.txt.in
++++ b/src/phosh-exported-symbols.txt.in
+@@ -83,6 +83,9 @@
+    # Screenshot quick setting needs to wait for the settings panel to fold
+    phosh_shell_get_state;
+ 
++   # The cast quick setting brings the desktop's touchpad to the front
++   phosh_shell_fold_home;
++
+    # For custom quick setting plugins:
+    phosh_quick_setting_get_active;
+    phosh_quick_setting_get_can_show_status;
+diff --git a/src/shell.c b/src/shell.c
+index 8ff1d348..26335f15 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -3183,6 +3183,27 @@ phosh_shell_fold_top_panel (PhoshShell *self)
+   phosh_top_panel_fold (PHOSH_TOP_PANEL (priv->top_panel));
+ }
+ 
++/**
++ * phosh_shell_fold_home:
++ * @self: The shell
++ *
++ * Fold the overview, as a start from the app grid does, so the window of
++ * an app started otherwise comes to the front.
++ */
++void
++phosh_shell_fold_home (PhoshShell *self)
++{
++  PhoshShellPrivate *priv;
++
++  g_return_if_fail (PHOSH_IS_SHELL (self));
++
++  priv = phosh_shell_get_instance_private (self);
++  if (priv->home == NULL)
++    return;
++
++  phosh_home_set_state (PHOSH_HOME (priv->home), PHOSH_HOME_STATE_FOLDED);
++}
++
+ /**
+  * phosh_shell_set_state:
+  * @self: The shell
+diff --git a/src/shell.h b/src/shell.h
+index 6aedcfa8..23f2a060 100644
+--- a/src/shell.h
++++ b/src/shell.h
+@@ -76,5 +76,6 @@ PhoshLockscreenManager *phosh_shell_get_lockscreen_manager (PhoshShell *self);
+ PhoshScreenshotManager *phosh_shell_get_screenshot_manager (PhoshShell *self);
+ PhoshShellStateFlags     phosh_shell_get_state              (PhoshShell *self);
+ void                     phosh_shell_fold_top_panel         (PhoshShell *self);
++void                     phosh_shell_fold_home              (PhoshShell *self);
+ 
+ G_END_DECLS

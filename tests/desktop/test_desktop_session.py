@@ -68,7 +68,7 @@ def session(mod, tmp_path, monkeypatch):
     s = mod.Session.__new__(mod.Session)
     s.events = queue.Queue()
     s.bus = s.system_bus = None
-    s.wayvnc = s.waybar = s.apps_menu = s.output = s.inhibitor = None
+    s.wayvnc = s.waybar = s.apps_menu = s.notifications = s.output = s.inhibitor = None
     s.notification = 0
     s.mode, s.owner = "vnc", False
     s.stopping = Stopping()
@@ -185,9 +185,12 @@ def test_screen_on_creates_the_screen_from_the_settings(session, mod, monkeypatc
     monkeypatch.setattr(mod.threading, "Thread",
                         lambda target, daemon: type("T", (), {"start": lambda s: started.append(
                             target.__name__)})())
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: calls.append(cmd) or "daemon")
     session.screen_on()
     assert calls[0] == ("Create", (2560, 1440, 1.25, 1100, 0), "(s)")
-    assert calls[1:] == ["bar", ("sound", "desktop")]
+    # The notifications are kept from the start, before the bar asks for them
+    assert calls[1:] == [[mod.NOTIFICATIONS, "--daemon"], "bar", ("sound", "desktop")]
+    assert session.notifications == "daemon"
     with open(common.OUTPUT_FILE) as f:
         assert f.read() == "HEADLESS-7"
     assert started == ["watch_bar_position", "keep_layout", "keep_awake"]
@@ -233,9 +236,10 @@ def test_start_bar_fills_in_output_and_edge(session, mod, monkeypatch):
     assert config["clock"]["format"] == "{:%a %d %b  %H:%M}" and "interval" not in config["clock"]
 
 
-def test_on_a_tv_the_clock_shows_seconds(session, mod, monkeypatch):
+def test_on_a_tv_a_pixel_ticks_instead_of_the_seconds(session, mod, monkeypatch):
     """The screencast only gets a frame when the screen changes: an idle desktop on the TV
-    stayed black until the minute changed."""
+    stayed black until the minute changed. One pixel changes every second; the clock shows
+    minutes, as over VNC."""
     monkeypatch.setattr(mod, "WAYBAR_TEMPLATE", str(DESK / "waybar.jsonc"))
     monkeypatch.setattr(mod.common, "bar_position", lambda: "top")
     monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: cmd[0])
@@ -243,8 +247,39 @@ def test_on_a_tv_the_clock_shows_seconds(session, mod, monkeypatch):
     os.makedirs(mod.common.SCREEN_DIR)
     session.start_bar()
     text = open(os.path.join(mod.common.SCREEN_DIR, "waybar.jsonc")).read()
-    clock = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))["clock"]
-    assert clock == {"format": "{:%a %d %b  %H:%M:%S}", "interval": 1, "tooltip": False}
+    config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
+    assert config["clock"] == {"format": "{:%a %d %b  %H:%M}", "tooltip": False}
+    assert config["modules-right"][-3:] == ["custom/battery", "custom/tick", "clock"]
+    assert config["custom/tick"] == {"exec": "/usr/lib/plinius-desktop/tick.sh",
+                                     "return-type": "json", "tooltip": False}
+
+
+def test_the_bar_s_icons_in_their_order(session, mod, monkeypatch):
+    """Messages, sound left of the network, Bluetooth right of it, the battery next to the
+    clock; no fullscreen button."""
+    monkeypatch.setattr(mod, "WAYBAR_TEMPLATE", str(DESK / "waybar.jsonc"))
+    monkeypatch.setattr(mod.common, "bar_position", lambda: "top")
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: cmd[0])
+    session.output = "HEADLESS-4"
+    os.makedirs(mod.common.SCREEN_DIR)
+    session.start_bar()
+    text = open(os.path.join(mod.common.SCREEN_DIR, "waybar.jsonc")).read()
+    config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
+    assert config["modules-right"] == ["custom/notifications", "custom/sound", "custom/wifi",
+                                       "custom/bluetooth", "custom/settings", "custom/battery",
+                                       "clock"]
+    assert "custom/fullscreen" not in config and "custom/tick" not in config
+    lib = "/usr/lib/plinius-desktop/"
+    # Each icon opens its card; the menus' changes refresh it through its signal
+    for module, card, signal in (("notifications", "desk-notifications.py", 9),
+                                 ("sound", "desk-sound.py", 8),
+                                 ("bluetooth", "desk-bluetooth.py", 10)):
+        entry = config["custom/" + module]
+        assert entry["on-click"] == lib + card and entry["signal"] == signal
+        assert mod.common.BAR_SIGNALS[module] == signal
+        assert os.path.exists(DESK / os.path.basename(entry["exec"]))
+    assert config["custom/sound"]["on-scroll-up"] == lib + "volume.sh up"
+    assert config["custom/sound"]["on-scroll-down"] == lib + "volume.sh down"
 
 
 def test_move_bar_restarts_waybar_and_closes_the_menus(session, mod, monkeypatch):
@@ -453,6 +488,7 @@ def test_stop_undoes_everything_in_reverse(session, mod, monkeypatch):
     log = []
     session.waybar = Process(log, "waybar", hangs=True)
     session.apps_menu = Process(log, "apps")
+    session.notifications = Process(log, "notifications")
     session.wayvnc = Process(log, "wayvnc", running=False)
     session.events_process = Process(log, "events")
     session.output = "HEADLESS-1"
@@ -470,8 +506,9 @@ def test_stop_undoes_everything_in_reverse(session, mod, monkeypatch):
     session.unnotify = lambda: log.append("unnotify")
     session.stop()
     assert session.stopping.is_set()
-    assert log == [("terminate", "waybar"), ("terminate", "apps"), ("terminate", "events"),
-                   ("kill", "waybar"), "menus", "sound", "Destroy", "unnotify"]
+    assert log == [("terminate", "waybar"), ("terminate", "apps"), ("terminate", "notifications"),
+                   ("terminate", "events"), ("kill", "waybar"), "menus", "sound", "Destroy",
+                   "unnotify"]
     # The screen's files go with it
     assert os.listdir(mod.common.SCREEN_DIR) == []
 
@@ -613,6 +650,7 @@ def test_screen_on_with_phone_sound_leaves_the_sound(session, mod, monkeypatch):
     monkeypatch.setattr(mod.common, "load", lambda: {"resolution": "1920x1080", "scale": "1",
                                                      "sound": "phone", "keyboard": "us"})
     monkeypatch.setattr(mod.common, "set_sound", lambda t: pytest.fail("sound stays"))
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: cmd[0])
     threads = Threads()
     monkeypatch.setattr(mod, "threading", threads)
     session.screen_on()

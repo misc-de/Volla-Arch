@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: plinius-desktop\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-04 11:36+0100\n"
+"POT-Creation-Date: 2026-11-28 19:45+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,6 +16,39 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+msgid "English (US)"
+msgstr ""
+
+msgid "English (UK)"
+msgstr ""
+
+msgid "German"
+msgstr ""
+
+msgid "German (Switzerland)"
+msgstr ""
+
+msgid "French"
+msgstr ""
+
+msgid "Spanish"
+msgstr ""
+
+msgid "Italian"
+msgstr ""
+
+msgid "Dutch"
+msgstr ""
+
+msgid "Polish"
+msgstr ""
+
+msgid "Portuguese"
+msgstr ""
+
+msgid "Russian"
+msgstr ""
 
 msgid "Favorites"
 msgstr ""
@@ -83,6 +116,21 @@ msgstr ""
 msgid "Power Settings"
 msgstr ""
 
+msgid "Home network"
+msgstr ""
+
+msgid "Roaming"
+msgstr ""
+
+msgid "Searching"
+msgstr ""
+
+msgid "Not registered"
+msgstr ""
+
+msgid "Registration denied"
+msgstr ""
+
 msgid "Network"
 msgstr ""
 
@@ -110,13 +158,44 @@ msgstr ""
 msgid "DNS"
 msgstr ""
 
-msgid "Wi-Fi"
+msgid "Mobile network"
+msgstr ""
+
+#, python-format
+msgid "SIM %d"
+msgstr ""
+
+msgid "Operator"
+msgstr ""
+
+msgid "RSRP"
+msgstr ""
+
+msgid "RSRQ"
+msgstr ""
+
+msgid "Registration"
+msgstr ""
+
+msgid "Mobile data"
+msgstr ""
+
+msgid "Connected"
 msgstr ""
 
 msgid "Not connected"
 msgstr ""
 
+msgid "Off"
+msgstr ""
+
+msgid "Wi-Fi"
+msgstr ""
+
 msgid "Wi-Fi Settings"
+msgstr ""
+
+msgid "Mobile Network"
 msgstr ""
 
 msgid "Desktop"
@@ -128,12 +207,6 @@ msgstr ""
 msgid "Scale"
 msgstr ""
 
-msgid "Sound"
-msgstr ""
-
-msgid "Phone"
-msgstr ""
-
 msgid "Keyboard"
 msgstr ""
 
@@ -143,37 +216,77 @@ msgstr ""
 msgid "Reconnect now"
 msgstr ""
 
-msgid "English (US)"
+msgid "Mute"
 msgstr ""
 
-msgid "English (UK)"
+msgid "Output"
 msgstr ""
 
-msgid "German"
+msgid "Phone"
 msgstr ""
 
-msgid "German (Switzerland)"
+msgid "Sound"
 msgstr ""
 
-msgid "French"
+msgid "Sound Settings"
 msgstr ""
 
-msgid "Spanish"
+msgid "Could not connect"
 msgstr ""
 
-msgid "Italian"
+#, python-format
+msgid "Connected · battery %d %%"
 msgstr ""
 
-msgid "Dutch"
+msgid "No Bluetooth adapter"
 msgstr ""
 
-msgid "Polish"
+msgid "Bluetooth is off"
 msgstr ""
 
-msgid "Portuguese"
+msgid "No known devices"
 msgstr ""
 
-msgid "Russian"
+msgid "Disconnect"
+msgstr ""
+
+msgid "Connect"
+msgstr ""
+
+msgid "Connecting…"
+msgstr ""
+
+msgid "Disconnecting…"
+msgstr ""
+
+msgid "Bluetooth"
+msgstr ""
+
+msgid "Bluetooth Settings"
+msgstr ""
+
+msgid "Mark all as read"
+msgstr ""
+
+msgid "Clear all"
+msgstr ""
+
+msgid "Notifications are not available"
+msgstr ""
+
+msgid "No notifications"
+msgstr ""
+
+msgid "Mark as read"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Notifications"
+msgstr ""
+
+msgid "Notification Settings"
 msgstr ""
 
 #, python-brace-format
@@ -181,12 +294,4 @@ msgid "A computer at {address} is using this phone."
 msgstr ""
 
 msgid "Desktop connected"
-msgstr ""
-
-#. The quick setting in Phosh
-msgid "VNC Desktop"
-msgstr ""
-
-#. The quick setting in Phosh while a viewer is connected
-msgid "VNC Desktop connected"
 msgstr ""

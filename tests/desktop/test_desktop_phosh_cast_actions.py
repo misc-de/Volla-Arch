@@ -16,6 +16,7 @@ from conftest import PKG, compile_c
 PHOSH = PKG / "phosh-plinius"
 SOURCE = "plugins/cast-quick-setting/cast-quick-setting.c"
 PO_PATCH = next(PHOSH.glob("0114-po-The-cast-quick-setting.patch"))
+CAST_PATCH = next(PHOSH.glob("0113-cast-quick-setting-*.patch"))
 LANGUAGES = ("de", "es", "fr", "it", "nl", "pl", "pt", "pt_BR", "ru")
 
 
@@ -101,6 +102,8 @@ static void atk_object_set_name (GtkWidget *w, const char *t) { w->accessible = 
 static PhoshShell *phosh_shell_get_default (void) { return &the_shell; }
 static void phosh_shell_fold_top_panel (PhoshShell *shell)
 { printf ("fold %s\n", shell == &the_shell ? "shell" : "?"); }
+static void phosh_shell_fold_home (PhoshShell *shell)
+{ printf ("fold home %s\n", shell == &the_shell ? "shell" : "?"); }
 static void write_consent_stamp (void) { printf ("stamp\n"); }
 static int remote_installed = 1;
 static GDesktopAppInfo *g_desktop_app_info_new (const char *id)
@@ -376,8 +379,10 @@ def test_a_row_being_connected_shows_a_spinner(harness, device, state, subtitle)
 
 
 @pytest.mark.parametrize("installed, expected", [
-    ("1", ["fold shell", "launch org.plinius.Remote.desktop desktop -", "done"]),
-    # Without plinius-remote the quick settings still fold away
+    # Its window comes to the front of the phone: the overview folds once it is launched
+    ("1", ["fold shell", "launch org.plinius.Remote.desktop desktop -", "fold home shell",
+           "done"]),
+    # Without plinius-remote the quick settings still fold away, the overview stays
     ("0", ["fold shell", "done"]),
 ])
 def test_the_desktop_on_the_tv_opens_the_remote(harness, installed, expected):
@@ -449,3 +454,18 @@ def test_the_translations_compile(tmp_path):
                       + "".join(f'msgid "{k}"\nmsgstr "{v}"\n\n' for k, v in table.items()))
         subprocess.run(["msgfmt", "--check", "-o", str(tmp_path / f"{lang}.mo"), str(po)],
                        check=True, capture_output=True)
+
+
+def test_the_shell_folds_the_overview_for_the_plugin():
+    # With a second screen a new window keeps the phone's overview open (0060): the plugin folds
+    # it through the shell, which exports that for plugins
+    text = CAST_PATCH.read_text()
+    added = lambda path: "\n".join(  # noqa: E731
+        l[1:] for l in text.split(f"+++ b/{path}\n", 1)[1].split("\ndiff --git", 1)[0]
+        .splitlines() if l.startswith("+"))
+    assert "void                     phosh_shell_fold_home              (PhoshShell *self);" \
+        in added("src/shell.h")
+    assert "phosh_home_set_state (PHOSH_HOME (priv->home), PHOSH_HOME_STATE_FOLDED);" \
+        in added("src/shell.c")
+    assert "if (priv->home == NULL)\n    return;" in added("src/shell.c")
+    assert "   phosh_shell_fold_home;" in added("src/phosh-exported-symbols.txt.in")

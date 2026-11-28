@@ -5,6 +5,7 @@
 # here as it is in the patch, with the merge script from the package folder.
 
 import os
+import re
 import subprocess
 
 import pytest
@@ -158,3 +159,39 @@ def test_session_falls_back_to_the_copy(tmp_path, case):
     if run.exists():
         assert not (run / "phoc.ini.new").exists()
         assert not (run / "phoc.ini").exists()
+
+
+DEVICE_INI = PKG / "device-volla-ansuz" / "phoc.ini"
+DESKTOP_SESSION = PKG / "plinius-desktop" / "plinius-desktop-session"
+
+
+def device_panel():
+    """The [output:DSI-1] keys of the device's phoc.ini."""
+    keys, section = {}, None
+    for line in DEVICE_INI.read_text().splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line
+        elif section == "[output:DSI-1]" and "=" in line and not line.startswith("#"):
+            key, value = (part.strip() for part in line.split("=", 1))
+            keys[key] = value
+    return keys
+
+
+def test_the_phone_keeps_its_place_next_to_a_second_screen():
+    # Placed automatically, wlroots moved the panel right of the desktop's screen (fixed at
+    # 1100,0): the last tap on the phone then pointed at no screen and a window opened for it
+    # (plinius-remote) went to the TV
+    panel = device_panel()
+    assert (panel["x"], panel["y"]) == ("0", "0")
+    # The desktop's screen lies right of the panel even in landscape: no overlap in any
+    # orientation (placed automatically, it was pinned over the landscape phone)
+    x = int(re.search(r"^POSITION = \((\d+), 0\)$", DESKTOP_SESSION.read_text(), re.M).group(1))
+    width, height = 1080, 2400
+    assert max(width, height) / float(panel["scale"]) < x
+
+
+def test_a_saved_copy_does_not_move_the_phone(tmp_path):
+    # Phosh's copy from Settings brings mode and scale only: the place stays the device's
+    out = merge(tmp_path, DEVICE_INI.read_text(), USER)
+    assert "\nx = 0\ny = 0\n" in out
