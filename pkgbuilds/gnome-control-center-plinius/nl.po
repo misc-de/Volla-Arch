@@ -4647,3 +4647,11 @@ msgstr "hulpmiddelen kantoor documenten vertalen woordenboek encyclopedie AI age
 #: cc-plinius-webapps.c
 msgid "bank banking money payments account transfer finance"
 msgstr "bank bankieren geld betalen rekening overschrijving financiën"
+
+#: cc-plinius-security.c
+msgid "Forward Between Networks"
+msgstr "Doorsturen tussen netwerken"
+
+#: cc-plinius-security.c
+msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
+msgstr "Apparaten in een van de netwerken van de telefoon bereiken via de telefoon zijn andere netwerken. De hotspot, het USB-netwerk en Android-apps werken ook zonder."

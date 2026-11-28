@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: MIT
+# AppArmor profile of Android in the Waydroid container (waydroid-plinius), loaded with the
+# phone's own profiles (plinius-apparmor-load). lxc-start puts the container's init into it
+# (lxc.apparmor.profile, set by waydroid-plinius-setup --containment before every start), and
+# every process of Android stays in it.
+#
+# Android's root is the phone's root with sys_admin (a privileged container): everything inside
+# the container is allowed, denied are the ways out into the phone's Linux. File systems that
+# reach the kernel or the phone's devices (configfs: the USB gadget, debugfs, tracefs), mounts
+# that would show /proc or /sys at a place the rules below do not watch, and writes to the
+# kernel's settings (/proc/sys beyond the container's own network, sysfs beyond its own bpf,
+# cgroup and fuse entries, interrupts, power). The device filter (config_plinius) keeps the
+# phone's storage from it, seccomp kernel modules, kexec and the clock.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile plinius.waydroid flags=(attach_disconnected, mediate_deleted) {
+  # Inside the container
+  file,
+  network,
+  capability,
+  unix,
+  signal,
+  ptrace,
+  userns,
+  mqueue,
+  io_uring,
+  umount,
+  deny pivot_root,
+
+  # File systems of Android's own, at their places
+  mount fstype=tmpfs,
+  mount fstype=fuse,
+  mount fstype=fuse.*,
+  mount fstype=mqueue,
+  mount fstype=devpts,
+  mount fstype=proc -> /proc/,
+  mount fstype=sysfs -> /sys/,
+  mount fstype=bpf -> /sys/fs/bpf/,
+  mount fstype=cgroup2 -> /sys/fs/cgroup/{,**},
+  mount fstype=fusectl -> /sys/fs/fuse/connections/,
+  # Android's APEX modules: their images, read-only, from the loop devices the device filter
+  # gives Android (only free ones, none of the phone's), at /apex
+  mount fstype=(ext4, erofs) options in (ro, noatime, nodev, nosuid, dirsync) /dev/block/loop* -> /apex/**,
+
+  # Mounts made private, shared or slave, and remounts (read-only and the like): the rules below
+  # still apply to their paths. Exact sets of options, never "options in": a plain mount of any
+  # file system has no more than "rw" and would pass as one of these
+  mount options=(rw, make-slave) -> /{,**},
+  mount options=(rw, make-rslave) -> /{,**},
+  mount options=(rw, make-shared) -> /{,**},
+  mount options=(rw, make-rshared) -> /{,**},
+  mount options=(rw, make-private) -> /{,**},
+  mount options=(rw, make-rprivate) -> /{,**},
+  mount options=(rw, make-unbindable) -> /{,**},
+  mount options=(rw, make-runbindable) -> /{,**},
+  remount /{,**},
+
+  # Bind and move mounts of anything but /proc and /sys (they would show them where the rules
+  # below do not look); /dev holds only what the device filter lets through
+  mount options=(rw, bind) /[^ps]*{,/**} -> /{,**},
+  mount options=(rw, bind) /p[^r]*{,/**} -> /{,**},
+  mount options=(rw, bind) /pr[^o]*{,/**} -> /{,**},
+  mount options=(rw, bind) /pro[^c]*{,/**} -> /{,**},
+  mount options=(rw, bind) /proc?*{,/**} -> /{,**},
+  mount options=(rw, bind) /s[^y]*{,/**} -> /{,**},
+  mount options=(rw, bind) /sy[^s]*{,/**} -> /{,**},
+  mount options=(rw, bind) /sys?*{,/**} -> /{,**},
+  mount options=(rw, rbind) /[^ps]*{,/**} -> /{,**},
+  mount options=(rw, rbind) /p[^r]*{,/**} -> /{,**},
+  mount options=(rw, rbind) /pr[^o]*{,/**} -> /{,**},
+  mount options=(rw, rbind) /pro[^c]*{,/**} -> /{,**},
+  mount options=(rw, rbind) /proc?*{,/**} -> /{,**},
+  mount options=(rw, rbind) /s[^y]*{,/**} -> /{,**},
+  mount options=(rw, rbind) /sy[^s]*{,/**} -> /{,**},
+  mount options=(rw, rbind) /sys?*{,/**} -> /{,**},
+  mount options=(rw, move) /[^ps]*{,/**} -> /{,**},
+  mount options=(rw, move) /p[^r]*{,/**} -> /{,**},
+  mount options=(rw, move) /pr[^o]*{,/**} -> /{,**},
+  mount options=(rw, move) /pro[^c]*{,/**} -> /{,**},
+  mount options=(rw, move) /proc?*{,/**} -> /{,**},
+  mount options=(rw, move) /s[^y]*{,/**} -> /{,**},
+  mount options=(rw, move) /sy[^s]*{,/**} -> /{,**},
+  mount options=(rw, move) /sys?*{,/**} -> /{,**},
+
+  # The kernel's settings: only the container's own network ones
+  deny @{PROC}/sys/[^n]*{,/**} wklx,
+  deny @{PROC}/sys/n[^e]*{,/**} wklx,
+  deny @{PROC}/sys/ne[^t]*{,/**} wklx,
+  deny @{PROC}/sys/net?*{,/**} wklx,
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+  deny @{PROC}/kmsg rwklx,
+  deny @{PROC}/irq/{,**} wklx,
+  deny @{PROC}/bus/{,**} wklx,
+
+  # sysfs: only the container's own bpf, cgroup and fuse entries
+  deny /sys/[^f]*{,/**} wklx,
+  deny /sys/f[^s]*{,/**} wklx,
+  deny /sys/fs/[^bcf]*{,/**} wklx,
+  deny /sys/fs/b[^p]*{,/**} wklx,
+  deny /sys/fs/bp[^f]*{,/**} wklx,
+  deny /sys/fs/bpf?*{,/**} wklx,
+  deny /sys/fs/c[^g]*{,/**} wklx,
+  deny /sys/fs/cg[^r]*{,/**} wklx,
+  deny /sys/fs/cgr[^o]*{,/**} wklx,
+  deny /sys/fs/cgro[^u]*{,/**} wklx,
+  deny /sys/fs/cgrou[^p]*{,/**} wklx,
+  deny /sys/fs/cgroup?*{,/**} wklx,
+  deny /sys/fs/f[^u]*{,/**} wklx,
+  deny /sys/fs/fu[^s]*{,/**} wklx,
+  deny /sys/fs/fus[^e]*{,/**} wklx,
+  deny /sys/fs/fuse?*{,/**} wklx,
+  deny /sys/kernel/{debug,tracing,security}/{,**} rwklx,
+}

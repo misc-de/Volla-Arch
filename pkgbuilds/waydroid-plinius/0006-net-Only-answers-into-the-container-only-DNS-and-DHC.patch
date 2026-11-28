@@ -1,0 +1,75 @@
+From c9ab38c0e4e51d7881e5147194fe7e8d608b38cd Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 15:45:56 +0100
+Subject: [PATCH 6/6] net: Only answers into the container, only DNS and DHCP
+ out of it
+
+Into the container only packets of connections it made itself (the host
+forwards from every network it is in), from the container only DNS and
+DHCP to the host (none of the host's services), and adb into the
+container not from the host's programs: Android's root stays out of the
+phone's Linux on the network as well.
+---
+ data/scripts/waydroid-net.sh | 25 ++++++++++++++++++++++---
+ 1 file changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/data/scripts/waydroid-net.sh b/data/scripts/waydroid-net.sh
+index 3ce3910..db41438 100755
+--- a/data/scripts/waydroid-net.sh
++++ b/data/scripts/waydroid-net.sh
+@@ -88,12 +88,20 @@ start_iptables() {
+     if [ -n "$LXC_IPV6_ARG" ] && [ "$LXC_IPV6_NAT" = "true" ]; then
+         $IP6TABLES_BIN $use_iptables_lock -t nat -A POSTROUTING -s ${LXC_IPV6_NETWORK} ! -d ${LXC_IPV6_NETWORK} -j MASQUERADE
+     fi
++    # Plinius: from the container only DNS and DHCP reach the host and its services; into the
++    # container only answers to its own connections, and no adb from the host's programs
++    $IPTABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -j DROP
++    $IPTABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
++    $IP6TABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -j DROP
++    $IP6TABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
++    $IPTABLES_BIN $use_iptables_lock -I FORWARD -o ${LXC_BRIDGE} -j DROP
++    $IPTABLES_BIN $use_iptables_lock -I OUTPUT -o ${LXC_BRIDGE} -p tcp --dport 5555 -j REJECT
+     $IPTABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -p udp --dport 67 -j ACCEPT
+     $IPTABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -p tcp --dport 67 -j ACCEPT
+     $IPTABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -p udp --dport 53 -j ACCEPT
+     $IPTABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -p tcp --dport 53 -j ACCEPT
+     $IPTABLES_BIN $use_iptables_lock -I FORWARD -i ${LXC_BRIDGE} -j ACCEPT
+-    $IPTABLES_BIN $use_iptables_lock -I FORWARD -o ${LXC_BRIDGE} -j ACCEPT
++    $IPTABLES_BIN $use_iptables_lock -I FORWARD -o ${LXC_BRIDGE} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+     $IPTABLES_BIN $use_iptables_lock -t nat -A POSTROUTING -s ${LXC_NETWORK} ! -d ${LXC_NETWORK} -j MASQUERADE
+     $IPTABLES_BIN $use_iptables_lock -t mangle -A POSTROUTING -o ${LXC_BRIDGE} -p udp -m udp --dport 68 -j CHECKSUM --checksum-fill
+ }
+@@ -115,9 +123,14 @@ flush table inet lxc;
+ add chain inet lxc input { type filter hook input priority 0; };
+ add rule inet lxc input iifname ${LXC_BRIDGE} udp dport { 53, 67 } accept;
+ add rule inet lxc input iifname ${LXC_BRIDGE} tcp dport { 53, 67 } accept;
++add rule inet lxc input iifname ${LXC_BRIDGE} ct state established,related accept;
++add rule inet lxc input iifname ${LXC_BRIDGE} drop;
+ add chain inet lxc forward { type filter hook forward priority 0; };
+ add rule inet lxc forward iifname ${LXC_BRIDGE} accept;
+-add rule inet lxc forward oifname ${LXC_BRIDGE} accept;
++add rule inet lxc forward oifname ${LXC_BRIDGE} ct state established,related accept;
++add rule inet lxc forward oifname ${LXC_BRIDGE} drop;
++add chain inet lxc output { type filter hook output priority 0; };
++add rule inet lxc output oifname ${LXC_BRIDGE} tcp dport 5555 reject;
+ add table ip lxc;
+ flush table ip lxc;
+ add chain ip lxc postrouting { type nat hook postrouting priority 100; };
+@@ -215,7 +228,13 @@ stop_iptables() {
+     $IPTABLES_BIN $use_iptables_lock -D INPUT -i ${LXC_BRIDGE} -p udp --dport 53 -j ACCEPT
+     $IPTABLES_BIN $use_iptables_lock -D INPUT -i ${LXC_BRIDGE} -p tcp --dport 53 -j ACCEPT
+     $IPTABLES_BIN $use_iptables_lock -D FORWARD -i ${LXC_BRIDGE} -j ACCEPT
+-    $IPTABLES_BIN $use_iptables_lock -D FORWARD -o ${LXC_BRIDGE} -j ACCEPT
++    $IPTABLES_BIN $use_iptables_lock -D FORWARD -o ${LXC_BRIDGE} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
++    $IPTABLES_BIN $use_iptables_lock -D FORWARD -o ${LXC_BRIDGE} -j DROP
++    $IPTABLES_BIN $use_iptables_lock -D OUTPUT -o ${LXC_BRIDGE} -p tcp --dport 5555 -j REJECT
++    $IPTABLES_BIN $use_iptables_lock -D INPUT -i ${LXC_BRIDGE} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
++    $IPTABLES_BIN $use_iptables_lock -D INPUT -i ${LXC_BRIDGE} -j DROP
++    $IP6TABLES_BIN $use_iptables_lock -D INPUT -i ${LXC_BRIDGE} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
++    $IP6TABLES_BIN $use_iptables_lock -D INPUT -i ${LXC_BRIDGE} -j DROP
+     $IPTABLES_BIN $use_iptables_lock -t nat -D POSTROUTING -s ${LXC_NETWORK} ! -d ${LXC_NETWORK} -j MASQUERADE
+     $IPTABLES_BIN $use_iptables_lock -t mangle -D POSTROUTING -o ${LXC_BRIDGE} -p udp -m udp --dport 68 -j CHECKSUM --checksum-fill
+     if [ "$LXC_IPV6_NAT" = "true" ]; then
+-- 
+2.56.1
+

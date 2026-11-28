@@ -6,6 +6,7 @@
 
 import configparser
 import os
+import stat
 import shutil
 import struct
 
@@ -22,10 +23,14 @@ image="${@: -2:1}"
 case "$image" in
 *vendor.img)
 	mkdir -p "$mnt/lib64/hw"
-	for l in $FAKE_VENDOR_LIBS; do : > "$mnt/lib64/$l"; done ;;
+	for l in $FAKE_VENDOR_LIBS; do : > "$mnt/lib64/$l"; done
+	[ -n "$FAKE_VENDOR_TREE" ] && cp -r "$FAKE_VENDOR_TREE"/. "$mnt"/ ;;
 *)
-	mkdir -p "$mnt/system/lib64"
+	mkdir -p "$mnt/system/lib64" "$mnt/system/etc" "$mnt/system/apex"
 	for l in $FAKE_SYSTEM_LIBS; do : > "$mnt/system/lib64/$l"; done
+	[ -n "$FAKE_LLNDK" ] && printf '%s\n' $FAKE_LLNDK > "$mnt/system/etc/llndk.libraries.txt"
+	[ -n "$FAKE_VNDK_APEX" ] && : > "$mnt/system/apex/com.android.vndk.current.apex"
+	[ -n "$FAKE_HOST_AIDL" ] && : > "$mnt/system/etc/hostaidls.conf"
 	[ -n "$FAKE_SDK" ] && printf 'ro.build.id=TQ3A\nro.build.version.sdk=%s\n' "$FAKE_SDK" > "$mnt/system/build.prop" ;;
 esac
 exit 0
@@ -56,6 +61,9 @@ def setup(tmp_path, fake_bin, monkeypatch):
     monkeypatch.setattr(mod, "VENDOR", str(tmp_path / "vendor"))
     monkeypatch.setattr(mod, "VNDK_GLOB", str(tmp_path / "proc" / "*" / "apex" / "vndk.v%s" / "lib64"))
     monkeypatch.setattr(mod, "GRAPHICS_STATE", str(tmp_path / "waydroid" / "plinius-graphics.list"))
+    monkeypatch.setattr(mod, "HIDDEN_STATE", str(tmp_path / "waydroid" / "plinius-hidden.list"))
+    # A whiteout (a 0:0 character device) needs root: a FIFO stands in, no regular file either
+    monkeypatch.setattr(mod.os, "mknod", lambda path, mode, dev: os.mkfifo(path))
     monkeypatch.setattr(mod, "HALIUM_SYSTEM", str(tmp_path / "halium-system"))
     # Device nodes as files in tmp, with udev's modes on the phone
     dev = tmp_path / "dev"
@@ -210,6 +218,7 @@ def test_only_bridges_that_run_get_an_entry(setup, monkeypatch, capsys):
 
 @pytest.mark.parametrize("props", [{"persist.waydroid.width": "500"}, {"persist.waydroid.height": "900"}])
 def test_a_size_set_by_hand_stays(setup, fake_bin, props):
+    props = dict(props, **{"persist.waydroid.multi_windows": "true"})
     write_cfg(setup, props)
     setup.main()
     cfg = configparser.ConfigParser()
@@ -217,6 +226,17 @@ def test_a_size_set_by_hand_stays(setup, fake_bin, props):
     cfg.read(setup.WAYDROID_CFG)
     assert dict(cfg["properties"]) == props
     assert fake_bin.calls("waydroid") == []
+
+
+def test_each_app_in_a_window_of_its_own(setup, fake_bin):
+    # Waydroid's own default is one window for all of Android
+    write_cfg(setup, {"persist.waydroid.width": "500"})
+    setup.main()
+    cfg = configparser.ConfigParser()
+    cfg.optionxform = str
+    cfg.read(setup.WAYDROID_CFG)
+    assert dict(cfg["properties"]) == {"persist.waydroid.width": "500", "persist.waydroid.multi_windows": "true"}
+    assert fake_bin.calls("waydroid") == [["upgrade", "--offline"]]
 
 
 def test_cfg_without_properties_section(setup):
@@ -407,6 +427,26 @@ def test_libraries_in_the_images_are_not_copied(setup, monkeypatch):
     assert overlay_libs(setup) == []
 
 
+@pytest.mark.parametrize("vndk_apex,copied", [
+    ("", ["android.hardware.graphics.allocator-V2-ndk.so", "android.hardware.graphics.common-V4-ndk.so",
+          "libutilscallstack.so"]),
+    ("1", ["android.hardware.graphics.allocator-V2-ndk.so", "android.hardware.graphics.common-V4-ndk.so"])],
+    ids=["no-vndk", "vndk-apex"])
+def test_only_llndk_of_a_system_without_vndk(setup, monkeypatch, vndk_apex, copied):
+    """Android 15 and later have no VNDK: of the system, the vendor's libraries reach only its
+    LLNDK libraries; a library in system/lib64 beyond those comes from Halium's VNDK as well."""
+    monkeypatch.setenv("FAKE_SYSTEM_LIBS", "libc.so liblog.so libbinder_ndk.so libutilscallstack.so")
+    monkeypatch.setenv("FAKE_LLNDK", "libc.so liblog.so libbinder_ndk.so")
+    monkeypatch.setenv("FAKE_VNDK_APEX", vndk_apex)
+    v = vendor_gpu(setup)
+    elf(v / "lib64" / "egl" / "mt6878" / "libGLES_mali.so",
+        ["libged.so", "android.hardware.graphics.allocator-V2-ndk.so", "libutilscallstack.so", "libc.so"])
+    elf(setup.tmp / "proc" / "251" / "apex" / "vndk.v34" / "lib64" / "libutilscallstack.so", ["libc.so"])
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    assert overlay_libs(setup) == copied
+
+
 def test_32_bit_driver_keeps_preloading(setup):
     vendor_gpu(setup, egl32=True)
     write_cfg(setup, {"persist.waydroid.width": "476", "ro.zygote.disable_gl_preload": "true"})
@@ -560,3 +600,495 @@ def test_unreadable_image_keeps_halium_s_camera_library_out(setup, monkeypatch):
     setup.main()
     manifest, metadata = camera_files(setup)
     assert os.path.exists(manifest) and not os.path.exists(metadata)
+
+
+# ---- what the vendor image declares for a HAL a bridge serves ----
+
+HEALTH_EXAMPLE = """<manifest version="9.0" type="device">
+    <hal format="aidl">
+        <name>android.hardware.health</name>
+        <version>4</version>
+        <fqname>IHealth/default</fqname>
+    </hal>
+</manifest>
+"""
+
+
+def vendor_image_tree(setup):
+    """Waydroid's vendor image as Android 16's: an example IHealth (a manifest of its own and its
+    service), a manifest with health and power together, a power service, an unreadable manifest."""
+    tree = setup.tmp / "vendor-image"
+    (tree / "etc" / "vintf" / "manifest").mkdir(parents=True)
+    (tree / "etc" / "init").mkdir(parents=True)
+    vintf = tree / "etc" / "vintf" / "manifest"
+    (vintf / "android.hardware.health-service.example.xml").write_text(HEALTH_EXAMPLE)
+    (vintf / "both.xml").write_text(
+        '<manifest version="9.0" type="device"><hal format="aidl"><name>android.hardware.health</name>'
+        "<interface><name>IHealth</name><instance>default</instance></interface></hal>"
+        '<hal format="aidl"><name>android.hardware.power</name><fqname>IPower/default</fqname></hal>'
+        '<hal format="hidl"><name>android.hardware.light</name><fqname>@2.0::ILight/default</fqname></hal>'
+        "</manifest>")
+    (vintf / "broken.xml").write_text("<manifest")
+    # The bridge's real manifest
+    shutil.copyfile(PKG / "waydroid-plinius" / "plinius-health.xml", setup.tmp / "share" / "vintf" / "plinius-health.xml")
+    init = tree / "etc" / "init"
+    # As Android 16's: named as its manifest, without an interface line
+    (init / "android.hardware.health-service.example.rc").write_text(
+        "service vendor.health-default /vendor/bin/hw/android.hardware.health-service.example\n"
+        "    class hal\n    user system\n")
+    (init / "health-lazy.rc").write_text("service h /h\n    interface aidl android.hardware.health.IHealth/default\n")
+    (init / "power.rc").write_text("service p /p\n    interface aidl android.hardware.power.IPower/default\n")
+    (init / "plain.rc").write_text("on boot\n    setprop a b\n")
+    return tree
+
+
+def hidden_paths(setup):
+    root = os.path.join(setup.OVERLAY, "vendor", "etc")
+    return sorted(os.path.relpath(os.path.join(d, f), setup.OVERLAY)
+                  for d, _dirs, files in os.walk(root) for f in files
+                  if stat.S_ISFIFO(os.lstat(os.path.join(d, f)).st_mode))
+
+
+def test_vendor_s_own_hal_gives_way_to_a_bridge(setup, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_VENDOR_TREE", str(vendor_image_tree(setup)))
+    (setup.images / "vendor.img").write_text("image")
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    hidden = ["vendor/etc/init/android.hardware.health-service.example.rc",
+              "vendor/etc/init/health-lazy.rc",
+              "vendor/etc/vintf/manifest/android.hardware.health-service.example.xml"]
+    assert hidden_paths(setup) == hidden
+    assert open(setup.HIDDEN_STATE).read() == "".join(h + "\n" for h in hidden)
+    out = capsys.readouterr().out
+    assert "Hidden for a bridge: vendor/etc/vintf/manifest/android.hardware.health-service.example.xml" in out
+    # A manifest that declares more than the bridge serves stays (with a word in the journal)
+    assert "both.xml declares more than a bridge serves: kept" in out
+    # A second start changes nothing
+    setup.main()
+    assert "Hidden for a bridge" not in capsys.readouterr().out
+    assert hidden_paths(setup) == hidden
+
+
+def test_hidden_files_come_back_without_the_bridge(setup, monkeypatch):
+    monkeypatch.setenv("FAKE_VENDOR_TREE", str(vendor_image_tree(setup)))
+    (setup.images / "vendor.img").write_text("image")
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    # A regular file where a whiteout was is somebody else's: it stays
+    rc = os.path.join(setup.OVERLAY, "vendor", "etc", "init", "android.hardware.health-service.example.rc")
+    os.unlink(rc)
+    open(rc, "w").write("mine")
+    monkeypatch.setenv("FAKE_ACTIVE", " ".join(u for u in setup.BRIDGES if u != "health-hal-bridge.service"))
+    setup.main()
+    assert hidden_paths(setup) == [] and open(rc).read() == "mine"
+    assert open(setup.HIDDEN_STATE).read() == ""
+
+
+def test_nothing_hidden_without_the_vendor_image(setup, monkeypatch):
+    monkeypatch.setenv("FAKE_VENDOR_TREE", str(vendor_image_tree(setup)))
+    monkeypatch.setenv("FAKE_MOUNT_FAILS", "1")
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    assert hidden_paths(setup) == []
+
+
+def test_hide_replaces_what_is_there(setup):
+    path = os.path.join(setup.OVERLAY, "vendor", "etc", "init", "x.rc")
+    os.makedirs(os.path.dirname(path))
+    open(path, "w").write("old")
+    setup.hide(path)
+    assert stat.S_ISFIFO(os.lstat(path).st_mode)
+
+
+def test_rc_hals_of_a_missing_file(setup):
+    assert setup.rc_hals(str(setup.tmp / "missing.rc")) == set()
+
+
+# ---- the vendor's allocator in the container (an image without host-AIDL passthrough) ----
+
+MAPPER_MANIFEST = """<manifest version="1.0" type="device">
+    <hal format="native">
+        <name>mapper</name>
+        <version>5.0</version>
+        <interface><instance>mediatek</instance></interface>
+    </hal>
+</manifest>
+"""
+ALLOCATOR_MANIFEST = """<manifest version="1.0" type="device">
+    <hal format="aidl">
+        <name>android.hardware.graphics.allocator</name>
+        <version>2</version>
+        <fqname>IAllocator/default</fqname>
+    </hal>
+</manifest>
+"""
+
+
+def vendor_gpu_full(setup):
+    """vendor_gpu() and what Android 16 needs of the vendor besides: an allocator of each version
+    (the newest under a platform directory, as on the Plinius), the manifests of the allocator and
+    the stable-C mapper, the GPU's capabilities."""
+    v = vendor_gpu(setup)
+    hw = v / "bin" / "hw"
+    os.unlink(hw / "android.hardware.graphics.allocator-V2-service-mediatek")
+    (hw / "mt6878").mkdir()
+    elf(hw / "mt6878" / "android.hardware.graphics.allocator-V2-service-mediatek.mt6878", ["libgralloc_extra.so"])
+    os.symlink("mt6878/android.hardware.graphics.allocator-V2-service-mediatek.mt6878",
+               hw / "android.hardware.graphics.allocator-V2-service-mediatek")
+    os.symlink("mt6878/android.hardware.graphics.allocator-V2-service-mediatek.mt6878",
+               hw / "android.hardware.graphics.allocator-V2-service-mediatek.mt6878")
+    (hw / "android.hardware.graphics.allocator-V1-service-mediatek").write_text("")
+    elf(v / "lib64" / "libgralloc_extra.so", ["libc.so"])
+    manifests = v / "etc" / "vintf" / "manifest"
+    manifests.mkdir(parents=True)
+    (manifests / "mapper.mediatek.xml").write_text(MAPPER_MANIFEST)
+    (manifests / "manifest_allocator.xml").write_text(ALLOCATOR_MANIFEST)
+    (manifests / "unreadable.xml").mkdir()
+    (v / "etc" / "gralloc").mkdir()
+    (v / "etc" / "gralloc" / "gpu.xml").write_text("<capabilities/>")
+    return v
+
+
+def test_allocator_in_the_container_without_host_aidl(setup, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_SYSTEM_LIBS", "libc.so liblog.so libbinder_ndk.so")
+    monkeypatch.setenv("FAKE_SDK", "36")
+    vendor_gpu_full(setup)
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    vendor = os.path.join(setup.OVERLAY, "vendor")
+    name = "android.hardware.graphics.allocator-V2-service-mediatek"
+    binary = os.path.join(vendor, "bin", "hw", name)
+    # The newest allocator, copied from behind its links, executable
+    assert not os.path.islink(binary) and open(binary, "rb").read(4) == b"\x7fELF"
+    assert oct(os.stat(binary).st_mode & 0o777) == "0o755"
+    assert open(os.path.join(vendor, "etc", "init", "plinius-allocator.rc")).read() == setup.ALLOCATOR_RC % name
+    manifests = os.path.join(vendor, "etc", "vintf", "manifest")
+    assert open(os.path.join(manifests, "plinius-manifest_allocator.xml")).read() == ALLOCATOR_MANIFEST
+    assert open(os.path.join(manifests, "plinius-mapper.mediatek.xml")).read() == MAPPER_MANIFEST
+    assert os.readlink(os.path.join(vendor, "etc", "gralloc")) == "/vendor_extra/etc/gralloc"
+    # Shared memory as memfd for Android 16
+    assert read_cfg(setup)["properties"]["sys.use_memfd"] == "true"
+    # The vendor's allocator goes without its own platform directory: nothing found nowhere
+    assert "libgralloc_extra" not in capsys.readouterr().out
+    # Without its graphics HALs, the vendor's allocator leaves again
+    shutil.rmtree(setup.tmp / "vendor" / "bin")
+    setup.main()
+    assert not os.path.lexists(binary)
+    assert not os.path.lexists(os.path.join(vendor, "etc", "init", "plinius-allocator.rc"))
+    assert not os.path.lexists(os.path.join(vendor, "etc", "gralloc"))
+
+
+def test_no_allocator_in_the_container_with_host_aidl(setup, monkeypatch):
+    monkeypatch.setenv("FAKE_HOST_AIDL", "1")
+    vendor_gpu_full(setup)
+    write_cfg(setup, {"persist.waydroid.width": "476", "sys.use_memfd": "true"})
+    setup.main()
+    vendor = os.path.join(setup.OVERLAY, "vendor")
+    assert not os.path.lexists(os.path.join(vendor, "bin", "hw"))
+    assert not os.path.lexists(os.path.join(vendor, "etc", "init", "plinius-allocator.rc"))
+    assert not os.path.lexists(os.path.join(vendor, "etc", "vintf", "manifest", "plinius-manifest_allocator.xml"))
+    # The mapper's declaration is harmless before Android 14 and stays; memfd only from Android 14
+    assert os.path.isfile(os.path.join(vendor, "etc", "vintf", "manifest", "plinius-mapper.mediatek.xml"))
+    assert "sys.use_memfd" not in read_cfg(setup)["properties"]
+
+
+def test_vendor_allocator_without_one(setup):
+    os.makedirs(setup.tmp / "vendor" / "bin" / "hw")
+    (setup.tmp / "vendor" / "bin" / "hw" / "android.hardware.graphics.allocator-Vx-service").write_text("")
+    assert setup.vendor_allocator() is None
+
+
+def test_native_mapper_of_a_missing_file(setup):
+    assert setup.native_mapper(str(setup.tmp / "missing.xml")) is False
+
+
+def test_host_aidl_of_an_unreadable_image(setup, monkeypatch):
+    monkeypatch.setenv("FAKE_MOUNT_FAILS", "1")
+    write_cfg(setup, {})
+    assert setup.host_aidl(setup.load_cfg()) is False
+
+
+def test_place_a_copy_where_a_link_was(setup, tmp_path):
+    path = os.path.join(setup.OVERLAY, "vendor", "x.xml")
+    os.makedirs(os.path.dirname(path))
+    (tmp_path / "elsewhere").write_text("keep")
+    os.symlink(str(tmp_path / "elsewhere"), path)
+    (tmp_path / "source").write_text("new")
+    setup.place(path, source=str(tmp_path / "source"))
+    assert not os.path.islink(path) and open(path).read() == "new"
+    assert (tmp_path / "elsewhere").read_text() == "keep"
+
+
+# --- containment: device filter, AppArmor profile, mounts and capabilities (before every start) ---
+
+PATCHES = PKG / "waydroid-plinius"
+WAYDROID_CONFIG = """# Waydroid LXC Config
+lxc.rootfs.path = /var/lib/waydroid/rootfs
+lxc.cap.keep = audit_control sys_nice sys_admin sys_time net_admin syslog mknod chown
+lxc.include = /var/lib/waydroid/lxc/waydroid/config_nodes
+lxc.apparmor.profile = unconfined
+lxc.no_new_privs = 1
+"""
+
+
+@pytest.fixture
+def contained(setup, tmp_path, monkeypatch):
+    """The container's configuration in tmp, as Waydroid writes it; devices that need root to make
+    (a GPU, a block device, the device-mapper) are stat results of names under /fake."""
+    lxc = tmp_path / "lxc"
+    lxc.mkdir()
+    monkeypatch.setattr(setup, "LXC_DIR", str(lxc))
+    monkeypatch.setattr(setup, "APPARMOR_PROFILES", str(tmp_path / "apparmor-profiles"))
+    monkeypatch.setattr(setup, "OVERLAY_RW", str(tmp_path / "overlay_rw"))
+    # The phone's loop devices: none, and no loop-control, unless a test makes them
+    monkeypatch.setattr(setup, "SYS_BLOCK", str(tmp_path / "sys-block"))
+    monkeypatch.setattr(setup, "DEV", str(tmp_path / "dev-nodes"))
+    monkeypatch.setattr(setup, "LOOP_CONTROL_NODE", str(tmp_path / "dev-nodes" / "loop-control"))
+    fake = {"/fake/mali0": (stat.S_IFCHR, 10, 103), "/fake/sda": (stat.S_IFBLK, 8, 0),
+            "/fake/device-mapper": (stat.S_IFCHR, 10, 236)}
+    real_stat = os.stat
+
+    class Stat:
+        def __init__(self, path):
+            kind, major, minor = fake[path]
+            self.st_mode = kind | 0o666
+            self.st_rdev = os.makedev(major, minor)
+
+    monkeypatch.setattr(setup.os, "stat", lambda p, *a, **kw: Stat(p) if p in fake else real_stat(p, *a, **kw))
+    (lxc / "config").write_text(WAYDROID_CONFIG)
+    (lxc / "config_nodes").write_text("\n".join([
+        "lxc.mount.entry = tmpfs dev tmpfs nosuid 0 0",
+        "lxc.mount.entry = /dev/null dev/null none bind,create=file,optional 0 0",
+        "lxc.mount.entry = /fake/mali0 dev/mali0 none bind,create=file,optional 0 0",
+        "lxc.mount.entry = /fake/mali0 dev/mali-again none bind,create=file,optional 0 0",
+        "lxc.mount.entry = /fake/sda dev/sda none bind,create=file,optional 0 0",
+        "lxc.mount.entry = /fake/device-mapper dev/device-mapper none bind,create=file,optional 0 0",
+        "lxc.mount.entry = /dev dev/char none bind,create=dir,optional 0 0",
+        "lxc.mount.entry = /missing dev/missing none bind,create=file,optional 0 0",
+        "lxc.mount.entry = /sys/kernel/debug sys/kernel/debug none rbind,create=dir,optional 0 0",
+        "lxc.mount.entry = /sys/class/leds/vibrator sys/class/leds/vibrator none bind,create=dir,optional 0 0",
+        "# a comment Waydroid does not write, kept as it is",
+        "lxc.mount.entry",
+    ]) + "\n")
+    setup.lxc = lxc
+    return setup
+
+
+def loaded(mod, *names):
+    with open(mod.APPARMOR_PROFILES, "w") as f:
+        f.write("".join("%s (enforce)\n" % n for n in names))
+
+
+def test_containment_filters_devices_and_drops_mounts(contained, capsys):
+    loaded(contained, "plinius.waydroid", "plinius.dnsfilter")
+    assert contained.setup_containment() == 0
+    out = capsys.readouterr().out
+    assert "Not given to Android: /sys/kernel/debug" in out
+    assert "Not given to Android: /sys/class/leds/vibrator" in out
+    nodes = (contained.lxc / "config_nodes").read_text()
+    assert "kernel/debug" not in nodes and "leds/vibrator" not in nodes
+    assert "/fake/sda dev/sda" in nodes and "# a comment" in nodes
+    rules = (contained.lxc / "config_plinius").read_text().splitlines()
+    assert rules[1] == "lxc.cgroup2.devices.deny = a"
+    allowed = [r.split(" = ")[1] for r in rules[2:]]
+    # The fixed ones, then the GPU once; /dev/null is among the fixed ones already. No block
+    # device, no device-mapper, no directory, nothing that is not there
+    assert allowed == list(contained.FIXED_DEVICES) + ["c 10:103 rwm"]
+    assert "c 1:11 wm" in allowed
+
+
+def test_containment_sets_profile_capabilities_and_include(contained, capsys):
+    loaded(contained, "plinius.waydroid")
+    assert contained.setup_containment() == 0
+    config = (contained.lxc / "config").read_text().splitlines()
+    caps = [l for l in config if l.startswith("lxc.cap.keep")]
+    # syslog stays: without it vold failed and Android rebooted
+    assert caps == ["lxc.cap.keep = audit_control sys_nice sys_admin net_admin syslog mknod chown"]
+    assert [l for l in config if l.startswith("lxc.apparmor.profile")] == ["lxc.apparmor.profile = plinius.waydroid"]
+    include = "lxc.include = %s" % (contained.lxc / "config_plinius")
+    assert config.count(include) == 1
+    assert "lxc.no_new_privs = 1" in config
+    # Again before the next start: nothing changes, the include stays once
+    before = {p: p.read_text() for p in contained.lxc.iterdir()}
+    assert contained.setup_containment() == 0
+    assert {p: p.read_text() for p in contained.lxc.iterdir()} == before
+
+
+def test_containment_without_the_profile_runs_unconfined(contained, capsys):
+    # No profile file (AppArmor off) or the profile not loaded: lxc-start would refuse a profile
+    # the kernel does not have, so the container runs without it and says so
+    assert contained.setup_containment() == 0
+    assert "plinius.waydroid is not loaded" in capsys.readouterr().out
+    config = (contained.lxc / "config").read_text()
+    assert "lxc.apparmor.profile = unconfined\n" in config
+    assert (contained.lxc / "config_plinius").read_text().count("devices.deny = a") == 1
+    loaded(contained, "plinius.cupsd")
+    assert contained.setup_containment() == 0
+    assert "lxc.apparmor.profile = unconfined\n" in (contained.lxc / "config").read_text()
+
+
+def test_containment_without_configuration_fails(contained, capsys):
+    (contained.lxc / "config_nodes").unlink()
+    assert contained.setup_containment() == 1
+    assert "configuration is missing" in capsys.readouterr().err
+
+
+def test_containment_is_all_the_flag_does(contained, monkeypatch, fake_bin):
+    # Before lxc-start (0005) only the containment runs, even without waydroid.cfg
+    loaded(contained, "plinius.waydroid")
+    monkeypatch.setattr(contained.sys, "argv", ["waydroid-plinius-setup", "--containment"])
+    assert contained.main() == 0
+    assert (contained.lxc / "config_plinius").exists()
+    assert fake_bin.calls("mount") == [] and fake_bin.calls("waydroid") == []
+
+
+def test_device_rule_of_what_is_no_device(contained):
+    assert contained.device_rule("/missing") is None
+    assert contained.device_rule(str(contained.tmp)) is None
+    assert contained.device_rule("/dev/null") == "c 1:3 rwm"
+
+
+def test_waydroid_runs_the_containment_before_every_start():
+    patch = (PATCHES / "0005-lxc-Contain-the-container-before-every-start.patch").read_text()
+    assert '+PLINIUS_CONTAINMENT = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--containment"]' in patch
+    # In start(), before lxc-start, and failing stops the start
+    assert "+    tools.helpers.run.user(args, PLINIUS_CONTAINMENT, check=True)\n" \
+           '     command = ["lxc-start"' in patch
+    assert "--containment" in SCRIPT.read_text()
+
+
+def test_every_firewall_rule_of_the_start_goes_at_the_stop():
+    patch = (PATCHES / "0006-net-Only-answers-into-the-container-only-DNS-and-DHC.patch").read_text()
+    added = [l[1:].strip() for l in patch.splitlines() if l.startswith("+") and "_BIN" in l]
+    inserted = {l.replace(" -I ", " ") for l in added if " -I " in l}
+    deleted = {l.replace(" -D ", " ") for l in added if " -D " in l}
+    assert inserted == deleted
+    # Into the container only answers, then nothing; out of it only DNS and DHCP to the host;
+    # no adb from the host
+    assert "$IPTABLES_BIN $use_iptables_lock -I FORWARD -o ${LXC_BRIDGE} -j DROP" in added
+    assert "$IPTABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -j DROP" in added
+    assert "$IP6TABLES_BIN $use_iptables_lock -I INPUT -i ${LXC_BRIDGE} -j DROP" in added
+    assert "$IPTABLES_BIN $use_iptables_lock -I OUTPUT -o ${LXC_BRIDGE} -p tcp --dport 5555 -j REJECT" in added
+    assert "-I FORWARD -o ${LXC_BRIDGE} -j ACCEPT" not in "\n".join(added)
+    # The same with nftables
+    nft = [l[1:].strip() for l in patch.splitlines() if l.startswith("+add ")]
+    assert "add rule inet lxc forward oifname ${LXC_BRIDGE} ct state established,related accept;" in nft
+    assert "add rule inet lxc forward oifname ${LXC_BRIDGE} drop;" in nft
+    assert "add rule inet lxc input iifname ${LXC_BRIDGE} drop;" in nft
+    assert "add rule inet lxc output oifname ${LXC_BRIDGE} tcp dport 5555 reject;" in nft
+
+
+def test_containment_drops_what_android_wrote_over_its_images(contained, capsys, tmp_path):
+    # Shared by every user of the phone: a change of one session never reaches the next one
+    rw = tmp_path / "overlay_rw"
+    (rw / "system" / "xbin").mkdir(parents=True)
+    (rw / "system" / "xbin" / "su").write_text("planted")
+    (rw / "system" / "build.prop").write_text("changed")
+    (rw / "vendor").mkdir()
+    os.symlink(tmp_path / "elsewhere", rw / "vendor" / "link")
+    (tmp_path / "keep").mkdir()
+    (tmp_path / "keep" / "file").write_text("not Android's")
+    os.symlink(tmp_path / "keep", rw / "odd-layer")
+    (rw / "a-file").write_text("no layer")
+    assert contained.setup_containment() == 0
+    out = capsys.readouterr().out
+    assert "Dropped what Android wrote over its images: system/build.prop, system/xbin, vendor/link" in out
+    # The layers stay (Waydroid mounts them), what a link points to is never followed
+    assert sorted(os.listdir(rw)) == ["a-file", "odd-layer", "system", "vendor"]
+    assert os.listdir(rw / "system") == [] and os.listdir(rw / "vendor") == []
+    assert (tmp_path / "keep" / "file").read_text() == "not Android's"
+    # Nothing there next time: nothing to say
+    assert contained.setup_containment() == 0
+    assert "Dropped" not in capsys.readouterr().out
+
+
+def make_loop(mod, number, minor, backing=None, node=True):
+    d = os.path.join(mod.SYS_BLOCK, "loop%d" % number)
+    os.makedirs(os.path.join(d, "loop"), exist_ok=True)
+    with open(os.path.join(d, "dev"), "w") as f:
+        f.write("7:%d\n" % minor)
+    if backing:
+        with open(os.path.join(d, "loop", "backing_file"), "w") as f:
+            f.write(backing + "\n")
+    if node:
+        os.makedirs(mod.DEV, exist_ok=True)
+        open(os.path.join(mod.DEV, "loop%d" % number), "w").close()
+
+
+def test_android_gets_free_loop_devices_never_the_phones(contained, monkeypatch):
+    # The phone's own (its root file system, the modem's data) are set up; the minors go in eights
+    make_loop(contained, 0, 0, "/userdata/rootfs.img")
+    make_loop(contained, 1, 8, "/userdata/nvdata.img")
+    make_loop(contained, 2, 16)
+    make_loop(contained, 3, 24, node=False)
+    os.makedirs(os.path.join(contained.SYS_BLOCK, "loopback"))
+    os.makedirs(contained.DEV, exist_ok=True)
+    open(contained.LOOP_CONTROL_NODE, "w").close()
+    monkeypatch.setattr(contained, "ANDROID_LOOPS", 3)
+    added = []
+
+    def add(numbers):
+        # The kernel makes loop4 at the minor of its choice, udev its node
+        added.append(list(numbers))
+        make_loop(contained, 4, 32)
+
+    monkeypatch.setattr(contained, "add_loops", add)
+    with open(os.path.join(contained.LXC_DIR, "config_nodes"), "a") as f:
+        f.write("lxc.mount.entry = /dev/loop9 dev/block/loop9 none bind,create=file,optional 0 0\n"
+                "lxc.mount.entry = /dev/loop-control dev/loop-control none bind,create=file,optional 0 0\n")
+    loaded(contained, "plinius.waydroid")
+    assert contained.setup_containment() == 0
+    # Two free ones were too few: one more made, after the highest there is
+    assert added == [[4]]
+    nodes = (contained.lxc / "config_nodes").read_text().splitlines()
+    loops = [l for l in nodes if "loop" in l]
+    assert loops == [
+        "lxc.mount.entry = %s dev/loop-control none bind,create=file,optional 0 0" % contained.LOOP_CONTROL_NODE,
+        "lxc.mount.entry = %s/loop2 dev/block/loop2 none bind,create=file,optional 0 0" % contained.DEV,
+        "lxc.mount.entry = %s/loop4 dev/block/loop4 none bind,create=file,optional 0 0" % contained.DEV,
+    ]
+    rules = (contained.lxc / "config_plinius").read_text()
+    assert "allow = c 10:237 rwm\n" in rules
+    assert "allow = b 7:16 rwm\n" in rules and "allow = b 7:32 rwm\n" in rules
+    # Never the phone's own, never a loop device without a node
+    assert "b 7:0 " not in rules and "b 7:8 " not in rules and "b 7:24 " not in rules
+    assert rules.count("c 10:237") == 1
+
+
+def test_enough_free_loop_devices_make_no_new_ones(contained, monkeypatch):
+    for n in range(3):
+        make_loop(contained, n, n * 8)
+    open(contained.LOOP_CONTROL_NODE, "w").close()
+    monkeypatch.setattr(contained, "ANDROID_LOOPS", 2)
+    monkeypatch.setattr(contained, "add_loops", lambda numbers: pytest.fail("made loop devices"))
+    assert [l[0] for l in contained.android_loops()] == [0, 1]
+
+
+def test_loop_dev_of_odd_sysfs(contained):
+    make_loop(contained, 5, 40)
+    assert contained.loop_dev(5) == (7, 40)
+    assert contained.loop_dev(6) is None
+    with open(os.path.join(contained.SYS_BLOCK, "loop5", "dev"), "w") as f:
+        f.write("259:1\n")
+    assert contained.loop_dev(5) is None
+    with open(os.path.join(contained.SYS_BLOCK, "loop5", "dev"), "w") as f:
+        f.write("garbage\n")
+    assert contained.loop_dev(5) is None
+
+
+def test_add_loops_asks_the_kernel_and_waits_for_udev(contained, monkeypatch, fake_bin):
+    import fcntl
+    os.makedirs(contained.DEV, exist_ok=True)
+    open(contained.LOOP_CONTROL_NODE, "w").close()
+    asked = []
+
+    def ioctl(fd, request, arg):
+        asked.append((request, arg))
+        if arg == 7:
+            raise OSError(17, "exists")
+
+    monkeypatch.setattr(fcntl, "ioctl", ioctl)
+    fake_bin.stub("udevadm")
+    contained.add_loops(range(6, 9))
+    assert asked == [(0x4C80, 6), (0x4C80, 7), (0x4C80, 8)]
+    assert fake_bin.calls("udevadm") == [["settle", "--timeout=10"]]

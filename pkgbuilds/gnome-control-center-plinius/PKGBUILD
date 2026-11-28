@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=9
+pkgrel=10
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -69,6 +69,7 @@ optdepends=(
 	'plinius-usb: USB panel (file sharing, network and internet for a computer)'
 	'stevia-plinius: look of the on-screen keyboard on the Keyboard page'
 	'plinius-ssh: allowed networks (USB, local, all) on the Secure Shell page'
+	'plinius-forward: Forward Between Networks on the Security page'
 	'plinius-desktop: Desktop over VNC with its taskbar edge on the Remote Access page'
 	'plinius-swap: the page Memory and Swap in System'
 	'plinius-health: the page Self-Test in System'
@@ -358,7 +359,7 @@ sha256sums=('7b104148f38e7004d2594eb86811b70f4b2572a3f9b8a8adf7a44860d4f8d572'
 	'9d2550dd932ddbac1f8b457648a1a674c383152d36d5dbc7076350878a2c50e1'
 	'017cb43a72371b02ce37fccd5c13fd357b511e9192372a4ff1c76d94b23171e1'
 	'fdd28e911455c3a04b2d6c0639d2c28835bdc518ff0a62b6c37e58aceb7de842'
-	'6a766651dcb0acc8007e45a6f7e8dc97f09961b32ac3d462650bb3d5ecf71f4e'
+	'0cdc2a5d3a44d34c1299638c4010fdabbada8839e58d1a8ebbf4c6de7c27637e'
 	'd43042eca74deba87734499f373604812705561aaf532cb85f985e6a89fd0945'
 	'462a67062abdc0090803d6a7df7800bed9f19028680d71d2fb43853308559bc9'
 	'3acc8029dafda57660008fdb3dd0326860ecafbd7fe3b4106660c211f9451a89'
@@ -412,14 +413,14 @@ sha256sums=('7b104148f38e7004d2594eb86811b70f4b2572a3f9b8a8adf7a44860d4f8d572'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'9bcd7d72649c52068ad97fa645446f7181895f4c756e71d40da978aaa0f865e7'
-	'100a4cc8921fc876bc0e731684a10df8b03efb2f328f575da947c021f8225061'
-	'699f04ebb8cccfee6c996ef9674b4c26aa00e71f5bfc369df175deb9dda983b9'
-	'17862f8db3b8085815fc86314508332f994bb85388ee44f565bdf9c6cf83d5ec'
-	'290ffbea1cb342bed930c00a9703b97ee317d3b2b082d3a98e39807a3bebc633'
-	'f9773cb391a77324dad9ffa46ee0391f4e8e3579b277aaa456c3d0ed34a43cd3'
-	'e325b7b076e30bc925fed09c03059cbdbac01b220e9b91a58846d2647a859a0f'
-	'f6b538f00f958240029d4e23e7b1ee2125d9254f24a17d363d99694ca77f3d17'
+	'0a70139f8ce5588241cbb9f58d998ef6fc28835dbdc51b5e5485f2526d32bc79'
+	'6398ce07880b769160226eb2ef6306cff6e3a7330f55d13d8ba2915f8933d3ac'
+	'3f83e890e9a061ef0d6155be6733cb8e90e6879022fba5d2a6f48c08d80225e0'
+	'c3309f2f17b803a8ff812058ea472579bfe814fb30e77d71075e6c4d6ba3e180'
+	'b7fff20ea290fd1531cab045f3f4abb7bbafbb5a06b707fbd4d850bd8c135f05'
+	'f04bf650f4df3600b6c62a1d38c71a7da4c609f4451c987aae6f12931c4b62c1'
+	'd3fbbdf40f82a2fb2c200e2e086b890646f42f3497a427446b7163adf86892cb'
+	'cb8fdabae4b649280569510e1cde53b7e49c678904952d5c2f665ad1266bbb32'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'bc2c639aab3b7ca1d3d1ecaf74b34e3fa1bd623122c7740d1130d51040b48936'

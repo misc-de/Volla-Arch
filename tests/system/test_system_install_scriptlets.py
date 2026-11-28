@@ -660,6 +660,8 @@ def test_every_install_script_is_tested():
               "plinius-keyring", "plinius-pdf-printer", "plinius-pinguard", "plinius-security",
               "plinius-ssh", "plinius-swap", "plinius-vdec", "plinius-widevine",
               "plinius-account", "plinius-games", "plinius-dos-installer", "plinius-epo",
+              # tests/system/test_system_forward.py
+              "plinius-forward",
               # tests/apps/test_apps_waydroid_units.py
               "waydroid-plinius"}
     found = {p.stem for p in PKG.glob("*/*.install")}

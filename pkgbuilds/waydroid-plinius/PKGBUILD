@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=12
+pkgrel=14
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -22,6 +22,8 @@ depends=(
 	# The battery and NFC for Android: only of use with Waydroid
 	'health-hal-bridge'
 	'nfc-hal-bridge'
+	# Loads plinius.waydroid with the phone's other profiles, which keeps Android's root inside
+	'plinius-apparmor'
 )
 optdepends=('python-pyclip: clipboard manager support')
 provides=("waydroid=$pkgver")
@@ -34,6 +36,8 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	0002-container-On-Halium-never-stop-the-host-s-nfcd.patch
 	0003-images-Option-to-keep-the-image-s-EGL-libraries.patch
 	0004-lxc-On-Halium-pass-the-host-s-binder-as-host_binder.patch
+	0005-lxc-Contain-the-container-before-every-start.patch
+	0006-net-Only-answers-into-the-container-only-DNS-and-DHC.patch
 	waydroid-plinius-setup
 	waydroid-plinius-screen
 	waydroid-plinius-screen.service
@@ -45,13 +49,16 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	plinius-gnss.xml
 	plinius-vibrator.xml
 	plinius-health.xml
-	plinius-nfc.xml)
+	plinius-nfc.xml
+	plinius.waydroid)
 sha256sums=('SKIP'
 	'acf376524ff8f586460bb917ce9e752e53d503a3626de688636e1ac614617202'
 	'6f23a1ac583a14d1c9dfdefc5432cd1c46f7445e4d0a63633f2acee57a2a05d3'
 	'f77829d534732caaefa39147ba809ee709bc5a45df25d4d8f05015f44b9a82ad'
 	'6edb1c14e562e30140ef3d65957ad7f338e8d77c1a2ed9454508b2d64c7fc57b'
-	'7b7611fade73c705e17224e32005b5cfa44d767bdd3db2faffcf91a0de749115'
+	'8693dc969daacc97b1afd2154349083fca24aa13746c24f31566b9a3de32f8ac'
+	'8eeb8d7c9c9bd7d0bbc0148d8baa6501c9e3ff11ac00eef41baebb84b669148e'
+	'82cfe61ca658db145ca5d45bc22ccb222f43d2f5e59d74e964bddcd8b4d64e31'
 	'320d5a08cf4c3f61c46394895f417db8abaef054693f5a09a9a93cc0a8d5bf4b'
 	'399f398ac29ec5c84f0bcdb06f60c9ebc579898c6b78670592e3e8c035292cd2'
 	'89fa3599e3d56b8264f0e3a81347d2dd6fc1bed322dec47bf2039fdfed81433d'
@@ -62,7 +69,8 @@ sha256sums=('SKIP'
 	'3a6d92171607fe70d09e920d8863e8076718ef09f9435e796fdd7e092fc7abf7'
 	'8014f2ab122048c6b0b94f224a28680fc85f64da180400c09c7c312af3a08cf6'
 	'7ae05ae479f7c3292e0bb43f8c761331789eb26b65556236f9b0b17ea50a8a4e'
-	'2623c9a30df1bc691c5adfb45fefff41596c9a8c2ec529e7e939c1b26d6fd791')
+	'2623c9a30df1bc691c5adfb45fefff41596c9a8c2ec529e7e939c1b26d6fd791'
+	'3059509ee5bfccbdc2ff35dbbcf4bbb1b94ec818d4e2732be6cfc1c156627396')
 
 prepare() {
 	# On Halium the vendor's device permissions stay (no 777 on media, graphics and DMA heap nodes)
@@ -75,6 +83,11 @@ prepare() {
 	# The host's binder as host_binder: the vendor's AIDL graphics allocator and camera provider
 	# reach Android through it
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0004-lxc-On-Halium-pass-the-host-s-binder-as-host_binder.patch"
+	# Before every start of the container its containment (waydroid-plinius-setup --containment):
+	# device filter, AppArmor profile, no debugfs, fewer capabilities
+	patch -d "$_pkgname" -Np1 -i "$srcdir/0005-lxc-Contain-the-container-before-every-start.patch"
+	# The network: into the container only answers, out of it to the host only DNS and DHCP, no adb
+	patch -d "$_pkgname" -Np1 -i "$srcdir/0006-net-Only-answers-into-the-container-only-DNS-and-DHC.patch"
 }
 
 package() {
@@ -93,4 +106,6 @@ package() {
 	install -Dm644 plinius-sensors.xml plinius-gnss.xml plinius-vibrator.xml plinius-health.xml \
 		plinius-nfc.xml \
 		-t "$pkgdir/usr/share/waydroid-plinius/vintf"
+	# Loaded with the phone's own profiles (plinius-apparmor-load, at boot and by the install script)
+	install -Dm644 plinius.waydroid -t "$pkgdir/usr/share/plinius-apparmor/profiles"
 }

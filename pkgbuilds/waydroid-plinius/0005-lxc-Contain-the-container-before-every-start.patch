@@ -1,0 +1,34 @@
+From 4ff45ab2cab9ef12572d527ff3fdcc921ea3c638 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 15:45:16 +0100
+Subject: [PATCH 5/6] lxc: Contain the container before every start
+
+waydroid-plinius-setup --containment gives the container a device filter
+(no block devices, only the nodes Waydroid binds in), the AppArmor profile
+plinius.waydroid, and drops debugfs and capabilities Android does without.
+Run before every lxc-start, it holds after an upgrade rewrote the
+configuration as well; if it fails, the container does not start.
+---
+ tools/helpers/lxc.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
+index 3dd68d0..6c24b89 100644
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -400,7 +400,12 @@ def wait_for_running(args):
+     if lxc_status != "RUNNING":
+         raise OSError("container failed to start")
+ 
++# Plinius: keeps Android's root inside the container (device filter, AppArmor profile, mounts
++# and capabilities) from the configuration as it is now; without it the container does not start
++PLINIUS_CONTAINMENT = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--containment"]
++
+ def start(args):
++    tools.helpers.run.user(args, PLINIUS_CONTAINMENT, check=True)
+     command = ["lxc-start", "-P", tools.config.defaults["lxc"],
+                "-F", "-n", "waydroid", "--", "/init"]
+     tools.helpers.run.user(args, command, output="background")
+-- 
+2.56.1
+

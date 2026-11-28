@@ -234,7 +234,8 @@ def test_pacman_hook(f):
     assert re.search(r"^When\s*=\s*(PreTransaction|PostTransaction)\s*$", text, re.M)
 
 
-APPARMOR = [f for f in FILES if f.parent.name == "plinius-apparmor"
+# The phone's profiles, plinius-apparmor's and the ones other packages add to its directory
+APPARMOR = [f for f in FILES if f.parent.name in ("plinius-apparmor", "waydroid-plinius")
             and f.name.startswith("plinius.")]
 
 

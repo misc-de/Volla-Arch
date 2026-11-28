@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The switch "Forward Between Networks" in GNOME Settings › Security runs
+     pkexec /usr/lib/plinius-forward/plinius-forward-set allow|deny; argv1 picks the action. -->
+<policyconfig>
+  <vendor>Plinius</vendor>
+
+  <!-- Forwarding opens the phone's networks to each other: an administrator's PIN, every time
+       (auth_admin, not _keep), as for opening SSH to a network -->
+  <action id="org.plinius.forward.allow">
+    <description>Forward between networks</description>
+    <message>Authentication is required to forward between the phone's networks</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-forward/plinius-forward-set</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">allow</annotate>
+  </action>
+
+  <!-- Stopping it only makes the phone safer: no password -->
+  <action id="org.plinius.forward.deny">
+    <description>Stop forwarding between networks</description>
+    <message>Authentication is required to stop forwarding between the phone's networks</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-forward/plinius-forward-set</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">deny</annotate>
+  </action>
+</policyconfig>

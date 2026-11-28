@@ -257,6 +257,8 @@ check_host
 #   default: they come from MediaTek's servers; Settings > Privacy > Location > Faster GPS Fix). Also
 #   a dependency of the device package.
 # plinius-ssh: the networks SSH answers on (USB only by default; Settings > System > Secure Shell).
+# plinius-forward: no forwarding between the phone's networks unless switched on (Settings >
+#   Security > Forward Between Networks); hotspot, USB network and Android have rules of their own.
 # plinius-desktop: a desktop on another computer's screen over VNC (off by default; Settings > Desktop
 #   over VNC), brings wayvnc-plinius.
 # plinius-cardshare: the contact card over NFC, a QR code and Bluetooth (quick setting My Card;
@@ -336,7 +338,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	networkmanager-openvpn plinius-usb umtp-responder furios-gps-contribute
 	plinius-health plinius-rollback plinius-mce plinius-face plinius-tflite plinius-security plinius-netlog
 	plinius-ambient plinius-suspend plinius-dictate bluez-obex-plinius plinius-callfocus plinius-screentime plinius-satellite
-	pipewire-audio-plinius plinius-ssh plinius-desktop plinius-cardshare plinius-swap plinius-login-keyring vim gnome-calls-plinius plinius-home flatpak
+	pipewire-audio-plinius plinius-ssh plinius-forward plinius-desktop plinius-cardshare plinius-swap plinius-login-keyring vim gnome-calls-plinius plinius-home flatpak
 	plinius-crypt plinius-crypt-ramdisk plinius-vdec plinius-energy plinius-dnsfilter plinius-apparmor
 	hybris-vulkan vkmark-plinius
 	plinius-dictate-models plinius-kernel furios-audio-bt-reconnect biomd-pam libgbinder-tools

@@ -4671,3 +4671,11 @@ msgstr "инструменты офис документы перевод сло
 #: cc-plinius-webapps.c
 msgid "bank banking money payments account transfer finance"
 msgstr "банк деньги платежи счёт перевод финансы"
+
+#: cc-plinius-security.c
+msgid "Forward Between Networks"
+msgstr "Пересылка между сетями"
+
+#: cc-plinius-security.c
+msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
+msgstr "Устройства в одной из сетей телефона получают через него доступ к его другим сетям. Точка доступа, USB-сеть и приложения Android работают и без этого."

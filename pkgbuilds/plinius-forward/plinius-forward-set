@@ -1,0 +1,83 @@
+#!/bin/bash
+# plinius-forward-set: whether the phone forwards between its networks, as a router does. Off
+# by default (GNOME Settings › Security › Forward Between Networks runs this through pkexec).
+#
+# The kernel forwards IPv4 once something switches it on (the hotspot, the USB network to a
+# computer, Android in its container all do), and the firewall then let everything through:
+# a device in the same Wi-Fi could reach the mobile network, the USB network or a VPN through
+# the phone. Off, FORWARD drops what nothing allowed; the hotspot (NetworkManager's
+# nm-sh-fw-* chains), the USB network (plinius-usb) and Android (waydroid-net.sh) let their own
+# traffic through with rules of their own and keep working. On, FORWARD accepts everything and
+# IPv4 forwarding is switched on.
+#
+# IPv6 forwarding stays as it is either way: switched on, the kernel would ignore the router
+# advertisements of Wi-Fi and mobile data and leave the phone without its IPv6 addresses.
+#
+#   plinius-forward-set allow|deny   change the choice and apply it
+#   plinius-forward-set apply        apply /etc/plinius-forward.conf (at boot, plinius-forward.service)
+#   plinius-forward-set status       print the choice
+#
+# polkit (org.plinius.forward.policy): "allow" asks for an administrator's PIN, "deny" does not.
+#
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+
+conf=/etc/plinius-forward.conf
+ip_forward=/proc/sys/net/ipv4/ip_forward
+
+# The choice ("yes"/"no") from the file; missing file or key, or anything else: no
+get() {
+	local val
+	val=$(sed -n 's/^[[:space:]]*forward[[:space:]]*=[[:space:]]*\([a-z]*\).*/\1/p' "$conf" 2>/dev/null | tail -n1)
+	case $val in yes) echo yes ;; *) echo no ;; esac
+}
+
+# Writes the choice, keeping the comments of the file
+put() {
+	local val=$1 tmp
+	tmp=$(mktemp "$conf.XXXXXX")
+	if [[ -f $conf ]] && grep -q '^[[:space:]]*forward[[:space:]]*=' "$conf"; then
+		sed "s/^[[:space:]]*forward[[:space:]]*=.*/forward=$val/" "$conf" >"$tmp"
+	else
+		{ [[ -f $conf ]] && cat "$conf"; echo "forward=$val"; } >"$tmp"
+	fi
+	chmod 644 "$tmp"
+	mv -f "$tmp" "$conf"
+}
+
+apply() {
+	local policy=DROP tool
+	[[ $(get) == yes ]] && policy=ACCEPT
+	# The policy first: switched on, forwarding must not start before the firewall says so
+	for tool in iptables-legacy ip6tables-legacy; do
+		"$tool" -w -P FORWARD "$policy"
+	done
+	if [[ $policy == ACCEPT ]]; then
+		echo 1 >"$ip_forward"
+	fi
+}
+
+# Exactly one word: run through pkexec, anything more is refused rather than ignored
+if [[ $# -ne 1 ]]; then
+	set -- usage
+fi
+case "$1" in
+allow)
+	put yes
+	apply
+	;;
+deny)
+	put no
+	apply
+	;;
+apply)
+	apply
+	;;
+status)
+	echo "forward=$(get)"
+	;;
+*)
+	echo "Usage: plinius-forward-set allow|deny | apply | status" >&2
+	exit 2
+	;;
+esac

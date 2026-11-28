@@ -4647,3 +4647,11 @@ msgstr "strumenti ufficio documenti tradurre dizionario enciclopedia IA calendar
 #: cc-plinius-webapps.c
 msgid "bank banking money payments account transfer finance"
 msgstr "banca soldi pagamenti conto bonifico finanza"
+
+#: cc-plinius-security.c
+msgid "Forward Between Networks"
+msgstr "Inoltra tra le reti"
+
+#: cc-plinius-security.c
+msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
+msgstr "I dispositivi in una delle reti del telefono raggiungono le sue altre reti attraverso di esso. L'hotspot, la rete USB e le app Android funzionano anche senza."

@@ -1,0 +1,15 @@
+# Applies /etc/plinius-forward.conf at boot, before any network is up: the firewall's policy for
+# forwarded traffic is set before the hotspot, the USB network or Android switch forwarding on.
+# Started through the package's own link in multi-user.target.wants (no [Install]: nothing to
+# enable or disable by hand).
+[Unit]
+Description=Whether the phone forwards between its networks
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/plinius-forward/plinius-forward-set apply

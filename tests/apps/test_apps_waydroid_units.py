@@ -58,14 +58,35 @@ def test_container_needs_an_initialised_waydroid():
     assert dropin["ConditionPathExists"] == "/var/lib/waydroid/waydroid.cfg"
 
 
+RELOAD = ["reload", "plinius-apparmor.service"]
+
+
 def test_install_enables_the_container(fake_bin):
-    assert scriptlet(fake_bin, "post_install", "1.6.3-6") == [["enable", "waydroid-container.service"]]
+    assert scriptlet(fake_bin, "post_install", "1.6.3-6") == [["enable", "waydroid-container.service"], RELOAD]
 
 
 @pytest.mark.parametrize("old, enabled", [("1.6.3-5", True), ("1.6.3-6", False), ("1.6.3-7", False)])
 def test_upgrade_enables_it_only_once(fake_bin, old, enabled):
     calls = scriptlet(fake_bin, "post_upgrade", "1.6.3-7", old)
-    assert calls == ([["enable", "waydroid-container.service"]] if enabled else [])
+    assert calls == ([["enable", "waydroid-container.service"]] if enabled else []) + [RELOAD]
+
+
+def test_profile_load_never_fails_the_install(fake_bin):
+    # In the image build systemctl fails: the install goes on, plinius-apparmor loads it at boot
+    fake_bin.stub("systemctl", "exit 1")
+    fake_bin.stub("vercmp", VERCMP)
+    for func in ("post_install 1.6.3-14", "post_upgrade 1.6.3-14 1.6.3-13"):
+        r = subprocess.run(["bash", "-c", f'. "{INSTALL}"; {func}; echo done'],
+                           env=fake_bin.env(isolated=True), capture_output=True, text=True)
+        assert r.returncode == 0 and r.stdout == "done\n", func
+
+
+def test_profile_is_installed_where_plinius_apparmor_loads_it():
+    pkgbuild = (PKG / "waydroid-plinius" / "PKGBUILD").read_text()
+    assert 'install -Dm644 plinius.waydroid -t "$pkgdir/usr/share/plinius-apparmor/profiles"' in pkgbuild
+    assert "'plinius-apparmor'" in pkgbuild
+    loader = (PKG / "plinius-apparmor" / "plinius-apparmor-load").read_text()
+    assert "profiles=/usr/share/plinius-apparmor/profiles" in loader
 
 
 def test_remove_disables_the_container(fake_bin):

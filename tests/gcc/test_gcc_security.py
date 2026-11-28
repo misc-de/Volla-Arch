@@ -1,18 +1,20 @@
 # Device Security (cc-plinius-security.c): the checks of the panel's page from the files the
 # system keeps (all of them in the program's root in tmp), the connections from a fake
 # plinius-netlogd (org.plinius.NetLog1, interface from its C source), the known vulnerabilities
-# from cve.json, the boot chain alarm with "Accept Changes" through a fake pkexec, and the
-# access control page.
+# from cve.json, the boot chain alarm with "Accept Changes" through a fake pkexec, the access
+# control page, and the switch "Forward Between Networks" (plinius-forward-set through a fake
+# pkexec; how the real tool reads its file is checked against its own get()).
 
 import getpass
 import json
+import subprocess
 import time
 
 import pytest
 
 from conftest import PKG
 from gcc_harness import (build_panel, click, dump, gcc_session, gcc_world, interface_xml,  # noqa: F401
-                         push, select, set_active, settle)
+                         push, select, set_active, settle, wait_for)
 
 NETLOG = "org.plinius.NetLog1"
 NETLOG_PATH = "/org/plinius/NetLog1"
@@ -32,7 +34,8 @@ PATHS = ["/var/lib/plinius-security/lock", "/usr/bin/plinius-encrypt",
          "/var/lib/plinius-cve/cve.json", "/sys/kernel/security/lsm", "/sys/fs/selinux/enforce",
          "/sys/kernel/security/apparmor/profiles",
          "/sys/kernel/security/apparmor/policy/profiles",
-         "/usr/share/plinius-apparmor/expected", "/etc/pam.d/phosh", "/etc/pacman.conf"]
+         "/usr/share/plinius-apparmor/expected", "/etc/pam.d/phosh", "/etc/pacman.conf",
+         "/usr/lib/plinius-forward/plinius-forward-set", "/etc/plinius-forward.conf"]
 
 GLUE = r'''
 #include "gcc_driver.h"
@@ -925,3 +928,125 @@ def test_times_of_today_and_out_of_range(program, gcc_world, system):
     subs = {x["text"]: x["subtitle"] for x in page.find(type="AdwActionRow")}
     assert subs["192.0.2.1"] == f"TCP 1 · /a · 1 time, last {time.strftime('%H:%M', time.gmtime(now))}"
     assert subs["192.0.2.2"] == "TCP 1 · /b · 1 time, last "
+
+
+
+# --- Forward Between Networks (plinius-forward) ---
+
+FORWARD_TOOL = "/usr/lib/plinius-forward/plinius-forward-set"
+FORWARD_CONF = "/etc/plinius-forward.conf"
+REAL_FORWARD_TOOL = PKG / "plinius-forward" / "plinius-forward-set"
+FORWARD = "Forward Between Networks"
+
+
+def forward_tool(system, code=0):
+    """plinius-forward-set as the panel sees it: appends forward=yes|no (the last line counts)."""
+    conf = system.root / FORWARD_CONF.lstrip("/")
+    system.write(FORWARD_TOOL, "#!/bin/sh\n"
+                 f'mkdir -p "{conf.parent}"\n'
+                 f'if [ "$1" = allow ]; then echo forward=yes >> "{conf}"; else echo forward=no >> "{conf}"; fi\n'
+                 f"exit {code}\n", 0o755)
+
+
+def forward_row(screen):
+    row = screen.one(type="AdwSwitchRow", text=FORWARD)
+    return row["active"], row.get("sensitive", True)
+
+
+def real_tool_reads(text, tmp_path):
+    conf = tmp_path / "plinius-forward.conf"
+    conf.write_text(text)
+    script = (f'conf="{conf}"\n'
+              f'eval "$(sed -n "/^get() {{/,/^}}/p" "{REAL_FORWARD_TOOL}")"\n'
+              "get\n")
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout
+    return out.strip() == "yes"
+
+
+def test_no_forward_switch_without_plinius_forward(program, gcc_world, system):
+    netlog(gcc_world)
+    r = gcc_world.run(program, [settle(), dump("main")])
+    assert not r.dump("main").has(text=FORWARD)
+
+
+def test_forward_switch_off_by_default(program, gcc_world, system):
+    forward_tool(system)
+    netlog(gcc_world)
+    r = gcc_world.run(program, [settle(), dump("main")])
+    s = r.dump("main")
+    group = s.within(type="AdwPreferencesGroup", text="Network and Software")
+    row = group.one(type="AdwSwitchRow", text=FORWARD)
+    assert row["subtitle"] == ("Devices in one of the phone's networks reach its other networks through it. "
+                               "The hotspot, the USB network and Android apps work without it.")
+    assert forward_row(s) == (False, True)
+
+
+@pytest.mark.parametrize("text", [
+    "forward=yes\n", "forward=no\n", "  forward = yes  # by hand\n", "forward=YES\n",
+    "forward=yesplease\n", "forward=no\nforward=yes\n", "forward=yes\nforward=no\n",
+    "# forward=yes\n", "forwarding=yes\n", "forward yes\n", "forward=\n", "",
+])
+def test_forward_switch_reads_the_file_as_the_tool_does(program, gcc_world, system, tmp_path, text):
+    forward_tool(system)
+    system.write(FORWARD_CONF, text)
+    netlog(gcc_world)
+    r = gcc_world.run(program, [settle(), dump("main")])
+    assert forward_row(r.dump("main"))[0] is real_tool_reads(text, tmp_path)
+
+
+@pytest.mark.parametrize("before, active, arg", [("forward=no\n", True, "allow"), ("forward=yes\n", False, "deny")])
+def test_forward_switch_runs_the_tool(program, gcc_world, system, before, active, arg):
+    forward_tool(system)
+    system.write(FORWARD_CONF, before)
+    gcc_world.fake_bin.stub("pkexec", 'sleep 0.3\nexec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, [settle(), set_active(active, type="AdwSwitchRow", text=FORWARD), settle(),
+                                dump("busy"), wait_for(type="AdwSwitchRow", text=FORWARD, sensitive=True),
+                                settle(), dump("done")])
+    assert gcc_world.fake_bin.calls("pkexec") == [[str(system.root / FORWARD_TOOL.lstrip("/")), arg]]
+    # One change at a time while pkexec (and its PIN prompt) runs
+    assert forward_row(r.dump("busy")) == (active, False)
+    assert forward_row(r.dump("done")) == (active, True)
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("code", [126, 127, 1])
+def test_forward_refused_or_failed_shows_the_file(program, gcc_world, system, code):
+    forward_tool(system)
+    gcc_world.fake_bin.stub("pkexec", f"sleep 0.3\nexit {code}")
+    netlog(gcc_world)
+    r = gcc_world.run(program, [settle(), set_active(True, type="AdwSwitchRow", text=FORWARD), settle(),
+                                wait_for(type="AdwSwitchRow", text=FORWARD, sensitive=True), settle(),
+                                dump("done")])
+    assert forward_row(r.dump("done")) == (False, True)
+
+
+def test_forward_without_pkexec(program, gcc_world, system):
+    forward_tool(system)
+    netlog(gcc_world)
+    r = gcc_world.run(program, [settle(), set_active(True, type="AdwSwitchRow", text=FORWARD), settle(),
+                                dump("after")])
+    assert forward_row(r.dump("after")) == (False, True)
+    assert any("Cannot run pkexec" in m["message"] for m in r.messages)
+
+
+def test_forward_changed_elsewhere_shows_on_showing(program, gcc_world, system):
+    forward_tool(system)
+    netlog(gcc_world)
+    conf = system.root / FORWARD_CONF.lstrip("/")
+    r = gcc_world.run(program, [settle(), dump("before"), click(type="AdwActionRow", text="Access Control"),
+                                settle(), {"op": "write_file", "path": str(conf), "text": "forward=yes\n"},
+                                {"op": "back"}, settle(), dump("after")])
+    assert forward_row(r.dump("before"))[0] is False
+    assert forward_row(r.dump("after"))[0] is True
+    assert gcc_world.fake_bin.calls("pkexec") == []
+
+
+def test_forward_still_running_when_the_panel_goes(program, gcc_world, system):
+    forward_tool(system)
+    gcc_world.fake_bin.stub("pkexec", "sleep 3")
+    netlog(gcc_world)
+    r = gcc_world.run(program, [settle(), set_active(True, type="AdwSwitchRow", text=FORWARD), settle(),
+                                dump("busy")])
+    assert forward_row(r.dump("busy")) == (True, False)
+    assert not r.warnings()

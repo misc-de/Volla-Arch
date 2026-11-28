@@ -4647,3 +4647,11 @@ msgstr "herramientas oficina documentos traducir diccionario enciclopedia IA cal
 #: cc-plinius-webapps.c
 msgid "bank banking money payments account transfer finance"
 msgstr "banco banca dinero pagos cuenta transferencia finanzas"
+
+#: cc-plinius-security.c
+msgid "Forward Between Networks"
+msgstr "Reenviar entre redes"
+
+#: cc-plinius-security.c
+msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
+msgstr "Los dispositivos de una de las redes del teléfono llegan a sus otras redes a través de él. El punto de acceso, la red USB y las apps de Android funcionan sin esto."

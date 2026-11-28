@@ -4671,3 +4671,11 @@ msgstr "narzędzia biuro dokumenty tłumacz słownik encyklopedia AI kalendarz c
 #: cc-plinius-webapps.c
 msgid "bank banking money payments account transfer finance"
 msgstr "bank bankowość pieniądze płatności konto przelew finanse"
+
+#: cc-plinius-security.c
+msgid "Forward Between Networks"
+msgstr "Przekazywanie między sieciami"
+
+#: cc-plinius-security.c
+msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
+msgstr "Urządzenia w jednej z sieci telefonu docierają przez niego do jego pozostałych sieci. Hotspot, sieć USB i aplikacje Androida działają bez tego."

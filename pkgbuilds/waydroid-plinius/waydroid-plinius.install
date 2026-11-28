@@ -2,14 +2,24 @@
 # any other (it starts Android only with the first app; until Waydroid is initialised, its
 # condition keeps it from starting at all). Enabled once: on installing, or on the update that
 # brought this; a choice made since stays.
+#
+# The AppArmor profile that keeps Android's root inside the container (plinius.waydroid) is
+# loaded at once, so that the next start of the container has it (at boot plinius-apparmor loads
+# it anyway; in the image build there is no systemd, which changes nothing).
+load_profile() {
+	systemctl reload plinius-apparmor.service 2>/dev/null || true
+}
+
 post_install() {
 	systemctl enable waydroid-container.service
+	load_profile
 }
 
 post_upgrade() {
 	if [ "$(vercmp "$2" 1.6.3-6)" -lt 0 ]; then
 		systemctl enable waydroid-container.service
 	fi
+	load_profile
 }
 
 pre_remove() {

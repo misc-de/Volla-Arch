@@ -13,9 +13,9 @@ HAL bridges):
    at boot for a declared service that never registers), display_settings.xml, so that apps are
    no free-form windows with a caption bar of their own on the phone, and the vendor's
    libnfc-nci.conf, the settings of the phone's NFC controller for Android's NFC stack.
-3. The size of Android's display in waydroid.cfg: the phone's screen in logical pixels between
-   Phosh's top bar and home bar (Waydroid multiplies it by the scale). A size set there already
-   stays.
+3. Android's display in waydroid.cfg: each app in a window of its own, and the size of the
+   phone's screen in logical pixels between Phosh's top bar and home bar (Waydroid multiplies it
+   by the scale). A size set there already stays.
 4. The devices Android needs: its processes run as the same uids on the host, where udev gives
    ashmem, the system DMA heaps and the DRM device to root and video only. They get the modes of
    Android's own ueventd.rc (a DRM device in waydroid.cfg, for graphics in software, opens for
@@ -26,8 +26,13 @@ HAL bridges):
    (0004), loads the vendor's mapper and EGL libraries from /vendor_extra and the host's EGL
    directory, and needs what Waydroid's own vendor image lacks for them: the EGL properties of the
    vendor (Mali builds its configs from ro.vendor.arm.*), the mapper and the driver's platform
-   file in its /vendor, and the AIDL libraries of a newer Android that the vendor's libraries link
-   against (from Halium's VNDK APEX). A vendor without a 32-bit EGL driver gets no graphics
+   file in its /vendor, and the libraries the vendor's libraries link against that the image does
+   not give them (from Halium's VNDK APEX): the AIDL libraries of a newer Android, and, with an
+   image without VNDK (Android 15 and later), every library of the system beyond its LLNDK.
+   An image without host-AIDL passthrough (WayDroid-ATV's Android 16) gets the vendor's allocator
+   as a service in the container instead; Android 14 and later also need the stable-C mapper
+   declared in VINTF, the GPU's capabilities (/vendor/etc/gralloc) and shared memory as memfd
+   (they look for ashmem at /dev/ashmem<boot id>, which the container lacks). A vendor without a 32-bit EGL driver gets no graphics
    preloading in the zygotes (the 32-bit one aborted on it). hosthals.xml sends only the mapper to
    the host: the image's list sent media.c2 there too, which the host does not have, and the
    codecs of Android waited for it forever.
@@ -37,15 +42,31 @@ HAL bridges):
    libcamera_metadata: the vendor's metadata carries the newer Android's tags, which the older
    library rejects as malformed, leaving every camera without characteristics. The provider takes
    a callback per client, so Linux keeps its cameras; one camera is used by one side at a time.
+7. What Waydroid's vendor image declares and starts for a HAL one of the bridges serves is hidden
+   in the overlay (whiteouts): two declarations of one instance at different versions leave
+   Android without a device manifest, so that no vendor service can register (Android 16's vendor
+   image has an example IHealth, for one).
 
 Without an initialised Waydroid (no waydroid.cfg) it does nothing.
+
+With --containment (before every lxc-start, 0005) it does only this: Android's root is the
+phone's root in a privileged container, so what it wrote over its system and vendor images
+(overlay_rw, shared by every user of the phone) goes, and the container's configuration gets a
+device filter
+(the device nodes Waydroid binds in and the few Android makes itself; never a block device, the
+device-mapper or the memory devices), the AppArmor profile plinius.waydroid, if it is loaded, and
+loses the mounts Android does without (debugfs, the vibrator in sysfs) and the capabilities to
+set the clock. If the configuration is missing, it fails and the
+container does not start.
 """
 
 import configparser
 import contextlib
 import glob
 import os
+import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -61,6 +82,8 @@ VENDOR = "/vendor"
 VNDK_GLOB = "/proc/[0-9]*/root/apex/com.android.vndk.v%s/lib64"
 # What the graphics set-up put into the overlay, to take it away again
 GRAPHICS_STATE = "/var/lib/waydroid/plinius-graphics.list"
+# The files of the vendor image the overlay hides, to show them again
+HIDDEN_STATE = "/var/lib/waydroid/plinius-hidden.list"
 HOSTHALS_MAPPER = """<hosthals version="1.0">
     <hal>
         <name>android.hardware.graphics.mapper</name>
@@ -90,6 +113,55 @@ DEVICE_MODES = {
 }
 # The DRM device of waydroid.cfg: SurfaceFlinger's and the apps' buffers (gbm)
 DRM_MODE = 0o666
+
+# The container's LXC configuration (Waydroid writes it on init and upgrade)
+LXC_DIR = "/var/lib/waydroid/lxc/waydroid"
+# The writable layer over Android's system and vendor images: shared by every user of the phone,
+# so whatever Android's root wrote there in one session goes before the next one
+OVERLAY_RW = "/var/lib/waydroid/overlay_rw"
+# The profile that keeps Android's root inside the container (/usr/share/plinius-apparmor/
+# profiles/plinius.waydroid) and the kernel's list of the loaded ones
+APPARMOR_PROFILE = "plinius.waydroid"
+APPARMOR_PROFILES = "/sys/kernel/security/apparmor/profiles"
+# Mounts of Waydroid's list that Android does without: the kernel's debugfs (writable, the
+# internals of the whole kernel) and the vibrator in sysfs (Android's vibrator is the bridge)
+DROPPED_MOUNTS = {"sys/kernel/debug", "sys/class/leds/vibrator",
+                  "sys/devices/virtual/timed_output/vibrator"}
+# Capabilities of Waydroid's list that Android does without: setting the clock (seccomp turns it
+# into a no-op already). Not syslog: without it vold failed and Android rebooted (measured
+# 2026-11-28), so Android can read the phone's kernel log
+DROPPED_CAPS = {"sys_time"}
+# Devices Android makes in its own /dev and needs, besides the ones Waydroid binds in; every other
+# device is closed to it (the device filter), block devices always: they are the phone's storage
+FIXED_DEVICES = (
+    "c 1:3 rwm",  # null
+    "c 1:5 rwm",  # zero
+    "c 1:7 rwm",  # full
+    "c 1:8 rwm",  # random
+    "c 1:9 rwm",  # urandom
+    "c 1:11 wm",  # kmsg: Android's init and logd write to it; reading it shows the phone's kernel log
+    "c 5:0 rwm",  # tty
+    "c 5:2 rwm",  # ptmx
+    "c 136:* rwm",  # the pseudo-terminals
+)
+# Character devices never given to Android, not even when bound in: they reach the phone's
+# memory or storage (mem, kmem, port, device-mapper)
+NEVER_DEVICES = {(1, 1), (1, 2), (1, 4), (10, 236)}
+# Loop devices: Android 16 mounts its APEX modules through loop devices it sets up itself
+# (loop-control, LOOP_CTL_GET_FREE, then /dev/block/loopN), so it gets loop-control and the
+# lowest ANDROID_LOOPS loop devices that are free when the container starts, never one of the
+# phone's own: those are set up by then (the phone's root file system, the modem's data, Halium's
+# and Waydroid's images; Waydroid mounts its images before this runs), and some are writable.
+# Android's ueventd makes the nodes of devices that were there before it only by writing "add" to
+# their uevent files in sysfs, which the AppArmor profile refuses (it would replay every uevent of
+# the phone), so loop-control and these loop devices come as bound nodes.
+LOOP_CONTROL = "c 10:237 rwm"
+LOOP_CONTROL_NODE = "/dev/loop-control"
+LOOP_MAJOR = 7
+ANDROID_LOOPS = 64
+LOOP_CTL_ADD = 0x4C80
+SYS_BLOCK = "/sys/block"
+DEV = "/dev"
 
 # The Plinius in portrait: 1080 x 2400 at Phosh's scale 2.265625 is 476 x 1059 logical pixels;
 # the top bar takes 32 and the home bar 15 (PHOSH_TOP_BAR_HEIGHT, PHOSH_HOME_BAR_HEIGHT)
@@ -223,6 +295,91 @@ def setup_overlay():
         os.chmod(target, 0o644)
 
 
+def aidl_hals(path):
+    """The AIDL HALs a VINTF manifest declares: {(name, "IFoo/instance")}; empty if unreadable."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError):
+        return set()
+    hals = set()
+    for hal in root.iter("hal"):
+        if hal.get("format") != "aidl":
+            continue
+        name = hal.findtext("name")
+        for iface in hal.iter("interface"):
+            for inst in iface.iter("instance"):
+                hals.add((name, "%s/%s" % (iface.findtext("name"), inst.text)))
+        for fq in hal.iter("fqname"):
+            hals.add((name, fq.text))
+    return hals
+
+
+def rc_hals(path):
+    """The AIDL HALs the services of an init script serve: {(name, "IFoo/instance")}."""
+    hals = set()
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                m = re.match(r"\s*interface\s+aidl\s+(\S+)\.(I\w+)/(\S+)", line)
+                if m:
+                    hals.add((m.group(1), "%s/%s" % (m.group(2), m.group(3))))
+    except OSError:
+        pass
+    return hals
+
+
+def hide(path):
+    """An overlayfs whiteout at path: the file of the image below is gone in the container."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.lexists(path):
+        os.unlink(path)
+    os.mknod(path, stat.S_IFCHR | 0o644, os.makedev(0, 0))
+
+
+def setup_conflicts(cfg):
+    """Hides what Waydroid's vendor image declares and starts for a HAL one of our bridges serves
+    (its VINTF fragment and its service): a second declaration of the same instance at another
+    version leaves Android without a device manifest, and every vendor service fails to register
+    (Android 16's vendor image has an example IHealth, for one)."""
+    manifests = os.path.join(OVERLAY, "vendor", "etc", "vintf", "manifest")
+    ours = set()
+    for name in list(BRIDGES.values()) + ["plinius-camera.xml"]:
+        ours |= aidl_hals(os.path.join(manifests, name))
+    hidden = set()
+    with mounted(image_path(cfg, "vendor.img")) as mnt:
+        if mnt and ours:
+            for path in sorted(glob.glob(os.path.join(mnt, "etc", "vintf", "manifest", "*.xml"))):
+                declared = aidl_hals(path)
+                if declared & ours:
+                    if declared <= ours:
+                        hidden.add(os.path.join("vendor", "etc", "vintf", "manifest", os.path.basename(path)))
+                    else:
+                        print("%s declares more than a bridge serves: kept" % os.path.basename(path))
+            # A service names what it serves (interface aidl …), or its init script is named as
+            # its manifest (AOSP's convention: android.hardware.health-service.example.rc)
+            manifests_hidden = {os.path.splitext(os.path.basename(rel))[0] for rel in hidden}
+            for path in sorted(glob.glob(os.path.join(mnt, "etc", "init", "*.rc"))):
+                served = rc_hals(path)
+                name = os.path.splitext(os.path.basename(path))[0]
+                if (served and served <= ours) or (not served and name in manifests_hidden):
+                    hidden.add(os.path.join("vendor", "etc", "init", os.path.basename(path)))
+    try:
+        with open(HIDDEN_STATE) as f:
+            before = {line.strip() for line in f if line.strip()}
+    except OSError:
+        before = set()
+    for rel in sorted(before - hidden):
+        path = os.path.join(OVERLAY, rel)
+        if os.path.lexists(path) and not os.path.isfile(path):
+            os.unlink(path)
+    for rel in sorted(hidden - before):
+        hide(os.path.join(OVERLAY, rel))
+        print("Hidden for a bridge: %s of the vendor image" % rel)
+    with open(HIDDEN_STATE, "w") as f:
+        f.write("".join(rel + "\n" for rel in sorted(hidden)))
+
+
 def properties(cfg):
     if not cfg.has_section("properties"):
         cfg.add_section("properties")
@@ -230,10 +387,15 @@ def properties(cfg):
 
 
 def setup_display(cfg):
-    """The display size into the properties; True if they changed."""
+    """Each app in a window of its own and the display size into the properties; True if they
+    changed."""
     props = properties(cfg)
+    changed = False
+    if "persist.waydroid.multi_windows" not in props:
+        props["persist.waydroid.multi_windows"] = "true"
+        changed = True
     if "persist.waydroid.width" in props or "persist.waydroid.height" in props:
-        return False
+        return changed
     props["persist.waydroid.width"] = str(DISPLAY_WIDTH)
     props["persist.waydroid.height"] = str(DISPLAY_HEIGHT)
     print("Android's display: %d x %d logical pixels" % (DISPLAY_WIDTH, DISPLAY_HEIGHT))
@@ -292,13 +454,24 @@ def vndk_lib64(vndk):
 
 
 def image_libs(cfg):
-    """The names of the libraries Waydroid's images bring (system and vendor, 64-bit)."""
+    """The names of the libraries of Waydroid's images that the vendor's libraries may link
+    against (64-bit): the vendor image's, and of the system image those of its VNDK APEX (with one,
+    as up to Android 14: every library in system/lib64) or else only its LLNDK libraries (Android
+    15 and later have no VNDK; a vendor library finds no other library of the system)."""
     names = set()
-    for image, sub in (("system.img", "system/lib64"), ("vendor.img", "lib64")):
-        with mounted(image_path(cfg, image)) as mnt:
-            if mnt:
-                for _root, _dirs, files in os.walk(os.path.join(mnt, sub)):
+    with mounted(image_path(cfg, "vendor.img")) as mnt:
+        if mnt:
+            for _root, _dirs, files in os.walk(os.path.join(mnt, "lib64")):
+                names.update(files)
+    with mounted(image_path(cfg, "system.img")) as mnt:
+        if mnt:
+            llndk = os.path.join(mnt, "system", "etc", "llndk.libraries.txt")
+            if glob.glob(os.path.join(mnt, "system", "apex", "com.android.vndk*")) or not os.path.isfile(llndk):
+                for _root, _dirs, files in os.walk(os.path.join(mnt, "system", "lib64")):
                     names.update(files)
+            else:
+                with open(llndk) as f:
+                    names.update(line.strip() for line in f if line.strip())
     return names
 
 
@@ -331,6 +504,49 @@ def missing_libraries(cfg, roots, vndk_dir):
     return found, sorted(unknown)
 
 
+def host_aidl(cfg):
+    """Whether the system image passes AIDL services through from the host's binder (Waydroid's
+    own images up to Android 13: /system/etc/hostaidls.conf); False if it cannot be read."""
+    with mounted(image_path(cfg, "system.img")) as mnt:
+        return bool(mnt) and os.path.isfile(os.path.join(mnt, "system", "etc", "hostaidls.conf"))
+
+
+def vendor_allocator():
+    """The vendor's AIDL allocator service of the highest version (its file), or None."""
+    best = None
+    for path in glob.glob(os.path.join(VENDOR, "bin", "hw", "android.hardware.graphics.allocator-V*-service*")):
+        m = re.search(r"allocator-V(\d+)-service[^.]*$", os.path.basename(path))
+        if m and (best is None or int(m.group(1)) > best[0]):
+            best = (int(m.group(1)), path)
+    return best[1] if best else None
+
+
+def vendor_manifests(match):
+    """The vendor's VINTF fragments for which match(path) holds."""
+    return [path for path in sorted(glob.glob(os.path.join(VENDOR, "etc", "vintf", "manifest", "*.xml")))
+            if match(path)]
+
+
+def native_mapper(path):
+    try:
+        with open(path, errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return False
+    return re.search(r'<hal\s+format="native">\s*<name>mapper</name>', text) is not None
+
+
+ALLOCATOR_RC = """# Written by waydroid-plinius-setup: the vendor's graphics allocator in the container (the
+# system image does not pass it through from the host)
+service vendor.plinius-allocator /vendor/bin/hw/%s
+    class hal animation
+    user system
+    group graphics drmrpc
+    capabilities SYS_NICE
+    onrestart restart surfaceflinger
+"""
+
+
 def graphics_libs():
     """The vendor's graphics libraries: EGL driver, mapper and their libraries; [] without an
     AIDL allocator, a stable-C mapper or an EGL driver."""
@@ -352,11 +568,13 @@ def place(path, target=None, source=None):
             os.unlink(path)
         os.symlink(target, path)
         return
+    if os.path.islink(path):
+        os.unlink(path)
     shutil.copyfile(source, path)
     os.chmod(path, 0o644)
 
 
-def setup_graphics(cfg):
+def setup_graphics(cfg, api=0):
     """GPU graphics through the vendor's HALs (see above); True if waydroid.cfg changed."""
     try:
         with open(GRAPHICS_STATE) as f:
@@ -370,7 +588,9 @@ def setup_graphics(cfg):
     if mappers:
         vprops = vendor_props()
         vndk_dir = vndk_lib64(vprops.get("ro.vndk.version", ""))
-        found, unknown = missing_libraries(cfg, mappers + egl, vndk_dir)
+        allocator = None if host_aidl(cfg) else vendor_allocator()
+        roots = mappers + egl + ([os.path.realpath(allocator)] if allocator else [])
+        found, unknown = missing_libraries(cfg, roots, vndk_dir)
         for name, source in sorted(found.items()):
             rel = os.path.join("vendor", "lib64", name)
             place(os.path.join(OVERLAY, rel), source=source)
@@ -386,8 +606,33 @@ def setup_graphics(cfg):
             rel = os.path.join("vendor", "etc", "mali_platform.config")
             place(os.path.join(OVERLAY, rel), target="/vendor_extra/etc/mali_platform.config")
             placed.add(rel)
+        # The capabilities of the GPU and the display the allocator and mapper read
+        if os.path.isdir(os.path.join(VENDOR, "etc", "gralloc")):
+            rel = os.path.join("vendor", "etc", "gralloc")
+            place(os.path.join(OVERLAY, rel), target="/vendor_extra/etc/gralloc")
+            placed.add(rel)
+        # Android 14 and later load a stable-C mapper only if VINTF declares it
+        for path in vendor_manifests(native_mapper):
+            rel = os.path.join("vendor", "etc", "vintf", "manifest", "plinius-" + os.path.basename(path))
+            place(os.path.join(OVERLAY, rel), source=path)
+            placed.add(rel)
+        # Without the host's allocator passed through, the vendor's runs in the container
+        if allocator:
+            name = os.path.basename(allocator)
+            rel = os.path.join("vendor", "bin", "hw", name)
+            place(os.path.join(OVERLAY, rel), source=os.path.realpath(allocator))
+            os.chmod(os.path.join(OVERLAY, rel), 0o755)
+            placed.add(rel)
+            rel = os.path.join("vendor", "etc", "init", "plinius-allocator.rc")
+            write_if_changed(os.path.join(OVERLAY, rel), ALLOCATOR_RC % name)
+            placed.add(rel)
+            for path in vendor_manifests(lambda p: any(n == "android.hardware.graphics.allocator"
+                                                       for n, _i in aidl_hals(p))):
+                rel = os.path.join("vendor", "etc", "vintf", "manifest", "plinius-" + os.path.basename(path))
+                place(os.path.join(OVERLAY, rel), source=path)
+                placed.add(rel)
         hosthals = HOSTHALS_MAPPER
-        changed = graphics_cfg(cfg, vprops)
+        changed = graphics_cfg(cfg, vprops, api)
     for rel in before - placed:
         path = os.path.join(OVERLAY, rel)
         if os.path.lexists(path):
@@ -397,7 +642,7 @@ def setup_graphics(cfg):
     return changed
 
 
-def graphics_cfg(cfg, vprops):
+def graphics_cfg(cfg, vprops, api=0):
     """waydroid.cfg for the vendor's GPU stack; True if it changed."""
     before = {s: dict(cfg[s]) for s in cfg.sections()}
     waydroid = cfg["waydroid"]
@@ -414,6 +659,12 @@ def graphics_cfg(cfg, vprops):
         props.pop("ro.zygote.disable_gl_preload", None)
     else:
         props["ro.zygote.disable_gl_preload"] = "true"
+    # Shared memory as memfd: Android 14 and later look for ashmem at /dev/ashmem<boot id>, which
+    # the container does not have (system_server dies at its start without it)
+    if api > 33:
+        props["sys.use_memfd"] = "true"
+    else:
+        props.pop("sys.use_memfd", None)
     after = {s: dict(cfg[s]) for s in cfg.sections()}
     if after != before:
         print("Graphics on the GPU: %s EGL, the vendor's allocator and mapper" % props["ro.hardware.egl"])
@@ -494,7 +745,188 @@ def setup_camera(api):
         os.unlink(metadata)
 
 
+def mount_entry(line):
+    """(source, destination) of an lxc.mount.entry line, else None."""
+    key, sep, value = line.partition("=")
+    fields = value.split()
+    if not sep or key.strip() != "lxc.mount.entry" or len(fields) < 2:
+        return None
+    return fields[0], fields[1]
+
+
+def device_rule(source):
+    """The device filter's rule for a device node Waydroid binds in, None for anything else (a
+    directory, a file, a block device, a device that is never given)."""
+    try:
+        st = os.stat(source)
+    except OSError:
+        return None
+    if not stat.S_ISCHR(st.st_mode):
+        return None
+    dev = (os.major(st.st_rdev), os.minor(st.st_rdev))
+    if dev in NEVER_DEVICES:
+        return None
+    return "c %d:%d rwm" % dev
+
+
+def loop_dev(number):
+    """(major, minor) of loop device number from sysfs, None without it. The minor is not the
+    number: with room for partitions loop1 is 7:8 on the phone."""
+    try:
+        with open(os.path.join(SYS_BLOCK, "loop%d" % number, "dev")) as f:
+            major, minor = (int(x) for x in f.read().strip().split(":"))
+    except (OSError, ValueError):
+        return None
+    return (major, minor) if major == LOOP_MAJOR else None
+
+
+def existing_loops():
+    """Numbers of the loop devices the kernel has (set up or not)."""
+    numbers = set()
+    for path in glob.glob(os.path.join(SYS_BLOCK, "loop*")):
+        name = os.path.basename(path)[4:]
+        if name.isdigit():
+            numbers.add(int(name))
+    return numbers
+
+
+def phone_loops():
+    """Numbers of the loop devices the phone has set up (they have a backing file)."""
+    return {n for n in existing_loops()
+            if os.path.exists(os.path.join(SYS_BLOCK, "loop%d" % n, "loop", "backing_file"))}
+
+
+def add_loops(numbers):
+    """Lets the kernel make the loop devices of numbers (LOOP_CTL_ADD), and udev their nodes."""
+    import fcntl
+    fd = os.open(LOOP_CONTROL_NODE, os.O_RDWR | os.O_CLOEXEC)
+    try:
+        for number in numbers:
+            with contextlib.suppress(OSError):
+                fcntl.ioctl(fd, LOOP_CTL_ADD, number)
+    finally:
+        os.close(fd)
+    subprocess.run(["udevadm", "settle", "--timeout=10"], check=False)
+
+
+def android_loops():
+    """(number, major, minor) of the lowest ANDROID_LOOPS loop devices that are free now and have
+    a node, made first if there are not as many."""
+    taken = phone_loops()
+    free = sorted(existing_loops() - taken)
+    if len(free) < ANDROID_LOOPS:
+        start = max(existing_loops() | {-1}) + 1
+        add_loops(range(start, start + ANDROID_LOOPS - len(free)))
+        free = sorted(existing_loops() - phone_loops())
+    loops = []
+    for number in free:
+        dev = loop_dev(number)
+        if dev and os.path.exists(os.path.join(DEV, "loop%d" % number)):
+            loops.append((number,) + dev)
+    return loops[:ANDROID_LOOPS]
+
+
+def loaded_profiles():
+    """Names of the AppArmor profiles in the kernel ("name (mode)" per line)."""
+    try:
+        with open(APPARMOR_PROFILES) as f:
+            return {line.rsplit(" (", 1)[0] for line in f.read().splitlines()}
+    except OSError:
+        return set()
+
+
+def containment_config(text, profile):
+    """Waydroid's container configuration with the containment: no capability of DROPPED_CAPS,
+    the AppArmor profile, the device filter of config_plinius included."""
+    include = "lxc.include = %s" % os.path.join(LXC_DIR, "config_plinius")
+    lines = []
+    for line in text.splitlines():
+        key = line.partition("=")[0].strip()
+        if key == "lxc.cap.keep":
+            caps = [c for c in line.partition("=")[2].split() if c not in DROPPED_CAPS]
+            line = "lxc.cap.keep = " + " ".join(caps)
+        elif key == "lxc.apparmor.profile":
+            continue
+        elif line.strip() == include:
+            continue
+        lines.append(line)
+    lines += ["lxc.apparmor.profile = " + profile, include]
+    return "\n".join(lines) + "\n"
+
+
+def drop_overlay_rw():
+    """Empties the writable layers (system, vendor) of the overlay; the layers themselves stay,
+    Waydroid mounts them."""
+    dropped = []
+    for layer in sorted(glob.glob(os.path.join(OVERLAY_RW, "*"))):
+        if os.path.islink(layer) or not os.path.isdir(layer):
+            continue
+        for name in sorted(os.listdir(layer)):
+            path = os.path.join(layer, name)
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.unlink(path)
+            dropped.append(os.path.join(os.path.basename(layer), name))
+    if dropped:
+        print("Dropped what Android wrote over its images: %s" % ", ".join(dropped))
+
+
+def setup_containment():
+    """Keeps Android's root inside the container: the mounts of DROPPED_MOUNTS go, the device
+    filter gets the devices Waydroid binds in and FIXED_DEVICES, and the configuration the
+    capabilities without DROPPED_CAPS and the AppArmor profile, if it is loaded. Runs before
+    every start of the container (0005), so that it holds after Waydroid's upgrade as well;
+    without the configuration it fails, and the container does not start."""
+    config = os.path.join(LXC_DIR, "config")
+    nodes = os.path.join(LXC_DIR, "config_nodes")
+    try:
+        with open(config) as f:
+            config_text = f.read()
+        with open(nodes) as f:
+            node_lines = f.read().splitlines()
+    except OSError as e:
+        print("The container's configuration is missing: %s" % e, file=sys.stderr)
+        return 1
+    kept, rules = [], list(FIXED_DEVICES)
+    for line in node_lines:
+        entry = mount_entry(line)
+        if entry and entry[1].strip("/") in DROPPED_MOUNTS:
+            print("Not given to Android: /%s" % entry[1].strip("/"))
+            continue
+        kept.append(line)
+        rule = entry and device_rule(entry[0])
+        if rule and rule not in rules:
+            rules.append(rule)
+    # Loop nodes of an earlier start go: which ones are free is decided anew
+    kept = [l for l in kept if not (mount_entry(l) or ("", ""))[1].strip("/").startswith(
+        ("dev/loop-control", "dev/block/loop"))]
+    if os.path.exists(LOOP_CONTROL_NODE):
+        kept.append("lxc.mount.entry = %s dev/loop-control none bind,create=file,optional 0 0"
+                    % LOOP_CONTROL_NODE)
+        rules.append(LOOP_CONTROL)
+        for number, major, minor in android_loops():
+            kept.append("lxc.mount.entry = %s dev/block/loop%d none bind,create=file,optional 0 0"
+                        % (os.path.join(DEV, "loop%d" % number), number))
+            rules.append("b %d:%d rwm" % (major, minor))
+    write_if_changed(nodes, "\n".join(kept) + "\n")
+    write_if_changed(os.path.join(LXC_DIR, "config_plinius"),
+                     "# Written by waydroid-plinius-setup before every start of the container: the "
+                     "devices Android may use\nlxc.cgroup2.devices.deny = a\n" +
+                     "".join("lxc.cgroup2.devices.allow = %s\n" % r for r in dict.fromkeys(rules)))
+    drop_overlay_rw()
+    if APPARMOR_PROFILE in loaded_profiles():
+        profile = APPARMOR_PROFILE
+    else:
+        profile = "unconfined"
+        print("The AppArmor profile %s is not loaded: Android runs without it" % APPARMOR_PROFILE)
+    write_if_changed(config, containment_config(config_text, profile))
+    return 0
+
+
 def main():
+    if sys.argv[1:] == ["--containment"]:
+        return setup_containment()
     cfg = load_cfg()
     if cfg is None:
         print("Waydroid is not initialised")
@@ -503,7 +935,8 @@ def main():
     setup_gbinder(api)
     setup_overlay()
     setup_camera(api)
-    changed = setup_graphics(cfg)
+    setup_conflicts(cfg)
+    changed = setup_graphics(cfg, api)
     changed = setup_display(cfg) or changed
     if changed:
         with open(WAYDROID_CFG, "w") as f:

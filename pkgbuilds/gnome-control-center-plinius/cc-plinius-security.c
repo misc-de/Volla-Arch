@@ -20,7 +20,10 @@
  *                     (user) against the profiles
  *                     plinius-apparmor should have loaded (/usr/share/plinius-apparmor/expected);
  *                     leads to "plinius-access-control"
- *   and rows that lead to the other two pages.
+ *   and rows that lead to the other two pages; below them "Forward Between Networks", a switch
+ *   for /etc/plinius-forward.conf (plinius-forward, off by default) that runs
+ *   "pkexec plinius-forward-set allow|deny" (an administrator's PIN to switch it on, none to
+ *   switch it off, see org.plinius.forward.policy) and shows the file again afterwards.
  * - Connections (tag "plinius-connections"): which app connected where in the last 15 minutes
  *   up to a week, from plinius-netlogd (D-Bus org.plinius.NetLog1), internet and local network
  *   apart.
@@ -72,6 +75,10 @@
 #define AA_POLICY_DIR     "/sys/kernel/security/apparmor/policy/profiles"
 #define AA_EXPECTED_FILE  "/usr/share/plinius-apparmor/expected"
 
+/* Forward Between Networks (plinius-forward; no switch without it) */
+#define FORWARD_TOOL "/usr/lib/plinius-forward/plinius-forward-set"
+#define FORWARD_CONF "/etc/plinius-forward.conf"
+
 #define NETLOG_NAME  "org.plinius.NetLog1"
 #define NETLOG_PATH  "/org/plinius/NetLog1"
 
@@ -95,6 +102,9 @@ typedef struct {
     AdwActionRow      *vulnerabilities_row;
     GtkImage          *vulnerabilities_icon;
     Level              vulnerabilities_level;
+    AdwSwitchRow      *forward_row;
+    gboolean           forward_busy;     /* a pkexec call (and its PIN prompt) is running */
+    gboolean           forward_syncing;  /* the switch is set from the file, no pkexec */
     /* Connections */
     AdwNavigationPage *connections_page;
     AdwPreferencesPage *connections_prefs;
@@ -1540,6 +1550,7 @@ update_connections_page (SecurityPage *sp)
 /* ----- Boot Chain ----- */
 
 static void update_main_page (SecurityPage *sp);
+static void forward_sync (SecurityPage *sp);
 static AdwNavigationPage *navigation_page_new (GtkWidget *content, const char *title, const char *tag);
 
 static GtkWidget *
@@ -1803,6 +1814,105 @@ update_main_page (SecurityPage *sp)
     set_level_icon (sp->overall_icon, overall);
 
     netlog_call (sp, "Summary", 3600, "(uuuu)", summary_done_cb);
+    /* Changed elsewhere (plinius-forward-set by hand) since the page was shown last */
+    forward_sync (sp);
+}
+
+/* Read as plinius-forward-set reads it: the last "forward =" line counts, and of its value the
+ * leading lowercase letters; only "yes" is on, anything else (no file, a typo) is off */
+static gboolean
+forward_enabled (void)
+{
+    g_autofree char *text = NULL;
+    g_auto(GStrv) lines = NULL;
+    gboolean on = FALSE;
+
+    if (!g_file_get_contents (FORWARD_CONF, &text, NULL, NULL))
+        return FALSE;
+    lines = g_strsplit (text, "\n", -1);
+    for (char **l = lines; *l; l++) {
+        const char *p = *l;
+
+        p += strspn (p, " \t");
+        if (!g_str_has_prefix (p, "forward"))
+            continue;
+        p += strlen ("forward");
+        p += strspn (p, " \t");
+        if (*p != '=')
+            continue;
+        p++;
+        p += strspn (p, " \t");
+        on = strspn (p, "abcdefghijklmnopqrstuvwxyz") == 3 && g_str_has_prefix (p, "yes");
+    }
+    return on;
+}
+
+/* The switch shows the file: on showing, and after every pkexec call, whatever it did */
+static void
+forward_sync (SecurityPage *sp)
+{
+    if (!sp->forward_row)
+        return;
+    sp->forward_syncing = TRUE;
+    adw_switch_row_set_active (sp->forward_row, forward_enabled ());
+    sp->forward_syncing = FALSE;
+    gtk_widget_set_sensitive (GTK_WIDGET (sp->forward_row), !sp->forward_busy);
+}
+
+static void
+forward_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    SecurityPage *sp = user_data;
+    g_autoptr(GError) error = NULL;
+
+    /* cancelled: the panel is gone, and sp with it */
+    if (!g_subprocess_wait_finish (G_SUBPROCESS (source), result, &error) &&
+        g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        return;
+    sp->forward_busy = FALSE;
+    /* Done, refused, dismissed or failed: the file says which */
+    forward_sync (sp);
+}
+
+/* "pkexec plinius-forward-set allow|deny"; one call at a time, the switch waits for it */
+static void
+forward_changed_cb (SecurityPage *sp)
+{
+    g_autoptr(GSubprocess) process = NULL;
+    g_autoptr(GError) error = NULL;
+
+    if (sp->forward_syncing || sp->forward_busy)
+        return;
+    process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
+                                "pkexec", FORWARD_TOOL,
+                                adw_switch_row_get_active (sp->forward_row) ? "allow" : "deny", NULL);
+    if (!process) {
+        g_warning ("Cannot run pkexec %s: %s", FORWARD_TOOL, error->message);
+        forward_sync (sp);
+        return;
+    }
+    sp->forward_busy = TRUE;
+    gtk_widget_set_sensitive (GTK_WIDGET (sp->forward_row), FALSE);
+    g_subprocess_wait_async (process, sp->cancellable, forward_done_cb, sp);
+}
+
+static void
+forward_row_add (SecurityPage *sp, AdwPreferencesGroup *group)
+{
+    GtkWidget *row;
+
+    if (!g_file_test (FORWARD_TOOL, G_FILE_TEST_IS_EXECUTABLE))
+        return;
+    row = adw_switch_row_new ();
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Forward Between Networks"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
+                                 P_("Devices in one of the phone's networks reach its other networks through it. "
+                                    "The hotspot, the USB network and Android apps work without it."));
+    adw_action_row_add_prefix (ADW_ACTION_ROW (row), gtk_image_new_from_icon_name ("network-workgroup-symbolic"));
+    adw_preferences_group_add (group, row);
+    sp->forward_row = ADW_SWITCH_ROW (row);
+    forward_sync (sp);
+    g_signal_connect_swapped (row, "notify::active", G_CALLBACK (forward_changed_cb), sp);
 }
 
 static AdwActionRow *
@@ -1859,6 +1969,7 @@ build_main_page (SecurityPage *sp)
     sp->vulnerabilities_row = nav_row_new (ADW_PREFERENCES_GROUP (group), P_("Known Vulnerabilities"),
                                            "dialog-warning-symbolic", "plinius-vulnerabilities",
                                            &sp->vulnerabilities_icon);
+    forward_row_add (sp, ADW_PREFERENCES_GROUP (group));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), ADW_PREFERENCES_GROUP (group));
 
     return prefs;
