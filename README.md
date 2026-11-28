@@ -113,17 +113,16 @@ for the phone, and a quick menu with everything a phone needs.
 
 ### 🖥️ Desktop on a PC or TV
 
-Every app on the smartphone can be used as a desktop app: on a PC over VNC, by USB cable or Wi-Fi,
-or on a TV, with the phone as touchpad and keyboard. An app menu and settings let the desktop and
-the smartphone work on the same apps together.
+Every app on the smartphone can be used as a desktop app: on a PC or TV, by USB cable or Wi-Fi,
+with the phone as touchpad and keyboard. An app menu and settings let the desktop and the
+smartphone work on the same apps together.
 
 <p align="center"><img src="https://plinius.cais.de/images/6_desktop.png" alt="The phone's desktop on a large screen"></p>
 
 ### 🕹️ DOS games
 
 The DOS Installer sets up MS-DOS games from floppy disk images, CDs, archives or GOG installers.
-Each game gets its own icon in the app overview and starts full screen in DOSBox or ScummVM. A stick
-and buttons beside the picture send the keys the game wants.
+Each game gets its own icon in the app overview and starts full screen in DOSBox or ScummVM.
 
 <p align="center"><img src="https://plinius.cais.de/images/11_plinius_dos.png?v=2026112304" alt="DOOM II full screen in landscape, the touch stick and buttons beside the picture"></p>
 
