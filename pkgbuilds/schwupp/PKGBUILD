@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=schwupp
-pkgver=0.7.5
+pkgver=0.7.6
 pkgrel=1
 pkgdesc="Cast the screen, YouTube and media to TVs, and all sound to Cast, Sonos, DLNA and AirPlay speakers"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -36,7 +36,7 @@ optdepends=(
 	'gst-plugins-ugly: x264enc where no hardware H.264 encoder exists'
 )
 # Commit of tag v$pkgver: a tag can be moved later, a commit hash cannot
-_commit=291f5595fc278d69d9904becd8fe5d70827b8be6
+_commit=fe91e4d4f3b65abe7c2ea7a2c1dabcd4babfce0a
 source=(
 	"git+$url.git#commit=$_commit"
 	schwupp.sh
