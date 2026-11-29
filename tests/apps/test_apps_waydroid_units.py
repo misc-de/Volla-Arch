@@ -31,9 +31,11 @@ def unit(path):
     return text
 
 
-def scriptlet(fake_bin, func, *args):
-    fake_bin.stub("systemctl")
+def scriptlet(fake_bin, func, *args, active=False, container="STOPPED"):
+    fake_bin.stub("systemctl", f'[[ $1 == is-active ]] && exit {0 if active else 3}\nexit 0')
     fake_bin.stub("vercmp", VERCMP)
+    fake_bin.stub("lxc-info", f"echo {container}")
+    fake_bin.stub("systemd-run")
     q = " ".join(args)
     r = subprocess.run(["bash", "-c", f'. "{INSTALL}"; {func} {q}'], env=fake_bin.env(isolated=True),
                        capture_output=True, text=True)
@@ -65,10 +67,43 @@ def test_install_enables_the_container(fake_bin):
     assert scriptlet(fake_bin, "post_install", "1.6.3-6") == [["enable", "waydroid-container.service"], RELOAD]
 
 
+IS_ACTIVE = ["is-active", "-q", "waydroid-container.service"]
+
+
 @pytest.mark.parametrize("old, enabled", [("1.6.3-5", True), ("1.6.3-6", False), ("1.6.3-7", False)])
 def test_upgrade_enables_it_only_once(fake_bin, old, enabled):
     calls = scriptlet(fake_bin, "post_upgrade", "1.6.3-7", old)
-    assert calls == ([["enable", "waydroid-container.service"]] if enabled else []) + [RELOAD]
+    assert calls == ([["enable", "waydroid-container.service"]] if enabled else []) + [RELOAD, IS_ACTIVE]
+
+
+def test_upgrade_restarts_the_container_manager_without_android(fake_bin):
+    # Its patches only count once it starts again
+    calls = scriptlet(fake_bin, "post_upgrade", "1.6.3-17", "1.6.3-16", active=True)
+    assert calls == [RELOAD, IS_ACTIVE, ["try-restart", "waydroid-container.service"]]
+    assert fake_bin.calls("systemd-run") == []
+
+
+@pytest.mark.parametrize("container", ["RUNNING", "FROZEN"])
+def test_upgrade_waits_for_android_to_stop(fake_bin, tmp_path, container):
+    calls = scriptlet(fake_bin, "post_upgrade", "1.6.3-17", "1.6.3-16", active=True, container=container)
+    assert calls == [RELOAD, IS_ACTIVE]
+    run = fake_bin.calls("systemd-run")[0]
+    assert run[:4] == ["-q", "--collect", "--unit=waydroid-plinius-restart", "-p"]
+    assert run[5:7] == ["sh", "-c"]
+    # The waiter: sleeps while Android runs, then restarts the manager
+    states = tmp_path / "states"
+    states.write_text(f"{container}\n{container}\nSTOPPED\n")
+    fake_bin.stub("lxc-info", f'head -n1 "{states}"; sed -i 1d "{states}"')
+    fake_bin.stub("sleep")
+    fake_bin.stub("systemctl")
+    subprocess.run(["sh", "-c", run[7]], env=fake_bin.env(isolated=True), check=True, timeout=10)
+    assert len(fake_bin.calls("sleep")) == 2
+    assert fake_bin.calls("systemctl")[-1] == ["try-restart", "waydroid-container.service"]
+
+
+def test_upgrade_without_the_container_manager_running(fake_bin):
+    assert scriptlet(fake_bin, "post_upgrade", "1.6.3-17", "1.6.3-16") == [RELOAD, IS_ACTIVE]
+    assert fake_bin.calls("lxc-info") == [] and fake_bin.calls("systemd-run") == []
 
 
 def test_profile_load_never_fails_the_install(fake_bin):
