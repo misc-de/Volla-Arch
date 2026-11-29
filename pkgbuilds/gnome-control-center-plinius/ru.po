@@ -4679,3 +4679,15 @@ msgstr "Пересылка между сетями"
 #: cc-plinius-security.c
 msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
 msgstr "Устройства в одной из сетей телефона получают через него доступ к его другим сетям. Точка доступа, USB-сеть и приложения Android работают и без этого."
+
+#: cc-plinius-software.c
+msgid "Updating Android"
+msgstr "Обновление Android"
+
+#: cc-plinius-software.c
+msgid "Android has been updated"
+msgstr "Android обновлён"
+
+#: cc-plinius-software.c
+msgid "Android uses the new version from its next start."
+msgstr "Android использует новую версию со следующего запуска."

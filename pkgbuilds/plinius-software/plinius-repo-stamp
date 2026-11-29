@@ -8,11 +8,15 @@
 # plinius-pkg upgrade (as root, on /var/lib/pacman/sync after the sync, before the transaction).
 #
 # Usage: plinius-repo-stamp check --db FILE [--user-state PREFIX] [--text]
+#        plinius-repo-stamp android --out FILE [--user-state PREFIX] [--text]
 #   --db          the database pacman fetched for [plinius] (…/sync/plinius.db; its signature
 #                 FILE.sig is compared too when it is there)
 #   --user-state  as a user: PREFIX-<channel> keeps the newest stamp this user has seen, next to
 #                 the system-wide state (SYSTEM_STATE, written only by root)
 #   --text        print one English line instead of JSON
+#   android       the same stamp, then the description of the channel's Android image
+#                 (android.json next to the database, which the stamp names by its SHA-256):
+#                 written to --out when it matches; "noandroid" when the channel has none
 # Output: {"result": …, "message": English text, "channel": …, "time": …, "days": …}
 # Exit:   0 ok, or nothing to check (no https Server for [plinius], or no stamp yet before
 #         HASH_REQUIRED_FROM on a device that never saw one), 2 genuine and matching, but older
@@ -20,7 +24,8 @@
 #         them over: fetch both again, then check once more), 4 no stamp could be had (no
 #         answer, an HTTP error, or none on the server once one was seen): a warning, but for
 #         now plinius-pkg installs anyway, 1 any other warning (a stamp that is there but wrong,
-#         or a database that could not be read here, "unreadable": no verdict on the server)
+#         or a database that could not be read here, "unreadable": no verdict on the server);
+#         android: 3 also when android.json does not match the stamp, 0 for "noandroid"
 # SPDX-License-Identifier: MIT
 
 import base64
@@ -54,6 +59,9 @@ TIMEOUT = 30
 # A stamp that could not be fetched is fetched once more after this many seconds
 RETRY_DELAY = 5
 MAX_SIZE = 4096
+# The description of the channel's Android image (tools/publish-android.sh), next to the database
+ANDROID_JSON = "android.json"
+ANDROID_MAX_SIZE = 65536
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 MESSAGES = {
@@ -71,9 +79,13 @@ MESSAGES = {
     "mismatch": "the database does not match the stamp",
     "unreadable": "the database {db} could not be read: {error}",
     "stale": "the stamp is {days} days old",
+    "noandroid": "the channel {channel} has no Android image",
+    "android_mismatch": "the description of the Android image does not match the stamp",
+    "android_unreachable": "the update server did not hand out the description of the Android image",
+    "android_unwritable": "the description of the Android image could not be written to {out}: {error}",
 }
-EXIT = {"ok": 0, "skip": 0, "none": 0, "stale": 2, "mismatch": 3,
-        "unreachable": 4, "http": 4, "missing": 4}
+EXIT = {"ok": 0, "skip": 0, "none": 0, "noandroid": 0, "stale": 2, "mismatch": 3,
+        "android_mismatch": 3, "unreachable": 4, "http": 4, "missing": 4, "android_unreachable": 4}
 
 
 def plinius_server():
@@ -149,15 +161,18 @@ def signed(data, signature):
     return False
 
 
+def download(server, name, size=MAX_SIZE):
+    """The file name next to the database, up to size bytes; raises urllib.error.HTTPError,
+    OSError or ValueError."""
+    with urllib.request.urlopen(urllib.request.Request(server.rstrip("/") + "/" + name,
+                                                       headers={"User-Agent": USER_AGENT}),
+                                timeout=TIMEOUT) as response:
+        return response.read(size)
+
+
 def fetch(server):
     """(stamp, signature); raises urllib.error.HTTPError, OSError or ValueError."""
-    files = []
-    for name in ("plinius.stamp", "plinius.stamp.sig"):
-        with urllib.request.urlopen(urllib.request.Request(server.rstrip("/") + "/" + name,
-                                                           headers={"User-Agent": USER_AGENT}),
-                                    timeout=TIMEOUT) as response:
-            files.append(response.read(MAX_SIZE))
-    return files
+    return [download(server, name) for name in ("plinius.stamp", "plinius.stamp.sig")]
 
 
 def read_state(path):
@@ -197,12 +212,13 @@ def sha256(path):
     return h.hexdigest()
 
 
-def check(db, user_state=None):
-    """The verdict on the stamp of the configured channel: a dict with "result" (a key of
-    MESSAGES) and its details."""
+def verified_stamp(user_state=None):
+    """The stamp of the configured channel, fetched and checked as far as it goes without the
+    database: (verdict, None) when that already decides, else (verdict, details) with the
+    stamp's fields, the server, the state paths and what was seen before."""
     server = plinius_server()
     if not server or not server.startswith("https://"):
-        return {"result": "skip"}
+        return {"result": "skip"}, None
     want = "beta" if re.search(r"/beta/[^/]+$", server) else "stable"
     system_path = f"{SYSTEM_STATE}-{want}"
     user_path = f"{user_state}-{want}" if user_state else None
@@ -221,29 +237,56 @@ def check(db, user_state=None):
             # Before the first stamped publication there was none; once one was seen (on this
             # device, by anyone) or from HASH_REQUIRED_FROM on, it must be there
             if e.code == 404:
-                return dict(verdict, result="missing" if seen or required else "none")
-            return dict(verdict, result="http", status=e.code)
+                return dict(verdict, result="missing" if seen or required else "none"), None
+            return dict(verdict, result="http", status=e.code), None
         except (OSError, ValueError):
             # Reset, timeout, no route: checkupdates reached the server a moment ago, so a
             # server that only withholds the stamp would otherwise switch the check off
             if attempt:
-                return dict(verdict, result="unreachable")
+                return dict(verdict, result="unreachable"), None
             time.sleep(RETRY_DELAY)
 
     if not signed(stamp, signature):
-        return dict(verdict, result="unsigned")
+        return dict(verdict, result="unsigned"), None
     fields = dict(line.split("=", 1) for line in stamp.decode("utf-8", "replace").splitlines()
                   if "=" in line)
     when = fields.get("time", "")
-    db_hash, sig_hash = fields.get("db_sha256"), fields.get("sig_sha256")
-    if not re.fullmatch(r"[0-9]{1,12}", when) or any(h is not None and not HEX64.match(h) for h in (db_hash, sig_hash)):
-        return dict(verdict, result="malformed")
+    hashes = [fields.get(k) for k in ("db_sha256", "sig_sha256", "android_sha256")]
+    if not re.fullmatch(r"[0-9]{1,12}", when) or any(h is not None and not HEX64.match(h) for h in hashes):
+        return dict(verdict, result="malformed"), None
     when = int(when)
     verdict["time"] = when
     if fields.get("channel") != want:
-        return dict(verdict, result="channel", got=fields.get("channel"), want=want)
+        return dict(verdict, result="channel", got=fields.get("channel"), want=want), None
     if when < seen:
-        return dict(verdict, result="replay")
+        return dict(verdict, result="replay"), None
+    return verdict, {"fields": fields, "server": server, "time": when, "now": now, "hashed": hashed,
+                     "required": required, "system_path": system_path, "user_path": user_path}
+
+
+def remember(details, db_hashed):
+    """Keeps the stamp as the newest one seen: system-wide as root, else in the user's state."""
+    state = {"time": details["time"], "hashed": details["hashed"] or db_hashed, "checked": details["now"]}
+    if os.geteuid() == 0:
+        write_state(details["system_path"], state)
+    elif details["user_path"]:
+        write_state(details["user_path"], state)
+
+
+def aged(verdict, details):
+    days = max(0, (details["now"] - details["time"]) // 86400)
+    verdict["days"] = days
+    return dict(verdict, result="stale" if days > MAX_AGE_DAYS else "ok")
+
+
+def check(db, user_state=None):
+    """The verdict on the stamp of the configured channel: a dict with "result" (a key of
+    MESSAGES) and its details."""
+    verdict, details = verified_stamp(user_state)
+    if details is None:
+        return verdict
+    fields, required = details["fields"], details["required"]
+    db_hash, sig_hash = fields.get("db_sha256"), fields.get("sig_sha256")
     if db_hash is None:
         if required:
             return dict(verdict, result="unhashed")
@@ -256,27 +299,60 @@ def check(db, user_state=None):
         except OSError as e:
             # A local problem (permissions, a missing file), not a sign of the server
             return dict(verdict, result="unreadable", db=db, error=e.strerror or str(e))
-    state = {"time": when, "hashed": hashed or db_hash is not None, "checked": now}
-    if os.geteuid() == 0:
-        write_state(system_path, state)
-    elif user_path:
-        write_state(user_path, state)
-    days = max(0, (now - when) // 86400)
-    verdict["days"] = days
-    return dict(verdict, result="stale" if days > MAX_AGE_DAYS else "ok")
+    remember(details, db_hash is not None)
+    return aged(verdict, details)
+
+
+def android(out, user_state=None):
+    """The verdict on the description of the channel's Android image: the stamp as in check,
+    then android.json, which must have the SHA-256 the stamp names; written to out then."""
+    verdict, details = verified_stamp(user_state)
+    if details is None:
+        return verdict
+    want = details["fields"].get("android_sha256")
+    if want is None:
+        return dict(verdict, result="noandroid")
+    for attempt in range(2):
+        try:
+            data = download(details["server"], ANDROID_JSON, ANDROID_MAX_SIZE)
+            break
+        except (OSError, ValueError):
+            if attempt:
+                return dict(verdict, result="android_unreachable")
+            time.sleep(RETRY_DELAY)
+    if hashlib.sha256(data).hexdigest() != want:
+        # An upload may be switching stamp and description over: fetch both once more
+        return dict(verdict, result="android_mismatch")
+    try:
+        directory = os.path.dirname(os.path.abspath(out))
+        fd, tmp = tempfile.mkstemp(prefix=".android.", dir=directory)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, out)
+    except OSError as e:
+        return dict(verdict, result="android_unwritable", out=out, error=e.strerror or str(e))
+    remember(details, False)
+    # Where the files it names are: next to it
+    verdict["server"] = details["server"]
+    return aged(verdict, details)
 
 
 def main(argv):
     args = argv[1:]
-    if not args or args[0] != "check":
-        print("usage: plinius-repo-stamp check --db FILE [--user-state PREFIX] [--text]", file=sys.stderr)
+    if not args or args[0] not in ("check", "android"):
+        print("usage: plinius-repo-stamp check --db FILE [--user-state PREFIX] [--text]\n"
+              "       plinius-repo-stamp android --out FILE [--user-state PREFIX] [--text]", file=sys.stderr)
         return 1
-    db = user_state = None
+    command = args[0]
+    db = out = user_state = None
     text = False
     rest = iter(args[1:])
     for a in rest:
-        if a == "--db":
+        if a == "--db" and command == "check":
             db = next(rest, None)
+        elif a == "--out" and command == "android":
+            out = next(rest, None)
         elif a == "--user-state":
             user_state = next(rest, None)
         elif a == "--text":
@@ -284,14 +360,18 @@ def main(argv):
         else:
             print(f"plinius-repo-stamp: unknown option {a}", file=sys.stderr)
             return 1
-    if not db:
+    if command == "check" and not db:
         print("plinius-repo-stamp: --db is missing", file=sys.stderr)
         return 1
-    verdict = check(db, user_state)
+    if command == "android" and not out:
+        print("plinius-repo-stamp: --out is missing", file=sys.stderr)
+        return 1
+    verdict = check(db, user_state) if command == "check" else android(out, user_state)
     details = {k: v for k, v in verdict.items() if k != "result"}
     verdict["message"] = MESSAGES[verdict["result"]].format_map(
         dict(details, status=details.get("status", ""), got=details.get("got", ""), want=details.get("want", ""),
-             db=details.get("db", ""), error=details.get("error", "")))
+             db=details.get("db", ""), error=details.get("error", ""), out=details.get("out", ""),
+             channel=details.get("channel", "")))
     if text:
         print(f"plinius-repo-stamp: {verdict['message']}")
     else:

@@ -75,6 +75,8 @@ def upgrade(fake_bin, tmp_path):
         "RUN=/run/plinius-pkg": f"RUN={root}/run",
         "RESTART=/usr/lib/plinius-software/plinius-restart": f"RESTART={fake_bin.path}/plinius-restart",
         "STAMP=/usr/lib/plinius-software/plinius-repo-stamp": f"STAMP={fake_bin.path}/plinius-repo-stamp",
+        "ANDROID_IMAGE=/usr/lib/waydroid-plinius/plinius-android-image":
+            f"ANDROID_IMAGE={fake_bin.path}/plinius-android-image",
         "/etc/locale.conf": f"{root}/locale.conf",
         "/run/plinius-pkg.lock": f"{root}/lock",
         "/sys/kernel/security/lsm": f"{root}/lsm",
@@ -133,6 +135,7 @@ def upgrade(fake_bin, tmp_path):
             return fake_bin.calls("sleep")
 
     Upgrade.before = before
+    Upgrade.state = state
     return Upgrade()
 
 
@@ -270,3 +273,43 @@ def test_restore_sync_also_removes_what_the_sync_added(fake_bin, tmp_path):
     assert (sync / "plinius.db").read_text() == "old" and (sync / "core.db").read_text() == "old core"
     assert not (sync / "core.db").is_symlink() and (tmp_path / "outside").read_text() == "must stay"
     assert (sync / "plinius.db.sig").readlink().name == "elsewhere"
+
+
+
+# --- The Android image for Waydroid (plinius-android-image upgrade) --------------------------------
+
+def android(fake_bin, rc):
+    fake_bin.stub("plinius-android-image",
+                  f'[[ $* == upgrade ]] || exit 99\necho "android image" >> "$ORDER"\nexit {rc}')
+
+
+def test_android_image_after_the_system(upgrade, fake_bin):
+    android(fake_bin, 0)
+    r = upgrade()
+    # Packages changed as well: the system's result, with its restart
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert upgrade.order[-2:] == ["pacman --noconfirm --noprogressbar -Su", "android image"]
+    assert "::plinius:: android" in r.stdout
+
+
+def test_only_the_android_image_changed(upgrade, fake_bin):
+    android(fake_bin, 0)
+    (upgrade.state / "upgraded").touch()
+    r = upgrade()
+    assert r.returncode == 13, r.stdout + r.stderr
+    assert upgrade.order[-1] == "android image"
+
+
+@pytest.mark.parametrize("rc, failed", [(6, False), (1, True), (4, True)])
+def test_android_image_unchanged_or_failed_leaves_the_result(upgrade, fake_bin, rc, failed):
+    android(fake_bin, rc)
+    (upgrade.state / "upgraded").touch()
+    r = upgrade()
+    assert r.returncode == 6
+    assert ("updating the Android image failed" in r.stderr) == failed
+
+
+def test_without_waydroid_there_is_no_android_step(upgrade):
+    (upgrade.state / "upgraded").touch()
+    r = upgrade()
+    assert r.returncode == 6 and "::plinius:: android" not in r.stdout

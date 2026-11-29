@@ -33,7 +33,8 @@ HELPER = "/usr/lib/plinius-software/plinius-pkg"
 SOFTWARE = "/usr/bin/plinius-software"
 RESTART_HELPER = "/usr/lib/plinius-software/plinius-restart"
 RESTART_RESULT = "/run/plinius-pkg/restart.json"
-PATHS = [HELPER, SOFTWARE, RESTART_HELPER, RESTART_RESULT, "/usr/share/plinius-software/apps.conf",
+ANDROID_IMAGE = "/usr/lib/waydroid-plinius/plinius-android-image"
+PATHS = [HELPER, SOFTWARE, RESTART_HELPER, RESTART_RESULT, ANDROID_IMAGE, "/usr/share/plinius-software/apps.conf",
          "/usr/share/plinius-apps/recommended.list", "/etc/pacman.conf"]
 
 # Declarations for the copy of the panel file: where AppStream loads from, and the screenshots'
@@ -1353,9 +1354,13 @@ def upgrade(phone, code=0, restart=None, lines=(":: Starting full system upgrade
 UPDATE_NOW = [settle(), CHECKED, click(type="GtkButton", text="Update Now")]
 
 
-@pytest.mark.parametrize("flathub, steps", [(False, 5), (True, 6)])
-def test_update_steps_with_and_without_flathub(program, gcc_world, phone, flathub, steps):
+@pytest.mark.parametrize("flathub, android, steps", [(False, False, 5), (True, False, 6), (False, True, 6),
+                                                     (True, True, 7)])
+def test_update_steps_with_and_without_flathub(program, gcc_world, phone, flathub, android, steps):
     phone.flatpak(remotes=["flathub"] if flathub else [])
+    # With waydroid-plinius, Android's image is a step of its own (plinius-pkg: "::plinius:: android")
+    if android:
+        phone.write(ANDROID_IMAGE, "#!/bin/sh\n", mode=0o755)
     release = gcc_world.tmp / "release"
     upgrade(phone, restart={"level": "none"}, early=":: Synchronizing package databases...\n", wait=str(release),
             lines=[":: Starting full system upgrade...", "::plinius:: flatpak", "Updating org.example.Flat"])
@@ -1379,6 +1384,7 @@ def test_update_steps_with_and_without_flathub(program, gcc_world, phone, flathu
      "interrupted by an empty battery can leave the system unable to start."),
     (12, "Update stopped", "The update server's package list does not match its signed state. Nothing was "
      "installed. Try again later; if it stays like this, the server may not be trustworthy."),
+    (13, "Android has been updated", "Android uses the new version from its next start."),
     (9, "Another operation is running", "Wait until it has finished and try again."),
     (1, "Update failed", "See “Details” for more information"),
 ])

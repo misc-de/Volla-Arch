@@ -636,3 +636,11 @@ msgstr ""
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Nothing was changed. Try again later."
 msgstr ""
+
+#: plinius-software
+msgid "Android {android} (LineageOS {lineage})"
+msgstr ""
+
+#: plinius-software
+msgid "unknown"
+msgstr ""

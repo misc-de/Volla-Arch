@@ -118,7 +118,7 @@ def test_policy_lets_the_active_user_run_only_this_helper():
 
 def test_package_installs_helper_and_policy():
     pkgbuild = (DIR / "PKGBUILD").read_text()
-    assert "waydroid-plinius-stop-app \\\n\t\t-t \"$pkgdir/usr/lib/waydroid-plinius\"" in pkgbuild
+    assert "waydroid-plinius-stop-app \\\n\t\tplinius-android-image -t \"$pkgdir/usr/lib/waydroid-plinius\"" in pkgbuild
     assert 'install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"' in pkgbuild
 
 
@@ -136,3 +136,19 @@ def test_runs_as_a_program(fake_bin):
     env = fake_bin.env(isolated=True, FAKE_STATE="RUNNING")
     assert subprocess.run([str(SCRIPT), "org.example.app"], env=env).returncode == 0
     assert subprocess.run([str(SCRIPT), "-a"], env=env, capture_output=True).returncode == 2
+
+
+def test_usage_counts_android_16_cgroups_as_waydroid():
+    # Android 16 runs its processes below the container's cgroup (/lxc.payload.waydroid/apps/
+    # uid_N/pid_N). Every exact comparison with the container's cgroup goes, the helper matches the
+    # cgroup itself and what lies below it, not a container whose name only starts the same.
+    usage = PKG / "gnome-usage-plinius"
+    patch = (usage / "0005-app-item-Count-Waydroid-s-nested-cgroups-as-Waydroid.patch").read_text()
+    removed = [l for l in patch.splitlines() if l.startswith("-") and '"/lxc.payload.waydroid"' in l]
+    assert len(removed) == 3
+    added = [l for l in patch.splitlines() if l.startswith("+")]
+    assert not any('== "/lxc.payload.waydroid"' in l and "cgroup ==" not in l for l in added)
+    assert any('has_prefix ("/lxc.payload.waydroid/")' in l for l in added)
+    assert sum("in_waydroid_cgroup (" in l for l in added) == 4  # definition + three callers
+    pkgbuild = (usage / "PKGBUILD").read_text()
+    assert '"$srcdir/0005-app-item-Count-Waydroid-s-nested-cgroups-as-Waydroid.patch"' in pkgbuild

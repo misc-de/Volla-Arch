@@ -652,3 +652,11 @@ msgstr "Systemupdates sind angehalten"
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Nothing was changed. Try again later."
 msgstr "Die Paketliste des Update-Servers passt nicht zu seinem signierten Stand. Es wurde nichts geändert. Versuche es später noch einmal."
+
+#: plinius-software
+msgid "Android {android} (LineageOS {lineage})"
+msgstr "Android {android} (LineageOS {lineage})"
+
+#: plinius-software
+msgid "unknown"
+msgstr "unbekannt"

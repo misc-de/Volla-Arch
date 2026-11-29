@@ -18,6 +18,11 @@ set where they differ):
               notifications stay. A list of hidden icons of the user's own stays.
   time zone:  the phone's (Android in Waydroid has neither telephony nor location to find its
               own and stays at GMT), set as a manual zone; again when the phone's changes.
+  size:       once, on Android's first start: the display size of 432 dpi (9/10 of the phone's
+              480) instead of Android's default, which shows everything larger than the phone's
+              own apps; a size chosen in Android before or after stays.
+  Trust:      LineageOS's "Discover Trust" notice counts as seen (it would come at every
+              start until it is opened).
 
 and Phosh's settings of the session's user, again whenever they change (Phosh leads; a choice
 made in Android gives way to Phosh's when it is applied):
@@ -27,11 +32,16 @@ made in Android gives way to Phosh's when it is applied):
   clock:      12 or 24 hours.
   style:      dark or light.
   language:   the user's (AccountsService, else the system's); Android takes it as it starts.
+
+The user's access to ~/Android, Android's internal storage (waydroid-plinius-setup
+--android-dir), is set again once Android has booted: Android's vold sets the directory anew as
+it starts.
 """
 
 import os
 import pwd
 import re
+import stat
 import subprocess
 import sys
 
@@ -48,6 +58,19 @@ BOOT_POLL = 10
 # Android's status icons that Phosh's top bar shows already (SystemUI's icon_blacklist)
 STATUS_ICONS = ("clock,battery,wifi,mobile,airplane,ethernet,volume,zen,bluetooth,location,"
                 "hotspot,vpn,nfc,data_saver,rotate,headset,alarm_clock")
+# Android's display size on its first start, as a share of the phone's density (ro.sf.lcd_density
+# 480 → 432, the size chosen in Android's settings and kept on the phone), and the global
+# setting that says it was set once (Android's own display_density_forced goes away when the
+# user picks Android's default size)
+DISPLAY_SIZE = 0.9
+DISPLAY_SIZE_SET = "plinius_display_size"
+# LineageOS's settings (its own provider, not Android's settings command) and the one that says
+# its "Discover Trust" notice was seen
+LINEAGE_SYSTEM = "content://lineagesettings/system"
+TRUST_HINTED = "trust_interface_hinted"
+# ~/Android, Android's internal storage, and Android's owner of it (media_rw)
+ANDROID_DIR = "Android"
+AID_MEDIA_RW = 1023
 ACCOUNTS = "/var/lib/AccountsService/users"
 LOCALE_CONF = "/etc/locale.conf"
 # IInputManager's transaction codes per Android API: (get, set) the current keyboard layout of an
@@ -222,6 +245,28 @@ def keyboard_script(api, layout):
     return script
 
 
+def android_dir_access(user):
+    """The user's read and write access to ~/Android (only Android's storage there: a real
+    directory of media_rw); False if there is none or it failed."""
+    try:
+        pw = pwd.getpwnam(user)
+        path = os.path.join(pw.pw_dir, ANDROID_DIR)
+        st = os.lstat(path)
+    except (KeyError, OSError):
+        return False
+    if (not stat.S_ISDIR(st.st_mode) or st.st_uid != AID_MEDIA_RW
+            or os.path.realpath(path) != os.path.normpath(path)):
+        return False
+    spec = "u:%d:rwx,d:u:%d:rwx" % (pw.pw_uid, pw.pw_uid)
+    try:
+        ok = subprocess.run(["setfacl", "-m", spec, "--", path], timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    if not ok:
+        print("No access for %s to %s" % (user, path), file=sys.stderr, flush=True)
+    return ok
+
+
 def apply_settings():
     """Android's settings as the phone's; None until Android has booted, else the user of the
     session (whose settings of Phosh were taken), or "" without one."""
@@ -236,7 +281,12 @@ def apply_settings():
                   "echo \"user=$(getprop waydroid.host.user)\"; "
                   "echo \"clock=$(settings get system time_12_24)\"; "
                   "echo \"night=$(cmd uimode night)\"; "
-                  "echo \"locale=$(getprop persist.sys.locale)\"")
+                  "echo \"locale=$(getprop persist.sys.locale)\"; "
+                  "echo \"size=$(settings get global " + DISPLAY_SIZE_SET + ")\"; "
+                  "echo \"density=$(settings get secure display_density_forced)\"; "
+                  "echo \"lcd=$(getprop ro.sf.lcd_density)\"; "
+                  "echo \"trust=$(content query --uri " + LINEAGE_SYSTEM + " --projection value "
+                  "--where \"name='" + TRUST_HINTED + "'\")\"")
     if out is None:
         return None
     values = dict(line.partition("=")[::2] for line in out.splitlines() if "=" in line)
@@ -246,6 +296,21 @@ def apply_settings():
     if values.get("icons", "") in unset:
         script.append("settings put secure icon_blacklist " + STATUS_ICONS)
         changes.append("no status icons of the phone's top bar")
+    if values.get("size", "") in unset:
+        lcd = values.get("lcd", "")
+        if values.get("density", "") in unset and lcd.isdigit():
+            density = round(int(lcd) * DISPLAY_SIZE)
+            script.append("wm density %d" % density)
+            changes.append("display size %d dpi" % density)
+        else:
+            changes.append("display size chosen in Android kept")
+        script.append("settings put global %s 1" % DISPLAY_SIZE_SET)
+    # Only on LineageOS ("No result found." or "Row: 0 value=…"): without its provider the query
+    # says something else and nothing is set
+    trust = values.get("trust", "")
+    if trust.startswith("No result") or (trust.startswith("Row:") and not trust.endswith("value=1")):
+        script.append("content insert --uri %s --bind name:s:%s --bind value:s:1" % (LINEAGE_SYSTEM, TRUST_HINTED))
+        changes.append("no Discover Trust notice")
     zone = phone_zone()
     if zone and values.get("zone") != zone:
         script.append("cmd time_zone_detector set_auto_detection_enabled false")
@@ -253,6 +318,7 @@ def apply_settings():
         changes.append("time zone " + zone)
     user = values.get("user", "")
     if re.fullmatch(r"[a-z_][a-z0-9_-]*", user):
+        android_dir_access(user)
         clock = {"24h": "24", "12h": "12"}.get(phosh_setting(user, "org.gnome.desktop.interface", "clock-format"))
         if clock and values.get("clock") != clock:
             script.append("settings put system time_12_24 " + clock)

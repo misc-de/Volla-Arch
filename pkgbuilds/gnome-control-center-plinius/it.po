@@ -4655,3 +4655,15 @@ msgstr "Inoltra tra le reti"
 #: cc-plinius-security.c
 msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
 msgstr "I dispositivi in una delle reti del telefono raggiungono le sue altre reti attraverso di esso. L'hotspot, la rete USB e le app Android funzionano anche senza."
+
+#: cc-plinius-software.c
+msgid "Updating Android"
+msgstr "Aggiornamento di Android"
+
+#: cc-plinius-software.c
+msgid "Android has been updated"
+msgstr "Android è stato aggiornato"
+
+#: cc-plinius-software.c
+msgid "Android uses the new version from its next start."
+msgstr "Android usa la nuova versione dal suo prossimo avvio."

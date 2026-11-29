@@ -483,6 +483,10 @@ def test_every_verdict_of_the_helper_is_known(mod, sw):
     helper = load_script(STAMP_SCRIPT, "repo_stamp_for_software")
     generic = mod.stamp_warning({"result": "malformed"})
     for result in helper.MESSAGES:
+        # Those of the Android image come from "android" only (plinius-android-image), never
+        # from the check of the database that stamp_warning words
+        if result == "noandroid" or result.startswith("android_"):
+            continue
         # Only the three results without a word of their own share the generic warning
         assert (mod.stamp_warning({"result": result, "days": 31}) == generic) is (
             result in ("missing", "http", "malformed")), result
@@ -502,6 +506,8 @@ def checks(mod, sw, clock, monkeypatch):
         return setup["verdicts"].pop(0)
     monkeypatch.setattr(mod, "find_updates", find_updates)
     monkeypatch.setattr(mod, "check_repo_stamp", check_repo_stamp)
+    # No waydroid-plinius unless a test puts one there
+    monkeypatch.setattr(mod, "ANDROID_IMAGE", "/nonexistent/plinius-android-image")
     setup["slept"] = clock["slept"]
     return setup
 
@@ -542,6 +548,52 @@ def test_check_all_mismatch_then_a_failed_check(mod, checks):
     checks.update(updates=[UPDATES, (1, [], [], None)], verdicts=[{"result": "mismatch"}])
     assert mod.check_all() == (1, [], [], None, None)
     assert checks["asked"] == 1
+
+
+# --- The Android image for Waydroid (plinius-android-image check) ----------------------------
+
+ANDROID_RESULT = {"update": True, "result": "ok", "installed": {"version": "23.2-20261122.1000"},
+                  "available": {"version": "23.2-20261206.1000", "lineage": "23.2", "android": "16",
+                                "security_patch": "2026-12-01", "built": 1, "download": 9}}
+
+
+def android_image(fake_bin, monkeypatch, mod, result):
+    fake_bin.stub("plinius-android-image", f"[[ $* == 'check --json' ]] || exit 99\nprintf '%s' '{result}'")
+    monkeypatch.setattr(mod, "ANDROID_IMAGE", str(fake_bin.path / "plinius-android-image"))
+
+
+def test_android_update_names_the_image(mod, fake_bin, monkeypatch):
+    android_image(fake_bin, monkeypatch, mod, json.dumps(ANDROID_RESULT))
+    assert mod.android_update() == ("Android 16 (LineageOS 23.2)", "23.2-20261122.1000", "23.2-20261206.1000")
+    # Waydroid's image not known: "unknown" as the old version
+    android_image(fake_bin, monkeypatch, mod, json.dumps(dict(ANDROID_RESULT, installed=None)))
+    assert mod.android_update()[1] == "unknown"
+
+
+@pytest.mark.parametrize("result", [json.dumps(dict(ANDROID_RESULT, update=False)), "not json", "[]",
+                                    json.dumps({"update": True})])
+def test_no_android_update(mod, fake_bin, monkeypatch, result):
+    android_image(fake_bin, monkeypatch, mod, result)
+    assert mod.android_update() is None
+
+
+def test_no_android_update_without_waydroid(mod, monkeypatch):
+    monkeypatch.setattr(mod, "ANDROID_IMAGE", "/nonexistent/plinius-android-image")
+    assert mod.android_update() is None
+
+
+def test_check_all_lists_the_android_image(mod, checks, monkeypatch):
+    row = ("Android 16 (LineageOS 23.2)", "unknown", "23.2-20261206.1000")
+    monkeypatch.setattr(mod, "android_update", lambda: row)
+    checks.update(updates=[UPDATES], verdicts=[{"result": "ok"}])
+    assert mod.check_all()[1] == [("glibc", "1", "2"), row]
+    # Also while system packages wait for approval
+    hold = {"limits": [], "packages": [("glibc", "1", "2")], "since": None}
+    checks.update(updates=[(0, [], [], hold)], verdicts=[{"result": "ok"}])
+    assert mod.check_all()[1] == [row]
+    # Not after a check that failed
+    checks.update(updates=[(1, [], [], None)])
+    assert mod.check_all()[1] == []
 
 
 # --- Results for Settings and the timer ------------------------------------------------------

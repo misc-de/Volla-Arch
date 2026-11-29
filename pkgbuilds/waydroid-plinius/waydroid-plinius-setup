@@ -58,12 +58,24 @@ device-mapper or the memory devices), the AppArmor profile plinius.waydroid, if 
 loses the mounts Android does without (debugfs, the vibrator in sysfs) and the capabilities to
 set the clock. If the configuration is missing, it fails and the
 container does not start.
+
+With --android-dir UID DATA (as the container starts a session, 0008) it gives the user
+Android's internal storage (DCIM, Download, Pictures …) as ~/Android and prints that directory,
+which the container binds back as Android's /data/media/0; without it, Android keeps its storage
+in the user's Waydroid data. The storage moves there once, from DATA/media/0, the first time
+Android has made it, and keeps Android's owners (media_rw, MediaProvider): the user gets read
+and write access through an ACL, again at every start (Android's vold sets the directory anew),
+except to the app data of Android in ~/Android/Android, which .hidden hides from file managers.
+Nothing is linked with the user's folders and nothing of Linux is scanned into Android's media.
+Only a real directory of media_rw is taken, with no symbolic link on its way, and only from the
+user's own Waydroid data.
 """
 
 import configparser
 import contextlib
 import glob
 import os
+import pwd
 import re
 import shutil
 import stat
@@ -165,6 +177,14 @@ DEV = "/dev"
 
 # The Plinius in portrait: 1080 x 2400 at Phosh's scale 2.265625 is 476 x 1059 logical pixels;
 # the top bar takes 32 and the home bar 15 (PHOSH_TOP_BAR_HEIGHT, PHOSH_HOME_BAR_HEIGHT)
+# Android's internal storage as ~/Android (--android-dir, 0008): Android's owner of it (media_rw),
+# the user's Waydroid data it comes from, and the app data of Android inside it, which stay
+# Android's own
+AID_MEDIA_RW = 1023
+ANDROID_DIR = "Android"
+WAYDROID_DATA = ".local/share/waydroid/data"
+ANDROID_APP_DATA = "Android"
+SETFACL_BATCH = 200
 DISPLAY_WIDTH = 476
 DISPLAY_HEIGHT = 1059 - 32 - 15
 
@@ -924,9 +944,116 @@ def setup_containment():
     return 0
 
 
+def real_path(path):
+    """No symbolic link anywhere on the path."""
+    return os.path.realpath(path) == os.path.normpath(path)
+
+
+def media_dir(path):
+    """The stat of Android's storage at path: a real directory of media_rw, else None."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if stat.S_ISDIR(st.st_mode) and st.st_uid == AID_MEDIA_RW and real_path(path):
+        return st
+    return None
+
+
+def grant(paths, spec):
+    paths = list(paths)
+    for i in range(0, len(paths), SETFACL_BATCH):
+        subprocess.run(["setfacl", "-m", spec, "--", *paths[i:i + SETFACL_BATCH]], check=True)
+
+
+def grant_tree(top, uid):
+    """Read and write for the user in Android's storage, Android's app data left out; symbolic
+    links are neither followed nor changed."""
+    dirs, files = [], []
+    for root, dnames, fnames in os.walk(top):
+        if root == top and ANDROID_APP_DATA in dnames:
+            dnames.remove(ANDROID_APP_DATA)
+        dirs.append(root)
+        for name in list(dnames):
+            if os.path.islink(os.path.join(root, name)):
+                dnames.remove(name)
+        files.extend(os.path.join(root, name) for name in fnames
+                     if stat.S_ISREG(os.lstat(os.path.join(root, name)).st_mode))
+    grant(dirs, "u:%d:rwx,d:u:%d:rwx" % (uid, uid))
+    grant(files, "u:%d:rw" % uid)
+
+
+def hide_app_data(top):
+    """Android's app data out of sight in file managers (.hidden), Android's like the rest."""
+    path = os.path.join(top, ".hidden")
+    if os.path.lexists(path):
+        return
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660)
+    with os.fdopen(fd, "w") as f:
+        f.write(ANDROID_APP_DATA + "\n")
+    os.chown(path, AID_MEDIA_RW, AID_MEDIA_RW)
+
+
+def android_dir(uid, data):
+    """~/Android of the user as Android's storage (see the top); the directory to bind, or None."""
+    try:
+        home = pwd.getpwuid(uid).pw_dir
+    except KeyError:
+        return None
+    if os.path.normpath(data) != os.path.join(home, WAYDROID_DATA) or not real_path(data):
+        print("Not the Waydroid data of user %d: %s" % (uid, data), file=sys.stderr)
+        return None
+    media = os.path.join(data, "media", "0")
+    target = os.path.join(home, ANDROID_DIR)
+    if not os.path.lexists(target):
+        st = media_dir(media)
+        if st is None:
+            # Android makes its storage at its first start; it moves at the next one
+            return None
+        os.rename(media, target)
+        # Where Android looks for its storage: the bind's mount point, as Android made it
+        os.mkdir(media)
+        os.chown(media, st.st_uid, st.st_gid)
+        os.chmod(media, stat.S_IMODE(st.st_mode))
+        print("Android's storage moved to " + target, file=sys.stderr)
+        try:
+            hide_app_data(target)
+            grant_tree(target, uid)
+        except (OSError, subprocess.CalledProcessError) as e:
+            print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
+        return target
+    if media_dir(target) is None:
+        print(target + " is not Android's storage: Android keeps its own", file=sys.stderr)
+        return None
+    if not os.path.lexists(media):
+        # Android's data made anew (reset): the mount point in it, as Android makes it
+        parent = media_dir(os.path.dirname(media))
+        if parent is None:
+            return None
+        os.mkdir(media)
+        os.chown(media, AID_MEDIA_RW, AID_MEDIA_RW)
+        os.chmod(media, 0o2770)
+    elif media_dir(media) is None:
+        return None
+    try:
+        grant([target], "u:%d:rwx,d:u:%d:rwx" % (uid, uid))
+    except (OSError, subprocess.CalledProcessError) as e:
+        print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
+    return target
+
+
 def main():
     if sys.argv[1:] == ["--containment"]:
         return setup_containment()
+    if len(sys.argv) == 4 and sys.argv[1] == "--android-dir" and sys.argv[2].isdigit():
+        try:
+            path = android_dir(int(sys.argv[2]), sys.argv[3])
+        except OSError as e:
+            print("Android keeps its storage: %s" % e, file=sys.stderr)
+            path = None
+        if path:
+            print(path)
+        return 0
     cfg = load_cfg()
     if cfg is None:
         print("Waydroid is not initialised")

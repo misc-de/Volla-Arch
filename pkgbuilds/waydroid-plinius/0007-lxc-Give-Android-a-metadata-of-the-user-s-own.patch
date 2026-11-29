@@ -1,0 +1,62 @@
+From d2a664e3c03ba24b8ad56191c977bc0df1c54b91 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 20:46:00 +0100
+Subject: [PATCH] lxc: Give Android a /metadata of the user's own
+
+Android 16 keeps its feature flags (aconfig) in /metadata. Without a
+writable one aconfigd writes nothing, every flag reads as its default,
+and system_server stops at a permission that a flag defines
+(android.permission.RANGING for app op 151).
+
+The session makes ~/.local/share/waydroid/metadata next to the data
+(0755, as on a phone: aconfigd runs as system), the container binds it
+to /metadata when it is a real directory of the user's own.
+---
+ tools/actions/session_manager.py |  5 +++++
+ tools/helpers/lxc.py             | 14 ++++++++++++++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/tools/actions/session_manager.py b/tools/actions/session_manager.py
+index 4e8426c..2604029 100644
+--- a/tools/actions/session_manager.py
++++ b/tools/actions/session_manager.py
+@@ -69,6 +69,11 @@ def start(args, unlocked_cb=None, background=True):
+     waydroid_data = session["waydroid_data"]
+     if not os.path.isdir(waydroid_data):
+         os.makedirs(waydroid_data)
++    # Android's /metadata next to it, readable for Android's services as on a phone
++    metadata = os.path.join(os.path.dirname(waydroid_data), "metadata")
++    if not os.path.isdir(metadata):
++        os.makedirs(metadata)
++        os.chmod(metadata, 0o755)
+ 
+     dpi = tools.helpers.props.host_get(args, "ro.sf.lcd_density")
+     if dpi == "":
+diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
+index 6c24b89..ca8711b 100644
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -212,6 +212,20 @@ def generate_session_lxc_config(args, session):
+     if not make_entry(session["waydroid_data"], "data", options="rbind 0 0"):
+         raise OSError("Failed to bind userdata")
+ 
++    # Android's /metadata (aconfig flags, APEX sessions, vold), next to the user's data; only a
++    # real directory of the user's own, no symlink anywhere on its path
++    metadata = os.path.join(os.path.dirname(session["waydroid_data"]), "metadata")
++    try:
++        st = os.lstat(metadata)
++        own = (stat.S_ISDIR(st.st_mode) and str(st.st_uid) == session["user_id"]
++               and os.path.realpath(metadata) == os.path.normpath(metadata))
++    except OSError:
++        own = False
++    if own:
++        make_entry(metadata, "metadata", options="rbind,optional 0 0")
++    else:
++        logging.warning("No metadata directory of the user's own: " + metadata)
++
+     lxc_path = tools.config.defaults["lxc"] + "/waydroid"
+     config_nodes_tmp_path = args.work + "/config_session"
+     with open(config_nodes_tmp_path, "w") as f:
+-- 
+2.56.1
+

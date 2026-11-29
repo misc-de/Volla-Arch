@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=14
+pkgrel=16
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -24,6 +24,12 @@ depends=(
 	'nfc-hal-bridge'
 	# Loads plinius.waydroid with the phone's other profiles, which keeps Android's root inside
 	'plinius-apparmor'
+	# setfacl: the user's access to ~/Android, Android's internal storage
+	'acl'
+	# Android's image from the update channel (plinius-android-image): plinius-repo-stamp checks
+	# its description, zstd unpacks it
+	'plinius-software>=0.12-32'
+	'zstd'
 )
 optdepends=('python-pyclip: clipboard manager support')
 provides=("waydroid=$pkgver")
@@ -38,10 +44,13 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	0004-lxc-On-Halium-pass-the-host-s-binder-as-host_binder.patch
 	0005-lxc-Contain-the-container-before-every-start.patch
 	0006-net-Only-answers-into-the-container-only-DNS-and-DHC.patch
+	0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch
+	0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch
 	waydroid-plinius-setup
 	waydroid-plinius-screen
 	waydroid-plinius-screen.service
 	waydroid-plinius-stop-app
+	plinius-android-image
 	org.plinius.waydroid.policy
 	50-plinius.conf
 	display_settings.xml
@@ -58,10 +67,13 @@ sha256sums=('SKIP'
 	'6edb1c14e562e30140ef3d65957ad7f338e8d77c1a2ed9454508b2d64c7fc57b'
 	'8693dc969daacc97b1afd2154349083fca24aa13746c24f31566b9a3de32f8ac'
 	'8eeb8d7c9c9bd7d0bbc0148d8baa6501c9e3ff11ac00eef41baebb84b669148e'
-	'82cfe61ca658db145ca5d45bc22ccb222f43d2f5e59d74e964bddcd8b4d64e31'
-	'320d5a08cf4c3f61c46394895f417db8abaef054693f5a09a9a93cc0a8d5bf4b'
+	'f487112e7de90255b370f7d0038d6f8e2a492ac3dc5f88dc9654f8870aa91ee5'
+	'34646291277d6456b29a496417d3a4d74d8deb00c05d215a038010a62d5629a9'
+	'955057b2bf300e9aa51a25ee460a5be0658cd61dc1cbd10ab7cdf2bcfcb518f8'
+	'c8cd03828edf5d0e07f811196d5375750ce0c1360b3fe01aa032f751fede251e'
 	'399f398ac29ec5c84f0bcdb06f60c9ebc579898c6b78670592e3e8c035292cd2'
 	'89fa3599e3d56b8264f0e3a81347d2dd6fc1bed322dec47bf2039fdfed81433d'
+	'3e8aef94add0e20a5c3adcf6218435a12e934875ed9112de71ca06bed959bd07'
 	'e36c402c66d8ed4357493e7c7123c872c45e7e2813b63ff3d4d9f52257285304'
 	'4759f143366cf7ac993e12463ca8e76cfe07b2d48d4c09f26d1b782e6f65dc3a'
 	'5eee68d553baf9f2f4c2214c6d1a146f38c4a5a376d8b64dbc894f0e783797a1'
@@ -88,6 +100,10 @@ prepare() {
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0005-lxc-Contain-the-container-before-every-start.patch"
 	# The network: into the container only answers, out of it to the host only DNS and DHCP, no adb
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0006-net-Only-answers-into-the-container-only-DNS-and-DHC.patch"
+	# Android's /metadata (its feature flags, Android 16 needs them) next to the user's data
+	patch -d "$_pkgname" -Np1 -i "$srcdir/0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch"
+	# Android's internal storage as ~/Android of the user (waydroid-plinius-setup --android-dir)
+	patch -d "$_pkgname" -Np1 -i "$srcdir/0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch"
 }
 
 package() {
@@ -97,7 +113,7 @@ package() {
 	python -m compileall -o 0 -o 1 -p / -s "$pkgdir" "$pkgdir/usr/lib/waydroid/tools/"
 
 	install -Dm755 waydroid-plinius-setup waydroid-plinius-screen waydroid-plinius-stop-app \
-		-t "$pkgdir/usr/lib/waydroid-plinius"
+		plinius-android-image -t "$pkgdir/usr/lib/waydroid-plinius"
 	# GNOME Usage quits an Android app through it (pkexec, no PIN for the active session)
 	install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"
 	install -Dm644 waydroid-plinius-screen.service -t "$pkgdir/usr/lib/systemd/system"

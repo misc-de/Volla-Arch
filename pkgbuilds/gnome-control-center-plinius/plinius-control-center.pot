@@ -5071,3 +5071,15 @@ msgstr ""
 #: cc-plinius-security.c
 msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
 msgstr ""
+
+#: cc-plinius-software.c
+msgid "Updating Android"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Android has been updated"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Android uses the new version from its next start."
+msgstr ""

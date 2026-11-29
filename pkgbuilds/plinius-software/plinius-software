@@ -64,6 +64,8 @@ LAST_CHECK = os.path.join(GLib.get_user_state_dir(), "plinius-software", "last-c
 # replay. Stable is only stamped at a release, so after a switch from beta its time is older
 # than beta's without being a replay.
 STAMP_CHECK = "/usr/lib/plinius-software/plinius-repo-stamp"
+# Android's image for Waydroid from the update channel (waydroid-plinius; absent without it)
+ANDROID_IMAGE = "/usr/lib/waydroid-plinius/plinius-android-image"
 STAMP_STATE = os.path.join(GLib.get_user_state_dir(), "plinius-software", "repo-stamp")
 # A database that does not match the stamp may be an upload switching both over: after this
 # many seconds checkupdates and the stamp are fetched once more before it is a warning
@@ -700,11 +702,31 @@ def stamp_warning(verdict):
     return _("The update server gives no proof of how current its updates are.")
 
 
+def android_update():
+    """(name, old, new) of an Android image for Waydroid that the update channel has and Waydroid
+    does not (plinius-android-image check), or None; plinius-pkg upgrade installs it with the
+    system."""
+    if not os.access(ANDROID_IMAGE, os.X_OK):
+        return None
+    try:
+        r = subprocess.run([ANDROID_IMAGE, "check", "--json"], capture_output=True, text=True, timeout=900)
+        result = json.loads(r.stdout)
+        if not result.get("update"):
+            return None
+        new = result["available"]
+        old = (result.get("installed") or {}).get("version") or _("unknown")
+        return (_("Android {android} (LineageOS {lineage})").format(android=new["android"], lineage=new["lineage"]),
+                old, new["version"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
+        return None
+
+
 def check_all():
     """One update check with the stamp (app-less callers: --updates-json and the timer):
     (code, packages, flatpaks, hold, repo warning). Only a check that reached the servers says
     anything about the stamp. A database that does not match it may be an upload in progress:
-    both are fetched once more before that is a warning."""
+    both are fetched once more before that is a warning. A new Android image for Waydroid is
+    one more entry of packages (android_update), also while system packages are held back."""
     code, packages, flatpaks, hold = find_updates()
     if code not in (0, 2):
         return code, packages, flatpaks, hold, None
@@ -715,6 +737,9 @@ def check_all():
         if code not in (0, 2):
             return code, packages, flatpaks, hold, None
         verdict = check_repo_stamp()
+    android = android_update()
+    if android:
+        packages = list(packages) + [android]
     return code, packages, flatpaks, hold, stamp_warning(verdict)
 
 

@@ -4655,3 +4655,15 @@ msgstr "Zwischen Netzen weiterleiten"
 #: cc-plinius-security.c
 msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
 msgstr "Geräte in einem Netz des Telefons erreichen über das Telefon seine anderen Netze. Hotspot, USB-Netz und Android-Apps funktionieren auch ohne."
+
+#: cc-plinius-software.c
+msgid "Updating Android"
+msgstr "Android aktualisieren"
+
+#: cc-plinius-software.c
+msgid "Android has been updated"
+msgstr "Android wurde aktualisiert"
+
+#: cc-plinius-software.c
+msgid "Android uses the new version from its next start."
+msgstr "Android nutzt die neue Version ab seinem nächsten Start."

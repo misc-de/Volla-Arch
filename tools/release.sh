@@ -2,7 +2,8 @@
 # Takes the published beta state of [plinius] over to stable (docs/PAKETIERUNG.md, hosting):
 # the same signed packages and the same signed database, so no package is signed again. Only the
 # freshness stamp of stable (plinius.stamp, see write_stamp in lib.sh) is signed anew, which
-# takes the passphrase. Run after the beta state has been tested on a phone, then
+# takes the passphrase. The Android image of beta (android.json and its files, see
+# tools/publish-android.sh) goes along. Run after the beta state has been tested on a phone, then
 # tools/upload-repo.sh.
 #
 # Usage: [ARCH=x86_64] [REPO_URL=https://host/repo] tools/release.sh [--dry-run]
@@ -65,6 +66,24 @@ for f in plinius.db.tar.gz plinius.db.tar.gz.sig plinius.files.tar.gz plinius.fi
 	cp "$src/$f" "$out/.$f.part"
 	mv -f "$out/.$f.part" "$out/$f"
 done
+# The Android image of beta: its files linked in like the packages, its description after them
+android=()
+if [[ -f $src/android.json ]]; then
+	mapfile -t android < <(python3 -I -c 'import json, sys
+for image in json.load(open(sys.argv[1]))["images"].values():
+    print(image["file"])' "$src/android.json")
+	for f in "${android[@]}"; do
+		[[ $f == android/* && $f != *..* ]] || die "android.json in beta names $f"
+		[[ $src/$f -ef $out/$f ]] && continue
+		mkdir -p "$out/android"
+		ln -f "$src/$f" "$out/.android.part"
+		mv -f "$out/.android.part" "$out/$f"
+	done
+	cp "$src/android.json" "$out/.android.json.part"
+	mv -f "$out/.android.json.part" "$out/android.json"
+else
+	rm -f "$out/android.json"
+fi
 ln -sfn plinius.db.tar.gz "$out/plinius.db"
 ln -sfn plinius.db.tar.gz.sig "$out/plinius.db.sig"
 ln -sfn plinius.files.tar.gz "$out/plinius.files"
@@ -78,6 +97,12 @@ for f in "$out"/*.pkg.tar.*; do
 	n=${f##*/}
 	n=${n%.sig}
 	grep -qxF -- "$n" <<< "$list" || rm -f -- "$f"
+done
+
+# Android images stable no longer names
+for f in "$out"/android/*; do
+	[[ -e $f ]] || continue
+	printf '%s\n' "${android[@]}" | grep -qxF -- "android/${f##*/}" || rm -f -- "$f"
 done
 
 msg "Released to stable: ${#files[@]} packages in $out; next: tools/upload-repo.sh"

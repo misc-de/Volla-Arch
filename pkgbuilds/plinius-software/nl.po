@@ -650,3 +650,11 @@ msgstr "Systeemupdates staan stil"
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Nothing was changed. Try again later."
 msgstr "De pakketlijst van de updateserver komt niet overeen met zijn ondertekende stand. Er is niets gewijzigd. Probeer het later opnieuw."
+
+#: plinius-software
+msgid "Android {android} (LineageOS {lineage})"
+msgstr "Android {android} (LineageOS {lineage})"
+
+#: plinius-software
+msgid "unknown"
+msgstr "onbekend"

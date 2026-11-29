@@ -2,7 +2,7 @@
 
 pkgname=plinius-software
 pkgver=0.12
-pkgrel=31
+pkgrel=32
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -53,6 +53,11 @@ _gs=51.1
 # upgrade says so and ends as a failed sync (exit 1, or 4 for a 404), not as exit 12. Closing
 # the window while an operation runs keeps it open with a toast again (the close handler's
 # arguments hid gettext's _).
+# 0.12-32: Android's image for Waydroid comes with the system updates: plinius-repo-stamp
+# android checks the description of the channel's image (android.json, named in the stamp),
+# --updates-json lists a new image as one more package (plinius-android-image check of
+# waydroid-plinius), plinius-pkg upgrade puts it in place after the packages (exit 13 when only
+# it changed).
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux plinius-freigabe gnupg)
 makedepends=(gettext)
@@ -73,10 +78,10 @@ source=(plinius-software
 	"org.plinius.Software-symbolic.svg::https://gitlab.gnome.org/GNOME/gnome-software/-/raw/$_gs/data/icons/hicolor/symbolic/org.gnome.Software-symbolic.svg"
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
-sha256sums=('3c61cc5230d1e6c9aee2f68740f42f36a4b276187d6ea9645331f4fac93287b5'
-	'beb64bad1c7f6dc6cf7273444656746280c6e49ef5865bf00db8875b4b438bcf'
+sha256sums=('7e20658b971e8e51cc516e301f8518a1e192c06dfc75e31c31962884451986fe'
+	'0b0bb40ca66e9f3b23651b2b727f24e3c7ff78292b09079e60ba575c1e83338b'
 	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
-	'7a137f81bfb18ee91df526389f62f85cbd8eae2c2444a087b70549ee86610b8c'
+	'55b7a7e072599f23c658f3e8aab0d222245086bf1ae60d749067b564f5837835'
 	'0ae873d8546f1ab9d9d868f288a191c87a3c80f82420f24ae199cbfb4dc7df8f'
 	'8f76f9830e43efef8b330dc87b2d7479661c5d7563245b6066f26ec683f3de89'
 	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
@@ -87,14 +92,14 @@ sha256sums=('3c61cc5230d1e6c9aee2f68740f42f36a4b276187d6ea9645331f4fac93287b5'
 	'bd7f2e601bdcb1463f150564f12224a545cbcac378e03615bf389c6200a47e86'
 	'e51489d0fb7c722b0b52d089a34948ca15da693e3a80e7395ecd572cf68beaef'
 	'f2bad571f9c24491f863bec1b32f95a9be5eb0fd85d250af975a75bb7c185c3c'
-	'd15da5d5cb57c570c9d4adfa08ab3c9019083c584576da7c63914ddd2877fcee'
-	'53c06711196725f23f5952169e4eaf5008bc396948cf3076879e64c66dc1d49f'
-	'fef1ea525c516494b2a0eaf5c6605eefc87f805bde99f34221e5b26fc5754c0f'
-	'f691f82c565a04216a55bea776c7ee210e7bf1cbb4c2803af47e580e19edcea3'
-	'a8eb6a0ff52263735b07049c6b79d3246254124122e0b66200d6df71a08afb66'
-	'35c1e02e011fc812aa7574229d7c4e978641b8fbae5d922a725a25b6056bb898'
-	'b73a881475614e5926280a757862e32a1024de8b243dc16f814953b6d36eeb41'
-	'6c72d7436e6fc0c8473eb8958c73f35424979f538f31a22b2641dbc6308b0521'
+	'277cbb28b66fa4bbc30811bb736dff4a003725a378f30a0bac2f6e0ff4f02422'
+	'8ac2c9fbabbec289d9502e7b1fec062aa1b5f57f3619fcec055b36287a8accdf'
+	'b9997cb017c18292a28fa9832edc713947f9efb8f6ba03d5758f99d644920214'
+	'2d4e26b47a0b5adb18ab98d2710f52d8cdd31ff5668b4bf2b4f6f77aae50060c'
+	'f38733bef7983ea0d59ea10659e99a23756a6462fe20bbb5eae1179bbe9ed609'
+	'020f902491e423b87ee3acd7db21ac1b7a292ca5bad1fccea19033fa7c889d41'
+	'ad49765b536e5f3253491fe34188951cdfc2238038e39be4d16a08fc61c9a8a3'
+	'928dc5ffc81c6898f491fb94c858b1ad372ea229035d66a2a9df0ac457de4e71'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 # Compile the translations; --check catches broken format strings in *.po

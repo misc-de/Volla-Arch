@@ -25,7 +25,9 @@ if [ "$1" = shell ]; then
 		[ -n "$FAKE_QUERY_FAILS" ] && exit 1
 		printf 'icons=%s\nzone=%s\n' "${FAKE_ICONS-null}" "${FAKE_ZONE-GMT}"
 		printf 'api=%s\nuser=%s\nclock=%s\nnight=Night mode: %s\nlocale=%s\n' "${FAKE_API-33}" \
-			"${FAKE_USER-}" "${FAKE_CLOCK-null}" "${FAKE_NIGHT-no}" "${FAKE_LOCALE-}" ;;
+			"${FAKE_USER-}" "${FAKE_CLOCK-null}" "${FAKE_NIGHT-no}" "${FAKE_LOCALE-}"
+		printf 'size=%s\ndensity=%s\nlcd=%s\n' "${FAKE_SIZE-1}" "${FAKE_DENSITY-null}" "${FAKE_LCD-480}"
+		printf 'trust=%s\n' "${FAKE_TRUST-Row: 0 value=1}" ;;
 	"dumpsys input")
 		[ -n "$FAKE_DUMP_FAILS" ] && exit 1
 		printf '%b' "$FAKE_DUMP" ;;
@@ -263,6 +265,55 @@ def test_only_the_time_zone_changes(screen, fake_bin, monkeypatch):
     assert screen.apply_settings() == ""
     assert scripts(fake_bin) == ["cmd time_zone_detector set_auto_detection_enabled false; "
                                  "cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Berlin"]
+
+
+def test_display_size_on_androids_first_start(screen, fake_bin, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_ICONS", "rotate")
+    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
+    monkeypatch.setenv("FAKE_SIZE", "null")
+    assert screen.apply_settings() == ""
+    assert scripts(fake_bin) == ["wm density 432; settings put global plinius_display_size 1"]
+    assert "Android's settings: display size 432 dpi" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("env", [{"FAKE_DENSITY": "408"}, {"FAKE_LCD": ""}],
+                         ids=["chosen-in-android", "no-density-of-the-phone"])
+def test_display_size_chosen_in_android_stays(screen, fake_bin, monkeypatch, capsys, env):
+    monkeypatch.setenv("FAKE_ICONS", "rotate")
+    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
+    monkeypatch.setenv("FAKE_SIZE", "")
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert screen.apply_settings() == ""
+    assert scripts(fake_bin) == ["settings put global plinius_display_size 1"]
+    assert "display size chosen in Android kept" in capsys.readouterr().out
+
+
+def test_display_size_only_once(screen, fake_bin, monkeypatch):
+    # Set once already: Android's default size picked later is not undone
+    monkeypatch.setenv("FAKE_ICONS", "rotate")
+    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
+    assert screen.apply_settings() == ""
+    assert scripts(fake_bin) == []
+
+
+@pytest.mark.parametrize("trust", ["No result found.", "Row: 0 value=0"], ids=["unset", "not-seen"])
+def test_discover_trust_counts_as_seen(screen, fake_bin, monkeypatch, capsys, trust):
+    monkeypatch.setenv("FAKE_ICONS", "rotate")
+    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
+    monkeypatch.setenv("FAKE_TRUST", trust)
+    assert screen.apply_settings() == ""
+    assert scripts(fake_bin) == ["content insert --uri content://lineagesettings/system "
+                                 "--bind name:s:trust_interface_hinted --bind value:s:1"]
+    assert "Android's settings: no Discover Trust notice" in capsys.readouterr().out
+
+
+def test_no_trust_setting_without_lineageos(screen, fake_bin, monkeypatch):
+    monkeypatch.setenv("FAKE_ICONS", "rotate")
+    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
+    monkeypatch.setenv("FAKE_TRUST", "")
+    assert screen.apply_settings() == ""
+    assert scripts(fake_bin) == []
 
 
 def test_failed_settings_are_reported(screen, fake_bin, monkeypatch, capsys):
@@ -557,3 +608,40 @@ def test_settings_skip_a_file_that_cannot_be_watched(phosh, monkeypatch):
                         lambda path: Broken() if path.endswith("user") else real(path))
     st = phosh.Settings(None, lambda: "plinius")
     assert len(st.monitors) == 1
+
+
+# ---- ~/Android: the user's access, set again once Android has booted ----
+
+def test_access_to_android_storage_after_boot(phosh, fake_bin, monkeypatch):
+    fake_bin.stub("setfacl", '[ -n "$FAKE_SETFACL_FAILS" ] && exit 1\nexit 0\n')
+    monkeypatch.setattr(phosh, "AID_MEDIA_RW", __import__("os").getuid())
+    (phosh.home / "Android").mkdir()
+    assert phosh.apply_settings() == "plinius"
+    assert fake_bin.calls("setfacl") == [["-m", "u:32011:rwx,d:u:32011:rwx", "--", str(phosh.home / "Android")]]
+
+
+def test_access_only_to_android_own_storage(phosh, fake_bin, monkeypatch, capsys):
+    fake_bin.stub("setfacl", '[ -n "$FAKE_SETFACL_FAILS" ] && exit 1\nexit 0\n')
+    android = phosh.home / "Android"
+    # None there, a user's folder of that name, a symbolic link
+    assert phosh.android_dir_access("plinius") is False
+    assert phosh.android_dir_access("nobody2") is False
+    android.mkdir()
+    assert phosh.android_dir_access("plinius") is False
+    monkeypatch.setattr(phosh, "AID_MEDIA_RW", __import__("os").getuid())
+    android.rmdir()
+    android.symlink_to(phosh.home / ".config")
+    assert phosh.android_dir_access("plinius") is False
+    assert fake_bin.calls("setfacl") == []
+    android.unlink()
+    android.mkdir()
+    monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
+    assert phosh.android_dir_access("plinius") is False
+    assert "No access for plinius to " + str(android) in capsys.readouterr().err
+
+
+def test_access_without_setfacl(phosh, monkeypatch, capsys):
+    monkeypatch.setattr(phosh, "AID_MEDIA_RW", __import__("os").getuid())
+    (phosh.home / "Android").mkdir()
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert phosh.android_dir_access("plinius") is False

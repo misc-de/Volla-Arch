@@ -21,7 +21,8 @@ from conftest import PKG, TOOLS, load_script
 from release_sim import write_db, write_tar
 
 FPR = "0123456789ABCDEF0123456789ABCDEF01234567"
-SCRIPTS = ("lib.sh", "publish.sh", "release.sh", "upload-repo.sh", "stamp.sh", "candidate.sh")
+SCRIPTS = ("lib.sh", "publish.sh", "release.sh", "upload-repo.sh", "stamp.sh", "candidate.sh",
+           "publish-android.sh")
 
 GPG = r'''
 last=${@: -1}
@@ -520,7 +521,7 @@ def test_upload_both_channels_packages_first_database_last(repo):
     beta, stable = calls[:3], calls[3:]
     assert beta[0][8:] == ["--link-dest=../../aarch64", "--exclude=plinius.db*",
                            "--exclude=plinius.files*", "--exclude=plinius.stamp*",
-                           f"{repo.beta}/", "u@h:/srv/repo/beta/aarch64/"]
+                           "--exclude=android.json", f"{repo.beta}/", "u@h:/srv/repo/beta/aarch64/"]
     # Database, its signature and the stamp naming it switch over together (--delay-updates)
     assert beta[1][8:] == ["--delay-updates", f"{repo.beta}/", "u@h:/srv/repo/beta/aarch64/"]
     assert beta[2][8:] == ["--delete-after", f"{repo.beta}/", "u@h:/srv/repo/beta/aarch64/"]
@@ -642,3 +643,149 @@ def test_in_chroot_gives_pacman_our_user_agent(repo):
     r = ok(repo.lib("ns_run 'in_chroot /r printenv HTTP_USER_AGENT HOME; in_chroot /r printenv SECRET || echo gone'",
                     SECRET="from the host"))
     assert r.stdout.splitlines() == ["Plinius Arch Linux", "/root", "gone"]
+
+
+
+# --- The Android image: publish-android.sh, the stamp, release.sh ----------------------------------
+
+# dump.erofs as a stand-in: the build.prop files of a system image of FAKE_PROPS_* (unset: none)
+DUMP_EROFS = r"""
+for a in "$@"; do
+	case $a in
+	--path=/system/build.prop) printf '%b' "${FAKE_PROPS_SYSTEM-}" ;;
+	--path=/system/product/etc/build.prop) printf '%b' "${FAKE_PROPS_PRODUCT-}" ;;
+	--path=*) exit 1 ;;
+	esac
+done
+"""
+PROPS = {"FAKE_PROPS_SYSTEM": r"ro.build.version.release=16\nro.build.version.security_patch=2026-11-01\n"
+                              r"ro.build.date.utc=1795881501\n",
+         "FAKE_PROPS_PRODUCT": r"ro.lineage.version=23.2-20261128-UNOFFICIAL-waydroid_arm64\n"}
+
+
+def android_images(repo, system=b"the system image", vendor=b"the vendor image"):
+    images = repo.tmp / "images"
+    images.mkdir(exist_ok=True)
+    (images / "system.img").write_bytes(system)
+    (images / "vendor.img").write_bytes(vendor)
+    repo.fake_bin.stub("dump.erofs", DUMP_EROFS)
+    return images
+
+
+def stamp_fields(path):
+    return dict(line.split("=", 1) for line in path.read_text().splitlines())
+
+
+def test_publish_android_to_beta(repo):
+    published(repo, {"foo": "1-1"})
+    images = android_images(repo)
+    r = ok(repo.run("publish-android.sh", str(images), **PROPS))
+    assert "Android 16 (LineageOS 23.2, security update 2026-11-01) published to beta as 23.2-20261128.1558" in r.stderr
+    manifest = json.loads((repo.beta / "android.json").read_text())
+    assert {k: manifest[k] for k in ("format", "version", "lineage", "android", "security_patch", "built")} == {
+        "format": 1, "version": "23.2-20261128.1558", "lineage": "23.2", "android": "16",
+        "security_patch": "2026-11-01", "built": 1795881501}
+    for name in ("system", "vendor"):
+        image = manifest["images"][name]
+        f = repo.beta / image["file"]
+        assert image["file"] == f"android/{name}-23.2-20261128.1558.img.zst"
+        assert image["size"] == f.stat().st_size and image["sha256"] == sha256(f)
+        raw = (images / f"{name}.img").read_bytes()
+        assert subprocess.run(["zstd", "-dc", "--long=27", str(f)], capture_output=True).stdout == raw
+        assert image["image_size"] == len(raw) and image["image_sha256"] == hashlib.sha256(raw).hexdigest()
+    # The stamp of beta names the description, signed anew; nothing left behind
+    fields = stamp_fields(repo.beta / "plinius.stamp")
+    assert fields["android"] == "android.json" and fields["android_sha256"] == sha256(repo.beta / "android.json")
+    assert (repo.beta / "plinius.stamp.sig").read_text() == sig(repo.beta / "plinius.stamp")
+    assert not list(repo.build.glob("android-publish.*"))
+    assert not [x for x in repo.beta.iterdir() if x.name.startswith(".")]
+
+
+def test_publish_android_from_the_build_archive_replaces_the_old_image(repo):
+    published(repo, {"foo": "1-1"})
+    ok(repo.run("publish-android.sh", str(android_images(repo)), **PROPS))
+    images = android_images(repo, system=b"a newer system")
+    archive = repo.tmp / "a16-images.tar.zst"
+    subprocess.run(["tar", "-I", "zstd", "-cf", str(archive), "-C", str(images), "system.img", "vendor.img"], check=True)
+    newer = dict(PROPS, FAKE_PROPS_SYSTEM=PROPS["FAKE_PROPS_SYSTEM"].replace("1795881501", "1796486301"))
+    ok(repo.run("publish-android.sh", str(archive), **newer))
+    assert sorted(f.name for f in (repo.beta / "android").iterdir()) == [
+        "system-23.2-20261205.1558.img.zst", "vendor-23.2-20261205.1558.img.zst"]
+    # publish.sh keeps the description named in the stamp
+    published(repo, {"foo": "2-1"})
+    assert stamp_fields(repo.beta / "plinius.stamp")["android_sha256"] == sha256(repo.beta / "android.json")
+
+
+@pytest.mark.parametrize("change, error", [
+    ({"FAKE_PROPS_PRODUCT": ""}, "no LineageOS version in the system image"),
+    ({"FAKE_PROPS_SYSTEM": r"ro.build.version.security_patch=2026-11-01\nro.build.date.utc=1795881501\n"},
+     "no Android version in the system image"),
+    ({"FAKE_PROPS_SYSTEM": r"ro.build.version.release=16\nro.build.date.utc=1795881501\n"},
+     "no security update in the system image"),
+    ({"FAKE_PROPS_SYSTEM": r"ro.build.version.release=16\nro.build.version.security_patch=2026-11-01\n"},
+     "no build time in the system image"),
+])
+def test_publish_android_needs_the_versions_of_the_image(repo, change, error):
+    published(repo, {"foo": "1-1"})
+    fails(repo.run("publish-android.sh", str(android_images(repo)), **dict(PROPS, **change)), error)
+    assert not (repo.beta / "android.json").exists()
+
+
+def test_publish_android_needs_beta_the_key_and_both_images(repo):
+    fails(repo.run("publish-android.sh"), "usage: tools/publish-android.sh IMAGES")
+    images = android_images(repo)
+    fails(repo.run("publish-android.sh", str(images), **PROPS), "nothing published to beta")
+    published(repo, {"foo": "1-1"})
+    (images / "vendor.img").unlink()
+    fails(repo.run("publish-android.sh", str(images), **PROPS), "no vendor.img in")
+    (repo.gnupg / "secret").unlink()
+    fails(repo.run("publish-android.sh", str(images), **PROPS), "no signing key")
+
+
+def test_release_takes_the_android_image_over_to_stable(repo):
+    published(repo, {"foo": "1-1"})
+    ok(repo.run("publish-android.sh", str(android_images(repo)), **PROPS))
+    ok(repo.run("release.sh"))
+    manifest = json.loads((repo.stable / "android.json").read_text())
+    for image in manifest["images"].values():
+        assert (repo.stable / image["file"]).samefile(repo.beta / image["file"])
+    assert (repo.stable / "android.json").read_bytes() == (repo.beta / "android.json").read_bytes()
+    assert stamp_fields(repo.stable / "plinius.stamp")["android_sha256"] == sha256(repo.stable / "android.json")
+    # A newer image in beta replaces the old one in stable at the next release
+    newer = dict(PROPS, FAKE_PROPS_SYSTEM=PROPS["FAKE_PROPS_SYSTEM"].replace("1795881501", "1796486301"))
+    ok(repo.run("publish-android.sh", str(android_images(repo, system=b"newer")), **newer))
+    ok(repo.run("release.sh"))
+    assert sorted(f.name for f in (repo.stable / "android").iterdir()) == [
+        "system-23.2-20261205.1558.img.zst", "vendor-23.2-20261205.1558.img.zst"]
+    assert not [x for x in repo.stable.iterdir() if x.name.startswith(".")]
+    # Without one in beta, stable has none either
+    (repo.beta / "android.json").unlink()
+    ok(repo.run("release.sh"))
+    assert not (repo.stable / "android.json").exists()
+    assert "android" not in stamp_fields(repo.stable / "plinius.stamp")
+    assert list((repo.stable / "android").iterdir()) == []
+
+
+def test_release_refuses_an_android_file_outside_its_directory(repo):
+    published(repo, {"foo": "1-1"})
+    ok(repo.run("publish-android.sh", str(android_images(repo)), **PROPS))
+    manifest = json.loads((repo.beta / "android.json").read_text())
+    manifest["images"]["system"]["file"] = "../../etc/passwd"
+    (repo.beta / "android.json").write_text(json.dumps(manifest))
+    fails(repo.run("release.sh"), "android.json in beta names ../../etc/passwd")
+
+
+def test_stamp_with_android_passes_the_device_check(repo, tmp_path, monkeypatch):
+    # What write_stamp writes for android.json is what plinius-repo-stamp android reads
+    out = channel_with_database(tmp_path)
+    (out / "android.json").write_bytes(b'{"version": "23.2"}\n')
+    ok(repo.lib(f'write_stamp stable "{out}" {FPR}'))
+    stamp = load_script(PKG / "plinius-software" / "plinius-repo-stamp", "repo_stamp_android_for_tools")
+    files = {n: (out / n).read_bytes() for n in ("plinius.stamp", "plinius.stamp.sig", "android.json")}
+    monkeypatch.setattr(stamp, "plinius_server", lambda: "https://plinius.example/repo/aarch64")
+    monkeypatch.setattr(stamp, "signed", lambda data, signature: True)
+    monkeypatch.setattr(stamp, "download", lambda server, name, size=4096: files[name][:size])
+    monkeypatch.setattr(stamp, "SYSTEM_STATE", str(tmp_path / "state"))
+    result = stamp.android(str(tmp_path / "got.json"))
+    assert result["result"] == "ok"
+    assert (tmp_path / "got.json").read_bytes() == files["android.json"]

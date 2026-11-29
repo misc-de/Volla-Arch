@@ -60,7 +60,9 @@ build_jobs() {
 # signature. plinius.stamp.sig is signed with the repo key. Devices (plinius-repo-stamp in
 # plinius-software) compare it with the database pacman fetched: a server that hands out an old
 # database (devices would never hear of updates again), beta's on the stable path, or a stamp
-# without its database is noticed. Run it after the database is in place. Needs the passphrase.
+# without its database is noticed. A channel with an Android image (android.json, see
+# tools/publish-android.sh) has it named too, by its SHA-256 (plinius-repo-stamp android). Run it
+# after the database is in place. Needs the passphrase.
 # Usage: write_stamp CHANNEL DIR FINGERPRINT
 write_stamp() {
 	local stamp=$2/plinius.stamp db sig
@@ -68,6 +70,9 @@ write_stamp() {
 	sig=$(readlink -f -- "$2/plinius.db.sig") && [[ -f $sig ]] || die "write_stamp: no signature $2/plinius.db.sig"
 	printf 'channel=%s\ntime=%s\ndb=%s\ndb_sha256=%s\nsig_sha256=%s\n' "$1" "$(date +%s)" "${db##*/}" \
 		"$(sha256sum < "$db" | cut -d' ' -f1)" "$(sha256sum < "$sig" | cut -d' ' -f1)" > "$stamp.part"
+	if [[ -f $2/android.json ]]; then
+		printf 'android=android.json\nandroid_sha256=%s\n' "$(sha256sum < "$2/android.json" | cut -d' ' -f1)" >> "$stamp.part"
+	fi
 	rm -f "$stamp.sig.part"
 	GNUPGHOME=$SIGN_GNUPG gpg --batch --yes --quiet --local-user "$3" --detach-sign --no-armor \
 		-o "$stamp.sig.part" "$stamp.part"

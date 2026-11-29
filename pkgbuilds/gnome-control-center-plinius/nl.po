@@ -4655,3 +4655,15 @@ msgstr "Doorsturen tussen netwerken"
 #: cc-plinius-security.c
 msgid "Devices in one of the phone's networks reach its other networks through it. The hotspot, the USB network and Android apps work without it."
 msgstr "Apparaten in een van de netwerken van de telefoon bereiken via de telefoon zijn andere netwerken. De hotspot, het USB-netwerk en Android-apps werken ook zonder."
+
+#: cc-plinius-software.c
+msgid "Updating Android"
+msgstr "Android bijwerken"
+
+#: cc-plinius-software.c
+msgid "Android has been updated"
+msgstr "Android is bijgewerkt"
+
+#: cc-plinius-software.c
+msgid "Android uses the new version from its next start."
+msgstr "Android gebruikt de nieuwe versie vanaf de volgende start."

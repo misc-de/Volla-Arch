@@ -663,7 +663,8 @@ def test_exit_code_and_message_of_every_verdict(mod, monkeypatch, capsys, verdic
 
 def test_every_result_has_a_message(mod):
     results = {"ok", "skip", "none", "unreachable", "missing", "http", "unsigned", "malformed",
-               "channel", "replay", "unhashed", "mismatch", "unreadable", "stale"}
+               "channel", "replay", "unhashed", "mismatch", "unreadable", "stale", "noandroid",
+               "android_mismatch", "android_unreachable", "android_unwritable"}
     assert set(mod.MESSAGES) == results and set(mod.EXIT) <= results
 
 
@@ -674,3 +675,127 @@ def test_run_as_a_program(monkeypatch, capsys):
         runpy.run_path(str(SCRIPT), run_name="__main__")
     assert e.value.code == 1
     assert "usage:" in capsys.readouterr().err
+
+
+# --- The description of the channel's Android image (android) ------------------------------------
+
+ANDROID = b'{"version": "23.2-20261128"}\n'
+
+
+def serve_android(stamp, data=ANDROID, named=None, channel="stable", when=None):
+    """A stamp naming android.json by its SHA-256 (named: another hash, False: none), and the file."""
+    text = f"channel={channel}\ntime={int(time.time()) - 3600 if when is None else when}\n"
+    text += f"db=plinius.db.tar.gz\ndb_sha256={hashlib.sha256(stamp.db.read_bytes()).hexdigest()}\n"
+    if named is not False:
+        text += f"android=android.json\nandroid_sha256={named or hashlib.sha256(ANDROID).hexdigest()}\n"
+    stamp.serve(text=text)
+    stamp.state["files"]["android.json"] = data
+
+
+@pytest.fixture
+def run_android(stamp, mod, capsys, tmp_path):
+    out = tmp_path / "android.json"
+
+    def run(*extra, text=False):
+        argv = ["plinius-repo-stamp", "android", "--out", str(out), "--user-state", str(stamp.user), *extra]
+        rc = mod.main(argv + (["--text"] if text else []))
+        printed = capsys.readouterr().out
+        return rc, (printed if text else json.loads(printed))
+    run.out = out
+    return run
+
+
+def test_android_description_matching_the_stamp_is_written(stamp, run_android):
+    serve_android(stamp)
+    rc, verdict = run_android()
+    assert rc == 0 and verdict["result"] == "ok" and verdict["channel"] == "stable"
+    assert verdict["server"] == "https://plinius.example/repo/$arch"
+    assert run_android.out.read_bytes() == ANDROID
+    assert oct(run_android.out.stat().st_mode & 0o777) == "0o644"
+    # Fetched next to the database, after the stamp; the stamp counts as seen
+    assert stamp.state["calls"][-1] == "https://plinius.example/repo/$arch/android.json"
+    assert stamp.seen()["time"] == verdict["time"]
+
+
+def test_channel_without_android_image(stamp, run_android):
+    serve_android(stamp, named=False)
+    rc, verdict = run_android()
+    assert rc == 0 and verdict["result"] == "noandroid"
+    assert verdict["message"] == "the channel stable has no Android image"
+    assert not run_android.out.exists()
+
+
+def test_android_description_other_than_the_stamped_one(stamp, run_android):
+    serve_android(stamp, data=b'{"version": "evil"}')
+    rc, verdict = run_android()
+    assert rc == 3 and verdict["result"] == "android_mismatch"
+    assert not run_android.out.exists()
+
+
+def test_android_description_not_handed_out(stamp, run_android):
+    serve_android(stamp, data=None)
+    rc, verdict = run_android()
+    assert rc == 4 and verdict["result"] == "android_unreachable"
+    assert stamp.clock.slept == [5] and not run_android.out.exists()
+
+
+def test_android_description_on_the_second_try(stamp, run_android):
+    serve_android(stamp)
+    answers = [OSError("reset"), ANDROID]
+    stamp.state["files"]["android.json"] = lambda: answers.pop(0)
+    rc, verdict = run_android()
+    assert rc == 0 and run_android.out.read_bytes() == ANDROID
+
+
+def test_android_stamp_checked_as_for_the_database(stamp, run_android):
+    # A foreign channel, a malformed hash, an old stamp: the description is not even fetched
+    serve_android(stamp, channel="beta")
+    assert run_android()[1]["result"] == "channel"
+    serve_android(stamp, named="xyz")
+    assert run_android()[1]["result"] == "malformed"
+    assert not any(c.endswith("android.json") for c in stamp.state["calls"])
+    serve_android(stamp, when=int(time.time()) - 40 * 86400)
+    rc, verdict = run_android()
+    assert rc == 2 and verdict["result"] == "stale" and run_android.out.exists()
+
+
+def test_android_without_https_server(stamp, run_android):
+    stamp.use_server("http://plinius.example/repo/aarch64")
+    rc, verdict = run_android()
+    assert rc == 0 and verdict["result"] == "skip"
+
+
+def test_android_description_that_cannot_be_written(stamp, mod, capsys, tmp_path):
+    serve_android(stamp)
+    out = tmp_path / "missing" / "android.json"
+    rc = mod.main(["plinius-repo-stamp", "android", "--out", str(out), "--text"])
+    assert rc == 1
+    assert capsys.readouterr().out.startswith(
+        f"plinius-repo-stamp: the description of the Android image could not be written to {out}: ")
+
+
+@pytest.mark.parametrize("argv, error", [
+    (["android"], "--out is missing"),
+    (["android", "--out"], "--out is missing"),
+    (["android", "--db", "x"], "unknown option --db"),
+    (["check", "--out", "x"], "unknown option --out"),
+])
+def test_android_command_line_errors(mod, capsys, monkeypatch, argv, error):
+    monkeypatch.setattr(mod, "android", lambda *a: pytest.fail("no check"))
+    monkeypatch.setattr(mod, "check", lambda *a: pytest.fail("no check"))
+    assert mod.main(["plinius-repo-stamp", *argv]) == 1
+    assert error in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("verdict, code, message", [
+    ({"result": "noandroid", "channel": "beta"}, 0, "the channel beta has no Android image"),
+    ({"result": "android_mismatch"}, 3, "the description of the Android image does not match the stamp"),
+    ({"result": "android_unreachable"}, 4,
+     "the update server did not hand out the description of the Android image"),
+    ({"result": "android_unwritable", "out": "/o", "error": "No space left"}, 1,
+     "the description of the Android image could not be written to /o: No space left"),
+])
+def test_exit_code_and_message_of_every_android_verdict(mod, monkeypatch, capsys, verdict, code, message):
+    monkeypatch.setattr(mod, "android", lambda out, user_state: dict(verdict))
+    assert mod.main(["plinius-repo-stamp", "android", "--out", "/o"]) == code
+    assert json.loads(capsys.readouterr().out) == dict(verdict, message=message)

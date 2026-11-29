@@ -68,6 +68,9 @@
 #define RESTART_HELPER "/usr/lib/plinius-software/plinius-restart"
 #define RESTART_RESULT "/run/plinius-pkg/restart.json"
 #define RATINGS_FILE "/usr/share/plinius-software/apps.conf"
+/* Android's image for Waydroid from the update channel (waydroid-plinius): plinius-pkg upgrade
+ * updates it after the packages when it is there */
+#define ANDROID_IMAGE "/usr/lib/waydroid-plinius/plinius-android-image"
 /* Apps of the selection that can be removed (pkgbuilds/plinius-apps/recommended.list) */
 #define RECOMMENDED_FILE "/usr/share/plinius-apps/recommended.list"
 /* Shorter screen side of the Plinius in logical pixels, as in AppStream display_length */
@@ -87,6 +90,7 @@ enum {
     EXIT_LOW_BATTERY = 10,
     EXIT_FURIHUB_ON = 11,
     EXIT_REPO_UNVERIFIED = 12,
+    EXIT_ONLY_ANDROID = 13,
     EXIT_PKEXEC_DISMISSED = 126,
     EXIT_PKEXEC_NOT_AUTHORIZED = 127,
 };
@@ -1150,6 +1154,7 @@ static const Step STEP_INSTALL = { "install", N_("Installing packages"), 4 };
 static const Step STEP_REMOVE = { "install", N_("Removing packages"), 2 };
 static const Step STEP_HOOKS = { "hooks", N_("Finishing up"), 1 };
 static const Step STEP_FLATPAK_UPDATE = { "flatpak", N_("Updating Flatpak apps"), 3 };
+static const Step STEP_ANDROID_UPDATE = { "android", N_("Updating Android"), 3 };
 static const Step STEP_FLATHUB_CATALOG = { "flathub", N_("Loading the Flathub catalog"), 3 };
 static const Step STEP_FURIHUB_CATALOG = { "furihub", N_("Loading the FuriHub catalog"), 1 };
 
@@ -3541,6 +3546,9 @@ upgrade_done (Operation *op, gint code)
         operation_finish (op, TRUE, P_("The system is already up to date"), NULL);
     else if (code == EXIT_ONLY_FLATPAK)
         return upgrade_offer_restart (op, P_("The Flatpak apps have been updated"));
+    else if (code == EXIT_ONLY_ANDROID)
+        operation_finish (op, TRUE, P_("Android has been updated"),
+                          P_("Android uses the new version from its next start."));
     else if (code == EXIT_LOW_BATTERY)
         operation_finish (op, FALSE, P_("Battery too low"),
                           P_("Connect the charger or charge the phone to at least 10 %, then update. An update "
@@ -3555,19 +3563,20 @@ upgrade_done (Operation *op, gint code)
     return FALSE;
 }
 
-/* Update the whole system (pacman -Syu, then Flatpak apps if Flathub is on) */
+/* Update the whole system (pacman -Syu, then Flatpak apps if Flathub is on, then Android's image
+ * for Waydroid if waydroid-plinius is there) */
 static void
 upgrade_clicked (CcUpdatesPanel *self)
 {
-    const Step *const with_flatpak[] = { &STEP_SYNC, &STEP_DOWNLOAD, &STEP_CHECK, &STEP_INSTALL, &STEP_HOOKS,
-                                         &STEP_FLATPAK_UPDATE, NULL };
+    const Step *const steps[] = { &STEP_SYNC, &STEP_DOWNLOAD, &STEP_CHECK, &STEP_INSTALL, &STEP_HOOKS, NULL };
     const char *args[] = { "upgrade", NULL };
     Operation *op;
 
-    op = operation_new (CC_PANEL (self), P_("Updating the system"), with_flatpak);
-    /* Without Flathub there is no Flatpak step */
-    if (!flathub_enabled ())
-        g_ptr_array_remove_index (op->progress.steps, op->progress.steps->len - 1);
+    op = operation_new (CC_PANEL (self), P_("Updating the system"), steps);
+    if (flathub_enabled ())
+        g_ptr_array_add (op->progress.steps, (gpointer) &STEP_FLATPAK_UPDATE);
+    if (g_file_test (ANDROID_IMAGE, G_FILE_TEST_IS_EXECUTABLE))
+        g_ptr_array_add (op->progress.steps, (gpointer) &STEP_ANDROID_UPDATE);
     operation_start (op, CC_PANEL (self), args, upgrade_done);
 }
 

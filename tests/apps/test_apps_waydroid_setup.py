@@ -1092,3 +1092,270 @@ def test_add_loops_asks_the_kernel_and_waits_for_udev(contained, monkeypatch, fa
     contained.add_loops(range(6, 9))
     assert asked == [(0x4C80, 6), (0x4C80, 7), (0x4C80, 8)]
     assert fake_bin.calls("udevadm") == [["settle", "--timeout=10"]]
+
+
+# --- Android's /metadata (0007): its feature flags, next to the user's data ---
+
+METADATA_PATCH = PATCHES / "0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch"
+
+
+def added_code(patch, path):
+    """The lines a patch adds to one file, as code (a single hunk each)."""
+    lines, inside = [], False
+    for line in patch.read_text().splitlines():
+        if line.startswith("diff --git "):
+            inside = line.endswith(" b/" + path)
+        elif inside and line.startswith("+") and not line.startswith("+++"):
+            lines.append(line[1:])
+    import textwrap
+    return textwrap.dedent("\n".join(lines))
+
+
+def bind_metadata(session):
+    """Runs what 0007 adds to the session's lxc config; the entries it would bind."""
+    import logging
+    entries = []
+    def make_entry(src, dist=None, mnt_type="none", options="rbind,create=file 0 0"):
+        entries.append((src, dist, options))
+        return True
+    exec(added_code(METADATA_PATCH, "tools/helpers/lxc.py"),
+         {"os": os, "stat": stat, "logging": logging, "session": session, "make_entry": make_entry})
+    return entries
+
+
+def test_android_gets_the_users_own_metadata(tmp_path):
+    state = tmp_path / "waydroid"
+    (state / "data").mkdir(parents=True)
+    (state / "metadata").mkdir()
+    session = {"waydroid_data": str(state / "data"), "user_id": str(os.getuid())}
+    assert bind_metadata(session) == [(str(state / "metadata"), "metadata", "rbind,optional 0 0")]
+
+
+@pytest.mark.parametrize("kind", ["missing", "file", "symlink", "symlinked-parent", "not-own"])
+def test_android_gets_no_metadata_that_is_not_the_users_own(tmp_path, kind, caplog):
+    # Android's root writes there: a link would let it write wherever it points on the phone
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    state = tmp_path / "waydroid"
+    if kind == "symlinked-parent":
+        (elsewhere / "data").mkdir()
+        (elsewhere / "metadata").mkdir()
+        os.symlink(elsewhere, state)
+    else:
+        (state / "data").mkdir(parents=True)
+    if kind == "file":
+        (state / "metadata").write_text("")
+    elif kind == "symlink":
+        os.symlink(elsewhere, state / "metadata")
+    elif kind == "not-own":
+        (state / "metadata").mkdir()
+    uid = os.getuid() + (1 if kind == "not-own" else 0)
+    session = {"waydroid_data": str(state / "data"), "user_id": str(uid)}
+    assert bind_metadata(session) == []
+    assert "No metadata directory of the user's own: " + str(state / "metadata") in caplog.text
+
+
+def test_the_session_makes_metadata_readable_for_androids_services(tmp_path):
+    # aconfigd runs as Android's system user: with 0700 it wrote no flags and Android 16
+    # stopped at boot
+    code = added_code(METADATA_PATCH, "tools/actions/session_manager.py")
+    data = tmp_path / "waydroid" / "data"
+    data.mkdir(parents=True)
+    old = os.umask(0o077)
+    try:
+        exec(code, {"os": os, "waydroid_data": str(data)})
+    finally:
+        os.umask(old)
+    metadata = tmp_path / "waydroid" / "metadata"
+    assert stat.S_IMODE(metadata.stat().st_mode) == 0o755
+    # Once made, its mode is Android's business
+    metadata.chmod(0o750)
+    exec(code, {"os": os, "waydroid_data": str(data)})
+    assert stat.S_IMODE(metadata.stat().st_mode) == 0o750
+
+
+def test_the_package_applies_the_metadata_patch():
+    pkgbuild = (PATCHES / "PKGBUILD").read_text()
+    assert METADATA_PATCH.name in pkgbuild.split("prepare()")[0]
+    assert '-i "$srcdir/%s"' % METADATA_PATCH.name in pkgbuild.split("prepare()")[1]
+
+
+# --- ~/Android: Android's internal storage for the user (--android-dir, 0008) ---
+
+SETFACL = '[ -n "$FAKE_SETFACL_FAILS" ] && exit 1\nexit 0\n'
+
+
+@pytest.fixture
+def storage(setup, fake_bin, monkeypatch, tmp_path):
+    """A user (uid 32011) with home in tmp; Android's media_rw is the uid of the tests, chown is
+    recorded, setfacl a stub."""
+    home = tmp_path / "home"
+    data = home / ".local" / "share" / "waydroid" / "data"
+    data.mkdir(parents=True)
+
+    class Pw:
+        pw_dir = str(home)
+
+    def getpwuid(uid):
+        if uid != 32011:
+            raise KeyError(uid)
+        return Pw
+    monkeypatch.setattr(setup.pwd, "getpwuid", getpwuid)
+    monkeypatch.setattr(setup, "AID_MEDIA_RW", os.getuid())
+    chowned = []
+    monkeypatch.setattr(setup.os, "chown", lambda path, uid, gid: chowned.append((str(path), uid, gid)))
+    fake_bin.stub("setfacl", SETFACL)
+    setup.home, setup.data, setup.chowned = home, data, chowned
+    return setup
+
+
+def android_storage(data):
+    """Android's storage as Android makes it: media (0550) with 0 (2770) and its folders."""
+    media0 = data / "media" / "0"
+    (media0 / "DCIM" / "Camera").mkdir(parents=True)
+    (media0 / "DCIM" / "Camera" / "a.jpg").write_text("jpg")
+    (media0 / "Android" / "data" / "app").mkdir(parents=True)
+    (media0 / "Android" / "data" / "app" / "secret").write_text("x")
+    (media0 / "Download").mkdir()
+    (media0 / "Download" / "link").symlink_to("/etc")
+    (media0 / "Download" / "file-link").symlink_to("/etc/hostname")
+    media0.chmod(0o2770)
+    return media0
+
+
+def setfacl_calls(fake_bin):
+    return [(c[1], c[3:]) for c in fake_bin.calls("setfacl")]
+
+
+def test_storage_moves_to_android_once(storage, fake_bin, capsys):
+    media0 = android_storage(storage.data)
+    target = storage.home / "Android"
+    assert storage.android_dir(32011, str(storage.data)) == str(target)
+    assert (target / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg"
+    assert (target / ".hidden").read_text() == "Android\n"
+    # The mount point stays where Android looks, as Android made it
+    assert media0.is_dir() and list(media0.iterdir()) == []
+    assert stat.S_IMODE(media0.stat().st_mode) == 0o2770
+    assert (str(media0), os.getuid(), target.stat().st_gid) in storage.chowned
+    calls = setfacl_calls(fake_bin)
+    dirs = [p for spec, paths in calls if spec.startswith("u:32011:rwx,d:") for p in paths]
+    files = [p for spec, paths in calls if spec == "u:32011:rw" for p in paths]
+    assert str(target) in dirs and str(target / "DCIM" / "Camera") in dirs
+    assert str(target / "DCIM" / "Camera" / "a.jpg") in files and str(target / ".hidden") in files
+    # Android's app data and symbolic links stay as they are
+    assert not any("/Android/Android" in p or p.endswith("link") for p in dirs + files)
+    assert "Android's storage moved to " + str(target) in capsys.readouterr().err
+
+
+def test_storage_access_in_batches(storage, fake_bin, monkeypatch):
+    monkeypatch.setattr(storage, "SETFACL_BATCH", 2)
+    android_storage(storage.data)
+    storage.android_dir(32011, str(storage.data))
+    assert all(len(paths) <= 2 for _, paths in setfacl_calls(fake_bin))
+
+
+def test_storage_moved_without_access_is_bound_still(storage, monkeypatch, capsys):
+    android_storage(storage.data)
+    monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
+    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert "No access for user 32011" in capsys.readouterr().err
+
+
+def test_storage_kept_hidden_list_of_the_user(storage):
+    media0 = android_storage(storage.data)
+    (media0 / ".hidden").write_text("mine\n")
+    storage.android_dir(32011, str(storage.data))
+    assert (storage.home / "Android" / ".hidden").read_text() == "mine\n"
+
+
+def test_android_not_started_yet(storage, fake_bin):
+    # Android makes its storage at its first start; nothing to move or bind before
+    assert storage.android_dir(32011, str(storage.data)) is None
+    assert not (storage.home / "Android").exists() and fake_bin.calls("setfacl") == []
+
+
+def test_storage_moved_before_is_bound(storage, fake_bin):
+    media0 = android_storage(storage.data)
+    storage.android_dir(32011, str(storage.data))
+    fake_bin.stub("setfacl", SETFACL)
+    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    # Only the directory itself again (vold sets it anew)
+    assert setfacl_calls(fake_bin)[-1] == ("u:32011:rwx,d:u:32011:rwx", [str(storage.home / "Android")])
+    assert media0.is_dir()
+
+
+def test_storage_of_reset_android_data(storage):
+    android_storage(storage.data)
+    storage.android_dir(32011, str(storage.data))
+    shutil.rmtree(storage.data / "media" / "0")
+    # Android's data made anew: the mount point again, as Android makes it
+    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    media0 = storage.data / "media" / "0"
+    assert stat.S_IMODE(media0.stat().st_mode) == 0o2770
+    # Without Android's media directory, Android makes it at its start: nothing bound
+    shutil.rmtree(storage.data / "media")
+    assert storage.android_dir(32011, str(storage.data)) is None
+
+
+@pytest.mark.parametrize("case", ["user-folder", "symlink", "media-symlink"])
+def test_storage_only_android_own(storage, monkeypatch, capsys, case):
+    media0 = android_storage(storage.data)
+    target = storage.home / "Android"
+    if case == "user-folder":
+        # A folder of the user's own named Android: Android keeps its storage
+        target.mkdir()
+        monkeypatch.setattr(storage, "AID_MEDIA_RW", 1023)
+        assert storage.android_dir(32011, str(storage.data)) is None
+        assert "is not Android's storage" in capsys.readouterr().err
+    elif case == "symlink":
+        target.symlink_to(media0)
+        assert storage.android_dir(32011, str(storage.data)) is None
+    else:
+        storage.android_dir(32011, str(storage.data))
+        shutil.rmtree(media0)
+        media0.symlink_to("/etc")
+        assert storage.android_dir(32011, str(storage.data)) is None
+    assert (media0 / "DCIM").exists() or case == "media-symlink"
+
+
+def test_storage_only_from_the_users_own_data(storage, tmp_path, capsys):
+    other = tmp_path / "other" / "data"
+    android_storage(other)
+    assert storage.android_dir(32011, str(other)) is None
+    assert "Not the Waydroid data of user 32011" in capsys.readouterr().err
+    # Nor through a symbolic link on the way
+    shutil.rmtree(storage.data)
+    storage.data.symlink_to(other)
+    assert storage.android_dir(32011, str(storage.data)) is None
+    assert storage.android_dir(4242, str(storage.data)) is None
+    assert (other / "media" / "0" / "DCIM").is_dir()
+
+
+def test_android_dir_flag(storage, monkeypatch, capsys, fake_bin):
+    android_storage(storage.data)
+    monkeypatch.setattr(storage.sys, "argv", ["waydroid-plinius-setup", "--android-dir", "32011", str(storage.data)])
+    assert storage.main() == 0
+    assert capsys.readouterr().out == str(storage.home / "Android") + "\n"
+    assert fake_bin.calls("mount") == [] and fake_bin.calls("waydroid") == []
+    # A move that fails leaves Android its storage: nothing printed, the start goes on
+    (storage.home / "Android").rename(storage.home / "Moved")
+    shutil.rmtree(storage.data / "media" / "0")
+    android_storage(storage.data)
+
+    def fails(src, dst):
+        raise OSError(18, "Invalid cross-device link")
+    monkeypatch.setattr(storage.os, "rename", fails)
+    assert storage.main() == 0
+    out = capsys.readouterr()
+    assert out.out == "" and "Android keeps its storage" in out.err
+    # Not Android's storage: nothing printed either
+    monkeypatch.setattr(storage.sys, "argv", ["waydroid-plinius-setup", "--android-dir", "4242", str(storage.data)])
+    assert storage.main() == 0 and capsys.readouterr().out == ""
+
+
+def test_waydroid_binds_the_storage_of_the_user():
+    patch = (PATCHES / "0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch").read_text()
+    assert '+PLINIUS_ANDROID_DIR = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--android-dir"]' in patch
+    assert '+        make_entry(storage, "data/media/0", options="rbind,optional 0 0")' in patch
+    # After the bind of the data, which it sits in
+    assert patch.index("PLINIUS_ANDROID_DIR + [session") > patch.index("No metadata directory")
