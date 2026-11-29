@@ -208,6 +208,19 @@ own icon and a profile of its own. That closes much of the gap.
 </details>
 
 <details>
+<summary><b>Can I use Android apps?</b></summary>
+
+Yes. Waydroid runs Android 16 on the phone in a container of its own, and through it you install
+Android apps. Each app opens in a window of its own next to the Linux apps and uses the phone's
+graphics chip, sensors, GPS, NFC and sound.
+
+The limits lie with apps that insist on a locked bootloader, such as some banking and payment
+apps: Arch Linux needs the bootloader unlocked, so such apps refuse to run or hold back some of
+their functions. Apart from that, Android apps should work as usual.
+
+</details>
+
+<details>
 <summary><b>Which messengers work?</b></summary>
 
 Messengers such as Matrix and Delta Chat come as native apps made for phones, for example Fractal
