@@ -241,7 +241,7 @@ for Matrix. They run on Plinius alone, with an account of their own.
 WhatsApp, Telegram and Signal work as an additional device of an existing account, the way they also
 run on a computer: you link Plinius to your account, usually by scanning a QR code with the phone
 the account is on. Depending on the service this works through an app from the catalog or from
-Flathub, or as a web app under **Settings › Apps › Web Apps**.
+Flathub, or as a web app.
 
 </details>
 
@@ -280,9 +280,8 @@ their orbits. Without that knowledge it reads the orbits from the satellites' ow
 takes up to about a minute.
 
 MediaTek, the maker of the phone's chip, offers predicted orbits for download. With them the GPS
-finds the position within seconds. Each download shows MediaTek your IP address, so it is off on a
-new phone. Switch it on under **Settings › Privacy › Location › Faster GPS Fix**: it loads about
-80&nbsp;KB every 6 hours and sends no data.
+finds the position within seconds. Each download shows MediaTek your IP address, so it is off until
+you switch it on. It loads about 80&nbsp;KB every 6 hours and sends no data.
 
 </details>
 
@@ -304,9 +303,9 @@ the battery per hour. How long a charge lasts in active use has not been measure
 yet; the processor takes only a small share of the energy, most of it goes to the display and the
 radios.
 
-**Settings › Battery** shows how much energy each app used and how healthy the battery is, and
-offers a charging limit that spares the battery when the phone is often on the charger. Wireless
-charging with Qi works too.
+The phone shows how much energy each app used and how healthy the battery is, and offers a charging
+limit that spares the battery when the phone is often on the charger. Wireless charging with Qi
+works too.
 
 </details>
 
@@ -314,9 +313,9 @@ charging with Qi works too.
 <summary><b>Why does my phone list security vulnerabilities?</b></summary>
 
 Most phones only show the date of their last security update. Arch Linux names every known
-vulnerability in the installed software and in the kernel, under **Settings › Security › Known
-Vulnerabilities**, each with a link to its description. The list is updated every day, and each
-vulnerability we have looked into carries our assessment, such as “Fixed here” or “Mitigated”.
+vulnerability in the installed software and in the kernel, each with a link to its description. The
+list is updated every day, and each vulnerability we have looked into carries our assessment, such
+as “Fixed here” or “Mitigated”.
 
 Once a vulnerability becomes known, a fix is usually under way and soon reaches the phone with the
 next updates. Until then you know what is open and can deal with it deliberately. This openness
