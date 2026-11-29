@@ -1,0 +1,113 @@
+From 118320dd800b7a77211cba94624e78bdf64bc107 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 11:04:50 +0100
+Subject: [PATCH] overview: Scrolling to a card raises its window on the phone
+ while docked
+
+Plinius: with a second screen (the desktop on a TV or over VNC) Phosh is
+docked, and scrolling through the running apps raised nothing. The
+overview stays on the phone meanwhile, so folding it showed the app that
+was active last instead of the one whose card was in view.
+
+A window on the phone's own panel is raised on scroll again, as without
+the second screen. One on the other screen stays there: phoc brings an
+activated window to the screen of the last tap, so only tapping its card
+brings it over. Docked without a built-in panel nothing changes.
+
+The overview's test links against stubs: they get the built-in monitor
+(none) and a toplevel's output (none) as well.
+---
+ src/overview.c         | 25 +++++++++++++++++++++----
+ tests/stubs/phosh.c    |  6 ++++++
+ tests/stubs/toplevel.c |  8 ++++++++
+ 3 files changed, 35 insertions(+), 4 deletions(-)
+
+diff --git a/src/overview.c b/src/overview.c
+index e38f77ba..006abbe5 100644
+--- a/src/overview.c
++++ b/src/overview.c
+@@ -1659,6 +1659,23 @@ on_app_launched (PhoshOverview *self, GAppInfo *info, gboolean launched)
+ }
+ 
+ 
++/*
++ * Plinius: docked means a second screen here, the desktop on a TV or over VNC, while the overview
++ * stays on the phone. Scrolling to a card raises its window behind the overview there as without
++ * the second screen, so folding the overview shows that app and not the one active last. A window
++ * on the other screen stays where it is: phoc brings an activated window to the screen of the last
++ * tap, so only tapping its card brings it over.
++ */
++static gboolean
++plinius_raise_on_scroll (PhoshToplevel *toplevel)
++{
++  PhoshMonitor *builtin = phosh_shell_get_builtin_monitor (phosh_shell_get_default ());
++
++  return builtin != NULL && phosh_toplevel_is_on_output (toplevel, builtin->wl_output);
++}
++/* Plinius raise end */
++
++
+ static void
+ on_page_changed (PhoshOverview *self, guint index, HdyCarousel *carousel)
+ {
+@@ -1673,10 +1690,6 @@ on_page_changed (PhoshOverview *self, guint index, HdyCarousel *carousel)
+   if (((int)index < 0))
+     return;
+ 
+-  /* don't raise on scroll in docked mode */
+-  if (phosh_shell_get_docked (phosh_shell_get_default ()))
+-    return;
+-
+   /* ignore page changes when overview is not open */
+   if (!(phosh_shell_get_state (phosh_shell_get_default ()) & PHOSH_STATE_OVERVIEW))
+     return;
+@@ -1689,6 +1702,10 @@ on_page_changed (PhoshOverview *self, guint index, HdyCarousel *carousel)
+   if (!toplevel)
+     return;
+ 
++  /* don't raise on scroll in docked mode, but on the phone's own panel (Plinius) */
++  if (phosh_shell_get_docked (phosh_shell_get_default ()) && !plinius_raise_on_scroll (toplevel))
++    return;
++
+   phosh_toplevel_activate (toplevel, phosh_wayland_get_wl_seat (phosh_wayland_get_default ()));
+ 
+   if (!gtk_widget_has_focus (GTK_WIDGET (activity)))
+diff --git a/tests/stubs/phosh.c b/tests/stubs/phosh.c
+index 6d78c338..2234cd9f 100644
+--- a/tests/stubs/phosh.c
++++ b/tests/stubs/phosh.c
+@@ -44,6 +44,12 @@ phosh_shell_get_primary_monitor (PhoshShell *self)
+   return NULL;
+ }
+ 
++PhoshMonitor *
++phosh_shell_get_builtin_monitor (PhoshShell *self)
++{
++  return NULL;
++}
++
+ PhoshToplevelManager*
+ phosh_shell_get_toplevel_manager (PhoshShell *self)
+ {
+diff --git a/tests/stubs/toplevel.c b/tests/stubs/toplevel.c
+index 12977548..2de4dd66 100644
+--- a/tests/stubs/toplevel.c
++++ b/tests/stubs/toplevel.c
+@@ -64,6 +64,14 @@ phosh_toplevel_is_activated (PhoshToplevel *self) {
+ }
+ 
+ 
++gboolean
++phosh_toplevel_is_on_output (PhoshToplevel *self, struct wl_output *output)
++{
++  g_return_val_if_fail (PHOSH_IS_TOPLEVEL (self), FALSE);
++  return FALSE;
++}
++
++
+ gboolean
+ phosh_toplevel_is_maximized (PhoshToplevel *self)
+ {
+-- 
+2.56.1
+

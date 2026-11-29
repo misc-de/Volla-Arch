@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 15:38:37 +0100
+Subject: [PATCH] lockscreen: Beside a fingerprint sensor the emergency button
+ sits lower left
+
+Plinius: in the middle right above the sensor, the emergency button came close
+to the unlock button and to the finger on the sensor. With a sensor under the
+display it now sits in the lower left corner beside the sensor, its label on
+up to two lines, and the unlock page ends above the sensor again. Without a
+sensor it stays in the middle of the bottom edge.
+---
+ src/lockscreen.c | 37 ++++++++++++++++++++++++++-----------
+ 1 file changed, 26 insertions(+), 11 deletions(-)
+
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index fa7522ce..6ed75f33 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -77,8 +77,10 @@
+ #define UNLOCK_SENSOR_GAP_MM 5
+ /* The unlock page ends this far above the emergency button */
+ #define UNLOCK_EMERGENCY_GAP 12
+-/* Without a sensor the emergency button keeps this far from the bottom edge */
++/* The emergency button keeps this far from the bottom edge */
+ #define EMERGENCY_BOTTOM_MARGIN 16
++/* Beside a sensor in the lower left corner: longer labels take a second line */
++#define EMERGENCY_LABEL_MAX_CHARS 12
+ 
+ /*
+  * Unlock pattern (plinius-pattern): the pattern pad answers the password prompt with this marker
+@@ -1124,7 +1126,8 @@ update_slide_hint (PhoshLockscreen *self)
+   PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
+   PhoshShell *shell = phosh_shell_get_default ();
+   PhoshMonitor *monitor;
+-  int margin = 0, button;
++  GtkWidget *label;
++  int margin = 0, button, sensor;
+ 
+   monitor = phosh_shell_get_builtin_monitor (shell) ?: phosh_shell_get_primary_monitor (shell);
+ 
+@@ -1139,29 +1142,34 @@ update_slide_hint (PhoshLockscreen *self)
+   gtk_widget_set_margin_bottom (priv->box_slide_hint, margin);
+ 
+   /*
+-   * The emergency button sits in the middle, right above the sensor, whether its target shows
+-   * or not: the finger goes there any time. Below the sensor there is hardly room for it.
++   * The unlock page keeps clear of the sensor whether its target shows or not: the finger goes
++   * there any time. The emergency button sits beside the sensor in the lower left corner, apart
++   * from the unlock button; without a sensor in the middle of the bottom edge.
+    */
+-  margin = EMERGENCY_BOTTOM_MARGIN;
++  sensor = 0;
+   if (priv->udfps_top > 0 && monitor && monitor->logical.width > 0 &&
+       monitor->transform == PHOSH_MONITOR_TRANSFORM_NORMAL) {
+     double ratio = (double) monitor->width / monitor->logical.width;
+     int gap = monitor->height_mm > 0 ?
+       ceil (UNLOCK_SENSOR_GAP_MM * monitor->height / (double) monitor->height_mm / ratio) : 40;
+ 
+-    margin = MAX (margin, (int) ceil ((monitor->height - priv->udfps_top) / ratio) + gap);
++    sensor = ceil ((monitor->height - priv->udfps_top) / ratio) + gap;
+   }
+-  gtk_widget_set_margin_bottom (priv->btn_emergency, margin);
++  gtk_widget_set_halign (priv->btn_emergency, sensor ? GTK_ALIGN_START : GTK_ALIGN_CENTER);
++  label = gtk_bin_get_child (GTK_BIN (priv->btn_emergency));
++  if (GTK_IS_LABEL (label))
++    gtk_label_set_max_width_chars (GTK_LABEL (label), sensor ? EMERGENCY_LABEL_MAX_CHARS : -1);
++  gtk_widget_set_margin_bottom (priv->btn_emergency, EMERGENCY_BOTTOM_MARGIN);
+ 
+   /*
+-   * The unlock page ends above the emergency button, which lies over the page's lower edge. The
+-   * natural height counts the button's margins, the one set above included: counted twice the
+-   * page asked for more than the screen and the lock screen grew past its lower edge.
++   * The unlock page ends above the sensor and above the emergency button, which lies over the
++   * page's lower edge. The natural height counts the button's margins: counted twice the page
++   * asked for more than the screen and the lock screen grew past its lower edge.
+    */
+   gtk_widget_get_preferred_height (priv->btn_emergency, NULL, &button);
+   button -= gtk_widget_get_margin_top (priv->btn_emergency) +
+     gtk_widget_get_margin_bottom (priv->btn_emergency);
+-  margin += button + UNLOCK_EMERGENCY_GAP;
++  margin = MAX (sensor, EMERGENCY_BOTTOM_MARGIN + button + UNLOCK_EMERGENCY_GAP);
+ 
+   gtk_widget_set_margin_bottom (GTK_WIDGET (priv->box_unlock), margin);
+ }
+@@ -1422,6 +1430,7 @@ phosh_lockscreen_constructed (GObject *object)
+   PhoshNotifyManager *manager;
+   PhoshOskManager *osk_manager;
+   PhoshShell *shell;
++  GtkWidget *emergency_label;
+   g_autoptr (GSettings) plugin_settings = NULL;
+   g_auto (GStrv) plugins = NULL;
+ 
+@@ -1524,6 +1533,12 @@ phosh_lockscreen_constructed (GObject *object)
+   phosh_lockscreen_add_background (self);
+   setup_content (self);
+   setup_pattern (self);
++  /* Beside a sensor the emergency button's label may take a second line (update_slide_hint) */
++  emergency_label = gtk_bin_get_child (GTK_BIN (priv->btn_emergency));
++  if (GTK_IS_LABEL (emergency_label)) {
++    gtk_label_set_line_wrap (GTK_LABEL (emergency_label), TRUE);
++    gtk_label_set_justify (GTK_LABEL (emergency_label), GTK_JUSTIFY_CENTER);
++  }
+   if (bind_emergency_action (self) == G_SOURCE_CONTINUE) {
+     gtk_widget_set_sensitive (priv->btn_emergency, FALSE);
+     priv->emergency_bind_id = g_timeout_add_seconds (1, bind_emergency_action, self);
+-- 
+2.56.1
+

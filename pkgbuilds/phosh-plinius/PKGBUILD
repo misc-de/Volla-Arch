@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=36
+pkgrel=42
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -185,6 +185,11 @@ source=(
 	0119-lockscreen-The-emergency-button-in-the-middle-above-.patch
 	0120-emergency-menu-The-lock-screen-s-look-and-background.patch
 	0121-shell-The-lock-screen-s-content-once-the-top-bar-is-.patch
+	0122-shell-Splash-screens-on-the-phone-while-a-second-scr.patch
+	0123-overview-Scrolling-to-a-card-raises-its-window-on-th.patch
+	0124-lockscreen-The-lock-screen-keeps-to-the-screen-s-hei.patch
+	0125-monitor-manager-The-desktop-on-a-TV-stays-on-while-t.patch
+	0126-lockscreen-Beside-a-fingerprint-sensor-the-emergency.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -314,6 +319,11 @@ sha256sums=('SKIP'
 	'541f975c72957faa8b2a66d3d2238c7664eee79854b3dd271be2a8fe40555d8c'
 	'75559e30b58ecf7e5f777e2283825f7982248b03f0fc41256384f856b8859a33'
 	'087eb93fefa68578e495c1c0d74861e1be53bca77274cc31c77a7642babb423c'
+	'9ae6edd2a4fec85bf8d36236eb0b0b99c2e75673bed6640041f79e759ddd8250'
+	'b708bd9e5e9e766f10d0f1c448c58d88f502f815fdb889fd2c84bf03ce5a3901'
+	'15d7d2ad10f1c95a1425d8f25dca2d598c38cc70dc29f8be2177a254289b74f9'
+	'03cedb4ddf8b9ddd85baf56c72dd487bd6403e402c199aca31d90c8ef85feed9'
+	'0db7c7f367508515c5bc5ce615d09de112e1a974171c9e5534f71a252b0f385d'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -622,6 +632,19 @@ prepare() {
 	# At startup the lock screen's content (and the way to unlock) shows once the top bar has its
 	# status icons of the last time and stayed unchanged for a second, at the latest after 10 s
 	patch -d phosh -Np1 -i "$srcdir/0121-shell-The-lock-screen-s-content-once-the-top-bar-is-.patch"
+	# While a second screen shows the desktop (TV, VNC) the phone stays a phone: a start from its
+	# app grid gets its splash, and scrolling through the running apps raises a window on the phone
+	patch -d phosh -Np1 -i "$srcdir/0122-shell-Splash-screens-on-the-phone-while-a-second-scr.patch"
+	patch -d phosh -Np1 -i "$srcdir/0123-overview-Scrolling-to-a-card-raises-its-window-on-th.patch"
+	# The lock screen keeps to the screen's height: the emergency button's margin counted once, the
+	# unlock page centered within the configured height (it grew past the lower edge before)
+	patch -d phosh -Np1 -i "$srcdir/0124-lockscreen-The-lock-screen-keeps-to-the-screen-s-hei.patch"
+	# The desktop on a TV or over VNC stays on while the phone is locked: it shows the lock shield,
+	# not the last picture of the desktop
+	patch -d phosh -Np1 -i "$srcdir/0125-monitor-manager-The-desktop-on-a-TV-stays-on-while-t.patch"
+	# Beside a fingerprint sensor the emergency button sits in the lower left corner, apart from
+	# the unlock button; without one in the middle of the bottom edge
+	patch -d phosh -Np1 -i "$srcdir/0126-lockscreen-Beside-a-fingerprint-sensor-the-emergency.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

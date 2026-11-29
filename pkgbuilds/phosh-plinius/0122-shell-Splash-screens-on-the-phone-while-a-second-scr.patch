@@ -1,0 +1,59 @@
+From a185f87e1943c585681771664cef75e9ac949ff8 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 11:04:35 +0100
+Subject: [PATCH 122/123] shell: Splash screens on the phone while a second
+ screen shows the desktop
+
+Plinius: with a second screen (the desktop on a TV or over VNC) Phosh is
+docked and showed no splash. The phone stays a phone meanwhile: phoc
+maximizes the windows on its panel, and an app started from its app grid
+opens there. Without a splash the overview folded onto the app that was
+active last, and the new app came over it only seconds later.
+
+A splash shows on the primary monitor. While that is the phone's own
+panel, a start from there gets its splash again; docked without a
+built-in panel stays without one.
+---
+ src/shell.c | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/src/shell.c b/src/shell.c
+index 011fe18e..b704bc49 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -3397,6 +3397,21 @@ phosh_shell_set_locked (PhoshShell *self, gboolean locked)
+   phosh_lockscreen_manager_set_locked (priv->lockscreen_manager, locked);
+ }
+ 
++/*
++ * Plinius: docked means a second screen here, the desktop on a TV or over VNC, and the phone stays
++ * a phone meanwhile: phoc maximizes the windows on its panel, and an app started from its app grid
++ * opens there. A splash shows on the primary monitor. While that is the phone's own panel, a start
++ * from there gets its splash as without the second screen; the last app no longer shows until the
++ * new one is up.
++ */
++static gboolean
++plinius_splash_on_phone (PhoshMonitor *builtin, PhoshMonitor *primary)
++{
++  return builtin != NULL && builtin == primary;
++}
++/* Plinius splash end */
++
++
+ /**
+  * phosh_shell_get_show_splash:
+  * @self: The #PhoshShell singleton
+@@ -3416,7 +3431,9 @@ phosh_shell_get_show_splash (PhoshShell *self)
+   if (debug_flags & PHOSH_SHELL_DEBUG_FLAG_ALWAYS_SPLASH)
+     return TRUE;
+ 
+-  if (phosh_docked_manager_get_enabled (priv->docked_manager))
++  if (phosh_docked_manager_get_enabled (priv->docked_manager) &&
++      !plinius_splash_on_phone (phosh_shell_get_builtin_monitor (self),
++                                phosh_shell_get_primary_monitor (self)))
+     return FALSE;
+ 
+   return TRUE;
+-- 
+2.56.1
+

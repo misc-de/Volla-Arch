@@ -9,6 +9,12 @@
 # compiled against GTK 3 without a display, drawing into a cairo image).
 # 0119: the emergency button in the middle above the fingerprint sensor (update_slide_hint () of
 # the prepared tree, from the source cache).
+# 0124: the lock screen keeps to the screen's height: the unlock page counts the button's margin
+# once (the same function, against a stand-in that counts the margins in the natural height as GTK
+# does), and center_unlock_page () centers within the configured height, not the allocation, and
+# gives a window that grew past it the configured size back.
+# 0126: beside a fingerprint sensor the emergency button sits in the lower left corner, its label
+# on up to two lines; without a sensor in the middle of the bottom edge (update_slide_hint ()).
 
 import re
 import shutil
@@ -24,6 +30,8 @@ PHOSH = PKG / "phosh-plinius"
 CENTER = next(PHOSH.glob("0119-lockscreen-*.patch"))
 LOOK = next(PHOSH.glob("0120-emergency-menu-*.patch"))
 REVEAL = next(PHOSH.glob("0121-shell-*.patch"))
+ONCE = next(PHOSH.glob("0124-lockscreen-*.patch"))
+CORNER = next(PHOSH.glob("0126-lockscreen-*.patch"))
 
 # Harness time: the quiet time and one "second" of g_timeout_add_seconds in milliseconds
 SETTLE_MS = 150
@@ -818,14 +826,29 @@ SLIDE_HARNESS = r"""
 #include <math.h>
 #include <stdio.h>
 
-typedef struct { const char *name; int margin_bottom; int height; } GtkWidget;
+typedef enum { GTK_ALIGN_FILL, GTK_ALIGN_START, GTK_ALIGN_END, GTK_ALIGN_CENTER } GtkAlign;
+typedef struct _GtkWidget GtkWidget;
+struct _GtkWidget {
+  const char *name; int margin_bottom; int height; int margin_top;
+  GtkAlign halign; int max_width_chars; GtkWidget *child;
+};
 #define GTK_WIDGET(w) ((GtkWidget *) (w))
+#define GTK_BIN(w) ((GtkWidget *) (w))
+#define GTK_LABEL(w) ((GtkWidget *) (w))
+#define GTK_IS_LABEL(w) ((w) != NULL)
+
+static void gtk_widget_set_halign (GtkWidget *w, GtkAlign align) { w->halign = align; }
+static GtkWidget *gtk_bin_get_child (GtkWidget *w) { return w->child; }
+static void gtk_label_set_max_width_chars (GtkWidget *w, int chars) { w->max_width_chars = chars; }
 
 static void gtk_widget_set_margin_bottom (GtkWidget *w, int margin) { w->margin_bottom = margin; }
+static int gtk_widget_get_margin_bottom (GtkWidget *w) { return w->margin_bottom; }
+static int gtk_widget_get_margin_top (GtkWidget *w) { return w->margin_top; }
+/* As GTK 3: the natural height includes the widget's margins */
 static void
 gtk_widget_get_preferred_height (GtkWidget *w, int *minimum, int *natural)
 {
-  *natural = w->height;
+  *natural = w->margin_top + w->height + w->margin_bottom;
 }
 
 #define PHOSH_MONITOR_TRANSFORM_NORMAL 0
@@ -860,7 +883,8 @@ int
 main (int argc, char **argv)
 {
   PhoshLockscreen self;
-  GtkWidget hint = { "hint" }, button = { "emergency", 0, 52 }, box = { "unlock" };
+  GtkWidget hint = { "hint" }, label = { "label" }, box = { "unlock" };
+  GtkWidget button = { "emergency", 0, 52, 0, GTK_ALIGN_CENTER, 0, &label };
 
   the_priv.box_slide_hint = &hint;
   the_priv.btn_emergency = &button;
@@ -868,8 +892,14 @@ main (int argc, char **argv)
   /* The sensor as biomd gives it: y 2158, radius 95 */
   the_priv.udfps_top = g_ascii_strtoll (argv[1], NULL, 10);
   the_monitor.transform = g_ascii_strtoll (argv[2], NULL, 10);
+  /* The fingerprint target shows (biomd identifying) */
+  the_priv.udfps_active = argc > 3 && g_ascii_strtoll (argv[3], NULL, 10);
   update_slide_hint (&self);
-  printf ("emergency=%d unlock=%d\n", button.margin_bottom, box.margin_bottom);
+  printf ("emergency=%d unlock=%d hint=%d place=%s chars=%d\n", button.margin_bottom,
+          box.margin_bottom, hint.margin_bottom,
+          button.halign == GTK_ALIGN_START ? "left" :
+          button.halign == GTK_ALIGN_CENTER ? "middle" : "other",
+          label.max_width_chars);
   return 0;
 }
 """
@@ -900,21 +930,164 @@ def slide(prepared, tmp_path_factory):
     return compile_c(d / "harness", [src], flags=["-lm"], pkgs=["glib-2.0"])
 
 
-def test_the_emergency_button_sits_right_above_the_sensor(slide):
-    # 337 px below the sensor's top at scale 3, and the 5 mm gap (32 logical px)
-    r = run(slide, str(2158 - 95), "0")
-    assert r.stdout.split() == ["emergency=145", "unlock=209"]
+def test_beside_the_sensor_the_button_sits_in_the_lower_left_corner(slide):
+    # The unlock page ends above the sensor: 337 px below its top at scale 3 and the 5 mm gap
+    # (32 logical px); the button at the bottom edge beside the sensor, its label on two lines
+    r = run(slide, str(2158 - 95), "0").stdout.split()
+    assert r[:2] == ["emergency=16", "unlock=145"]
+    assert r[3:] == ["place=left", "chars=12"]
 
 
 def test_without_a_sensor_the_button_sits_at_the_bottom_edge(slide):
-    assert run(slide, "0", "0").stdout.split() == ["emergency=16", "unlock=80"]
-    # Turned the sensor isn't below the button: the bottom edge as well
-    assert run(slide, str(2158 - 95), "1").stdout.split() == ["emergency=16", "unlock=80"]
+    r = run(slide, "0", "0").stdout.split()
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=middle", "chars=-1"]
+    # Turned the sensor isn't below the button: the middle of the bottom edge as well
+    r = run(slide, str(2158 - 95), "1").stdout.split()
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=middle", "chars=-1"]
 
 
-def test_the_button_is_in_the_middle_with_its_label_on_one_line(prepared):
+def test_the_button_s_margin_counts_once_however_often_it_is_laid_out(slide):
+    # The page ends the button's own 52 px and the 12 px gap above it, not its margin a second
+    # time: counted twice the page wanted more than the screen and the lock screen grew past it
+    r = run(slide, "0", "0").stdout.split()
+    emergency, unlock = (int(v.split("=")[1]) for v in r[:2])
+    assert unlock == emergency + 52 + 12
+
+
+def test_the_slide_hint_moves_above_the_target_while_it_shows(slide):
+    # 113 logical px from the sensor's top to the bottom edge and the 14 px gap, less the label's
+    # own 32 px; without the target the hint keeps its place
+    assert run(slide, str(2158 - 95), "0", "1").stdout.split()[2] == "hint=95"
+    assert run(slide, str(2158 - 95), "0", "0").stdout.split()[2] == "hint=0"
+
+
+def test_pkgbuild_applies_the_fix_after_the_docked_patches():
+    pkgbuild = (PHOSH / "PKGBUILD").read_text()
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
+    assert applied[applied.index("0123") + 1] == "0124"
+    assert ONCE.name in pkgbuild
+
+
+def test_the_button_starts_in_the_middle_and_its_label_may_wrap(prepared):
     ui = (prepared / "src/ui/lockscreen.ui").read_text()
     button = block(ui, '<object class="GtkButton" id="btn_emergency">', "</object>")
     assert '<property name="halign">center</property>' in button
     assert '<property name="margin-end">16</property>' in button
-    assert "EMERGENCY_LABEL_MAX_CHARS" not in (prepared / "src/lockscreen.c").read_text()
+    text = (prepared / "src/lockscreen.c").read_text()
+    constructed = block(text, "static void\nphosh_lockscreen_constructed (GObject *object)", "\n}\n")
+    assert "gtk_label_set_line_wrap (GTK_LABEL (emergency_label), TRUE);" in constructed
+    assert "gtk_label_set_justify (GTK_LABEL (emergency_label), GTK_JUSTIFY_CENTER);" in constructed
+
+
+def test_pkgbuild_applies_the_corner_after_the_tv_patch():
+    pkgbuild = (PHOSH / "PKGBUILD").read_text()
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
+    assert applied[applied.index("0125") + 1] == "0126"
+    assert CORNER.name in pkgbuild
+
+
+# ---------------------------------------------------------------------------------------------
+# lockscreen.c of the prepared tree: centering the unlock page within the screen
+
+CENTER_HARNESS = r"""
+#include <glib.h>
+#include <stdio.h>
+
+typedef struct { int margin_top, margin_bottom, content, allocated; } GtkWidget;
+#define GTK_WIDGET(w) ((GtkWidget *) (w))
+#define PHOSH_LAYER_SURFACE(w) (w)
+
+static int gtk_widget_get_margin_top (GtkWidget *w) { return w->margin_top; }
+static int gtk_widget_get_margin_bottom (GtkWidget *w) { return w->margin_bottom; }
+static void gtk_widget_set_margin_top (GtkWidget *w, int margin) { w->margin_top = margin; }
+static int gtk_widget_get_allocated_height (GtkWidget *w) { return w->allocated; }
+/* As GTK 3: the natural height includes the widget's margins */
+static void
+gtk_widget_get_preferred_height (GtkWidget *w, int *minimum, int *natural)
+{
+  *natural = w->margin_top + w->content + w->margin_bottom;
+}
+
+typedef struct { GtkWidget widget; int configured; int resized_w, resized_h; } PhoshLockscreen;
+#define PHOSH_LOCKSCREEN(p) ((PhoshLockscreen *) (p))
+#define GTK_WINDOW(p) ((PhoshLockscreen *) (p))
+static int phosh_layer_surface_get_configured_height (PhoshLockscreen *s) { return s->configured; }
+static int phosh_layer_surface_get_configured_width (PhoshLockscreen *s) { return 476; }
+static void
+gtk_window_resize (PhoshLockscreen *s, int width, int height)
+{
+  s->resized_w = width;
+  s->resized_h = height;
+}
+
+typedef struct {
+  GtkWidget *box_unlock;
+  GtkWidget *unlock_page;
+  guint      center_unlock_id;
+} PhoshLockscreenPrivate;
+static PhoshLockscreenPrivate the_priv;
+#define phosh_lockscreen_get_instance_private(s) (&the_priv)
+
+@CODE@
+
+/* argv: configured height, lock screen allocation, top margin, bottom margin, content */
+int
+main (int argc, char **argv)
+{
+  PhoshLockscreen self = { { 0 } };
+  GtkWidget box = { 0 }, page = { 0 };
+  int allocated = g_ascii_strtoll (argv[2], NULL, 10);
+
+  self.configured = g_ascii_strtoll (argv[1], NULL, 10);
+  self.widget.allocated = allocated;
+  page.allocated = allocated;
+  box.margin_top = g_ascii_strtoll (argv[3], NULL, 10);
+  box.margin_bottom = g_ascii_strtoll (argv[4], NULL, 10);
+  box.content = g_ascii_strtoll (argv[5], NULL, 10);
+  the_priv.box_unlock = &box;
+  the_priv.unlock_page = &page;
+  center_unlock_page (&self);
+  printf ("top=%d needs=%d resize=%dx%d\n", box.margin_top,
+          box.margin_top + box.content + box.margin_bottom, self.resized_w, self.resized_h);
+  return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def center(prepared, tmp_path_factory):
+    d = tmp_path_factory.mktemp("center")
+    text = (prepared / "src/lockscreen.c").read_text()
+    code = block(text, "static gboolean\ncenter_unlock_page (gpointer user_data)", "\n}\n")
+    src = d / "harness.c"
+    src.write_text(CENTER_HARNESS.replace("@CODE@", code))
+    return compile_c(d / "harness", [src], pkgs=["glib-2.0"])
+
+
+def test_a_lock_screen_grown_past_the_screen_comes_back_to_it(center):
+    # Measured on the phone (gdb, phosh -38): configured 1058, allocated 1142, the unlock page's
+    # content 634 px above a 258 px margin, the top margin 250 holding the 1142 px
+    assert run(center, "1058", "1142", "250", "258", "634").stdout.split() == [
+        "top=166", "needs=1058", "resize=476x1058"]
+
+
+def test_a_window_that_grew_gets_the_screen_s_size_back(center):
+    # Measured on the phone with -40: every part asked for 1058 px, the window kept 1142; no
+    # configure comes, the compositor's size never changed
+    assert run(center, "1058", "1142", "166", "258", "634").stdout.split() == [
+        "top=166", "needs=1058", "resize=476x1058"]
+
+
+def test_on_a_screen_of_its_size_the_page_is_centered_as_before(center):
+    # Room for both: as much above as below
+    assert run(center, "1058", "1058", "100", "200", "500").stdout.split() == [
+        "top=200", "needs=900", "resize=0x0"]
+    # Not enough: right above the bottom margin; a window of the screen's size isn't resized
+    assert run(center, "1058", "1058", "100", "258", "634").stdout.split() == [
+        "top=166", "needs=1058", "resize=0x0"]
+
+
+def test_before_the_compositor_s_size_the_allocation_counts(center):
+    assert run(center, "0", "1142", "250", "258", "634").stdout.split() == [
+        "top=250", "needs=1142", "resize=0x0"]
+

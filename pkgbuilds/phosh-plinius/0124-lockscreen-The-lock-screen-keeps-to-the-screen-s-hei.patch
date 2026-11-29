@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 13:07:08 +0100
+Subject: [PATCH] lockscreen: The lock screen keeps to the screen's height
+
+Plinius: the unlock page ends above the emergency button, by the button's
+height and a gap. The button's natural height includes its margins, so the
+margin that puts it above the fingerprint sensor (190 px) was counted twice:
+the page asked for 1182 px on a 1058 px screen, and the lock screen grew past
+the screen's lower edge. Everything measured from that edge sat 124 px too low:
+"Slide up to unlock" and the emergency button on the fingerprint target, the
+keypad at the top of a page that ended far too high.
+
+Centering the unlock page used the page's allocation. Once the lock screen was
+taller than the screen, the top margin kept it so (1142 px with the margin
+counted once). It now centers within the height the compositor configured.
+
+A window that grew stays that large: the compositor's size doesn't change, so
+no configure shrinks it (measured: every part asked for 1058 px, the lock
+screen kept 1142). Centering gives it the configured size back.
+---
+ src/lockscreen.c | 28 ++++++++++++++++++++++++++--
+ 1 file changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index af6fc1dc..fa7522ce 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -1153,8 +1153,14 @@ update_slide_hint (PhoshLockscreen *self)
+   }
+   gtk_widget_set_margin_bottom (priv->btn_emergency, margin);
+ 
+-  /* The unlock page ends above the emergency button, which lies over the page's lower edge */
++  /*
++   * The unlock page ends above the emergency button, which lies over the page's lower edge. The
++   * natural height counts the button's margins, the one set above included: counted twice the
++   * page asked for more than the screen and the lock screen grew past its lower edge.
++   */
+   gtk_widget_get_preferred_height (priv->btn_emergency, NULL, &button);
++  button -= gtk_widget_get_margin_top (priv->btn_emergency) +
++    gtk_widget_get_margin_bottom (priv->btn_emergency);
+   margin += button + UNLOCK_EMERGENCY_GAP;
+ 
+   gtk_widget_set_margin_bottom (GTK_WIDGET (priv->box_unlock), margin);
+@@ -1358,7 +1364,7 @@ center_unlock_page (gpointer user_data)
+   GtkWidget *box = GTK_WIDGET (priv->box_unlock);
+   int top = gtk_widget_get_margin_top (box);
+   int bottom = gtk_widget_get_margin_bottom (box);
+-  int page, content;
++  int page, content, screen, overflow;
+ 
+   priv->center_unlock_id = 0;
+ 
+@@ -1367,8 +1373,26 @@ center_unlock_page (gpointer user_data)
+   content -= top + bottom;
+   page = gtk_widget_get_allocated_height (priv->unlock_page);
+ 
++  /*
++   * Once the lock screen grew past the screen (a page that asked for more for a moment), the
++   * window keeps that size: the compositor's size doesn't change, so no configure shrinks it.
++   * Center within what the compositor gave, not within the allocation, and give the window
++   * that size back.
++   */
++  screen = phosh_layer_surface_get_configured_height (PHOSH_LAYER_SURFACE (self));
++  overflow = gtk_widget_get_allocated_height (GTK_WIDGET (self)) - screen;
++  if (screen > 0 && overflow > 0)
++    page -= overflow;
++
+   gtk_widget_set_margin_top (box, MAX (0, MIN (bottom, page - bottom - content)));
+ 
++  if (screen > 0 && overflow > 0) {
++    g_debug ("Lock screen %d px taller than the screen, back to %d", overflow, screen);
++    gtk_window_resize (GTK_WINDOW (self),
++                       phosh_layer_surface_get_configured_width (PHOSH_LAYER_SURFACE (self)),
++                       screen);
++  }
++
+   return G_SOURCE_REMOVE;
+ }
+ 
+-- 
+2.56.1
+

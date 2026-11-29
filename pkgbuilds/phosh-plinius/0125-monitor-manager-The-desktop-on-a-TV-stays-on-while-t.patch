@@ -1,0 +1,68 @@
+From 3daeb6423474eceb4ba7cc4e1098ee8888f0aaed Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 13:19:15 +0100
+Subject: [PATCH] monitor-manager: The desktop on a TV stays on while the phone
+ is locked
+
+Plinius: when the phone locked, Phosh switched every monitor off and let
+only the built-in panel doze. The virtual screen of the desktop on a TV
+or over VNC went off as well and got no frame any more: the TV kept
+showing the desktop's last picture, open windows included, for as long
+as the phone stayed locked. The lock shield only reached it once the
+phone woke up.
+
+A virtual screen next to the built-in panel now stays on. It has no
+panel to save power on, and so it shows the lock shield right away.
+Real external monitors and sessions without a built-in panel go off as
+before.
+---
+ src/monitor-manager.c | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/src/monitor-manager.c b/src/monitor-manager.c
+index eb2854dc..d08c6081 100644
+--- a/src/monitor-manager.c
++++ b/src/monitor-manager.c
+@@ -1669,6 +1669,28 @@ phosh_monitor_manager_set_sensor_proxy_manager (PhoshMonitorManager     *self,
+                                                        G_BINDING_SYNC_CREATE);
+ }
+ 
++/*
++ * Plinius: a virtual screen next to the built-in panel is the desktop on a TV or over VNC. It has
++ * no panel to save power on, and while it is off it gets no frame: the TV kept showing the
++ * desktop's last picture while the phone was locked, instead of the lock shield. So it stays on.
++ * Without a built-in panel (a nested or headless session) it goes off as before.
++ */
++static gboolean
++plinius_stays_on (PhoshMonitorManager *self, PhoshMonitor *monitor)
++{
++  if (monitor->conn_type != PHOSH_MONITOR_CONNECTOR_TYPE_VIRTUAL || phosh_monitor_is_builtin (monitor))
++    return FALSE;
++
++  for (guint i = 0; i < self->monitors->len; i++) {
++    if (phosh_monitor_is_builtin (g_ptr_array_index (self->monitors, i)))
++      return TRUE;
++  }
++
++  return FALSE;
++}
++/* Plinius stays on end */
++
++
+ /**
+  * phosh_monitor_manager_set_power_save_mode
+  * @self: a #PhoshMonitorManager
+@@ -1691,6 +1713,10 @@ phosh_monitor_manager_set_power_save_mode (PhoshMonitorManager       *self,
+         phosh_monitor_is_builtin (monitor))
+       m = PHOSH_MONITOR_POWER_SAVE_MODE_DOZE;
+ 
++    /* Plinius: the desktop on a TV or over VNC keeps showing, the lock shield once locked */
++    if (m != PHOSH_MONITOR_POWER_SAVE_MODE_ON && plinius_stays_on (self, monitor))
++      m = PHOSH_MONITOR_POWER_SAVE_MODE_ON;
++
+     phosh_monitor_set_power_save_mode (monitor, m);
+   }
+ }
+-- 
+2.56.1
+
