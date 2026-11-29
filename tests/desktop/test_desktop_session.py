@@ -226,11 +226,19 @@ def test_start_bar_fills_in_output_and_edge(session, mod, monkeypatch):
     # waybar takes JSON with // comments
     config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
     assert config["output"] == "HEADLESS-4" and config["position"] == "bottom"
-    # A click on a window in the task bar brings it to the desktop, also one active on the phone
-    # (minimize-raise minimized that one first); right click minimizes, middle click closes
+    # A click minimizes the active window and brings any other to the desktop; one active on the
+    # phone phoc brings over instead of minimizing it (phoc-plinius 0045). Right click minimizes,
+    # middle click closes
     taskbar = config["wlr/taskbar"]
     assert (taskbar["on-click"], taskbar["on-click-right"], taskbar["on-click-middle"]) == (
-        "activate", "minimize", "close")
+        "minimize-raise", "minimize", "close")
+    assert any(p.name.startswith("0045-view-The-desktop-s-task-bar")
+               for p in (DESK.parent / "phoc-plinius").glob("0045-*.patch"))
+    # The touchpad and keyboard on the phone is no window of the desktop
+    remote = (DESK.parent / "plinius-remote" / "plinius-remote.py").read_text()
+    app_id = re.search(r'^APP_ID = "([^"]+)"', remote, re.M).group(1)
+    assert set(taskbar["ignore-list"]) == {app_id, app_id + ".Desktop"}
+    assert 'DESKTOP_APP_ID = APP_ID + ".Desktop"' in remote
     assert "@" not in text
     # Over VNC the clock shows minutes
     assert config["clock"]["format"] == "{:%a %d %b  %H:%M}" and "interval" not in config["clock"]

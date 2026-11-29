@@ -2,7 +2,7 @@
 
 pkgname=plinius-desktop
 pkgver=0.1
-pkgrel=21
+pkgrel=23
 pkgdesc="A desktop on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -71,7 +71,7 @@ sha256sums=('ba2f7c14b75b360eab8860e58b759aeb42e58fcda97664395ea5dadf7884d71f'
 	'2f394acabac445393b1b7b21f21e4ff4537d2187e88a2910ad610fb7a7d3d3f2'
 	'0be7584f03e55d7a3fa46aa7a59c5fa4f5cfef1b5598fdca76748ec6dff36ad2'
 	'8e186ad39c2b19ac209edbbc84f3e508364a887f1452e0e505c6cffa88ad20f6'
-	'2061161e05d249d7bc404bfe02c64cc96389eff1a5f5b62b356d3074c647f431'
+	'243b9e8b201e2e9dfaa0d51861c0778151e40996b13da977797b036a233db8c6'
 	'fc12305b8ed9e904c838298094db49ebab298f4bf480caa6f54ae42f1fe4aeb2'
 	'633df96e0a957c567b31c86cb0aade2b822d60fae8f620c1c007c7969bdbcc56'
 	'3709e9f56c6de363e5eb0d35666b52bf1203733409b5818a9ea1eddea04299d5'

@@ -19,9 +19,13 @@
     "format": "{icon} {title:.28}",
     "icon-size": 22,
     "tooltip": false,
-    "on-click": "activate",
+    // A click minimizes the active window and brings any other to the desktop; phoc brings one
+    // active on the phone over instead of minimizing it (phoc-plinius 0045)
+    "on-click": "minimize-raise",
     "on-click-right": "minimize",
-    "on-click-middle": "close"
+    "on-click-middle": "close",
+    // plinius-remote is the desktop's touchpad and keyboard on the phone: nothing to pick here
+    "ignore-list": ["org.plinius.Remote.Desktop", "org.plinius.Remote"]
   },
   // The notifications the phone got, with the number of unread ones (desk-notifications.py
   // --daemon keeps them and refreshes this through its signal)
