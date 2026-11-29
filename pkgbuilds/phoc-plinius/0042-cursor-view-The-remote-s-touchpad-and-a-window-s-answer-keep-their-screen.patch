@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 21:41:58 +0100
+Subject: [PATCH] cursor, view: The remote's touchpad and a window's answer
+ keep their screen
+
+Two cases where a window went to the wrong place with the desktop on a
+TV and plinius-remote as its touchpad on the phone:
+
+- A new window opens on the screen of the last press or tap. Each touch
+  on the remote's touchpad counted as a tap on the phone, so an app
+  started from the desktop opened on the phone once the touchpad was
+  touched while it started. A touch on a window of `keyboard-elsewhere`
+  no longer counts; the click it makes on the other screen does.
+
+- A floating window keeps its bottom edge when it commits another size
+  than phoc asked for. Firefox brought over from the phone answered with
+  its phone size and came to lie under the desktop's bar, past the check
+  of phoc_view_move(). view_update_position() keeps the top below the
+  bar as well.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ data/mobi.phosh.phoc.gschema.xml |  2 ++
+ src/cursor.c                     | 37 +++++++++++++++++++++++++-------
+ src/view.c                       | 10 +++++++++
+ 3 files changed, 41 insertions(+), 8 deletions(-)
+
+diff --git a/data/mobi.phosh.phoc.gschema.xml b/data/mobi.phosh.phoc.gschema.xml
+index d124dac4..772904a4 100644
+--- a/data/mobi.phosh.phoc.gschema.xml
++++ b/data/mobi.phosh.phoc.gschema.xml
+@@ -16,6 +16,8 @@
+         screen as others do, but the keyboard focus stays with the most
+         recently focused window on another screen. plinius-remote's
+         touchpad and keyboard for the desktop on a TV is such an app.
++        A touch on them does not count as working on their screen
++        either: new windows open on the screen last pressed or tapped.
+       </description>
+     </key>
+   </schema>
+diff --git a/src/cursor.c b/src/cursor.c
+index bddcb47b..54079d12 100644
+--- a/src/cursor.c
++++ b/src/cursor.c
+@@ -1355,6 +1355,32 @@ phoc_cursor_update_position (PhocCursor *self, uint32_t time)
+ }
+ 
+ 
++/*
++ * Where a press or touch began tells which screen the user is on: new
++ * windows open there. A touch on a window that works another screen
++ * (plinius-remote's touchpad for the desktop on a TV, an app of
++ * `keyboard-elsewhere`) does not count: the user is on that other screen,
++ * where the clicks it makes land.
++ */
++static void
++cursor_remember_press (PhocCursor *self, double lx, double ly)
++{
++  PhocServer *server = phoc_server_get_default ();
++  PhocDesktop *desktop = phoc_server_get_desktop (server);
++  PhocSeat *seat = self->seat;
++  PhocView *view = NULL;
++  double sx, sy;
++
++  phoc_desktop_wlr_surface_at (desktop, lx, ly, &sx, &sy, &view);
++  if (view && phoc_server_keeps_keyboard_elsewhere (server, phoc_view_get_app_id (view)))
++    return;
++
++  seat->has_last_press = TRUE;
++  seat->last_press_lx = lx;
++  seat->last_press_ly = ly;
++}
++
++
+ static void
+ phoc_cursor_press_button (PhocCursor              *self,
+                           struct wlr_input_device *device,
+@@ -1372,11 +1398,8 @@ phoc_cursor_press_button (PhocCursor              *self,
+   PhocView *view;
+   struct wlr_surface *surface;
+ 
+-  if (state == WLR_BUTTON_PRESSED) {
+-    seat->has_last_press = TRUE;
+-    seat->last_press_lx = lx;
+-    seat->last_press_ly = ly;
+-  }
++  if (state == WLR_BUTTON_PRESSED)
++    cursor_remember_press (self, lx, ly);
+ 
+   surface = phoc_desktop_wlr_surface_at (desktop, lx, ly, &sx, &sy, &view);
+   if (state == WLR_BUTTON_PRESSED && view && phoc_seat_grab_meta_press (seat)) {
+@@ -1618,9 +1641,7 @@ phoc_cursor_handle_touch_down (PhocCursor                  *self,
+     seat->touch_y = ly;
+   }
+ 
+-  seat->has_last_press = TRUE;
+-  seat->last_press_lx = lx;
+-  seat->last_press_ly = ly;
++  cursor_remember_press (self, lx, ly);
+ 
+   double sx, sy;
+   PhocView *view;
+diff --git a/src/view.c b/src/view.c
+index 6160c40e..8a056250 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -19,6 +19,7 @@
+ #include "view-private.h"
+ #include "workspace.h"
+ 
++#include <math.h>
+ #include <wlr/types/wlr_subcompositor.h>
+ #include <wlr/types/wlr_output_layout.h>
+ 
+@@ -2062,6 +2063,15 @@ phoc_view_damage_whole (PhocView *self)
+ void
+ view_update_position (PhocView *self, int x, int y)
+ {
++  double kept_x = x, kept_y = y;
++
++  /* Also where the client's answer places the window: a floating window
++   * keeps its bottom edge when it commits another size than asked for, which
++   * put a window brought over from the phone in its phone size under the bar */
++  view_keep_in_usable_area (self, &kept_x, &kept_y);
++  if (kept_y != y)
++    y = (int) ceil (kept_y);
++
+   if (self->box.x == x && self->box.y == y)
+     return;
+ 
+-- 
+2.56.1
+

@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=14
+pkgrel=18
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -68,6 +68,12 @@ source=(
 	0039-backend-drm-A-dozing-panel-leaves-its-low-power-mode-for-a-modeset.patch
 	0040-seat-A-window-that-types-into-another-screen-leaves-the-keyboard-there.patch
 	0041-view-Windows-on-a-second-screen-stay-clear-of-its-bar.patch
+	0042-cursor-view-The-remote-s-touchpad-and-a-window-s-answer-keep-their-screen.patch
+	0043-view-A-window-brought-to-a-second-screen-is-asked-for-its-size-again.patch
+	0044-seat-cursor-Only-a-touch-that-began-a-move-drives-it.patch
+	0045-view-The-desktop-s-task-bar-brings-a-window-from-the.patch
+	0046-desktop-Beside-the-built-in-panel-a-second-screen-tu.patch
+	0047-view-A-window-on-the-desktop-s-screen-comes-in-a-des.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -108,7 +114,13 @@ sha256sums=('SKIP'
 	'41da21271531577d4a0aee94621c59f8fe4768b9bf2b8a5722557819a14a926e'
 	'853a8c2c0fb7f7bd64117b40c0205dd143e6b0d091394c4eb76027b739aa26b9'
 	'7a796230c9c7dbe9a78619ad72c54db2eb4adfd9d07e23bef9719aaccd2a496d'
-	'1ce398237406ae037df44048cdd25e42f513832d0695864307f76de9f0106cf5')
+	'1ce398237406ae037df44048cdd25e42f513832d0695864307f76de9f0106cf5'
+	'40974f754c8588a931c4d45923de6651fece020fc51a0b1b1f6ac60f07326a66'
+	'e11cf5c1cb310f28ab26b4512ba33fdd797ea53c3879f6f461e04934c069972f'
+	'522d87faea7a748e6c8d7544b4744b4c2c005d8768c37c1ae357e9fc650e1c3b'
+	'44a776e6ecfe711445477bb689efacd13ed431946ec17ccfe3f0857a69cb76e2'
+	'375007c488bbd34fa364f4306585e8a7b4d79637f258dc9307b3b7412aea51c3'
+	'35d0a30064a680f006644b6b104f67098f242dfb71aa9d2f9b0168a9479fc8f9')
 
 prepare() {
 	# Place the subprojects where phoc's .wrap files expect them (no download during build)
@@ -233,6 +245,17 @@ prepare() {
 	patch -d phoc -Np1 -i "$srcdir/0040-seat-A-window-that-types-into-another-screen-leaves-the-keyboard-there.patch"
 	# On the desktop on a TV or over VNC a window neither opens nor slides under the taskbar
 	patch -d phoc -Np1 -i "$srcdir/0041-view-Windows-on-a-second-screen-stay-clear-of-its-bar.patch"
+	patch -d phoc -Np1 -i "$srcdir/0042-cursor-view-The-remote-s-touchpad-and-a-window-s-answer-keep-their-screen.patch"
+	patch -d phoc -Np1 -i "$srcdir/0043-view-A-window-brought-to-a-second-screen-is-asked-for-its-size-again.patch"
+	# A window dragged with the remote's touchpad follows the pointer alone, not the finger on the phone
+	patch -d phoc -Np1 -i "$srcdir/0044-seat-cursor-Only-a-touch-that-began-a-move-drives-it.patch"
+	# The desktop's task bar brings a window active on the phone over instead of minimizing it
+	patch -d phoc -Np1 -i "$srcdir/0045-view-The-desktop-s-task-bar-brings-a-window-from-the.patch"
+	# Beside the phone's panel a second screen (the desktop on a TV) turns auto-maximize off in
+	# phoc itself: Phosh needn't dock the phone for it
+	patch -d phoc -Np1 -i "$srcdir/0046-desktop-Beside-the-built-in-panel-a-second-screen-tu.patch"
+	# A window on the desktop's screen comes in at least a desktop's size, not its minimal one
+	patch -d phoc -Np1 -i "$srcdir/0047-view-A-window-on-the-desktop-s-screen-comes-in-a-des.patch"
 }
 
 build() {

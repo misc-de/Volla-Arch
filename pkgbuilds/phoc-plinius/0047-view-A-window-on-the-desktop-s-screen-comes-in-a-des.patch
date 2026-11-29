@@ -1,0 +1,123 @@
+From 206f8e109e0104de5351a793c9da8770b6241681 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 16:42:18 +0100
+Subject: [PATCH] view: A window on the desktop's screen comes in a desktop's
+ size
+
+Plinius: a window brought from the phone to the desktop on a TV floated
+with the size its app had there the last time, else with its own size.
+Many apps answer their first float with their minimal size (Files,
+Usage, Calls at about 360 px), which was remembered and came back every
+time, and an app without a remembered size came in its phone size: the
+window had to be resized each time.
+
+A window there is now at least two thirds of the usable width and three
+quarters of the usable height. A remembered size counts above that, as
+does its position while the box fits; without one the window comes in
+that size, centered. The window's own size limits still apply when phoc
+asks for the size, and an app that answers another size is asked once
+more (0043).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/view.c | 60 +++++++++++++++++++++++++++++++++++++-----------------
+ 1 file changed, 41 insertions(+), 19 deletions(-)
+
+diff --git a/src/view.c b/src/view.c
+index bf213136..c253e1da 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -1401,28 +1401,28 @@ phoc_view_remember_geometry (PhocView *self)
+     g_warning ("Failed to save window geometry to %s: %s", path, err->message);
+ }
+ 
+-/* The remembered box of the view's app, kept inside the given output */
++/*
++ * Plinius: a window on the desktop's screen is at least this share of its usable area, so that a
++ * window brought from the phone (or an app's first window there) comes in a desktop's size, not
++ * in the phone's or its own minimal one that had to be resized every time.
++ */
++#define VIEW_DESKTOP_MIN_WIDTH_SHARE  (2.0 / 3.0)
++#define VIEW_DESKTOP_MIN_HEIGHT_SHARE (3.0 / 4.0)
++
++/*
++ * The box of the view's app on the given output: the one remembered for it, at least a desktop's
++ * size (VIEW_DESKTOP_MIN_*), kept inside the output's usable area; without one that size,
++ * centered. The window's own size limits apply when phoc asks for the size.
++ */
+ static gboolean
+ view_lookup_geometry (PhocView *self, PhocOutput *output, struct wlr_box *box)
+ {
+   PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
+   const char *app_id = phoc_view_get_app_id (self);
++  gboolean remembered = FALSE;
+   struct wlr_box out;
+   GKeyFile *file;
+-
+-  if (app_id == NULL || *app_id == '\0')
+-    return FALSE;
+-
+-  file = view_geometry_file (NULL);
+-  if (!g_key_file_has_group (file, app_id))
+-    return FALSE;
+-
+-  box->x = g_key_file_get_integer (file, app_id, "x", NULL);
+-  box->y = g_key_file_get_integer (file, app_id, "y", NULL);
+-  box->width = g_key_file_get_integer (file, app_id, "width", NULL);
+-  box->height = g_key_file_get_integer (file, app_id, "height", NULL);
+-  if (box->width <= 0 || box->height <= 0)
+-    return FALSE;
++  int min_width, min_height;
+ 
+   wlr_output_layout_get_box (desktop->layout, output->wlr_output, &out);
+   if (wlr_box_empty (&out))
+@@ -1436,9 +1436,29 @@ view_lookup_geometry (PhocView *self, PhocOutput *output, struct wlr_box *box)
+     out.height = output->usable_area.height;
+   }
+ 
+-  /* A box that does not fit (other screen size, other position) comes centered */
+-  box->width = MIN (box->width, out.width);
+-  box->height = MIN (box->height, out.height);
++  file = view_geometry_file (NULL);
++  if (app_id && *app_id && g_key_file_has_group (file, app_id)) {
++    box->x = g_key_file_get_integer (file, app_id, "x", NULL);
++    box->y = g_key_file_get_integer (file, app_id, "y", NULL);
++    box->width = g_key_file_get_integer (file, app_id, "width", NULL);
++    box->height = g_key_file_get_integer (file, app_id, "height", NULL);
++    remembered = box->width > 0 && box->height > 0;
++  }
++
++  min_width = out.width * VIEW_DESKTOP_MIN_WIDTH_SHARE;
++  min_height = out.height * VIEW_DESKTOP_MIN_HEIGHT_SHARE;
++  if (!remembered) {
++    box->width = min_width;
++    box->height = min_height;
++    box->x = out.x + (out.width - box->width) / 2;
++    box->y = out.y + (out.height - box->height) / 2;
++  }
++
++  /* A remembered size below a desktop's (an app's minimal one, its phone size) grows to it */
++  box->width = MIN (MAX (box->width, min_width), out.width);
++  box->height = MIN (MAX (box->height, min_height), out.height);
++
++  /* A box that does not fit (other screen size, other position, grown) comes centered */
+   if (box->x < out.x || box->y < out.y ||
+       box->x + box->width > out.x + out.width ||
+       box->y + box->height > out.y + out.height) {
+@@ -1448,10 +1468,12 @@ view_lookup_geometry (PhocView *self, PhocOutput *output, struct wlr_box *box)
+ 
+   return TRUE;
+ }
++/* Plinius lookup end */
+ 
+ /*
+  * A window on a second screen floats: with the size and position its app
+- * had there the last time, else with its own size, centered.
++ * had there the last time, at least a desktop's size, else in a desktop's
++ * size, centered (view_lookup_geometry).
+  */
+ static void
+ view_float_on_output (PhocView *self, PhocOutput *output)
+-- 
+2.56.1
+

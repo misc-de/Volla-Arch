@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 21:48:23 +0100
+Subject: [PATCH] view: A window brought to a second screen is asked for its
+ size again
+
+A window brought from the phone to a second screen floats with the size
+it had there the last time. Firefox answers the end of its maximized
+state with the size it keeps as its normal one, which is that of the
+phone (xulstore: sizemode normal, 498x942), and stayed on the TV in its
+phone layout, without a title bar to move or resize it.
+
+Once the client answered the configure, a size other than the one asked
+for is asked for once more; the state change is over then, and the
+plain resize is taken.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/view-private.h |  1 +
+ src/view.c         | 38 +++++++++++++++++++++++++++++++++++---
+ src/xdg-toplevel.c |  2 ++
+ 3 files changed, 38 insertions(+), 3 deletions(-)
+
+diff --git a/src/view-private.h b/src/view-private.h
+index e9184dc2..68d7f93f 100644
+--- a/src/view-private.h
++++ b/src/view-private.h
+@@ -16,6 +16,7 @@ void             view_set_parent                     (PhocView *self, PhocView *
+ void             phoc_view_setup                     (PhocView *self);
+ void             view_update_position                (PhocView *self, int x, int y);
+ void             view_update_size                    (PhocView *self, int width, int height);
++void             view_ask_float_size_again           (PhocView *self);
+ void             phoc_view_set_initial_focus         (PhocView *self);
+ void             phoc_view_map                       (PhocView *self, struct wlr_surface *surface);
+ void             phoc_view_unmap                     (PhocView *self);
+diff --git a/src/view.c b/src/view.c
+index 8a056250..ec695dab 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -77,6 +77,9 @@ typedef struct _PhocViewPrivate {
+   char          *activation_token;
+   int            activation_token_type;
+   GSList        *blings; /* PhocBlings */
++  /* The size asked for on a second screen, asked once more if answered otherwise */
++  struct wlr_box float_ask;
++  gboolean       float_asked;
+ 
+   /* wlr-toplevel-management handling */
+   struct wlr_foreign_toplevel_handle_v1 *toplevel_handle;
+@@ -1460,9 +1463,11 @@ view_float_on_output (PhocView *self, PhocOutput *output)
+ 
+   if (known) {
+     phoc_view_get_geometry (self, &geom);
+-    phoc_view_move_resize (self,
+-                           box.x - geom.x * priv->scale,
+-                           box.y - geom.y * priv->scale,
++    priv->float_ask = (struct wlr_box) { box.x - geom.x * priv->scale,
++                                         box.y - geom.y * priv->scale,
++                                         box.width, box.height };
++    priv->float_asked = TRUE;
++    phoc_view_move_resize (self, priv->float_ask.x, priv->float_ask.y,
+                            box.width, box.height);
+   } else {
+     view_center (self, output);
+@@ -2060,6 +2065,33 @@ phoc_view_damage_whole (PhocView *self)
+ }
+ 
+ 
++/*
++ * A window brought from the phone to a second screen is asked for the size
++ * it had there. Some apps answer the end of their maximized state with a
++ * size of their own: Firefox restores the one it keeps as its normal size,
++ * that of the phone, and stayed in its phone layout without a title bar.
++ * Once it answered, it is asked once more, no longer maximized now.
++ */
++void
++view_ask_float_size_again (PhocView *self)
++{
++  PhocViewPrivate *priv = phoc_view_get_instance_private (self);
++  struct wlr_box ask = priv->float_ask;
++
++  if (!priv->float_asked || self->configure_pending)
++    return;
++
++  priv->float_asked = FALSE;
++  if (!phoc_view_is_floating (self) ||
++      (self->box.width == ask.width && self->box.height == ask.height))
++    return;
++
++  g_debug ("View %p answered %dx%d instead of %dx%d, asking again", self,
++           self->box.width, self->box.height, ask.width, ask.height);
++  phoc_view_move_resize (self, ask.x, ask.y, ask.width, ask.height);
++}
++
++
+ void
+ view_update_position (PhocView *self, int x, int y)
+ {
+diff --git a/src/xdg-toplevel.c b/src/xdg-toplevel.c
+index 130db727..7fca7055 100644
+--- a/src/xdg-toplevel.c
++++ b/src/xdg-toplevel.c
+@@ -526,6 +526,8 @@ handle_surface_commit (struct wl_listener *listener, void *data)
+                           view->box.y + (self->saved_geometry.y - geometry.y) * scale);
+   }
+   self->saved_geometry = geometry;
++
++  view_ask_float_size_again (view);
+ }
+ 
+ 
+-- 
+2.56.1
+

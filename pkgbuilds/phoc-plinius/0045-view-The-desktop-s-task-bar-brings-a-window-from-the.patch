@@ -1,0 +1,74 @@
+From 990f223eb0eec35c7e6bc73a767efbc1037871ff Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:15:48 +0100
+Subject: [PATCH] view: The desktop's task bar brings a window from the phone
+ instead of minimizing it
+
+Plinius: the task bar of the desktop on a TV is to minimize the active
+window and raise any other (waybar's minimize-raise). Phone and TV share
+one seat, so the active window can be one on the phone, and a click on it
+in the TV's task bar minimized it on the phone instead of bringing it to
+the TV.
+
+A request to minimize a window that lies on another screen than the last
+press brings it to that screen and focuses it, as an activation does. A
+window on the screen of the click is minimized as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/view.c | 25 ++++++++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/src/view.c b/src/view.c
+index ec695dab..bf213136 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -370,6 +370,23 @@ handle_toplevel_handle_request_close (struct wl_listener *listener, void *data)
+ }
+ 
+ 
++/*
++ * Plinius: a task bar minimizes the active window, it raises any other (waybar's minimize-raise).
++ * Phone and second screen share one seat, so the active window can be one on the phone: a click on
++ * it in the desktop's task bar is to bring it to the desktop, not to minimize it there. A request
++ * to minimize a window on another screen than the last press brings it over instead.
++ */
++static gboolean
++view_minimize_brings_over (PhocView *self, PhocSeat *seat)
++{
++  PhocOutput *target = view_output_of_last_press (seat);
++  PhocOutput *current = phoc_view_get_output (self);
++
++  return target != NULL && current != NULL && target != current;
++}
++/* Plinius minimize end */
++
++
+ static void
+ handle_toplevel_handle_request_minimize (struct wl_listener *listener, void *data)
+ {
+@@ -379,14 +396,20 @@ handle_toplevel_handle_request_minimize (struct wl_listener *listener, void *dat
+   struct wlr_foreign_toplevel_handle_v1_minimized_event *event = data;
+   PhocSeat *seat;
+ 
++  seat = phoc_input_get_last_active_seat (input);
+   if (event->minimized) {
++    if (seat && view_minimize_brings_over (self, seat)) {
++      g_debug ("Bringing view %p over instead of minimizing it", self);
++      phoc_view_move_to_output_of_last_press (self, seat);
++      phoc_seat_set_focus_view (seat, self);
++      return;
++    }
+     phoc_view_set_minimized (self, TRUE);
+     return;
+   }
+ 
+   /* Back from the task bar: in front and focused, like an activation */
+   phoc_view_set_minimized (self, FALSE);
+-  seat = phoc_input_get_last_active_seat (input);
+   if (seat) {
+     phoc_view_move_to_output_of_last_press (self, seat);
+     phoc_seat_set_focus_view (seat, self);
+-- 
+2.56.1
+

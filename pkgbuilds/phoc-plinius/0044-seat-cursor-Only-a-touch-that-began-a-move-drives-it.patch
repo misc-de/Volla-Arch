@@ -1,0 +1,178 @@
+From 138dcb2238690d369930f44060e4888efbed79f6 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 12:44:49 +0100
+Subject: [PATCH] seat, cursor: Only a touch that began a move drives it
+
+Plinius: with the desktop on a TV, plinius-remote is a touchpad on the
+phone. Its finger stays on the phone's screen while the button it makes
+drags a window on the TV. phoc took that finger for the one moving the
+window: the move began at the finger's place on the phone, and from then
+on the window followed the remote's pointer and the finger in turn. It
+jumped between two places with every frame, one of them a screen width
+off, and lifting any finger ended the move.
+
+A move or resize now remembers the touch that began it: the seat's touch,
+if it came after the last button press. Only that touch moves the cursor
+for it and ends it. One begun by a button follows the pointer alone and
+ends with the button.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/cursor.c | 31 +++++++++++++++++++++++++++++--
+ src/cursor.h |  1 +
+ src/seat.c   | 30 ++++++++++++++++++++++++++++--
+ 3 files changed, 58 insertions(+), 4 deletions(-)
+
+diff --git a/src/cursor.c b/src/cursor.c
+index 54079d12..0e6b11ca 100644
+--- a/src/cursor.c
++++ b/src/cursor.c
+@@ -64,6 +64,8 @@ typedef struct _PhocCursorPrivate {
+ 
+   /* The cursor */
+   PhocCursorMode              mode;
++  /* The touch that drives a move or resize, -1: the pointer does (Plinius) */
++  int32_t                     grab_touch_id;
+   struct wl_client           *image_client;
+   struct wlr_surface         *image_surface;
+   struct wl_listener          image_surface_destroy;
+@@ -1173,6 +1175,7 @@ phoc_cursor_init (PhocCursor *self)
+ 
+   self->cursor = wlr_cursor_create ();
+ 
++  priv->grab_touch_id = -1;
+   priv->touch_points = g_hash_table_new_full (g_direct_hash,
+                                               g_direct_equal,
+                                               NULL,
+@@ -1438,6 +1441,7 @@ phoc_cursor_press_button (PhocCursor              *self,
+       if (priv->view_state.view)
+         phoc_cursor_submit_pending_view_state_change (self);
+       priv->mode = PHOC_CURSOR_PASSTHROUGH;
++      priv->grab_touch_id = -1;
+       phoc_cursor_update_focus (self);
+     }
+ 
+@@ -1696,11 +1700,13 @@ phoc_cursor_handle_touch_up (PhocCursor                *self,
+   if (point == NULL)
+     return;
+ 
+-  if (priv->mode != PHOC_CURSOR_PASSTHROUGH) {
++  /* A pointer's move or resize ends with its button, not with a touch next to it (Plinius) */
++  if (priv->mode != PHOC_CURSOR_PASSTHROUGH && event->touch_id == priv->grab_touch_id) {
+     if (priv->view_state.view)
+       phoc_cursor_submit_pending_view_state_change (self);
+ 
+     priv->mode = PHOC_CURSOR_PASSTHROUGH;
++    priv->grab_touch_id = -1;
+     phoc_cursor_update_focus (self);
+   }
+ 
+@@ -1809,7 +1815,8 @@ phoc_cursor_handle_touch_motion (PhocCursor                    *self,
+     self->seat->touch_x = lx;
+     self->seat->touch_y = ly;
+ 
+-    if (priv->mode != PHOC_CURSOR_PASSTHROUGH) {
++    /* Only the touch that began a move or resize drives it, not one next to a pointer's (Plinius) */
++    if (priv->mode != PHOC_CURSOR_PASSTHROUGH && event->touch_id == priv->grab_touch_id) {
+       wlr_cursor_warp (self->cursor, NULL, lx, ly);
+       phoc_cursor_update_position (self, event->time_msec);
+     }
+@@ -2132,6 +2139,26 @@ phoc_cursor_set_mode (PhocCursor *self, PhocCursorMode mode)
+   priv = phoc_cursor_get_instance_private (self);
+ 
+   priv->mode = mode;
++  if (mode == PHOC_CURSOR_PASSTHROUGH)
++    priv->grab_touch_id = -1;
++}
++
++/**
++ * phoc_cursor_set_grab_touch_id:
++ * @self: The cursor
++ * @touch_id: The touch that began the current move or resize, -1 for the pointer
++ *
++ * Only that touch drives the move or resize and ends it; a pointer's ends with its button.
++ */
++void
++phoc_cursor_set_grab_touch_id (PhocCursor *self, int32_t touch_id)
++{
++  PhocCursorPrivate *priv;
++
++  g_assert (PHOC_IS_CURSOR (self));
++  priv = phoc_cursor_get_instance_private (self);
++
++  priv->grab_touch_id = touch_id;
+ }
+ 
+ /**
+diff --git a/src/cursor.h b/src/cursor.h
+index 9ec122c2..6150def5 100644
+--- a/src/cursor.h
++++ b/src/cursor.h
+@@ -140,6 +140,7 @@ void        phoc_cursor_set_image (PhocCursor         *self,
+ 
+ PhocCursorMode phoc_cursor_get_mode (PhocCursor *self);
+ void        phoc_cursor_set_mode (PhocCursor *self, PhocCursorMode mode);
++void        phoc_cursor_set_grab_touch_id (PhocCursor *self, int32_t touch_id);
+ void        phoc_cursor_set_xcursor_theme (PhocCursor *self, const char *theme, uint32_t size);
+ void        phoc_cursor_configure_xcursor (PhocCursor *self);
+ 
+diff --git a/src/seat.c b/src/seat.c
+index 4c329520..51008253 100644
+--- a/src/seat.c
++++ b/src/seat.c
+@@ -1661,6 +1661,26 @@ phoc_seat_focus_workspace (PhocSeat *seat, PhocWorkspace *workspace)
+ }
+ 
+ 
++/*
++ * Plinius: whether a move or resize begins with a touch, not with a button: the touch of the
++ * finger on the screen came after the last button press. Only then that finger drives it. With the
++ * desktop on a second screen, plinius-remote is a touchpad on the phone: its finger stays on the
++ * phone's screen while the button it makes drags a window on the other screen, and the window
++ * followed that finger and the pointer in turn.
++ */
++static int32_t
++seat_grab_touch_id (PhocSeat *seat)
++{
++  PhocSeatPrivate *priv = phoc_seat_get_instance_private (seat);
++
++  if (seat->touch_id == -1 || priv->last_button_serial > priv->last_touch_serial)
++    return -1;
++
++  return seat->touch_id;
++}
++/* Plinius grab end */
++
++
+ void
+ phoc_seat_begin_move (PhocSeat *seat, PhocView *view)
+ {
+@@ -1671,8 +1691,11 @@ phoc_seat_begin_move (PhocSeat *seat, PhocView *view)
+ 
+   PhocCursor *cursor = seat->cursor;
+ 
++  int32_t touch_id = seat_grab_touch_id (seat);
++
+   phoc_cursor_set_mode (cursor, PHOC_CURSOR_MOVE);
+-  if (seat->touch_id != -1)
++  phoc_cursor_set_grab_touch_id (cursor, touch_id);
++  if (touch_id != -1)
+     wlr_cursor_warp (cursor->cursor, NULL, seat->touch_x, seat->touch_y);
+ 
+   cursor->offs_x = cursor->cursor->x;
+@@ -1709,8 +1732,11 @@ phoc_seat_begin_resize (PhocSeat *seat, PhocView *view, uint32_t edges)
+ 
+   PhocCursor *cursor = seat->cursor;
+ 
++  int32_t touch_id = seat_grab_touch_id (seat);
++
+   phoc_cursor_set_mode (cursor, PHOC_CURSOR_RESIZE);
+-  if (seat->touch_id != -1)
++  phoc_cursor_set_grab_touch_id (cursor, touch_id);
++  if (touch_id != -1)
+     wlr_cursor_warp (cursor->cursor, NULL, seat->touch_x, seat->touch_y);
+ 
+   cursor->offs_x = cursor->cursor->x;
+-- 
+2.56.1
+

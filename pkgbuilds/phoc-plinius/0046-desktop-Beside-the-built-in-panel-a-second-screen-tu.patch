@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 16:32:08 +0100
+Subject: [PATCH] desktop: Beside the built-in panel a second screen turns
+ auto-maximize off
+
+Plinius: Phosh docked the phone for the desktop on a TV or over VNC, only to
+get auto-maximize off so that windows float on that screen, and docking
+changed the phone as well (title bar buttons, GTK's phone mode, the splash,
+the overview). Phosh now leaves virtual screens out of docking. phoc keeps
+auto-maximize off itself while a screen in the layout lies beside the
+built-in panel: each screen keeps its own way as when docked, the phone's
+panel shows its windows maximized (phoc_view_move_to_output (), the
+placement on map), the second screen floats them and windows there can be
+moved and resized. When that screen goes, auto-maximize is back as asked for.
+---
+ src/desktop.c | 75 ++++++++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 69 insertions(+), 6 deletions(-)
+
+diff --git a/src/desktop.c b/src/desktop.c
+index 5bd7cc6a..dd45624e 100644
+--- a/src/desktop.c
++++ b/src/desktop.c
+@@ -86,6 +86,9 @@ typedef struct _PhocDesktopPrivate {
+   GSettings         *legacy_settings;
+   GSettings         *interface_settings;
+ 
++  /* Plinius: auto-maximize as asked for; desktop->maximize is what applies */
++  gboolean           maximize_wanted;
++
+   PhocOutputsStates *outputs_states;
+ 
+   /* Protocols from wlroots */
+@@ -448,6 +451,8 @@ move_to_layout_space_iter (PhocDesktop *self, PhocView *view, gpointer user_data
+ }
+ 
+ 
++static void update_auto_maximize (PhocDesktop *self, gboolean force);
++
+ static void
+ handle_layout_change (struct wl_listener *listener, void *data)
+ {
+@@ -456,6 +461,8 @@ handle_layout_change (struct wl_listener *listener, void *data)
+   PhocOutput *output;
+ 
+   self = wl_container_of (listener, self, layout_change);
++  /* Plinius: a second screen came or went beside the phone's panel */
++  update_auto_maximize (self, FALSE);
+   center_output = wlr_output_layout_get_center_output (self->layout);
+   if (center_output == NULL)
+     return;
+@@ -963,13 +970,32 @@ toggle_auto_max_iterator (PhocDesktop *self, PhocView *view, gpointer user_data)
+   return TRUE;
+ }
+ 
+-/**
+- * phoc_desktop_set_auto_maximize:
+- *
+- * Turn auto maximization of toplevels on (%TRUE) or off (%FALSE)
++/*
++ * Plinius: whether a screen in the layout lies beside the built-in panel, e.g. the desktop on a
++ * TV or over VNC next to the phone.
+  */
+-void
+-phoc_desktop_set_auto_maximize (PhocDesktop *self, gboolean enable)
++static gboolean
++has_screen_beside_builtin (PhocDesktop *self)
++{
++  PhocOutput *builtin = phoc_desktop_get_builtin_output (self);
++  PhocOutput *output;
++
++  if (builtin == NULL)
++    return FALSE;
++
++  wl_list_for_each (output, &self->outputs, link) {
++    if (output == builtin)
++      continue;
++    if (wlr_output_layout_get (self->layout, phoc_output_get_wlr_output (output)))
++      return TRUE;
++  }
++
++  return FALSE;
++}
++
++
++static void
++apply_auto_maximize (PhocDesktop *self, gboolean enable)
+ {
+   PhocServer *server = phoc_server_get_default ();
+   PhocInput *input = phoc_server_get_input (server);
+@@ -991,6 +1017,43 @@ phoc_desktop_set_auto_maximize (PhocDesktop *self, gboolean enable)
+                               });
+ }
+ 
++
++/*
++ * Plinius: with a screen beside the built-in panel auto-maximize is off as in docked mode, and
++ * each screen keeps its own way (phoc_view_move_to_output (), the placement on map): the phone's
++ * panel shows its windows maximized, the second screen floats them. So the shell needn't dock
++ * the phone for the desktop on a TV: the phone stays a phone.
++ */
++static void
++update_auto_maximize (PhocDesktop *self, gboolean force)
++{
++  PhocDesktopPrivate *priv = phoc_desktop_get_instance_private (self);
++  gboolean enable = priv->maximize_wanted && !has_screen_beside_builtin (self);
++
++  if (!force && enable == self->maximize)
++    return;
++
++  if (priv->maximize_wanted && !enable)
++    g_debug ("A screen beside the built-in panel: windows float there, the panel maximizes");
++  apply_auto_maximize (self, enable);
++}
++
++
++/**
++ * phoc_desktop_set_auto_maximize:
++ *
++ * Turn auto maximization of toplevels on (%TRUE) or off (%FALSE). With a screen beside the
++ * built-in panel it stays off until that screen goes (Plinius).
++ */
++void
++phoc_desktop_set_auto_maximize (PhocDesktop *self, gboolean enable)
++{
++  PhocDesktopPrivate *priv = phoc_desktop_get_instance_private (self);
++
++  priv->maximize_wanted = enable;
++  update_auto_maximize (self, TRUE);
++}
++
+ gboolean
+ phoc_desktop_get_auto_maximize (PhocDesktop *self)
+ {
+-- 
+2.56.1
+
