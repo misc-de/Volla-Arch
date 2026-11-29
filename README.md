@@ -228,8 +228,8 @@ Android apps 1 to 2&nbsp;GB more, and Firefox and every web app you open about 1
 each.
 
 The system takes up 40&nbsp;GB; everything else stays free for your own files. A microSD card
-should have 64&nbsp;GB or more, up to 1&nbsp;TB; inside the phone Arch Linux gets all of its
-storage.
+should have 64&nbsp;GB or more, up to 1&nbsp;TB; installed inside the phone,
+Arch Linux gets all of its storage.
 
 </details>
 
