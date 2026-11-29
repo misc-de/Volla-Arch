@@ -28,8 +28,8 @@ msgstr "Вместо PIN-кода можно нарисовать графиче
 msgid "Emergency Calls"
 msgstr "Экстренные вызовы"
 
-msgid "The red button in the lower left corner of the unlock page opens the emergency dialer without unlocking the phone."
-msgstr "Красная кнопка в левом нижнем углу страницы разблокировки открывает набор экстренного номера без разблокировки телефона."
+msgid "The red button at the bottom of the unlock page, above the fingerprint sensor, opens the emergency dialer without unlocking the phone."
+msgstr "Красная кнопка внизу страницы разблокировки, над датчиком отпечатков пальцев, открывает набор экстренного номера без разблокировки телефона."
 
 msgid "Force Quit"
 msgstr "Принудительное завершение"

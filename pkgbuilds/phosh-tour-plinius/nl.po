@@ -28,8 +28,8 @@ msgstr "In plaats van de pincode kunt u een patroon tekenen; ook uw vingerafdruk
 msgid "Emergency Calls"
 msgstr "Noodoproepen"
 
-msgid "The red button in the lower left corner of the unlock page opens the emergency dialer without unlocking the phone."
-msgstr "De rode knop linksonder op de ontgrendelpagina opent het noodkiesscherm zonder de telefoon te ontgrendelen."
+msgid "The red button at the bottom of the unlock page, above the fingerprint sensor, opens the emergency dialer without unlocking the phone."
+msgstr "De rode knop onderaan de ontgrendelpagina, boven de vingerafdruksensor, opent het noodkiesscherm zonder de telefoon te ontgrendelen."
 
 msgid "Force Quit"
 msgstr "Geforceerd stoppen"

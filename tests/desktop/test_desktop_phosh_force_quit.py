@@ -508,10 +508,10 @@ def test_the_po_files_compile(tmp_path):
         assert r.returncode == 0, (lang, r.stderr)
 
 
-def test_pkgbuild_applies_both_patches_last_and_builds_the_new_file():
+def test_pkgbuild_applies_both_patches_and_builds_the_new_file():
     pkgbuild = (PHOSH / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-2:] == ["0117", "0118"]
+    assert applied.index("0118") == applied.index("0117") + 1
     assert PATCH.name in pkgbuild and PO_PATCH.name in pkgbuild
     meson = added(PATCH, "src/meson.build")
     assert meson == ["  'plinius-force-quit.c',"]

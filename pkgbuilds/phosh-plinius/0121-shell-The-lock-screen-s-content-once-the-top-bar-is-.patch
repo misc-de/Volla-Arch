@@ -1,0 +1,652 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 23:00:14 +0100
+Subject: [PATCH 121/121] shell: The lock screen's content once the top bar is
+ loaded
+
+Plinius: Phosh locks before it has a top bar, and the bar's status icons come one after the
+other as ModemManager, NetworkManager, gsd-rfkill and UPower answer. So the lock screen was
+there to swipe while the bar still filled up.
+
+The screen is locked from the start as before, with the background showing, but the lock
+screen's content (clock, notifications, the way to the unlock page) waits until the top bar
+is loaded: it shows the status icons it showed the last time (modem, Wi-Fi, Bluetooth,
+battery; ~/.cache/plinius/top-bar-icons) and stayed unchanged for a second. Then the content
+fades in. Without a list from before only the quiet second counts. After 10 seconds the lock
+screen shows whatever the bar has. A call shows at once. Until then neither keys nor swipes
+reach the lock screen. Locking later on is as before.
+---
+ src/lockscreen.c |  97 ++++++++++++++++++++
+ src/shell-priv.h |   1 +
+ src/shell.c      |  89 +++++++++++++++++++
+ src/top-panel.c  | 224 +++++++++++++++++++++++++++++++++++++++++++++++
+ src/top-panel.h  |   1 +
+ 5 files changed, 412 insertions(+)
+
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index 9719408c..af6fc1dc 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -174,6 +174,10 @@ typedef struct {
+   GtkWidget          *btn_keyboard;
+   GtkWidget          *btn_emergency;
+   guint               emergency_bind_id;
++  /* Plinius: the content waits for the top bar at startup (setup_content) */
++  gboolean            content_shown;
++  guint               content_fade_id;
++  gint64              content_fade_start;
+   guint               idle_timer;
+   gint64              last_input;
+   PhoshAuth          *auth;
+@@ -230,6 +234,83 @@ is_valid (PhoshLockscreen *self, GtkGesture *gesture, double *x_center)
+ }
+ 
+ 
++/*
++ * Plinius: at startup the lock screen keeps its content (clock, notifications, the way to the
++ * unlock page) hidden until the top bar shows its status icons ([property@Shell:top-bar-loaded]),
++ * so nothing is swiped or tapped while the bar still fills up. The background shows from the
++ * start, the screen is locked from the start. A call shows at once.
++ */
++#define CONTENT_FADE_US (300 * G_TIME_SPAN_MILLISECOND)
++
++static gboolean
++content_fade_tick (GtkWidget *widget, GdkFrameClock *frame_clock, gpointer user_data)
++{
++  PhoshLockscreen *self = PHOSH_LOCKSCREEN (user_data);
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++  gint64 now = gdk_frame_clock_get_frame_time (frame_clock);
++  double t;
++
++  if (priv->content_fade_start == 0)
++    priv->content_fade_start = now;
++
++  t = CLAMP ((double) (now - priv->content_fade_start) / CONTENT_FADE_US, 0.0, 1.0);
++  /* Ease out */
++  gtk_widget_set_opacity (widget, 1.0 - pow (1.0 - t, 3));
++  if (t < 1.0)
++    return G_SOURCE_CONTINUE;
++
++  priv->content_fade_id = 0;
++  return G_SOURCE_REMOVE;
++}
++
++
++static void
++show_content (PhoshLockscreen *self, gboolean animate)
++{
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++
++  if (priv->content_shown)
++    return;
++
++  g_debug ("Showing the lock screen's content");
++  priv->content_shown = TRUE;
++  gtk_widget_set_sensitive (priv->carousel, TRUE);
++  if (animate && gtk_widget_get_mapped (priv->carousel)) {
++    priv->content_fade_start = 0;
++    priv->content_fade_id = gtk_widget_add_tick_callback (priv->carousel, content_fade_tick,
++                                                          self, NULL);
++  } else {
++    gtk_widget_set_opacity (priv->carousel, 1.0);
++  }
++}
++
++
++static void
++on_top_bar_loaded (PhoshLockscreen *self, GParamSpec *pspec, PhoshShell *shell)
++{
++  if (phosh_shell_get_top_bar_loaded (shell))
++    show_content (self, TRUE);
++}
++
++
++static void
++setup_content (PhoshLockscreen *self)
++{
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++  PhoshShell *shell = phosh_shell_get_default ();
++
++  if (phosh_shell_get_top_bar_loaded (shell)) {
++    priv->content_shown = TRUE;
++    return;
++  }
++
++  gtk_widget_set_opacity (priv->carousel, 0.0);
++  gtk_widget_set_sensitive (priv->carousel, FALSE);
++  g_signal_connect_object (shell, "notify::top-bar-loaded",
++                           G_CALLBACK (on_top_bar_loaded), self, G_CONNECT_SWAPPED);
++}
++
++
+ static void
+ on_swipe_gesture_update (PhoshLockscreen  *self,
+                          GdkEventSequence *sequence,
+@@ -269,6 +350,12 @@ on_swipe_gesture_begin (PhoshLockscreen  *self,
+ 
+   g_return_if_fail (PHOSH_IS_LOCKSCREEN (self));
+ 
++  /* Plinius: nothing to swipe on yet */
++  if (!priv->content_shown) {
++    gtk_gesture_set_state (gesture, GTK_EVENT_SEQUENCE_DENIED);
++    return;
++  }
++
+   if (!is_valid (self, gesture, &x_center))
+     return;
+ 
+@@ -667,6 +754,10 @@ key_press_event_cb (PhoshLockscreen *self, GdkEventKey *event, gpointer data)
+   g_assert (PHOSH_IS_LOCKSCREEN (self));
+   priv = phosh_lockscreen_get_instance_private (self);
+ 
++  /* Plinius: no PIN typed into a page that doesn't show yet */
++  if (!priv->content_shown)
++    return GDK_EVENT_PROPAGATE;
++
+   on_unlock_page = phosh_lockscreen_get_page (self) == PHOSH_LOCKSCREEN_PAGE_UNLOCK;
+   with_control = event->state & GDK_CONTROL_MASK;
+ 
+@@ -814,6 +905,8 @@ on_calls_call_added (PhoshLockscreen *self, const char *path)
+   update_active_call (self, path);
+ 
+   hdy_deck_set_visible_child (priv->deck, GTK_WIDGET (priv->box_call_display));
++  /* Plinius: a call doesn't wait for the top bar */
++  show_content (self, FALSE);
+ }
+ 
+ 
+@@ -1405,6 +1498,7 @@ phosh_lockscreen_constructed (GObject *object)
+   on_info_reveal_child_changed (self);
+ 
+   phosh_lockscreen_add_background (self);
++  setup_content (self);
+   setup_pattern (self);
+   if (bind_emergency_action (self) == G_SOURCE_CONTINUE) {
+     gtk_widget_set_sensitive (priv->btn_emergency, FALSE);
+@@ -1460,6 +1554,9 @@ phosh_lockscreen_dispose (GObject *object)
+   g_clear_object (&priv->keypad_css);
+   g_clear_handle_id (&priv->center_unlock_id, g_source_remove);
+   g_clear_handle_id (&priv->emergency_bind_id, g_source_remove);
++  if (priv->content_fade_id && priv->carousel)
++    gtk_widget_remove_tick_callback (priv->carousel, priv->content_fade_id);
++  priv->content_fade_id = 0;
+   g_clear_handle_id (&priv->idle_timer, g_source_remove);
+   g_clear_object (&priv->calls_manager);
+   g_clear_pointer (&priv->active, g_free);
+diff --git a/src/shell-priv.h b/src/shell-priv.h
+index 4b9b610d..aff52250 100644
+--- a/src/shell-priv.h
++++ b/src/shell-priv.h
+@@ -99,6 +99,7 @@ PhoshEmergencyCallsManager *phosh_shell_get_emergency_calls_manager (PhoshShell
+ void                 phosh_shell_enable_power_save (PhoshShell *self, gboolean enable);
+ gboolean             phosh_shell_started_by_display_manager(PhoshShell *self);
+ gboolean             phosh_shell_is_startup_finished (PhoshShell *self);
++gboolean             phosh_shell_get_top_bar_loaded (PhoshShell *self);
+ void                 phosh_shell_add_global_keyboard_action_entries (PhoshShell *self,
+                                                                      const GActionEntry *actions,
+                                                                      gint n_entries,
+diff --git a/src/shell.c b/src/shell.c
+index 26335f15..011fe18e 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -142,6 +142,7 @@ enum {
+   PROP_SHELL_STATE,
+   PROP_OVERVIEW_VISIBLE,
+   PROP_LOG_DOMAINS,
++  PROP_TOP_BAR_LOADED,
+   PROP_LAST_PROP
+ };
+ static GParamSpec *props[PROP_LAST_PROP];
+@@ -233,6 +234,11 @@ typedef struct {
+   gboolean                    startup_finished;
+   guint startup_finished_id;
+ 
++  /* Plinius: the lock screen shows its content once the top bar is loaded, at the latest
++   * after TOP_BAR_LOAD_SECONDS */
++  gboolean                    top_bar_loaded;
++  guint                       top_bar_load_id;
++
+   GSimpleActionGroup         *action_map;
+ 
+   /* Mirrors PhoshLockscreenManager's locked property */
+@@ -538,6 +544,43 @@ setup_primary_monitor_signal_handlers (PhoshShell *self)
+ }
+ 
+ 
++/* Plinius: a top bar that is not complete by then shows as it is, the lock screen with it */
++#define TOP_BAR_LOAD_SECONDS 10
++
++static void
++set_top_bar_loaded (PhoshShell *self)
++{
++  PhoshShellPrivate *priv = phosh_shell_get_instance_private (self);
++
++  g_clear_handle_id (&priv->top_bar_load_id, g_source_remove);
++  if (priv->top_bar_loaded)
++    return;
++
++  priv->top_bar_loaded = TRUE;
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_TOP_BAR_LOADED]);
++}
++
++
++static void
++on_top_bar_load_timeout (gpointer data)
++{
++  PhoshShell *self = PHOSH_SHELL (data);
++  PhoshShellPrivate *priv = phosh_shell_get_instance_private (self);
++
++  priv->top_bar_load_id = 0;
++  g_message ("Top bar not loaded after %d seconds, showing the lock screen", TOP_BAR_LOAD_SECONDS);
++  set_top_bar_loaded (self);
++}
++
++
++static void
++on_top_panel_loaded (PhoshShell *self, GParamSpec *pspec, PhoshTopPanel *top_panel)
++{
++  if (phosh_top_panel_get_loaded (top_panel))
++    set_top_bar_loaded (self);
++}
++
++
+ static void
+ panels_create (PhoshShell *self)
+ {
+@@ -583,6 +626,13 @@ panels_create (PhoshShell *self)
+                             G_CALLBACK (on_top_panel_state_changed),
+                             self);
+ 
++  g_signal_connect_object (priv->top_panel,
++                           "notify::loaded",
++                           G_CALLBACK (on_top_panel_loaded),
++                           self,
++                           G_CONNECT_SWAPPED);
++  on_top_panel_loaded (self, NULL, PHOSH_TOP_PANEL (priv->top_panel));
++
+   g_signal_connect_swapped (priv->home,
+                             "notify::state",
+                             G_CALLBACK (on_home_state_changed),
+@@ -728,6 +778,9 @@ phosh_shell_get_property (GObject    *object,
+   case PROP_OVERVIEW_VISIBLE:
+     g_value_set_boolean (value, priv->overview_visible);
+     break;
++  case PROP_TOP_BAR_LOADED:
++    g_value_set_boolean (value, priv->top_bar_loaded);
++    break;
+   case PROP_LOG_DOMAINS:
+     g_value_set_boxed (value, priv->log_domains);
+     break;
+@@ -745,6 +798,7 @@ phosh_shell_dispose (GObject *object)
+   PhoshShellPrivate *priv = phosh_shell_get_instance_private (self);
+ 
+   g_clear_handle_id (&priv->startup_finished_id, g_source_remove);
++  g_clear_handle_id (&priv->top_bar_load_id, g_source_remove);
+ 
+   panels_dispose (self);
+   g_clear_pointer (&priv->faders, g_ptr_array_unref);
+@@ -1341,6 +1395,10 @@ phosh_shell_constructed (GObject *object)
+ 
+   G_OBJECT_CLASS (phosh_shell_parent_class)->constructed (object);
+ 
++  priv->top_bar_load_id = g_timeout_add_seconds_once (TOP_BAR_LOAD_SECONDS,
++                                                      on_top_bar_load_timeout, self);
++  g_source_set_name_by_id (priv->top_bar_load_id, "[PhoshShell] top bar load");
++
+   priv->monitor_manager = phosh_monitor_manager_new (NULL);
+   g_signal_connect_swapped (priv->monitor_manager,
+                             "monitor-added",
+@@ -1648,6 +1706,17 @@ phosh_shell_class_init (PhoshShellClass *klass)
+                         G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
+ 
+ 
++  /**
++   * PhoshShell:top-bar-loaded:
++   *
++   * Plinius: whether the top bar showed its status icons once since the start (or the time
++   * to wait for them ran out). The lock screen shows its content from then on.
++   */
++  props[PROP_TOP_BAR_LOADED] =
++    g_param_spec_boolean ("top-bar-loaded", "", "",
++                          FALSE,
++                          G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
++
+   g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
+ 
+   /**
+@@ -3058,6 +3127,26 @@ phosh_shell_started_by_display_manager (PhoshShell *self)
+   return FALSE;
+ }
+ 
++/**
++ * phosh_shell_get_top_bar_loaded:
++ * @self: The shell
++ *
++ * Plinius: see [property@Shell:top-bar-loaded]
++ *
++ * Returns: %TRUE once the top bar was loaded
++ */
++gboolean
++phosh_shell_get_top_bar_loaded (PhoshShell *self)
++{
++  PhoshShellPrivate *priv;
++
++  g_return_val_if_fail (PHOSH_IS_SHELL (self), TRUE);
++  priv = phosh_shell_get_instance_private (self);
++
++  return priv->top_bar_loaded;
++}
++
++
+ /**
+  * phosh_shell_is_startup_finished:
+  * @self: The shell
+diff --git a/src/top-panel.c b/src/top-panel.c
+index 969e6d31..cc32c5ba 100644
+--- a/src/top-panel.c
++++ b/src/top-panel.c
+@@ -35,6 +35,7 @@
+ #include <libgnome-desktop/gnome-xkb-info.h>
+ 
+ #include <glib/gi18n.h>
++#include <errno.h>
+ 
+ #define KEYBINDINGS_SCHEMA_ID "org.gnome.shell.keybindings"
+ #define KEYBINDING_KEY_TOGGLE_MESSAGE_TRAY "toggle-message-tray"
+@@ -58,6 +59,7 @@ enum {
+   PROP_0,
+   PROP_TOP_PANEL_STATE,
+   PROP_ON_LOCKSCREEN,
++  PROP_LOADED,
+   PROP_LAST_PROP,
+ };
+ static GParamSpec *props[PROP_LAST_PROP];
+@@ -106,6 +108,14 @@ typedef struct _PhoshTopPanel {
+ 
+   GtkWidget *settings;       /* settings menu */
+   GtkWidget *batteryinfo;
++  /* Plinius: the status icons the top bar waits for at startup (setup_loaded) */
++  GtkWidget *wwaninfo;
++  GtkWidget *wifiinfo;
++  GtkWidget *btinfo;
++  GStrv      expected_icons;
++  gboolean   loaded;
++  guint      settle_id;
++  guint      save_icons_id;
+ 
+   GnomeXkbInfo *xkbinfo;
+   GSettings *input_settings;
+@@ -193,6 +203,9 @@ phosh_top_panel_get_property (GObject    *object,
+   case PROP_ON_LOCKSCREEN:
+     g_value_set_boolean (value, self->on_lockscreen);
+     break;
++  case PROP_LOADED:
++    g_value_set_boolean (value, self->loaded);
++    break;
+   default:
+     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+     break;
+@@ -810,6 +823,183 @@ static GActionEntry entries[] = {
+ };
+ 
+ 
++/*
++ * Plinius: the top bar is loaded when it shows the status icons it showed the last time
++ * (the hardware's icons: modem, Wi-Fi, Bluetooth, battery) and then stayed unchanged for
++ * TOP_BAR_SETTLE_MS; the lock screen shows its content only from then on (or the shell's
++ * deadline). Each of the icons comes from a service of its own, ModemManager, NetworkManager,
++ * gsd-rfkill and UPower, and they answer one after the other. Without a list from before only
++ * the quiet time counts. Once loaded the list follows the icons, for the next start.
++ */
++#define TOP_BAR_SETTLE_MS       1000
++#define TOP_BAR_SAVE_SECONDS    5
++#define TOP_BAR_ICONS_FILE      "top-bar-icons"
++
++typedef struct {
++  const char *name;
++  gsize       offset;
++} TopBarIcon;
++
++static const TopBarIcon top_bar_icons[] = {
++  { "wwan", G_STRUCT_OFFSET (PhoshTopPanel, wwaninfo) },
++  { "wifi", G_STRUCT_OFFSET (PhoshTopPanel, wifiinfo) },
++  { "bt", G_STRUCT_OFFSET (PhoshTopPanel, btinfo) },
++  { "battery", G_STRUCT_OFFSET (PhoshTopPanel, batteryinfo) },
++};
++
++
++static char *
++get_icons_file (void)
++{
++  return g_build_filename (g_get_user_cache_dir (), "plinius", TOP_BAR_ICONS_FILE, NULL);
++}
++
++
++static gboolean
++icon_present (PhoshTopPanel *self, const TopBarIcon *icon)
++{
++  GObject *info = G_STRUCT_MEMBER (GObject *, self, icon->offset);
++  gboolean present = FALSE;
++
++  if (info)
++    g_object_get (info, "present", &present, NULL);
++
++  return present;
++}
++
++
++static GStrv
++get_present_icons (PhoshTopPanel *self)
++{
++  g_autoptr (GStrvBuilder) builder = g_strv_builder_new ();
++
++  for (guint i = 0; i < G_N_ELEMENTS (top_bar_icons); i++) {
++    if (icon_present (self, &top_bar_icons[i]))
++      g_strv_builder_add (builder, top_bar_icons[i].name);
++  }
++
++  return g_strv_builder_end (builder);
++}
++
++
++static gboolean
++on_save_icons_timeout (gpointer data)
++{
++  PhoshTopPanel *self = PHOSH_TOP_PANEL (data);
++  g_autofree char *path = get_icons_file ();
++  g_autofree char *dir = g_path_get_dirname (path);
++  g_autofree char *contents = NULL;
++  g_auto (GStrv) present = get_present_icons (self);
++  g_autoptr (GError) err = NULL;
++
++  self->save_icons_id = 0;
++
++  if (self->expected_icons && g_strv_equal ((const char * const *) self->expected_icons,
++                                            (const char * const *) present))
++    return G_SOURCE_REMOVE;
++
++  contents = g_strjoinv ("\n", present);
++  if (g_mkdir_with_parents (dir, 0700) != 0 ||
++      !g_file_set_contents (path, *contents ? contents : "", -1, &err)) {
++    g_debug ("Failed to save the top bar's icons: %s", err ? err->message : g_strerror (errno));
++    return G_SOURCE_REMOVE;
++  }
++
++  g_strfreev (self->expected_icons);
++  self->expected_icons = g_steal_pointer (&present);
++
++  return G_SOURCE_REMOVE;
++}
++
++
++static gboolean
++expected_icons_present (PhoshTopPanel *self)
++{
++  if (!self->expected_icons)
++    return TRUE;
++
++  for (guint i = 0; i < G_N_ELEMENTS (top_bar_icons); i++) {
++    if (g_strv_contains ((const char * const *) self->expected_icons, top_bar_icons[i].name) &&
++        !icon_present (self, &top_bar_icons[i]))
++      return FALSE;
++  }
++
++  return TRUE;
++}
++
++
++static gboolean
++on_settle_timeout (gpointer data)
++{
++  PhoshTopPanel *self = PHOSH_TOP_PANEL (data);
++
++  self->settle_id = 0;
++
++  if (!expected_icons_present (self))
++    return G_SOURCE_REMOVE;
++
++  g_debug ("Top bar loaded");
++  self->loaded = TRUE;
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_LOADED]);
++  /* The first start writes the list */
++  if (!self->expected_icons)
++    on_save_icons_timeout (self);
++
++  return G_SOURCE_REMOVE;
++}
++
++
++/* Every change of an icon starts the quiet time anew, until the bar is loaded */
++static void
++on_top_bar_icon_changed (PhoshTopPanel *self)
++{
++  if (self->loaded) {
++    if (self->save_icons_id == 0)
++      self->save_icons_id = g_timeout_add_seconds (TOP_BAR_SAVE_SECONDS, on_save_icons_timeout, self);
++    return;
++  }
++
++  g_clear_handle_id (&self->settle_id, g_source_remove);
++  self->settle_id = g_timeout_add (TOP_BAR_SETTLE_MS, on_settle_timeout, self);
++}
++
++
++static void
++setup_loaded (PhoshTopPanel *self)
++{
++  g_autofree char *path = get_icons_file ();
++  g_autofree char *contents = NULL;
++
++  if (g_file_get_contents (path, &contents, NULL, NULL)) {
++    g_auto (GStrv) names = g_strsplit (g_strstrip (contents), "\n", -1);
++    g_autoptr (GStrvBuilder) builder = g_strv_builder_new ();
++
++    for (guint i = 0; names[i]; i++) {
++      for (guint j = 0; j < G_N_ELEMENTS (top_bar_icons); j++) {
++        if (g_str_equal (g_strstrip (names[i]), top_bar_icons[j].name))
++          g_strv_builder_add (builder, top_bar_icons[j].name);
++      }
++    }
++    self->expected_icons = g_strv_builder_end (builder);
++  }
++
++  for (guint i = 0; i < G_N_ELEMENTS (top_bar_icons); i++) {
++    GObject *info = G_STRUCT_MEMBER (GObject *, self, top_bar_icons[i].offset);
++
++    if (!info)
++      continue;
++    g_signal_connect_object (info, "notify::present",
++                             G_CALLBACK (on_top_bar_icon_changed), self, G_CONNECT_SWAPPED);
++    /* Bars and the connection come in later than the modem and the Wi-Fi device */
++    if (g_object_class_find_property (G_OBJECT_GET_CLASS (info), "icon-name"))
++      g_signal_connect_object (info, "notify::icon-name",
++                               G_CALLBACK (on_top_bar_icon_changed), self, G_CONNECT_SWAPPED);
++  }
++
++  on_top_bar_icon_changed (self);
++}
++
++
+ static void
+ phosh_top_panel_constructed (GObject *object)
+ {
+@@ -827,6 +1017,8 @@ phosh_top_panel_constructed (GObject *object)
+                           self, "on-lockscreen",
+                           G_BINDING_SYNC_CREATE);
+ 
++  setup_loaded (self);
++
+   /* Plinius: set by update_top_bar_clock (), with the calendar week */
+   g_signal_connect_object (wall_clock,
+                            "notify::date-time",
+@@ -939,6 +1131,9 @@ phosh_top_panel_dispose (GObject *object)
+ 
+   g_cancellable_cancel (self->cancel);
+   g_clear_object (&self->cancel);
++  g_clear_handle_id (&self->settle_id, g_source_remove);
++  g_clear_handle_id (&self->save_icons_id, g_source_remove);
++  g_clear_pointer (&self->expected_icons, g_strfreev);
+   g_clear_object (&self->custom_status_icons_settings);
+   g_clear_object (&self->custom_status_icons_loader);
+   g_clear_pointer (&self->custom_status_icons, g_ptr_array_unref);
+@@ -1056,6 +1251,15 @@ phosh_top_panel_class_init (PhoshTopPanelClass *klass)
+     g_param_spec_boolean ("on-lockscreen", "", "",
+                           FALSE,
+                           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
++  /**
++   * PhoshTopPanel:loaded:
++   *
++   * Plinius: whether the top bar shows its status icons, see setup_loaded ()
++   */
++  props[PROP_LOADED] =
++    g_param_spec_boolean ("loaded", "", "",
++                          FALSE,
++                          G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
+ 
+   g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
+ 
+@@ -1086,6 +1290,9 @@ phosh_top_panel_class_init (PhoshTopPanelClass *klass)
+                                                "/mobi/phosh/ui/top-panel.ui");
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, arrow);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, batteryinfo);
++  gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, btinfo);
++  gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, wifiinfo);
++  gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, wwaninfo);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, box);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, box_clock);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, box_top_bar);
+@@ -1471,6 +1678,23 @@ phosh_top_panel_toggle_fold (PhoshTopPanel *self)
+ }
+ 
+ 
++/**
++ * phosh_top_panel_get_loaded:
++ * @self: The top panel
++ *
++ * Plinius: whether the top bar shows the status icons it waits for at startup
++ *
++ * Returns: %TRUE once loaded
++ */
++gboolean
++phosh_top_panel_get_loaded (PhoshTopPanel *self)
++{
++  g_return_val_if_fail (PHOSH_IS_TOP_PANEL (self), FALSE);
++
++  return self->loaded;
++}
++
++
+ PhoshTopPanelState
+ phosh_top_panel_get_state (PhoshTopPanel *self)
+ {
+diff --git a/src/top-panel.h b/src/top-panel.h
+index 1e4748ad..fa82183c 100644
+--- a/src/top-panel.h
++++ b/src/top-panel.h
+@@ -38,5 +38,6 @@ void               phosh_top_panel_toggle_fold (PhoshTopPanel *self);
+ void               phosh_top_panel_fold (PhoshTopPanel *self);
+ void               phosh_top_panel_unfold (PhoshTopPanel *self);
+ PhoshTopPanelState phosh_top_panel_get_state (PhoshTopPanel *self);
++gboolean           phosh_top_panel_get_loaded (PhoshTopPanel *self);
+ void               phosh_top_panel_set_layer (PhoshTopPanel *self, guint32 layer);
+ void               phosh_top_panel_set_bar_transparent (PhoshTopPanel *self, gboolean transparent);

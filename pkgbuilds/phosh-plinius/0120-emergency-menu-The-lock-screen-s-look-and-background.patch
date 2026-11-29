@@ -1,0 +1,243 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 22:57:01 +0100
+Subject: [PATCH 120/121] emergency-menu: The lock screen's look and background
+
+Plinius: the menu is opened from the lock screen, but it came as a grey page over a dimmed
+screen. It now lies on the lock screen's background image (its dark variant in the dark
+style, the plain color in high contrast), opaque like the lock screen's own background, so
+opened from the power menu it covers the apps just the same. The keys of the dial pad are
+round and without a surface as on the lock screen's keypad, digits and text carry its
+shadow, the number has no frame. The contacts list keeps a see-through surface.
+---
+ src/emergency-menu.c      | 76 +++++++++++++++++++++++++++++++++++++++
+ src/lockscreen-manager.c  | 17 +++++++++
+ src/lockscreen-manager.h  |  2 ++
+ src/stylesheet/common.css | 54 ++++++++++++++++++++++++++++
+ 4 files changed, 149 insertions(+)
+
+diff --git a/src/emergency-menu.c b/src/emergency-menu.c
+index 79641342..5163d5fc 100644
+--- a/src/emergency-menu.c
++++ b/src/emergency-menu.c
+@@ -13,6 +13,8 @@
+ #include "emergency-menu.h"
+ #include "emergency-calls-manager.h"
+ #include "emergency-contact-row.h"
++#include "lockscreen-manager.h"
++#include "style-manager.h"
+ #include "system-modal-dialog.h"
+ #include "shell-priv.h"
+ #include "util.h"
+@@ -66,6 +68,10 @@ struct _PhoshEmergencyMenu {
+   GtkWidget                    *placeholder;
+ 
+   GSimpleActionGroup           *actions;
++
++  /* Plinius: the lock screen's background, scaled for the menu's size */
++  GdkPixbuf                    *bg_pixbuf;
++  GdkPixbuf                    *bg_source;
+ };
+ G_DEFINE_TYPE (PhoshEmergencyMenu, phosh_emergency_menu, PHOSH_TYPE_SYSTEM_MODAL_DIALOG);
+ 
+@@ -190,11 +196,80 @@ emergency_menu_constructed (GObject *object)
+ }
+ 
+ 
++/*
++ * Plinius: the menu looks like the lock screen it is opened from, on the same background image
++ * (its dark variant in the dark style), in high contrast on the plain color as the lock screen.
++ * Opened from the power menu it covers the apps just the same.
++ */
++static GdkPixbuf *
++get_bg_pixbuf (PhoshEmergencyMenu *self, int width, int height)
++{
++  PhoshShell *shell = phosh_shell_get_default ();
++  PhoshLockscreenManager *lockscreen_manager = phosh_shell_get_lockscreen_manager (shell);
++  PhoshBackgroundImage *image;
++  GdkPixbuf *source;
++
++  if (phosh_style_manager_is_high_contrast (phosh_shell_get_style_manager (shell)))
++    return NULL;
++
++  image = lockscreen_manager ? phosh_lockscreen_manager_get_bg_image (lockscreen_manager) : NULL;
++  source = image ? phosh_background_image_get_pixbuf (image) : NULL;
++  if (!source)
++    return NULL;
++
++  if (source != self->bg_source || !self->bg_pixbuf ||
++      gdk_pixbuf_get_width (self->bg_pixbuf) < width ||
++      gdk_pixbuf_get_height (self->bg_pixbuf) < height) {
++    g_clear_object (&self->bg_pixbuf);
++    self->bg_pixbuf = phosh_utils_pixbuf_scale_to_min (source, width, height);
++    g_set_object (&self->bg_source, source);
++  }
++
++  return self->bg_pixbuf;
++}
++
++
++static gboolean
++emergency_menu_draw (GtkWidget *widget, cairo_t *cr)
++{
++  PhoshEmergencyMenu *self = PHOSH_EMERGENCY_MENU (widget);
++  GtkStyleContext *context = gtk_widget_get_style_context (widget);
++  int width = gtk_widget_get_allocated_width (widget);
++  int height = gtk_widget_get_allocated_height (widget);
++  int scale = MAX (1, gtk_widget_get_scale_factor (widget));
++  GdkRGBA color = { 0, 0, 0, 1 };
++  GdkPixbuf *pixbuf;
++
++  /* Opaque below the image, like the lock screen's background */
++  gtk_style_context_lookup_color (context, "phosh_bg_color", &color);
++  color.alpha = 1;
++  cairo_save (cr);
++  gdk_cairo_set_source_rgba (cr, &color);
++  cairo_set_operator (cr, CAIRO_OPERATOR_SOURCE);
++  cairo_paint (cr);
++  cairo_restore (cr);
++
++  pixbuf = get_bg_pixbuf (self, width * scale, height * scale);
++  if (pixbuf) {
++    cairo_save (cr);
++    cairo_scale (cr, 1.0 / scale, 1.0 / scale);
++    gdk_cairo_set_source_pixbuf (cr, pixbuf, 0, 0);
++    cairo_paint (cr);
++    cairo_restore (cr);
++  }
++
++  return GTK_WIDGET_CLASS (phosh_emergency_menu_parent_class)->draw (widget, cr);
++}
++
++
+ static void
+ emergency_menu_dispose (GObject *object)
+ {
+   PhoshEmergencyMenu *self = PHOSH_EMERGENCY_MENU (object);
+ 
++  g_clear_object (&self->bg_pixbuf);
++  g_clear_object (&self->bg_source);
++
+   g_clear_object (&self->actions);
+   g_clear_object (&self->swipe_gesture);
+ 
+@@ -278,6 +353,7 @@ phosh_emergency_menu_class_init (PhoshEmergencyMenuClass *klass)
+ 
+   object_class->constructed  = emergency_menu_constructed;
+   object_class->dispose  = emergency_menu_dispose;
++  widget_class->draw = emergency_menu_draw;
+ 
+   signals[DONE] = g_signal_new ("done",
+                                 G_TYPE_FROM_CLASS (klass),
+diff --git a/src/lockscreen-manager.c b/src/lockscreen-manager.c
+index a15a31a9..19778b42 100644
+--- a/src/lockscreen-manager.c
++++ b/src/lockscreen-manager.c
+@@ -717,6 +717,23 @@ phosh_lockscreen_manager_set_page  (PhoshLockscreenManager *self,
+ }
+ 
+ 
++/**
++ * phosh_lockscreen_manager_get_bg_image:
++ * @self: The lockscreen manager
++ *
++ * Plinius: the lock screen's background image, for the emergency menu to look the same.
++ *
++ * Returns:(transfer none)(nullable): The image, %NULL until it is loaded
++ */
++PhoshBackgroundImage *
++phosh_lockscreen_manager_get_bg_image (PhoshLockscreenManager *self)
++{
++  g_return_val_if_fail (PHOSH_IS_LOCKSCREEN_MANAGER (self), NULL);
++
++  return self->cached_bg_image;
++}
++
++
+ /**
+  * phosh_lockscreen_manager_get_lockscreen:
+  * @self: The lockscreen manager
+diff --git a/src/lockscreen-manager.h b/src/lockscreen-manager.h
+index 06c9b840..a07b3574 100644
+--- a/src/lockscreen-manager.h
++++ b/src/lockscreen-manager.h
+@@ -6,6 +6,7 @@
+ 
+ #pragma once
+ 
++#include "background-image.h"
+ #include "lockscreen.h"
+ #include <glib-object.h>
+ 
+@@ -27,5 +28,6 @@ gboolean                phosh_lockscreen_manager_set_page  (PhoshLockscreenManag
+ PhoshLockscreenPage     phosh_lockscreen_manager_get_page  (PhoshLockscreenManager *self);
+ gint64                  phosh_lockscreen_manager_get_active_time (PhoshLockscreenManager *self);
+ PhoshLockscreen        *phosh_lockscreen_manager_get_lockscreen (PhoshLockscreenManager *self);
++PhoshBackgroundImage   *phosh_lockscreen_manager_get_bg_image (PhoshLockscreenManager *self);
+ 
+ G_END_DECLS
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index 4fe56354..f6cca8e4 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -814,6 +814,60 @@ phosh-notch-search .card list row.provider-header label {
+   padding: 0;
+ }
+ 
++/* Plinius: the emergency menu looks like the lock screen, on its background image
++ * (emergency_menu_draw): no dimming, no card, keys and text as on the lock screen's keypad */
++phosh-emergency-menu.phosh-system-modal,
++phosh-emergency-menu .phosh-system-modal-dialog.fullscreen {
++  background-color: transparent;
++  color: @phosh_fg_color;
++}
++
++phosh-emergency-menu label {
++  text-shadow: 1px 1px 1.1px rgba(0, 0, 0, 0.6);
++}
++
++phosh-emergency-menu image {
++  -gtk-icon-shadow: 1px 1px 1.1px rgba(0, 0, 0, 0.6);
++}
++
++.phosh-emergency-dial cui-keypad > grid > button {
++  border: none;
++  border-radius: 9999px;
++  box-shadow: none;
++  background: none;
++  color: @phosh_fg_color;
++}
++
++.phosh-emergency-dial cui-keypad > grid > button:active,
++.phosh-emergency-dial cui-keypad > grid > button:hover,
++.phosh-emergency-dial cui-keypad > grid > button:hover:active,
++.phosh-emergency-dial cui-keypad > grid > button:focus {
++  background: alpha(@phosh_fg_color, 0.3);
++}
++
++.phosh-emergency-dial cui-keypad > grid > button:active label {
++  text-shadow: none;
++}
++
++.phosh-emergency-dial .phone-number-entry,
++.phosh-emergency-dial .phone-number-entry:focus {
++  background: none;
++  border: none;
++  box-shadow: none;
++  outline: none;
++  color: @phosh_fg_color;
++  text-shadow: 1px 1px 1.1px rgba(0, 0, 0, 0.6);
++}
++
++/* The contacts list keeps a surface of its own, a see-through one */
++phosh-emergency-menu list label {
++  text-shadow: none;
++}
++
++phosh-emergency-menu list.content {
++  background-color: alpha(@phosh_bg_color, 0.6);
++}
++
+ .phosh-emergency-dial .dial-button,
+ .phosh-emergency-dial .dial-button:hover,
+ .phosh-emergency-dial .dial-button:focus {

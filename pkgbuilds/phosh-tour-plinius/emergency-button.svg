@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="240" height="400" viewBox="0 0 240 400">
-  <!-- The emergency button in the lower left corner of the unlock page (phosh-plinius 0045, 0063) -->
+  <!-- The emergency button in the middle of the unlock page, above the fingerprint sensor (phosh-plinius 0045, 0119) -->
   <path d="M30 10a15 15 0 0 0-15 15v375h210V25a15 15 0 0 0-15-15z" fill="#deddda" fill-opacity=".92"/>
   <rect x="105" y="17" width="30" height="5" rx="2.5" fill="#fff" fill-opacity=".92"/>
   <rect x="20" y="30" width="200" height="370" fill="#000"/>
@@ -22,13 +22,15 @@
   </g>
   <path d="M162 270h16m-16 0 5-5m-5 5 5 5" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2" stroke-linecap="round"/>
   <!-- the unlock button -->
-  <rect x="80" y="304" width="80" height="26" rx="13" fill="#3584e4"/>
-  <rect x="104" y="314.5" width="32" height="5" rx="2.5" fill="#fff" fill-opacity=".9"/>
-  <!-- the emergency button, in the corner -->
-  <rect x="28" y="356" width="96" height="28" rx="14" fill="#ed333b"/>
-  <path d="M44 362v16m-7-12 14 8m-14 0 14-8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
-  <rect x="58" y="367.5" width="54" height="5" rx="2.5" fill="#fbd6d8"/>
+  <rect x="80" y="298" width="80" height="26" rx="13" fill="#3584e4"/>
+  <rect x="104" y="308.5" width="32" height="5" rx="2.5" fill="#fff" fill-opacity=".9"/>
+  <!-- the emergency button, in the middle above the sensor -->
+  <rect x="72" y="334" width="96" height="28" rx="14" fill="#ed333b"/>
+  <path d="M88 340v16m-7-12 14 8m-14 0 14-8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+  <rect x="102" y="345.5" width="54" height="5" rx="2.5" fill="#fbd6d8"/>
+  <!-- the fingerprint sensor below it -->
+  <circle cx="120" cy="384" r="11" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="1.5"/>
   <!-- tap -->
-  <circle cx="108" cy="374" r="26" fill="none" stroke="#1c71d8" stroke-width="2" stroke-opacity=".3"/>
-  <circle cx="108" cy="374" r="12" fill="#1c71d8" stroke="#1c71d8" stroke-width="12" stroke-opacity=".5"/>
+  <circle cx="134" cy="348" r="26" fill="none" stroke="#1c71d8" stroke-width="2" stroke-opacity=".3"/>
+  <circle cx="134" cy="348" r="12" fill="#1c71d8" stroke="#1c71d8" stroke-width="12" stroke-opacity=".5"/>
 </svg>

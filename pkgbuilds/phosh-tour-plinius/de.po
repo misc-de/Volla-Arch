@@ -28,8 +28,8 @@ msgstr "Statt der PIN können Sie ein Muster zeichnen; auch Ihr Fingerabdruck un
 msgid "Emergency Calls"
 msgstr "Notrufe"
 
-msgid "The red button in the lower left corner of the unlock page opens the emergency dialer without unlocking the phone."
-msgstr "Der rote Knopf unten links auf der Entsperrseite öffnet die Notrufwahl, ohne das Telefon zu entsperren."
+msgid "The red button at the bottom of the unlock page, above the fingerprint sensor, opens the emergency dialer without unlocking the phone."
+msgstr "Der rote Knopf unten auf der Entsperrseite, über dem Fingerabdrucksensor, öffnet die Notrufwahl, ohne das Telefon zu entsperren."
 
 msgid "Force Quit"
 msgstr "Beenden erzwingen"

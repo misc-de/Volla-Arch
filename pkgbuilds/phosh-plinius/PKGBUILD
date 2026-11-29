@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=35
+pkgrel=36
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -182,6 +182,9 @@ source=(
 	0116-aod-Half-the-light-in-the-dark.patch
 	0117-overview-Hold-a-card-halfway-away-for-a-second-to-force-quit-its-app.patch
 	0118-po-The-question-whether-to-force-quit-an-app.patch
+	0119-lockscreen-The-emergency-button-in-the-middle-above-.patch
+	0120-emergency-menu-The-lock-screen-s-look-and-background.patch
+	0121-shell-The-lock-screen-s-content-once-the-top-bar-is-.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -308,6 +311,9 @@ sha256sums=('SKIP'
 	'65a910a1fcb0235d037d98864d90b795a3a8f69add0335e576c07abbce4deb0e'
 	'780b0c208053a5906073a52ce71073be4df5d87fa6a00f325e45532ada740104'
 	'58e536538e57fd3984b5954d22e5c4a64a2505772c15e94452e5cba566c8bd83'
+	'541f975c72957faa8b2a66d3d2238c7664eee79854b3dd271be2a8fe40555d8c'
+	'75559e30b58ecf7e5f777e2283825f7982248b03f0fc41256384f856b8859a33'
+	'087eb93fefa68578e495c1c0d74861e1be53bca77274cc31c77a7642babb423c'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -609,6 +615,13 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0117-overview-Hold-a-card-halfway-away-for-a-second-to-force-quit-its-app.patch"
 	# The force quit question in the eight languages
 	patch -d phosh -Np1 -i "$srcdir/0118-po-The-question-whether-to-force-quit-an-app.patch"
+	# Lock screen: the emergency button in the middle, right above the fingerprint sensor
+	patch -d phosh -Np1 -i "$srcdir/0119-lockscreen-The-emergency-button-in-the-middle-above-.patch"
+	# The emergency menu on the lock screen's background, its dial pad like the lock screen's keypad
+	patch -d phosh -Np1 -i "$srcdir/0120-emergency-menu-The-lock-screen-s-look-and-background.patch"
+	# At startup the lock screen's content (and the way to unlock) shows once the top bar has its
+	# status icons of the last time and stayed unchanged for a second, at the latest after 10 s
+	patch -d phosh -Np1 -i "$srcdir/0121-shell-The-lock-screen-s-content-once-the-top-bar-is-.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

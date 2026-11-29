@@ -132,8 +132,8 @@ msgstr "En lugar del PIN puede dibujar un patrón; su huella digital y su cara t
 msgid "Emergency Calls"
 msgstr "Llamadas de emergencia"
 
-msgid "The red button in the lower left corner of the unlock page opens the emergency dialer without unlocking the phone."
-msgstr "El botón rojo de la esquina inferior izquierda de la página de desbloqueo abre el marcador de emergencia sin desbloquear el teléfono."
+msgid "The red button at the bottom of the unlock page, above the fingerprint sensor, opens the emergency dialer without unlocking the phone."
+msgstr "El botón rojo de la parte inferior de la página de desbloqueo, encima del sensor de huellas, abre el marcador de emergencia sin desbloquear el teléfono."
 
 msgid "Closing Applications"
 msgstr "Cerrar aplicaciones"

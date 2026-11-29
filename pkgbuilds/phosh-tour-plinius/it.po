@@ -28,8 +28,8 @@ msgstr "Al posto del PIN si può disegnare una sequenza; anche l'impronta digita
 msgid "Emergency Calls"
 msgstr "Chiamate di emergenza"
 
-msgid "The red button in the lower left corner of the unlock page opens the emergency dialer without unlocking the phone."
-msgstr "Il pulsante rosso in basso a sinistra nella pagina di sblocco apre il tastierino di emergenza senza sbloccare il telefono."
+msgid "The red button at the bottom of the unlock page, above the fingerprint sensor, opens the emergency dialer without unlocking the phone."
+msgstr "Il pulsante rosso in basso nella pagina di sblocco, sopra il sensore di impronte, apre il tastierino di emergenza senza sbloccare il telefono."
 
 msgid "Force Quit"
 msgstr "Forzare la chiusura"

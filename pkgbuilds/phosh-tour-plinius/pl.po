@@ -28,8 +28,8 @@ msgstr "Zamiast kodu PIN możesz narysować wzór; telefon odblokowuje też Twó
 msgid "Emergency Calls"
 msgstr "Połączenia alarmowe"
 
-msgid "The red button in the lower left corner of the unlock page opens the emergency dialer without unlocking the phone."
-msgstr "Czerwony przycisk w lewym dolnym rogu strony odblokowania otwiera wybieranie numeru alarmowego bez odblokowywania telefonu."
+msgid "The red button at the bottom of the unlock page, above the fingerprint sensor, opens the emergency dialer without unlocking the phone."
+msgstr "Czerwony przycisk na dole strony odblokowania, nad czytnikiem linii papilarnych, otwiera wybieranie numeru alarmowego bez odblokowywania telefonu."
 
 msgid "Force Quit"
 msgstr "Wymuś zamknięcie"

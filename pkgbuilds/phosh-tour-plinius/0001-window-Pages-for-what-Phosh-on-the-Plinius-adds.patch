@@ -90,7 +90,7 @@ index 8e4023f..d50416f 100644
 +                  <object class="PtPage">
 +                    <property name="image-uri">resource:///mobi/phosh/PhoshTour/pages/plinius/emergency-button.svg</property>
 +                    <property name="summary" translatable="yes">Emergency Calls</property>
-+                    <property name="explanation" translatable="yes">The red button in the lower left corner of the unlock page opens the emergency dialer without unlocking the phone.</property>
++                    <property name="explanation" translatable="yes">The red button at the bottom of the unlock page, above the fingerprint sensor, opens the emergency dialer without unlocking the phone.</property>
 +                  </object>
 +                </child>
 +
