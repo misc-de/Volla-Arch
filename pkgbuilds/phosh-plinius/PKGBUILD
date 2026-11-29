@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=42
+pkgrel=45
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -190,6 +190,10 @@ source=(
 	0124-lockscreen-The-lock-screen-keeps-to-the-screen-s-hei.patch
 	0125-monitor-manager-The-desktop-on-a-TV-stays-on-while-t.patch
 	0126-lockscreen-Beside-a-fingerprint-sensor-the-emergency.patch
+	0127-app-tracker-A-launcher-can-give-its-app-more-time-to.patch
+	0128-mode-manager-A-virtual-screen-next-to-the-phone-does.patch
+	0129-splash-Say-when-an-app-waits-for-Android-to-start.patch
+	0130-po-The-splash-s-words-while-Android-starts.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -324,6 +328,10 @@ sha256sums=('SKIP'
 	'15d7d2ad10f1c95a1425d8f25dca2d598c38cc70dc29f8be2177a254289b74f9'
 	'03cedb4ddf8b9ddd85baf56c72dd487bd6403e402c199aca31d90c8ef85feed9'
 	'0db7c7f367508515c5bc5ce615d09de112e1a974171c9e5534f71a252b0f385d'
+	'7c39308fa7e365fd32e8d0b33b410e16681d0805d7fb7f336bb72a9d6a2ad5c1'
+	'ff7ef62a32f6ddc3fa2226a5c972eda3a1e16c3e413b5c3b598b8ade324930d9'
+	'b464c7cc878b23233249ad1ecbe3f767bfd687d4d88321e70422e7d55f2731d0'
+	'3b3d41bef41c054469abe5fa0fde6fbaf84bfe13fa4929eb2f40e2d8307c38f7'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -645,6 +653,16 @@ prepare() {
 	# Beside a fingerprint sensor the emergency button sits in the lower left corner, apart from
 	# the unlock button; without one in the middle of the bottom edge
 	patch -d phosh -Np1 -i "$srcdir/0126-lockscreen-Beside-a-fingerprint-sensor-the-emergency.patch"
+	# A launcher can give its app more time to start (X-Plinius-StartupTimeout): an Android app
+	# waits for Android to boot, its splash stays until its window is up
+	patch -d phosh -Np1 -i "$srcdir/0127-app-tracker-A-launcher-can-give-its-app-more-time-to.patch"
+	# The desktop on a TV or over VNC (a virtual screen) doesn't dock the phone: it stays a phone,
+	# phoc floats the windows on the second screen
+	patch -d phosh -Np1 -i "$srcdir/0128-mode-manager-A-virtual-screen-next-to-the-phone-does.patch"
+	# While Android boots for an app launched before it ran, the splash says so below its spinner
+	# (X-Plinius-StartsAndroid in the app's launcher); 0130 has the words in every language
+	patch -d phosh -Np1 -i "$srcdir/0129-splash-Say-when-an-app-waits-for-Android-to-start.patch"
+	patch -d phosh -Np1 -i "$srcdir/0130-po-The-splash-s-words-while-Android-starts.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

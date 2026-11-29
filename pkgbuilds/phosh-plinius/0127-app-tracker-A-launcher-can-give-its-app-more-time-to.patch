@@ -1,0 +1,93 @@
+From e6c4d7ccf9d236a8cc1c5d1f6791245ef0d1363d Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 15:59:44 +0100
+Subject: [PATCH] app-tracker: A launcher can give its app more time to start
+
+A launch tracked through its process counted as slow or failed after
+27 s. An Android app launched while Android is not running waits for it
+to boot, a minute and more, while its launching process keeps running:
+its splash went away and "Application is slow or failed to start" came,
+although the app's window came a little later.
+
+X-Plinius-StartupTimeout in the launcher gives the seconds it may take,
+from 27 up to 300; anything else keeps the 27 s.
+---
+ src/app-tracker.c | 27 +++++++++++++++++++++++++--
+ 1 file changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/src/app-tracker.c b/src/app-tracker.c
+index f988e791..7e66fd04 100644
+--- a/src/app-tracker.c
++++ b/src/app-tracker.c
+@@ -34,6 +34,8 @@
+ #define STARTUP_TRACKED_TIMEOUT (APP_TRACKER_MAX_INITIAL_TOPLEVEL_TIMEOUT * 0.9)
+ /* Startup timeout for debugging activation issues */
+ #define DEBUG_STARTUP_TIMEOUT 30
++/* Longest startup timeout a launcher may ask for (X-Plinius-StartupTimeout) */
++#define STARTUP_MAX_TIMEOUT 300
+ 
+ /**
+  * PhoshAppTracker:
+@@ -107,6 +109,7 @@ typedef struct  {
+     guint id;
+     guint waited;
+     guint interval;
++    guint limit;
+   } timeout;
+ } PhoshAppState;
+ 
+@@ -172,7 +175,7 @@ on_startup_timeout (gpointer data)
+ 
+   state->timeout.waited += state->timeout.interval;
+   /* If we have a PID we can be more thorough */
+-  if (state->timeout.waited < STARTUP_TRACKED_TIMEOUT) {
++  if (state->timeout.waited < state->timeout.limit) {
+     if (state->pid) {
+       /* TODO: track pidfd on Linux*/
+       if (!kill (state->pid, 0)) {
+@@ -183,7 +186,7 @@ on_startup_timeout (gpointer data)
+       } else {
+         /* PID is gone. As this might be a fork give it one more
+          * iteration to bring up a toplevel */
+-        state->timeout.waited = STARTUP_TRACKED_TIMEOUT;
++        state->timeout.waited = state->timeout.limit;
+         return G_SOURCE_CONTINUE;
+       }
+     } else if (state->has_name_owner) {
+@@ -332,6 +335,25 @@ on_systemd_job_removed (GDBusConnection *connection,
+ }
+ 
+ 
++/*
++ * How long a tracked launch may take before it counts as slow or failed. A launcher can ask for
++ * more with X-Plinius-StartupTimeout (seconds): an Android app launched while Android is not
++ * running waits for it to boot, a minute and more, all the while its launching process runs.
++ */
++static guint
++get_startup_limit (GDesktopAppInfo *info)
++{
++  g_autofree char *value = g_desktop_app_info_get_string (info, "X-Plinius-StartupTimeout");
++  guint64 limit;
++
++  if (value && g_ascii_string_to_unsigned (value, 10, (guint) STARTUP_TRACKED_TIMEOUT,
++                                           STARTUP_MAX_TIMEOUT, &limit, NULL))
++    return (guint) limit;
++
++  return (guint) STARTUP_TRACKED_TIMEOUT;
++}
++
++
+ static PhoshAppState *
+ phosh_app_state_new (GDesktopAppInfo   *info,
+                      const char        *startup_id,
+@@ -354,6 +376,7 @@ phosh_app_state_new (GDesktopAppInfo   *info,
+   state->tracker = tracker;
+   state->timeout.id = g_timeout_add_seconds (timeout, on_startup_timeout, state);
+   state->timeout.interval = timeout;
++  state->timeout.limit = get_startup_limit (info);
+   g_source_set_name_by_id (state->timeout.id, "[phosh] state timeout");
+ 
+   g_debug ("Pid %" G_GINT64_FORMAT ", '%s', startup-id: %s got state %d",
+-- 
+2.56.1
+

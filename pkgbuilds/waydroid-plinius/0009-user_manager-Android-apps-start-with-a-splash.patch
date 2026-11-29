@@ -1,0 +1,55 @@
+From d585a43ddc201f5a8953e270cea7041b43ee904e Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 15:58:15 +0100
+Subject: [PATCH] user_manager: Android apps start with a splash
+
+Phosh shows the app's icon with a spinner while an app starts, but only
+for launchers with StartupNotify. Neither Waydroid's own launcher nor the
+ones of the Android apps had it, so a tap showed nothing until Android's
+window came. Android's windows carry the app id waydroid.<package>, the
+name of the app's launcher, which ends the splash once the window is up.
+
+An app launched while Android is not running waits for Android to boot,
+up to a minute and more: X-Plinius-StartupTimeout=90 gives it that long
+before Phosh reports it as slow or failed, and X-Plinius-StartsAndroid
+lets the splash say that Android is starting.
+---
+ data/Waydroid.desktop          | 4 ++++
+ tools/services/user_manager.py | 6 ++++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/data/Waydroid.desktop b/data/Waydroid.desktop
+index 98ab578..007a9e7 100644
+--- a/data/Waydroid.desktop
++++ b/data/Waydroid.desktop
+@@ -8,6 +8,10 @@ Icon=waydroid
+ Categories=X-WayDroid-App;Utility;
+ Actions=stop;initialize;
+ X-Purism-FormFactor=Workstation;Mobile;
++# Phosh shows a splash with the icon until Android's window is up; while Android boots it says so
++StartupNotify=true
++X-Plinius-StartupTimeout=90
++X-Plinius-StartsAndroid=true
+ 
+ [Desktop Action stop]
+ Name=Stop Waydroid
+diff --git a/tools/services/user_manager.py b/tools/services/user_manager.py
+index 517812f..19146bf 100644
+--- a/tools/services/user_manager.py
++++ b/tools/services/user_manager.py
+@@ -120,6 +120,12 @@ def start(args, session, unlocked_cb=None):
+         desktop_file.set_string("Desktop Entry", "Icon", str(waydroid_data_icons_dir / f"{packageName}.png"))
+         glib_key_file_prepend_string_list(desktop_file, "Desktop Entry", "Categories", ["X-WayDroid-App"])
+         desktop_file.set_string_list("Desktop Entry", "X-Purism-FormFactor", ["Workstation", "Mobile"])
++        # Phosh shows a splash with the app's icon until its window is up. The window's app id is
++        # waydroid.<package>, the name of this file. Launched while Android is not running, the
++        # app waits for Android to boot, up to a minute and more, and the splash says so
++        desktop_file.set_boolean("Desktop Entry", "StartupNotify", True)
++        desktop_file.set_integer("Desktop Entry", "X-Plinius-StartupTimeout", 90)
++        desktop_file.set_boolean("Desktop Entry", "X-Plinius-StartsAndroid", True)
+         glib_key_file_prepend_string_list(desktop_file, "Desktop Entry", "Actions", ["app-settings"])
+         if packageName in system_apps and not glib_key_file_has_value(desktop_file, "Desktop Entry", "NoDisplay"):
+             desktop_file.set_boolean("Desktop Entry", "NoDisplay", True)
+-- 
+2.56.1
+

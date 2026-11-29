@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 16:30:18 +0100
+Subject: [PATCH] mode-manager: A virtual screen next to the phone doesn't dock
+ it
+
+Plinius: the desktop on a TV or over VNC is a virtual output (HEADLESS-n)
+next to the phone's own panel. Counted as an external display it docked the
+phone together with the remote's pointer: windows on the phone no longer
+maximized, title bars got desktop buttons, GTK left phone mode, the splash
+and the overview changed. Only screens that are neither built in nor virtual
+count now: the phone stays a phone while the compositor floats the windows on
+the second screen. A monitor on a cable still docks.
+---
+ src/mode-manager.c | 35 ++++++++++++++++++-----------------
+ 1 file changed, 18 insertions(+), 17 deletions(-)
+
+diff --git a/src/mode-manager.c b/src/mode-manager.c
+index 4248c35c..2125bd72 100644
+--- a/src/mode-manager.c
++++ b/src/mode-manager.c
+@@ -85,30 +85,31 @@ phosh_mode_manager_get_property (GObject    *object,
+ static gboolean
+ has_external_display (PhoshModeManager *self)
+ {
+-  int n_monitors;
+-  PhoshMonitor *primary;
+   PhoshShell *shell = phosh_shell_get_default ();
++  PhoshMonitor *builtin = phosh_shell_get_builtin_monitor (shell);
++  int n_monitors;
+ 
+   n_monitors = phosh_monitor_manager_get_num_monitors (self->monitor_manager);
+ 
+-  /* We assume only one display can be built in */
+-  if (n_monitors > 1)
+-    return TRUE;
+-
+-  primary = phosh_shell_get_primary_monitor (shell);
+-  if (primary == NULL)
+-    return FALSE;
++  /*
++   * Plinius: a screen counts as external hardware unless it is built in or virtual. The desktop
++   * on a TV or over VNC is a virtual output (HEADLESS-n) next to the phone's own panel: it
++   * doesn't make the phone a desktop, the phone stays a phone and the compositor floats the
++   * windows on that screen. A single virtual screen (e.g. in automatic tests) is no external
++   * display either; a monitor on a cable still docks.
++   */
++  for (int i = 0; i < n_monitors; i++) {
++    PhoshMonitor *monitor = phosh_monitor_manager_get_monitor (self->monitor_manager, i);
+ 
+-  /* Single monitor is builtin */
+-  if (phosh_shell_get_builtin_monitor (shell) == primary)
+-    return FALSE;
++    if (monitor == NULL || monitor == builtin)
++      continue;
++    if (monitor->conn_type == PHOSH_MONITOR_CONNECTOR_TYPE_VIRTUAL)
++      continue;
+ 
+-  /* Single monitor is virtual (e.g. in automatic tests) */
+-  if (primary->conn_type == PHOSH_MONITOR_CONNECTOR_TYPE_VIRTUAL)
+-    return FALSE;
++    return TRUE;
++  }
+ 
+-  /* primary display is not built-in */
+-  return TRUE;
++  return FALSE;
+ }
+ 
+ 
+-- 
+2.56.1
+

@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=17
+pkgrel=19
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -46,6 +46,7 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	0006-net-Only-answers-into-the-container-only-DNS-and-DHC.patch
 	0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch
 	0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch
+	0009-user_manager-Android-apps-start-with-a-splash.patch
 	waydroid-plinius-setup
 	waydroid-plinius-screen
 	waydroid-plinius-screen.service
@@ -69,6 +70,7 @@ sha256sums=('SKIP'
 	'8eeb8d7c9c9bd7d0bbc0148d8baa6501c9e3ff11ac00eef41baebb84b669148e'
 	'f487112e7de90255b370f7d0038d6f8e2a492ac3dc5f88dc9654f8870aa91ee5'
 	'34646291277d6456b29a496417d3a4d74d8deb00c05d215a038010a62d5629a9'
+	'9d22c4f9f35f435721a0c778ddea7fd04f05de00d275fb43feb3551310500e5a'
 	'955057b2bf300e9aa51a25ee460a5be0658cd61dc1cbd10ab7cdf2bcfcb518f8'
 	'c8cd03828edf5d0e07f811196d5375750ce0c1360b3fe01aa032f751fede251e'
 	'399f398ac29ec5c84f0bcdb06f60c9ebc579898c6b78670592e3e8c035292cd2'
@@ -104,6 +106,9 @@ prepare() {
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch"
 	# Android's internal storage as ~/Android of the user (waydroid-plinius-setup --android-dir)
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch"
+	# Android apps and Waydroid start with Phosh's splash (icon and spinner) until their window is up;
+	# while Android boots the splash says so (X-Plinius-StartsAndroid)
+	patch -d "$_pkgname" -Np1 -i "$srcdir/0009-user_manager-Android-apps-start-with-a-splash.patch"
 }
 
 package() {

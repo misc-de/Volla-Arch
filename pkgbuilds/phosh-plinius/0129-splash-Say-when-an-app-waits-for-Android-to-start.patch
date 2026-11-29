@@ -1,0 +1,206 @@
+From a199279565f64f228d09937a582aa7f3112e9a8d Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 16:40:46 +0100
+Subject: [PATCH 129/130] splash: Say when an app waits for Android to start
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+An Android app launched while Android is not running waits for Android
+to boot, a minute and more, and its splash showed only the spinner all
+that time. A launcher with X-Plinius-StartsAndroid now asks whether
+Android's session (id.waydro.Session on the session bus) runs; when it
+does not, "Starting the Android environment…" and "This can take up to a
+minute." show below the spinner. Launched while Android runs, the splash
+stays as it was.
+---
+ po/POTFILES.in   |  1 +
+ src/splash.c     | 67 ++++++++++++++++++++++++++++++++++++++++++++++++
+ src/ui/splash.ui | 49 +++++++++++++++++++++++++++++++----
+ 3 files changed, 112 insertions(+), 5 deletions(-)
+
+diff --git a/po/POTFILES.in b/po/POTFILES.in
+index 1bf9a9f1..f3246d8d 100644
+--- a/po/POTFILES.in
++++ b/po/POTFILES.in
+@@ -109,6 +109,7 @@ src/ui/power-menu.ui
+ src/ui/quick-setting.ui
+ src/ui/run-command-dialog.ui
+ src/ui/settings.ui
++src/ui/splash.ui
+ src/ui/system-prompt.ui
+ src/ui/top-panel.ui
+ src/ui/wifi-status-page.ui
+diff --git a/src/splash.c b/src/splash.c
+index 1df7c6f8..b2e3ca24 100644
+--- a/src/splash.c
++++ b/src/splash.c
+@@ -51,6 +51,8 @@ typedef struct {
+   GtkWidget                  *box;
+   GIcon                      *icon;
+   GtkWidget                  *img_app;
++  GtkWidget                  *box_android;
++  GCancellable               *cancel;
+   gboolean                    prefer_dark;
+ 
+   PhoshAnimation             *fadeout;
+@@ -130,6 +132,8 @@ phosh_splash_dispose (GObject *obj)
+   PhoshSplash *self = PHOSH_SPLASH (obj);
+   PhoshSplashPrivate *priv = phosh_splash_get_instance_private (self);
+ 
++  g_cancellable_cancel (priv->cancel);
++  g_clear_object (&priv->cancel);
+   g_clear_pointer (&priv->fadeout, phosh_animation_unref);
+   g_clear_object (&priv->info);
+ 
+@@ -137,6 +141,66 @@ phosh_splash_dispose (GObject *obj)
+ }
+ 
+ 
++/* The D-Bus name Android's session (Waydroid) holds on the session bus while Android runs */
++#define ANDROID_SESSION_NAME "id.waydro.Session"
++
++static void
++on_android_session_checked (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (PhoshSplash) self = PHOSH_SPLASH (user_data);
++  PhoshSplashPrivate *priv = phosh_splash_get_instance_private (self);
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GError) err = NULL;
++  gboolean running;
++
++  reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), res, &err);
++  if (!reply) {
++    if (!g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_warning ("Failed to ask whether Android runs: %s", err->message);
++    return;
++  }
++
++  g_variant_get (reply, "(b)", &running);
++  g_debug ("Android %s for %s", running ? "runs" : "starts", g_app_info_get_id (priv->info));
++  gtk_widget_set_visible (priv->box_android, !running);
++}
++
++/*
++ * An Android app launched while Android is not running waits for Android to boot, a minute and
++ * more: the splash says so below its spinner. Its launcher has X-Plinius-StartsAndroid.
++ */
++static void
++check_android (PhoshSplash *self)
++{
++  PhoshSplashPrivate *priv = phosh_splash_get_instance_private (self);
++  g_autoptr (GDBusConnection) bus = NULL;
++  g_autoptr (GError) err = NULL;
++
++  if (!g_desktop_app_info_get_boolean (G_DESKTOP_APP_INFO (priv->info), "X-Plinius-StartsAndroid"))
++    return;
++
++  bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, &err);
++  if (!bus) {
++    g_warning ("No session bus to ask whether Android runs: %s", err->message);
++    return;
++  }
++
++  priv->cancel = g_cancellable_new ();
++  g_dbus_connection_call (bus,
++                          "org.freedesktop.DBus",
++                          "/org/freedesktop/DBus",
++                          "org.freedesktop.DBus",
++                          "NameHasOwner",
++                          g_variant_new ("(s)", ANDROID_SESSION_NAME),
++                          G_VARIANT_TYPE ("(b)"),
++                          G_DBUS_CALL_FLAGS_NONE,
++                          -1,
++                          priv->cancel,
++                          on_android_session_checked,
++                          g_object_ref (self));
++}
++
++
+ static void
+ phosh_splash_constructed (GObject *object)
+ {
+@@ -162,6 +226,8 @@ phosh_splash_constructed (GObject *object)
+                 NULL);
+ 
+   G_OBJECT_CLASS (phosh_splash_parent_class)->constructed (object);
++
++  check_android (self);
+ }
+ 
+ 
+@@ -257,6 +323,7 @@ phosh_splash_class_init (PhoshSplashClass *klass)
+   gtk_widget_class_set_template_from_resource (widget_class, "/mobi/phosh/ui/splash.ui");
+   gtk_widget_class_bind_template_child_private (widget_class, PhoshSplash, img_app);
+   gtk_widget_class_bind_template_child_private (widget_class, PhoshSplash, box);
++  gtk_widget_class_bind_template_child_private (widget_class, PhoshSplash, box_android);
+ 
+   gtk_widget_class_set_css_name (widget_class, "phosh-splash");
+ }
+diff --git a/src/ui/splash.ui b/src/ui/splash.ui
+index 86ad73d4..56be931a 100644
+--- a/src/ui/splash.ui
++++ b/src/ui/splash.ui
+@@ -20,15 +20,54 @@
+           </object>
+         </child>
+         <child>
+-          <object class="GtkSpinner">
++          <object class="GtkBox">
+             <property name="visible">1</property>
+-            <property name="active">1</property>
++            <property name="orientation">vertical</property>
+             <property name="margin-top">80</property>
+-            <property name="width-request">32</property>
+-            <property name="height-request">32</property>
+             <property name="valign">start</property>
+-            <property name="halign">center</property>
+             <property name="vexpand">1</property>
++            <child>
++              <object class="GtkSpinner">
++                <property name="visible">1</property>
++                <property name="active">1</property>
++                <property name="width-request">32</property>
++                <property name="height-request">32</property>
++                <property name="halign">center</property>
++              </object>
++            </child>
++            <!-- Only while Android boots for an app launched before it ran -->
++            <child>
++              <object class="GtkBox" id="box_android">
++                <property name="visible">0</property>
++                <property name="orientation">vertical</property>
++                <property name="spacing">6</property>
++                <property name="margin-top">32</property>
++                <property name="margin-start">24</property>
++                <property name="margin-end">24</property>
++                <child>
++                  <object class="GtkLabel">
++                    <property name="visible">1</property>
++                    <property name="label" translatable="yes">Starting the Android environment…</property>
++                    <property name="wrap">1</property>
++                    <property name="justify">center</property>
++                    <attributes>
++                      <attribute name="scale" value="1.2"/>
++                    </attributes>
++                  </object>
++                </child>
++                <child>
++                  <object class="GtkLabel">
++                    <property name="visible">1</property>
++                    <property name="label" translatable="yes">This can take up to a minute.</property>
++                    <property name="wrap">1</property>
++                    <property name="justify">center</property>
++                    <style>
++                      <class name="dim-label"/>
++                    </style>
++                  </object>
++                </child>
++              </object>
++            </child>
+           </object>
+         </child>
+       </object>
+-- 
+2.56.1
+

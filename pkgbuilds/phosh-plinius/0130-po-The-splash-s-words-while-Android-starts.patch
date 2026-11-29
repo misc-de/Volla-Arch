@@ -1,0 +1,150 @@
+From e1ac89f9b371a5dd7b66bd58c9dbc27566b9b866 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 17:17:55 +0100
+Subject: [PATCH] po: The splash's words while Android starts
+
+Translations of the splash's two lines below the spinner while an app
+waits for Android to start (the patch before) for de, es, fr, it, nl, pl,
+pt, pt_BR (as pt) and ru. Kept apart so that the splash patch stays free
+of po hunks.
+---
+ po/de.po    | 6 ++++++
+ po/es.po    | 6 ++++++
+ po/fr.po    | 6 ++++++
+ po/it.po    | 6 ++++++
+ po/nl.po    | 6 ++++++
+ po/pl.po    | 6 ++++++
+ po/pt.po    | 6 ++++++
+ po/pt_BR.po | 6 ++++++
+ po/ru.po    | 6 ++++++
+ 9 files changed, 54 insertions(+)
+
+diff --git a/po/de.po b/po/de.po
+index 70336bc0..ba525ea9 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1771,3 +1771,9 @@ msgstr "Schließen"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Beenden erzwingen"
++
++msgid "Starting the Android environment…"
++msgstr "Android-Umgebung wird gestartet …"
++
++msgid "This can take up to a minute."
++msgstr "Das kann bis zu einer Minute dauern."
+diff --git a/po/es.po b/po/es.po
+index 8929b9b7..f18a8b43 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1081,3 +1081,9 @@ msgstr "Cerrar"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Forzar salida"
++
++msgid "Starting the Android environment…"
++msgstr "Iniciando el entorno Android…"
++
++msgid "This can take up to a minute."
++msgstr "Esto puede tardar hasta un minuto."
+diff --git a/po/fr.po b/po/fr.po
+index 99d69c28..5c872a4d 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1429,3 +1429,9 @@ msgstr "Fermer"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Forcer à quitter"
++
++msgid "Starting the Android environment…"
++msgstr "Démarrage de l’environnement Android…"
++
++msgid "This can take up to a minute."
++msgstr "Cela peut prendre jusqu’à une minute."
+diff --git a/po/it.po b/po/it.po
+index bf96fc82..47f58a09 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1163,3 +1163,9 @@ msgstr "Chiudi"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Forza chiusura"
++
++msgid "Starting the Android environment…"
++msgstr "Avvio dell’ambiente Android…"
++
++msgid "This can take up to a minute."
++msgstr "Può richiedere fino a un minuto."
+diff --git a/po/nl.po b/po/nl.po
+index 89a49ddb..890ba4f6 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1774,3 +1774,9 @@ msgstr "Sluiten"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Geforceerd stoppen"
++
++msgid "Starting the Android environment…"
++msgstr "Android-omgeving wordt gestart…"
++
++msgid "This can take up to a minute."
++msgstr "Dit kan tot een minuut duren."
+diff --git a/po/pl.po b/po/pl.po
+index 8fdf31c2..a753f61f 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1739,3 +1739,9 @@ msgstr "Zamknij"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Wymuś zamknięcie"
++
++msgid "Starting the Android environment…"
++msgstr "Uruchamianie środowiska Android…"
++
++msgid "This can take up to a minute."
++msgstr "Może to potrwać do minuty."
+diff --git a/po/pt.po b/po/pt.po
+index c75b28e1..5a4a10ef 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1724,3 +1724,9 @@ msgstr "Fechar"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Forçar encerramento"
++
++msgid "Starting the Android environment…"
++msgstr "A iniciar o ambiente Android…"
++
++msgid "This can take up to a minute."
++msgstr "Isto pode demorar até um minuto."
+diff --git a/po/pt_BR.po b/po/pt_BR.po
+index 18db8370..417c9d2b 100644
+--- a/po/pt_BR.po
++++ b/po/pt_BR.po
+@@ -1816,3 +1816,9 @@ msgstr "Fechar"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Forçar encerramento"
++
++msgid "Starting the Android environment…"
++msgstr "A iniciar o ambiente Android…"
++
++msgid "This can take up to a minute."
++msgstr "Isto pode demorar até um minuto."
+diff --git a/po/ru.po b/po/ru.po
+index e993c08d..6f20e544 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1836,3 +1836,9 @@ msgstr "Закрыть"
+ #: src/overview.c
+ msgid "Force Quit"
+ msgstr "Завершить"
++
++msgid "Starting the Android environment…"
++msgstr "Запуск среды Android…"
++
++msgid "This can take up to a minute."
++msgstr "Это может занять до минуты."
+-- 
+2.56.1
+
