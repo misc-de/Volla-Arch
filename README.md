@@ -223,18 +223,12 @@ their functions. Apart from that, Android apps should work as usual.
 <details>
 <summary><b>How much memory and storage does it need?</b></summary>
 
-The phone has 12&nbsp;GB of memory. Linux with Phosh, the Android drivers and the system services
-take about 2&nbsp;GB. Once an Android app has been started, Waydroid adds about 1.5&nbsp;GB, up to
-3&nbsp;GB with apps open. Firefox needs at least 0.5&nbsp;GB per instance, and every web app is an
-instance of its own; many open tabs take more. Rarely used memory is compressed (zram), and an
-8&nbsp;GB swap file takes over when that is not enough.
+The phone has 12&nbsp;GB of memory. Linux with Phosh needs about 2&nbsp;GB of it, Android apps
+about 3&nbsp;GB more, and Firefox at least 0.5&nbsp;GB, as much again for every web app you open.
 
-The image is 8&nbsp;GB, of which the fresh system uses about 6&nbsp;GB. At the first start the
-system grows to 40&nbsp;GB, on a small card to at most half of it; Android's image for Waydroid
-(1.7&nbsp;GB), apps from Flathub and the packages of updates go there as well. All the rest is the
-data partition for your own files: on a microSD card the rest of the card (32&nbsp;GB at least,
-64&nbsp;GB or more recommended), inside the phone the share of its 256&nbsp;GB you give Arch Linux;
-Volla OS keeps at least 32&nbsp;GB.
+The system takes up 40&nbsp;GB; everything else stays free for your own files. A microSD card
+should have 64&nbsp;GB or more; inside the phone you decide how much of its 256&nbsp;GB Arch Linux
+gets.
 
 </details>
 
