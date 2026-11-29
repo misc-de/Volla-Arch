@@ -221,6 +221,24 @@ their functions. Apart from that, Android apps should work as usual.
 </details>
 
 <details>
+<summary><b>How much memory and storage does it need?</b></summary>
+
+The phone has 12&nbsp;GB of memory. Linux with Phosh, the Android drivers and the system services
+take about 2&nbsp;GB. Once an Android app has been started, Waydroid adds about 1.5&nbsp;GB, up to
+3&nbsp;GB with apps open. Firefox needs at least 0.5&nbsp;GB per instance, and every web app is an
+instance of its own; many open tabs take more. Rarely used memory is compressed (zram), and an
+8&nbsp;GB swap file takes over when that is not enough.
+
+The image is 8&nbsp;GB, of which the fresh system uses about 6&nbsp;GB. At the first start the
+system grows to 40&nbsp;GB, on a small card to at most half of it; Android's image for Waydroid
+(1.7&nbsp;GB), apps from Flathub and the packages of updates go there as well. All the rest is the
+data partition for your own files: on a microSD card the rest of the card (32&nbsp;GB at least,
+64&nbsp;GB or more recommended), inside the phone the share of its 256&nbsp;GB you give Arch Linux;
+Volla OS keeps at least 32&nbsp;GB.
+
+</details>
+
+<details>
 <summary><b>Which messengers work?</b></summary>
 
 Messengers such as Matrix and Delta Chat come as native apps made for phones, for example Fractal
@@ -249,15 +267,13 @@ for Volla OS and the UBports Installer for Ubuntu Touch work as well.
 <details>
 <summary><b>How do updates work?</b></summary>
 
-The phone looks for updates every 4 hours and reports them with a notification; you install them
-under **Settings › System › Updates**. The base system and the desktop come unchanged from Arch
-Linux ARM, but only in versions we have tested on the phone; our own packages come signed from our
-repository. If you want new versions earlier, switch on **Settings › Apps › Settings › Beta
-Updates**.
+The phone looks for updates every 4 hours and reports them with a notification. The base system and
+the desktop come unchanged from Arch Linux ARM, but only in versions we have tested on the phone;
+our own packages come signed from our repository.
 
 After every start a self-test checks whether everything an update can break still works. If a check
-fails after an update, **Settings › System › Self-Test** offers to take the last update back. A new
-kernel replaces the current one, and the previous one stays as a fallback.
+fails after an update, the phone offers to take the last update back. A new kernel replaces the
+current one, and the previous one stays as a fallback.
 
 </details>
 
