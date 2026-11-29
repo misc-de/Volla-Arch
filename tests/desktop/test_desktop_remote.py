@@ -796,8 +796,12 @@ def test_landscape_keyboard_layout(mod, size, media_shown, kb_size):
 # ----- the touchpad -----
 
 class Gesture:
-    def __init__(self, center=(100.0, 100.0), scale=1.0, widget=None):
+    def __init__(self, center=(100.0, 100.0), scale=1.0, widget=None, time=0):
         self.center, self.scale, self.widget = center, scale, widget
+        self.time = time                # the touch's own time in ms, 0: none
+
+    def get_current_event_time(self):
+        return self.time
 
     def get_widget(self):
         return self.widget
@@ -838,13 +842,24 @@ def buttons(sent):
     return [data[0] for rid, data in sent if rid == 2 and data[1:5] == bytes(4)]
 
 
-def test_tap_clicks(mod, pad):
+def wait_tap(pad):
+    """The timer of a tap that waits for the finger to come down again: (id, its ms)."""
+    (sid,) = [s for s in pad.glib.of_kind("timeout") if pad.glib.sources[s][2] == pad.on_tap_waited]
+    assert pad.tap_wait == sid
+    return sid, pad.glib.sources[sid][1]
+
+
+def test_tap_clicks_when_no_touch_follows(mod, pad):
     pad.on_drag_begin(Gesture(), 0, 0)
     pad.glib.advance_ms(80)
     pad.on_drag_update(None, 2, 1)
     pad.on_drag_end(None, 2, 1)
-    sent = flush(pad)
-    assert buttons(sent) == [1, 0]
+    # The click waits: a touch again in time would be tap and drag
+    assert buttons(flush(pad)) == []
+    sid, ms = wait_tap(pad)
+    assert ms == mod.TAP_DRAG_MS == 200
+    pad.glib.fire(sid)
+    assert pad.tap_wait == 0 and buttons(flush(pad)) == [1, 0]
 
 
 def test_slow_move_is_precise_and_fast_move_goes_far(mod, pad):
@@ -863,6 +878,49 @@ def test_slow_move_is_precise_and_fast_move_goes_far(mod, pad):
     assert buttons(flush(pad)) == []  # moved: no click
 
 
+def test_acceleration_goes_by_the_touches_own_times(mod, pad):
+    """Under load GTK hands on touches in bursts: an even swipe handled all at once, or two
+    touches of the same millisecond, must not look fast and accelerate in jumps."""
+    moves = []
+    pad.reports.move = lambda dx, dy: moves.append(dx)
+    pad.speed = 1.0
+    pad.on_drag_begin(Gesture(time=1000), 0, 0)
+    for i in range(1, 11):                               # 1 px/ms for 80 ms, handled at once
+        pad.on_drag_update(Gesture(time=1000 + 8 * i), 8.0 * i, 0)
+    burst = moves[:]
+    assert pad.drag_speed == pytest.approx(1.0, rel=0.1)
+    gains = [m / 8.0 for m in burst]
+    assert gains == sorted(gains)                        # the gain only grows towards ...
+    steady = 1.0 + mod.ACCEL_GAIN * (1.0 - mod.ACCEL_THRESHOLD)
+    assert max(gains) <= steady + 1e-9                   # ... that of the finger's speed
+    # Two touches of one millisecond count with the next: no speed out of a zero time
+    moves.clear()
+    pad.on_drag_update(Gesture(time=1088), 88.0, 0)
+    pad.on_drag_update(Gesture(time=1088), 96.0, 0)
+    pad.on_drag_update(Gesture(time=1096), 96.0, 0)      # a touch that stands still
+    assert pad.drag_speed < 1.0 and max(moves) / 8.0 <= steady + 1e-9
+
+
+def test_a_touch_without_a_time_of_its_own_takes_the_time_now(mod, pad):
+    before = mod.touch_ms(None)
+    pad.glib.advance_ms(5000)
+    assert mod.touch_ms(Gesture()) == mod.touch_ms(None) == before + 5000.0
+    assert mod.touch_ms(Gesture(time=42)) == 42.0
+
+
+def test_without_an_interval_every_report_goes_out_at_once(mod, glib):
+    sent = []
+    reports = mod.Reports(lambda rid, data: sent.append((rid, bytes(data))))
+    reports.interval = 0
+    reports.move(3.5, 0)
+    reports.click(1)
+    reports.move(2.0, -1.0)
+    assert [(int.from_bytes(d[1:3], "little", signed=True), d[0]) for _r, d in sent] == \
+        [(3, 0), (0, 1), (0, 0), (2, 0)]
+    assert reports.dx == pytest.approx(0.5)              # a fraction waits for more
+    assert not [s for s in glib.of_kind("timeout") if glib.sources[s][2] == reports.on_timer]
+
+
 def test_long_press_holds_the_button_until_lifted(mod, pad):
     pad.on_drag_begin(Gesture(), 0, 0)
     (lp,) = [s for s in pad.glib.of_kind("timeout")
@@ -877,18 +935,76 @@ def test_long_press_holds_the_button_until_lifted(mod, pad):
     assert buttons(flush(pad)) == [1, 0]
 
 
-def test_tap_and_drag(mod, pad):
+def test_tap_and_drag_is_one_press(mod, pad):
+    """Tap, touch again, move: one press held through the move, not a click before it - a
+    double click with a drag made a title bar maximize its window instead of moving it."""
     pad.on_drag_begin(Gesture(), 0, 0)
     pad.glib.advance_ms(50)
     pad.on_drag_end(None, 0, 0)
-    pad.glib.advance_ms(100)  # touching again within DOUBLE_TAP_MS
+    sid, _ms = wait_tap(pad)
+    pad.glib.advance_ms(120)  # touching again in time: 110-130 ms measured on the phone
     pad.on_drag_begin(Gesture(), 0, 0)
     assert pad.reports.buttons == 1 and pad.tap_drag
+    assert pad.tap_wait == 0 and sid not in pad.glib.sources   # the tap's click is not sent
+    assert pad.long_press == 0                                 # the button is held already
     pad.glib.advance_ms(400)
     pad.on_drag_update(None, 40, 0)
     pad.on_drag_end(None, 40, 0)
-    assert pad.reports.buttons == 0
+    assert pad.reports.buttons == 0 and not pad.tap_drag
+    assert buttons(flush(pad)) == [1, 0]
+    assert pad.tap_wait == 0                                   # a drag is no tap to wait on
+
+
+def test_double_tap_is_a_double_click(mod, pad):
+    for _ in range(2):
+        pad.on_drag_begin(Gesture(), 0, 0)
+        pad.glib.advance_ms(50)
+        pad.on_drag_end(None, 0, 0)
+        pad.glib.advance_ms(100)
     assert buttons(flush(pad)) == [1, 0, 1, 0]
+    assert pad.tap_wait == 0     # the second tap waits for nothing: no triple tap and drag
+
+
+def test_a_key_after_a_tap_comes_after_its_click(mod, pad):
+    pad.reports.before_keys = pad.tap_now
+    pad.on_drag_begin(Gesture(), 0, 0)
+    pad.on_drag_end(None, 0, 0)
+    sid, _ms = wait_tap(pad)
+    pad.reports.key(0, 0x04)                          # "a" typed right after the tap
+    assert pad.tap_wait == 0 and sid not in pad.glib.sources
+    sent = flush(pad)
+    assert [rid for rid, _d in sent] == [2, 2, 1, 1]  # the click first, then the key
+    pad.reports.keys(0, [0x05])                       # nothing waits: the keys alone
+    pad.reports.consumer(0xCD)
+    assert [rid for rid, _d in flush(pad)[4:]] == [1, 3, 3]
+
+
+def test_media_keys_and_held_keys_send_a_waiting_click_first(mod, pad):
+    pad.reports.before_keys = pad.tap_now
+    for send in (lambda: pad.reports.keys(0, [0x05]), lambda: pad.reports.consumer(0xCD)):
+        pad.sent.clear()
+        pad.on_drag_begin(Gesture(), 0, 0)
+        pad.on_drag_end(None, 0, 0)
+        send()
+        assert [rid for rid, _d in flush(pad)][:2] == [2, 2] and pad.tap_wait == 0
+
+
+def test_two_fingers_after_a_tap_send_its_click(mod, pad):
+    pad.on_drag_begin(Gesture(), 0, 0)
+    pad.on_drag_end(None, 0, 0)
+    pad.on_two_begin(Gesture(), None)                 # GestureZoom alone, without a drag
+    assert pad.tap_wait == 0 and buttons(flush(pad)) == [1, 0]
+
+
+def test_a_host_gone_drops_a_waiting_click(mod, pad):
+    pad.on_drag_begin(Gesture(), 0, 0)
+    pad.on_drag_end(None, 0, 0)
+    sid, _ms = wait_tap(pad)
+    pad.cancel_tap()
+    assert pad.tap_wait == 0 and sid not in pad.glib.sources
+    pad.cancel_tap()                                  # nothing waits: nothing to do
+    pad.tap_now()
+    assert buttons(flush(pad)) == []
 
 
 def test_two_finger_scroll_follows_the_fingers(mod, pad):

@@ -569,6 +569,25 @@ def test_leaving_the_host_lets_go_of_everything(mod, app):
     assert not app.holding and "holding" not in app.pad.css
 
 
+def test_leaving_the_host_drops_a_tap_still_waiting(mod, app):
+    bluez_up(app)
+    p = app.peripheral
+    app.switch.set_active(True)
+    app.bus_.run()
+    p.notify_count = 1
+    p.update_connection()
+    assert app.reports.before_keys == app.tap_now
+    g = gesture(app.pad)
+    g.emit("drag-begin", 0.0, 0.0)
+    g.emit("drag-end", 0.0, 0.0)
+    sid = app.tap_wait
+    assert sid and sid in app.glib.sources
+    p.notify_count = 0
+    p.update_connection()
+    # The click must not reach the next host
+    assert app.tap_wait == 0 and sid not in app.glib.sources and app.reports.queue == []
+
+
 def test_reports_reach_the_peripheral(mod, app):
     bluez_up(app)
     app.switch.set_active(True)
@@ -1013,6 +1032,7 @@ def test_touchpad_controllers(mod, app):
     app.glib.advance_ms(50)
     drag.emit("drag-end", 0.0, 0.0)
     assert "touched" not in pad.css
+    app.glib.fire(app.tap_wait)          # no touch again in time (tap and drag)
     assert [d[0] for r, d in flush(app) if r == 2] == [1, 0]
     # A cancelled touch only ends
     app.glib.advance_ms(1000)
@@ -1061,6 +1081,7 @@ def test_the_room_above_the_portrait_keyboard_is_a_touchpad(mod, app):
     drag.emit("drag-begin", 0.0, 0.0)
     app.glib.advance_ms(50)
     drag.emit("drag-end", 0.0, 0.0)
+    app.glib.fire(app.tap_wait)
     assert [d[0] for r, d in flush(app) if r == mod.RID_MOUSE] == [1, 0]
 
 

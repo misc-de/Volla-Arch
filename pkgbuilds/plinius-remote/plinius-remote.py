@@ -481,8 +481,11 @@ LONG_PRESS_MS = 450      # holding still this long grabs the left button for dra
 ACCEL_THRESHOLD = 0.25   # px/ms; slower movement is passed on 1:1 times the speed setting
 ACCEL_GAIN = 1.6         # how much faster movement is amplified above the threshold
 ACCEL_CAP = 2.5          # px/ms above the threshold where amplification stops growing
+ACCEL_SMOOTH_MS = 30.0   # the speed follows the finger over about this long, not touch by touch
 SCROLL_STEP = 22.0       # pixels of two-finger movement per wheel detent
-DOUBLE_TAP_MS = 400      # touching again this soon after a tap holds the button (tap and drag)
+# A tap waits this long for the finger to come down again before it clicks: touching again in
+# time holds the button instead (tap and drag). Measured on the phone: 110-130 ms between
+TAP_DRAG_MS = 200
 SWIPE_STEP = 90.0        # pixels of three-finger movement per window switch
 ZOOM_STEP = 0.12         # change of the pinch's spread per zoom step (Ctrl + wheel)
 # Pointer speed factors of the list in the header bar
@@ -1262,17 +1265,25 @@ class Reports:
 
     def __init__(self, send):
         self.send = send             # send(report_id, bytes)
+        # 0: every report right away, for this phone's own desktop (no radio in between)
+        self.interval = REPORT_INTERVAL_MS
         self.queue = []
         self.buttons = 0
         self.dx = self.dy = self.wheel = self.pan = 0.0
         self.timer = 0
+        # () -> None, run before each key: a tap's click that is still waiting goes first
+        self.before_keys = None
 
     def kick(self):
         """Send right away if the last report is long enough ago, else on the timer."""
+        if not self.interval:
+            while self.queue or self.pending_motion():
+                self.tick()
+            return
         if not self.timer:
             self.tick()
             # The timer also spaces out the next report after one sent right away
-            self.timer = GLib.timeout_add(REPORT_INTERVAL_MS, self.on_timer)
+            self.timer = GLib.timeout_add(self.interval, self.on_timer)
 
     def on_timer(self):
         if not (self.queue or self.pending_motion()):
@@ -1327,6 +1338,7 @@ class Reports:
 
     def key(self, modifiers, usage):
         """Press and release one key with modifiers held."""
+        self.keys_follow()
         self.queue.append((RID_KEYBOARD, bytes([modifiers, 0, usage, 0, 0, 0, 0, 0])))
         self.queue.append((RID_KEYBOARD, bytes(8)))
         self.kick()
@@ -1334,6 +1346,7 @@ class Reports:
     def keys(self, modifiers, usages):
         """The keyboard as it is now: modifiers and up to six keys held. The host repeats a
         held key itself, as with a real keyboard."""
+        self.keys_follow()
         held = list(usages)[:6]
         self.queue.append((RID_KEYBOARD, bytes([modifiers, 0] + held + [0] * (6 - len(held)))))
         self.kick()
@@ -1350,9 +1363,14 @@ class Reports:
         self.kick()
 
     def consumer(self, usage):
+        self.keys_follow()
         self.queue.append((RID_CONSUMER, usage.to_bytes(2, "little")))
         self.queue.append((RID_CONSUMER, bytes(2)))
         self.kick()
+
+    def keys_follow(self):
+        if self.before_keys is not None:
+            self.before_keys()
 
     def reset(self):
         """Drop everything not sent yet (switched off or host gone)."""
@@ -1834,7 +1852,8 @@ class RemoteApp(Adw.Application):
         self.shown_state = None
         # Touch state of the pad
         self.drag_last = (0.0, 0.0)
-        self.drag_time = 0
+        self.drag_time = 0.0
+        self.drag_speed = self.drag_way = 0.0
         self.touch_start = 0
         self.moved = 0.0
         self.two_fingers = False      # a second finger came down during this touch
@@ -1855,7 +1874,7 @@ class RemoteApp(Adw.Application):
         self.three_start = None
         self.three_switched = 0
         self.three_swiped = False
-        self.last_tap = 0
+        self.tap_wait = 0             # timer of a tap whose click waits for tap and drag
         self.tap_drag = False
         self.zoom_mode = None
         self.zoom_scale = 1.0
@@ -1935,6 +1954,9 @@ class RemoteApp(Adw.Application):
             if self.peripheral:
                 self.peripheral.stop()
             self.reports.reset()
+            # uinput takes every motion as it comes: summed up every 15 ms for Bluetooth, the
+            # pointer moved in steps of varying size
+            self.reports.interval = 0
             self.monitors = Gdk.Display.get_default().get_monitors()
             self.monitors_handler = self.monitors.connect("items-changed",
                                                           self.on_monitors_changed)
@@ -2034,6 +2056,7 @@ class RemoteApp(Adw.Application):
         win.set_content(toolbar)
 
         self.reports = Reports(self.send_report)
+        self.reports.before_keys = self.tap_now
         self.peripheral = Peripheral(self.on_peripheral_changed, self.toast, self.on_pair,
                                      self.on_pair_cancel, self.known_hosts,
                                      lambda _path: self.save_settings())
@@ -2286,6 +2309,7 @@ class RemoteApp(Adw.Application):
         if state != self.shown_state:
             # Buttons held and keys queued for a host that is gone must not reach the next one
             if self.shown_state == p.CONNECTED and self.reports:
+                self.cancel_tap()
                 self.phone.release()
                 self.reports.reset()
                 self.let_go()
@@ -2361,24 +2385,36 @@ class RemoteApp(Adw.Application):
         # The surface touched: the touchpad page or the room above the keyboard
         self.touched_pad = (gesture.get_widget() if gesture else None) or self.pad
         self.drag_last = (0.0, 0.0)
-        self.drag_time = self.touch_start = now
+        self.touch_start = now
+        self.drag_time = touch_ms(gesture)
+        self.drag_speed = self.drag_way = 0.0
         self.moved = 0.0
         self.two_fingers = False
         self.touched_pad.add_css_class("touched")
         self.cancel_long_press()
-        # Tap and drag: touching again right after a tap holds the left button; lifting
-        # without moving makes it the second click of a double click
-        self.tap_drag = (now - self.last_tap) / 1000.0 < DOUBLE_TAP_MS
+        # Tap and drag: touching again soon after a tap holds the left button, the tap's own
+        # click is not sent (it waited for this). Sent at once, the desktop got a double click
+        # with the drag: a title bar maximized its window instead of moving it
+        self.tap_drag = bool(self.tap_wait)
         if self.tap_drag:
+            self.cancel_tap()
             self.reports.set_buttons(self.reports.buttons | 1)
         else:
             self.long_press = GLib.timeout_add(LONG_PRESS_MS, self.on_long_press)
 
-    def on_drag_update(self, _gesture, ox, oy):
-        now = GLib.get_monotonic_time()
+    def on_drag_update(self, gesture, ox, oy):
         dx, dy = ox - self.drag_last[0], oy - self.drag_last[1]
-        dt = max((now - self.drag_time) / 1000.0, 1.0)
-        self.drag_last, self.drag_time = (ox, oy), now
+        self.drag_last = (ox, oy)
+        # The speed from the touches' own times, smoothed: under load GTK hands on several
+        # touches at once, and timed when handled an even swipe looked fast, then still, so the
+        # acceleration jumped. Touches of the same millisecond count with the next one
+        when = touch_ms(gesture)
+        dt = when - self.drag_time
+        self.drag_way += math.hypot(dx, dy)
+        if dt > 0:
+            weight = 1.0 - math.exp(-dt / ACCEL_SMOOTH_MS)
+            self.drag_speed += weight * (self.drag_way / dt - self.drag_speed)
+            self.drag_time, self.drag_way = when, 0.0
         if self.two_fingers or self.max_touches >= 3:
             # Scrolling or a three-finger gesture: no pointer motion
             return
@@ -2387,9 +2423,8 @@ class RemoteApp(Adw.Application):
             self.cancel_long_press()
         # Pointer acceleration: slow movement stays precise, a quick swipe goes far. On this
         # phone's desktop too: phoc does not accelerate the absolute pointer of LocalInput
-        speed = math.hypot(dx, dy) / dt
-        gain = self.speed * (1.0 + ACCEL_GAIN * min(max(speed - ACCEL_THRESHOLD, 0.0),
-                                                    ACCEL_CAP))
+        excess = min(max(self.drag_speed - ACCEL_THRESHOLD, 0.0), ACCEL_CAP)
+        gain = self.speed * (1.0 + ACCEL_GAIN * excess)
         self.reports.move(dx * gain, dy * gain)
 
     def on_drag_end(self, _gesture, _ox, _oy):
@@ -2399,13 +2434,30 @@ class RemoteApp(Adw.Application):
                and self.moved < TAP_SLOP)
         self.end_touch()
         if self.tap_drag:
-            # Up again: the end of the drag, or the second click of a double click
+            # Up again: the end of the drag; without moving, a double tap: its second click
             self.tap_drag = False
             self.reports.set_buttons(self.reports.buttons & ~1)
-            self.last_tap = now if tap else 0
+            if tap:
+                self.reports.click(1)
         elif tap:
+            self.tap_wait = GLib.timeout_add(TAP_DRAG_MS, self.on_tap_waited)
+
+    def on_tap_waited(self):
+        """No touch again after a tap: it was a click."""
+        self.tap_wait = 0
+        self.reports.click(1)
+        return False
+
+    def tap_now(self):
+        """A tap's click that still waits goes out now, before a key or a two-finger gesture."""
+        if self.tap_wait:
+            self.cancel_tap()
             self.reports.click(1)
-            self.last_tap = now
+
+    def cancel_tap(self):
+        if self.tap_wait:
+            GLib.source_remove(self.tap_wait)
+            self.tap_wait = 0
 
     def end_touch(self):
         self.cancel_long_press()
@@ -2435,6 +2487,7 @@ class RemoteApp(Adw.Application):
             self.reports.set_buttons(self.reports.buttons & ~1)
 
     def on_two_begin(self, gesture, _sequence):
+        self.tap_now()
         self.two_fingers = True
         self.cancel_long_press()
         if self.tap_drag:
@@ -2581,6 +2634,15 @@ class RemoteApp(Adw.Application):
         if self.peripheral:
             self.peripheral.stop(sync=True)
         Adw.Application.do_shutdown(self)
+
+
+def touch_ms(gesture):
+    """When the touch at hand happened, in ms; the time now without one (no event, or a test)."""
+    if gesture is not None:
+        when = gesture.get_current_event_time()
+        if when:
+            return float(when)
+    return GLib.get_monotonic_time() / 1000.0
 
 
 def nearest_speed(value):

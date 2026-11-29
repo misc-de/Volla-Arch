@@ -311,6 +311,16 @@ def test_desktop_mode_is_a_window_that_feeds_the_virtual_devices(mod, desktop): 
     assert len(desktop.devices) == 1 and len(desktop.screens.handlers) == 1
 
 
+def test_on_the_desktop_every_motion_goes_out_at_once(mod, desktop):  # noqa: F811
+    """Summed up every 15 ms as for Bluetooth, the pointer on the desktop moved in steps."""
+    start(desktop)
+    (dev,) = desktop.devices
+    assert desktop.reports.interval == 0
+    desktop.reports.move(4.0, 0.0)
+    desktop.reports.move(5.0, 0.0)
+    assert [int.from_bytes(d[1:3], "little", signed=True) for _r, d in dev.sent] == [4, 5]
+
+
 def test_a_start_from_the_icon_while_a_desktop_is_up_works_it(mod, desktop):  # noqa: F811
     """main() picked the desktop's app id: without --desktop it stayed with Bluetooth, no
     virtual mouse and keyboard."""
@@ -459,8 +469,10 @@ def test_the_desktop_is_accelerated_as_a_bluetooth_host(mod, desktop):  # noqa: 
     desktop.glib.advance_ms(10)
     desktop.on_drag_update(None, 40.0, 0.0)             # a quick swipe
     desktop.local = object()
+    desktop.glib.advance_ms(500)
+    desktop.on_drag_begin(None, 0.0, 0.0)
     desktop.glib.advance_ms(10)
-    desktop.on_drag_update(None, 80.0, 0.0)             # the same, on the desktop
+    desktop.on_drag_update(None, 40.0, 0.0)             # the same, on the desktop
     bluetooth, local = moves
     assert bluetooth[0] > 40.0 * 1.5 and local == bluetooth
 
