@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 10:40:00 +0100
+Subject: [PATCH] app-item: Keep services with a hidden launcher under System
+
+The compositor, the shell, the on-screen keyboard, the portal backends
+and daemons like cellbroadcastd install launchers with NoDisplay=true.
+Usage matched their processes to those launchers, by their systemd unit
+or their command line, and listed each as an app of its own ("Phone
+Compositor", "Cell Broadcast Daemon", "Portal-gtk", "On-screen
+keyboard"), with a quit button that, for the compositor, ends the
+session.
+
+A hidden launcher now only makes an app of a process started as an app,
+in a scope of its own (app-*.scope or gnome-launched-*.scope). Services
+and the session's own processes matched to a hidden launcher are listed
+under System.
+---
+ src/app-item.vala | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/src/app-item.vala b/src/app-item.vala
+index 3f02c3e..df1dfd1 100644
+--- a/src/app-item.vala
++++ b/src/app-item.vala
+@@ -259,9 +259,30 @@ public class Usage.AppItem : Object {
+         if (info == null && p.app_id != null)
+             info = appid_map[(!) p.app_id];
+ 
++        /* A hidden launcher (NoDisplay) is no app of its own for a service or
++         * a process of the session: the compositor, the shell, the on-screen
++         * keyboard, the portals and daemons like cellbroadcastd have one, and
++         * were listed as apps that could be quit, ending the session with the
++         * compositor. They belong to System unless they were started as an app. */
++        if (info != null && ((info as DesktopAppInfo)?.get_nodisplay () ?? false) &&
++            !started_as_app (cgroup))
++            return null;
++
+         return info;
+     }
+ 
++    /* Apps started by a launcher run in a scope of their own,
++     * app-LAUNCHER-RANDOM.scope or gnome-launched-ID.desktop-RANDOM.scope
++     * (https://systemd.io/DESKTOP_ENVIRONMENTS/); services run in .service
++     * units, the compositor in the session's scope. */
++    private static bool started_as_app (string? cgroup) {
++        if (cgroup == null || !((!) cgroup).has_prefix ("/user.slice/"))
++            return false;
++        string unit = Path.get_basename ((!) cgroup);
++        return unit.has_suffix (".scope") &&
++            (unit.has_prefix ("app-") || unit.has_prefix ("gnome-launched-"));
++    }
++
+     public AppItem (Process process) {
+         app_info = app_info_for_process (process);
+         representative_cmdline = process.cmdline;
+-- 
+2.56.1
+

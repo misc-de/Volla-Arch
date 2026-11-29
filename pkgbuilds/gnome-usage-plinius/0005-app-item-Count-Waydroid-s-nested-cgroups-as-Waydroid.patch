@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 10:10:00 +0100
+Subject: [PATCH] app-item: Count Waydroid's nested cgroups as Waydroid
+
+Waydroid's processes were recognised by their cgroup being exactly
+/lxc.payload.waydroid. Android 16 puts its processes in cgroups of its
+own below the container's, /lxc.payload.waydroid/apps/uid_10072/pid_4849
+for apps and /lxc.payload.waydroid/system/uid_1000/pid_4731 for its
+system services, so none of them matched: all of Android (2.6 GB in 91
+processes, measured) was listed under System, which cannot be quit, and
+the Waydroid item with its quit button did not show at all.
+
+The container's cgroup and every cgroup below it count as Waydroid now,
+in the app lookup, in the grouping of processes without an app, and in
+how an item is quit.
+---
+ src/app-item.vala       | 14 ++++++++++++--
+ src/system-monitor.vala |  2 +-
+ 2 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/src/app-item.vala b/src/app-item.vala
+index 50bf784..3f02c3e 100644
+--- a/src/app-item.vala
++++ b/src/app-item.vala
+@@ -229,7 +229,7 @@ public class Usage.AppItem : Object {
+         string? cgroup = p.cgroup;
+ 
+         /* Waydroid */
+-        if (cgroup == "/lxc.payload.waydroid") {
++        if (in_waydroid_cgroup (cgroup)) {
+             return appid_map[p.cmdline] ?? appid_map["system_waydroid"];
+         }
+ 
+@@ -306,11 +306,21 @@ public class Usage.AppItem : Object {
+         return categories != null && "X-WayDroid-App" in ((!) categories).split (";");
+     }
+ 
++    /* Waydroid's container is the cgroup /lxc.payload.waydroid. Android 16
++     * puts its processes in cgroups of its own below it,
++     * /lxc.payload.waydroid/apps/uid_10072/pid_4849 and
++     * /lxc.payload.waydroid/system/uid_1000/pid_4731, so the container's own
++     * cgroup and everything below it count. */
++    public static bool in_waydroid_cgroup (string? cgroup) {
++        return cgroup != null &&
++            (cgroup == "/lxc.payload.waydroid" || ((!) cgroup).has_prefix ("/lxc.payload.waydroid/"));
++    }
++
+     private bool in_waydroid () {
+         if (this.container == "Waydroid")
+             return true;
+         foreach (var process in processes.get_values ()) {
+-            if (process.cgroup == "/lxc.payload.waydroid")
++            if (in_waydroid_cgroup (process.cgroup))
+                 return true;
+         }
+         return false;
+diff --git a/src/system-monitor.vala b/src/system-monitor.vala
+index 909c039..171914a 100644
+--- a/src/system-monitor.vala
++++ b/src/system-monitor.vala
+@@ -229,7 +229,7 @@ public class Usage.SystemMonitor : Object {
+ 
+         return info?.get_id () ?? (
+             group_system_apps ? (
+-                p.cgroup == "/lxc.payload.waydroid" ? "system_waydroid" : "system"
++                AppItem.in_waydroid_cgroup (p.cgroup) ? "system_waydroid" : "system"
+             ) : p.cmdline
+         );
+     }
+-- 
+2.56.1
+

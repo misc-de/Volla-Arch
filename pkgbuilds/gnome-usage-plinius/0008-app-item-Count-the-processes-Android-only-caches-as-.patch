@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 11:10:00 +0100
+Subject: [PATCH] app-item: Count the processes Android only caches as Waydroid
+
+Android keeps the process of an app it no longer shows in memory, so
+that the app starts faster the next time (oom_score_adj 900 and up,
+CACHED_APP_MIN_ADJ of Android's ProcessList). Usage matched every such
+process to the app's launcher and listed the app as running. Settings
+was there after every start of Waydroid: its process brings the home
+screen Android shows while it boots (FallbackHome) and stays cached
+once the launcher takes over (measured: "cch-empty", oom_score_adj 905).
+The clock was listed the same way.
+
+A cached Android process counts under Waydroid now, with its memory.
+Android brings the same process to the front again when the app is
+opened, so Waydroid's processes are looked at again at each update and
+move between Waydroid and their app.
+---
+ src/app-item.vala       | 24 +++++++++++++++++++++++-
+ src/system-monitor.vala | 14 ++++++++++++++
+ 2 files changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/src/app-item.vala b/src/app-item.vala
+index dff21c5..fa65080 100644
+--- a/src/app-item.vala
++++ b/src/app-item.vala
+@@ -230,7 +230,10 @@ public class Usage.AppItem : Object {
+ 
+         /* Waydroid */
+         if (in_waydroid_cgroup (cgroup)) {
+-            return appid_map[p.cmdline] ?? appid_map["system_waydroid"];
++            AppInfo? app = appid_map[p.cmdline];
++            if (app != null && android_cached (p.pid))
++                app = null;
++            return app ?? appid_map["system_waydroid"];
+         }
+ 
+         /* Only units of a user session can belong to an application: system
+@@ -341,6 +344,25 @@ public class Usage.AppItem : Object {
+             (cgroup == "/lxc.payload.waydroid" || ((!) cgroup).has_prefix ("/lxc.payload.waydroid/"));
+     }
+ 
++    /* Android keeps the process of an app it no longer shows in memory, so
++     * that the app starts faster the next time: a cached process, with an
++     * oom_score_adj of 900 (CACHED_APP_MIN_ADJ of Android's ProcessList) and
++     * up. Such a process is no running app. Settings, for one, is always
++     * there after a start: it brings the home screen Android shows while it
++     * boots (FallbackHome) and stays cached once the launcher takes over. */
++    private const int ANDROID_CACHED_APP_MIN_ADJ = 900;
++
++    public static bool android_cached (Pid pid) {
++        string contents;
++        try {
++            if (!FileUtils.get_contents ("/proc/%d/oom_score_adj".printf ((int) pid), out contents))
++                return false;
++        } catch (FileError e) {
++            return false;
++        }
++        return int.parse (contents.strip ()) >= ANDROID_CACHED_APP_MIN_ADJ;
++    }
++
+     public bool in_waydroid () {
+         if (this.container == "Waydroid")
+             return true;
+diff --git a/src/system-monitor.vala b/src/system-monitor.vala
+index 171914a..ddbd910 100644
+--- a/src/system-monitor.vala
++++ b/src/system-monitor.vala
+@@ -177,6 +177,8 @@ public class Usage.SystemMonitor : Object {
+                 }
+ 
+                 update_process (ref p);
++                if (AppItem.in_waydroid_cgroup (p.cgroup))
++                    refile_android_process (p);
+ 
+                 i++; j++; /* both indices move */
+             }
+@@ -215,6 +217,18 @@ public class Usage.SystemMonitor : Object {
+         process_table.insert (p.pid, p);
+     }
+ 
++    /* Android caches the process of an app it no longer shows and brings the
++     * same process to the front again when the app is opened: the process
++     * moves between Waydroid and its app while it runs. */
++    private void refile_android_process (Process p) {
++        AppItem? item = AppItem.app_item_for_process (p);
++        if (item != null && item == app_table[get_app_id_for_process (p)])
++            return;
++        if (item != null)
++            item.remove_process (p);
++        process_added (p);
++    }
++
+     private void process_removed (Process p) {
+         AppItem? item = AppItem.app_item_for_process (p);
+ 
+-- 
+2.56.1
+

@@ -2,8 +2,8 @@
 
 pkgname=gnome-usage-plinius
 pkgver=48.0
-pkgrel=9
-pkgdesc="GNOME Usage with system services kept out of the app list and launchers of the same name told apart, storage counted once per file system, Android apps can be quit"
+pkgrel=13
+pkgdesc="GNOME Usage with system services and hidden launchers kept out of the app list, launchers of the same name told apart, storage counted once per file system, Android listed and quit as Waydroid without host user names, apps Android only caches not listed as running, GPU memory charged to apps and the rest of the memory in use listed under System"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://apps.gnome.org/Usage"
 license=(GPL-3.0-or-later)
@@ -29,12 +29,22 @@ source=(
 	0002-app-item-Tell-launchers-of-the-same-name-apart.patch
 	0003-storage-view-Count-every-file-system-once.patch
 	0004-app-item-Let-Android-apps-be-quit.patch
+	0005-app-item-Count-Waydroid-s-nested-cgroups-as-Waydroid.patch
+	0006-app-item-Keep-services-with-a-hidden-launcher-under-.patch
+	0007-app-item-Show-no-user-for-Waydroid-s-items.patch
+	0008-app-item-Count-the-processes-Android-only-caches-as-.patch
+	0009-memory-Charge-apps-their-GPU-memory-list-the-rest-un.patch
 )
 sha256sums=('SKIP'
             '2c51379a85c84cb7579cf98a067bc65ce570a2d9489888407f1e25295a67e1a0'
             '100b649b5130929312818230ce07126168934d31532adfd009547bd9f2e0ff46'
             '432b05df1bca554cb7020417745891a8492f241b74e7c1918890c57afea411d3'
-            '2cc9b639b6ca8dc376804d6a1c50612a11f30812ed398dee9e8cfee21e4bcdb1')
+            '2cc9b639b6ca8dc376804d6a1c50612a11f30812ed398dee9e8cfee21e4bcdb1'
+            '3d5791e5d4a29144b21a91a3fe45eb60f6a28e4dbb46a92f519fca02911ed385'
+            '23e5b6db1b53ab5223683749b10ed8ffd7cc1edf106f5ed3170f0b12cebd7110'
+            'd7cb427a0f4f803d2f4c497421df589b5439173131134abb33bf66d601b8c659'
+            '2e49313c1fcbc233787ab864f095ff9f6f87629944f292a31c52122408d115f0'
+            'bf114e40ef918f2f70e58b14ca32c66ea059c7115a7dfb0e35b4a58130f257b0')
 
 prepare() {
 	# Usage takes an app ID from a process's systemd unit. System services are named the
@@ -53,6 +63,26 @@ prepare() {
 	# with am force-stop through waydroid-plinius-stop-app (pkexec), Android itself by ending
 	# the Waydroid session. Waydroid's launcher ("X-WayDroid-App;Utility;") is recognised too
 	patch -d gnome-usage -Np1 -i "$srcdir/0004-app-item-Let-Android-apps-be-quit.patch"
+	# Android 16 runs its processes in cgroups below the container's (/lxc.payload.waydroid/apps/
+	# uid_N/pid_N), Usage only knew the container's own: all of Android was listed under "System",
+	# which cannot be quit. Every cgroup below it counts as Waydroid now
+	patch -d gnome-usage -Np1 -i "$srcdir/0005-app-item-Count-Waydroid-s-nested-cgroups-as-Waydroid.patch"
+	# phoc, phosh, the OSK, the portals and cellbroadcastd have hidden launchers (NoDisplay) and
+	# were listed as apps, phoc with a quit button that ends the session. A hidden launcher only
+	# makes an app of a process started as one (app-*.scope), the rest is under "System"
+	patch -d gnome-usage -Np1 -i "$srcdir/0006-app-item-Keep-services-with-a-hidden-launcher-under-.patch"
+	# Android runs under its own user IDs, the host named them: Settings (Android) showed
+	# "aid_system" (UID 1000), Waydroid "root" (its init). Waydroid's items show no user
+	patch -d gnome-usage -Np1 -i "$srcdir/0007-app-item-Show-no-user-for-Waydroid-s-items.patch"
+	# Android keeps the process of an app it no longer shows (oom_score_adj >= 900): Settings
+	# was listed as running after every start of Waydroid (its FallbackHome, then cached), the
+	# clock too. Cached processes count under Waydroid, re-checked at each update
+	patch -d gnome-usage -Np1 -i "$srcdir/0008-app-item-Count-the-processes-Android-only-caches-as-.patch"
+	# The list of apps added up to 1 GB of 4.3 GB in use: the resident set leaves out what the
+	# Mali driver allocates for a process (phoc 210 MB, Firefox 180 MB), and the kernel, zram,
+	# graphics buffers and the kernel's reserve belong to no process. Each process is charged its
+	# GPU memory (/proc/mtk_mali/gpu_memory), the rest of the memory in use is listed under System
+	patch -d gnome-usage -Np1 -i "$srcdir/0009-memory-Charge-apps-their-GPU-memory-list-the-rest-un.patch"
 }
 
 build() {

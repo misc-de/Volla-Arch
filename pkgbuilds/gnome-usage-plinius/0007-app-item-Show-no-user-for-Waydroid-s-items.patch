@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 11:00:00 +0100
+Subject: [PATCH] app-item: Show no user for Waydroid's items
+
+Android's processes run under Android's own user IDs: 0 for init, 1000
+for system apps such as Settings, 10000 and up for apps. Seen from the
+host they are host users, so Android's Settings were tagged with the
+host's name for 1000 ("aid_system" where Android's IDs have host names),
+and Waydroid with "root", the user of the first of its processes found,
+while its processes run under a dozen different IDs.
+
+Items in Waydroid look up no user account and show no user tag; the
+"(Android)" or Waydroid's own name already tells where they run.
+---
+ src/app-item.vala         | 8 ++++++--
+ src/process-row-item.vala | 2 ++
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/app-item.vala b/src/app-item.vala
+index df1dfd1..dff21c5 100644
+--- a/src/app-item.vala
++++ b/src/app-item.vala
+@@ -289,7 +289,11 @@ public class Usage.AppItem : Object {
+         representative_uid = process.uid;
+         display_name = find_display_name ();
+         this.insert_process (process);
+-        load_user_account.begin ();
++        /* Android's processes run under Android's user IDs (0 for init, 1000
++         * for system apps, 10000 and up for apps), which mean nothing on the
++         * host: Waydroid's items show no user. */
++        if (!this.in_waydroid ())
++            load_user_account.begin ();
+         gamemode = process.gamemode;
+     }
+ 
+@@ -337,7 +341,7 @@ public class Usage.AppItem : Object {
+             (cgroup == "/lxc.payload.waydroid" || ((!) cgroup).has_prefix ("/lxc.payload.waydroid/"));
+     }
+ 
+-    private bool in_waydroid () {
++    public bool in_waydroid () {
+         if (this.container == "Waydroid")
+             return true;
+         foreach (var process in processes.get_values ()) {
+diff --git a/src/process-row-item.vala b/src/process-row-item.vala
+index fef79b3..7834d7a 100644
+--- a/src/process-row-item.vala
++++ b/src/process-row-item.vala
+@@ -45,6 +45,8 @@ public class Usage.ProcessRowItem : Object {
+     }
+     public virtual bool not_current_user {
+         get {
++            if (app.in_waydroid ())
++                return false;
+             return app.user == null || app.user.UserName != GLib.Environment.get_user_name ();
+         }
+     }
+-- 
+2.56.1
+
