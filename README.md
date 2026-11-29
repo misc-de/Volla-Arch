@@ -198,12 +198,12 @@ The full status is on the technical page under [State](TECHNICAL.md#state).
 <summary><b>Are there enough apps?</b></summary>
 
 By now there is a good choice of useful apps made for phones, yet next to the established platforms
-their number is still small. **Settings › Apps › Explore** shows for each app whether it fits the
-screen. Flathub adds several hundred more apps; switch it on under **Settings › Apps › Settings**.
+their number is still small. The app catalog shows for each app whether it fits the screen, and
+Flathub adds several hundred more apps.
 
 Many service providers offer no app for Linux at all, and that can get in the way. Their website
-often does the same job: under **Settings › Apps › Web Apps** any website becomes an app with its
-own icon and a profile of its own. That closes much of the gap.
+often does the same job: any website can become an app with its own icon and a profile of its own.
+That closes much of the gap.
 
 </details>
 
