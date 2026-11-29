@@ -261,9 +261,9 @@ for Volla OS and the UBports Installer for Ubuntu Touch work as well.
 <details>
 <summary><b>How do updates work?</b></summary>
 
-The phone looks for updates every 4 hours and reports them with a notification. The base system and
-the desktop come unchanged from Arch Linux ARM, but only in versions we have tested on the phone;
-our own packages come signed from our repository.
+The phone looks for updates every 4 hours and reports them with a notification. Most of them come
+from Arch Linux ARM; before such an update reaches your phone, we check that it works on the Volla
+Phone Plinius. Updates of our own apps come signed from our server.
 
 After every start a self-test checks whether everything an update can break still works. If a check
 fails after an update, the phone offers to take the last update back. A new kernel replaces the
