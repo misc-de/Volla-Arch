@@ -224,8 +224,8 @@ their functions. Apart from that, Android apps should work as usual.
 <summary><b>How much memory and storage does it need?</b></summary>
 
 The phone has 12&nbsp;GB of memory. Linux with Phosh needs 2 to 5&nbsp;GB of it, depending on use,
-Android apps 1 to 2&nbsp;GB more, and Firefox at least 0.5&nbsp;GB, as much again for every web app
-you open.
+Android apps 1 to 2&nbsp;GB more, and Firefox about 1&nbsp;GB, every web app you open about
+0.5&nbsp;GB more.
 
 The system takes up 40&nbsp;GB; everything else stays free for your own files. A microSD card
 should have 64&nbsp;GB or more, up to 1&nbsp;TB; inside the phone you decide how much of its storage
