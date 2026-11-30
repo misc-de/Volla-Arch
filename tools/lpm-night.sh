@@ -18,7 +18,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 phone=${PHONE:-root@10.15.19.82}
-remote_dir=/var/tmp/plinius-lpmlog
+# Below /var/lib, where only root writes: the unit runs the script there as root at every start,
+# so nobody else may have made or changed the directory (/var/tmp would let any user plant it)
+remote_dir=/var/lib/plinius-lpmlog
 unit=plinius-lpmlog.service
 local_dir=${LPM_LOCAL_DIR:-$here/../build/lpm-night}
 
@@ -32,8 +34,11 @@ start)
 	hours=${2:-36}
 	[[ $hours =~ ^[0-9]+$ ]] && [ "$hours" -ge 1 ] && [ "$hours" -le 96 ] ||
 		die "HOURS must be 1 to 96, not $hours"
-	on_phone "mkdir -p $remote_dir && cat > $remote_dir/lpmlog.sh && chmod 755 $remote_dir/lpmlog.sh" \
-		< "$here/lpm-night-logger.sh"
+	on_phone "[ ! -L $remote_dir ] && install -d -m 0700 -o root -g root $remote_dir &&
+[ \"\$(stat -c %u:%g:%a:%F $remote_dir)\" = '0:0:700:directory' ] &&
+cat > $remote_dir/lpmlog.sh.new && chmod 0700 $remote_dir/lpmlog.sh.new &&
+mv -f $remote_dir/lpmlog.sh.new $remote_dir/lpmlog.sh" < "$here/lpm-night-logger.sh" ||
+		die "$remote_dir on the phone is not a directory of root's alone; nothing installed"
 	on_phone "echo \$(( \$(date +%s) + $hours * 3600 )) > $remote_dir/until
 cat > /etc/systemd/system/$unit <<'EOF'
 [Unit]

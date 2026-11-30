@@ -18,7 +18,7 @@ set -euo pipefail
 # The phone's locale would translate rfkill's words ("entsperrt"), the report reads English
 export LC_ALL=C
 
-DIR=${LPMLOG_DIR:-/var/tmp/plinius-lpmlog}
+DIR=${LPMLOG_DIR:-/var/lib/plinius-lpmlog}
 SYS=${LPMLOG_SYS:-/sys}
 INTERVAL=${LPMLOG_INTERVAL:-60}
 PATTERN='System LPM is blocked by|26M_off_pct|vcore_off_pct|PM: suspend (entry|exit)'

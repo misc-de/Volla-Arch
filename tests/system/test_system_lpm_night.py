@@ -240,8 +240,8 @@ def test_control_fetch_copies_checks_removes_and_reports(tmp_path, fake_bin):
     assert "copied and removed from the phone" in r.stderr
     assert "low-power state blocked by: conn 1, md 1" in r.stdout
     cmds = ssh_commands(fake_bin)
-    assert "rm -f /var/tmp/plinius-lpmlog/20261125-220000.txt" in cmds
-    assert any("rmdir /var/tmp/plinius-lpmlog" in c for c in cmds)
+    assert "rm -f /var/lib/plinius-lpmlog/20261125-220000.txt" in cmds
+    assert any("rmdir /var/lib/plinius-lpmlog" in c for c in cmds)
 
 
 def test_control_fetch_leaves_a_log_still_written(tmp_path, fake_bin):
@@ -275,11 +275,12 @@ def test_control_start_installs_a_unit_that_survives_a_restart(tmp_path, fake_bi
     r = control(fake_bin, tmp_path, "start", "12")
     assert r.returncode == 0, r.stderr
     install, unit = ssh_commands(fake_bin)
-    assert "cat > /var/tmp/plinius-lpmlog/lpmlog.sh" in install
+    assert "cat > /var/lib/plinius-lpmlog/lpmlog.sh.new" in install
+    assert "install -d -m 0700 -o root -g root /var/lib/plinius-lpmlog" in install
     assert "+ 12 * 3600" in unit
     assert "WantedBy=multi-user.target" in unit and "systemctl enable -q" in unit
     assert "systemctl restart plinius-lpmlog.service" in unit  # a changed logger takes over
-    assert "ExecStart=/var/tmp/plinius-lpmlog/lpmlog.sh" in unit
+    assert "ExecStart=/var/lib/plinius-lpmlog/lpmlog.sh" in unit
 
 
 @pytest.mark.parametrize("hours", ["0", "97", "x"])
@@ -299,3 +300,51 @@ def test_control_stop_and_status_and_usage(tmp_path, fake_bin):
     assert control(fake_bin, tmp_path, "status").returncode == 0
     r = control(fake_bin, tmp_path)
     assert r.returncode == 2 and "Usage" in r.stderr
+
+
+def test_control_start_stops_when_the_directory_is_not_roots(tmp_path, fake_bin):
+    # The phone refuses the install (the check in the command failed): no unit, no until file
+    fake_bin.stub("ssh", 'case ${@: -1} in *"install -d"*) cat > /dev/null; exit 1;; esac')
+    r = control(fake_bin, tmp_path, "start", "12")
+    assert r.returncode == 1
+    assert "not a directory of root's alone; nothing installed" in r.stderr
+    assert len(fake_bin.calls("ssh")) == 1
+
+
+def phone_install_command(tmp_path, fake_bin):
+    """The command start sends to install the logger, with the phone's directory in tmp_path"""
+    fake_bin.stub("ssh", FAKE_SSH)
+    assert control(fake_bin, tmp_path, "start", "12").returncode == 0
+    remote = tmp_path / "var-lib" / "plinius-lpmlog"
+    remote.parent.mkdir(exist_ok=True)
+    return ssh_commands(fake_bin)[0].replace("/var/lib/plinius-lpmlog", str(remote)), remote
+
+
+@pytest.mark.parametrize("owner, made", [
+    ("0:0:700:directory", True),      # root's own directory: the logger goes in
+    ("1000:1000:700:directory", False),  # made by the user beforehand
+    ("0:0:777:directory", False),      # writable for everyone
+])
+def test_phone_side_install_checks_owner_and_mode(tmp_path, fake_bin, owner, made):
+    cmd, remote = phone_install_command(tmp_path, fake_bin)
+    # install -d and stat as on the phone, the directory's owner as given
+    fake_bin.stub("install", 'mkdir -p "${@: -1}"')
+    fake_bin.stub("stat", f"echo '{owner}'")
+    r = subprocess.run(["bash", "-c", cmd], env=fake_bin.env(), input="#!/bin/bash\n",
+                       capture_output=True, text=True, timeout=10)
+    assert (r.returncode == 0) == made
+    assert (remote / "lpmlog.sh").exists() == made
+
+
+def test_phone_side_install_refuses_a_symlinked_directory(tmp_path, fake_bin):
+    cmd, remote = phone_install_command(tmp_path, fake_bin)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    remote.symlink_to(elsewhere)
+    fake_bin.stub("install")
+    fake_bin.stub("stat", "echo 0:0:700:directory")
+    r = subprocess.run(["bash", "-c", cmd], env=fake_bin.env(), input="x\n",
+                       capture_output=True, text=True, timeout=10)
+    assert r.returncode != 0
+    assert list(elsewhere.iterdir()) == []
+    assert fake_bin.calls("install") == []
