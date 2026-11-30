@@ -129,14 +129,16 @@ NFC and sound.
 <img src="https://plinius.cais.de/images/12_plinius_android.png?v=2026113001" alt="Android's Settings app on the phone" width="300"></p>
 
 **App Stores:** F-Droid and Aurora Store come with Android; Droid-ify, Obtainium and Accrescent are
-one switch away under **Settings › Android**.
+optional under **Settings › Android**, the Play Store once **Google Services** there is set
+to Google.
 
 | | Store | |
 |---|---|---|
-| <img src="https://plinius.cais.de/images/stores/fdroid.png?v=2026113001" alt="" width="40"> | **F-Droid** (preinstalled) | Free apps, built from their source code and checked by F-Droid |
-| <img src="https://plinius.cais.de/images/stores/aurora.png?v=2026113001" alt="" width="40"> | **Aurora Store** (preinstalled) | Apps from Google Play, without a Google account |
-| <img src="https://plinius.cais.de/images/stores/droidify.png?v=2026113001" alt="" width="40"> | **Droid-ify** | F-Droid's apps in a different look |
-| <img src="https://plinius.cais.de/images/stores/obtainium.png?v=2026113001" alt="" width="40"> | **Obtainium** | Apps straight from the release pages of their developers |
+| <img src="https://plinius.cais.de/images/stores/fdroid.png?v=2026113002" alt="" width="40"> | **F-Droid** (preinstalled) | Free apps, built from their source code and checked by F-Droid |
+| <img src="https://plinius.cais.de/images/stores/aurora.png?v=2026113002" alt="" width="40"> | **Aurora Store** (preinstalled) | Apps from Google Play, without a Google account |
+| <img src="https://plinius.cais.de/images/stores/play.png?v=2026113002" alt="" width="40"> | **Play Store** (with Google Services) | Google's own store, with a Google account |
+| <img src="https://plinius.cais.de/images/stores/droidify.png?v=2026113002" alt="" width="40"> | **Droid-ify** (optional) | F-Droid's apps in a different look |
+| <img src="https://plinius.cais.de/images/stores/obtainium.png?v=2026113002" alt="" width="40"> | **Obtainium** (optional) | Apps straight from the release pages of their developers |
 
 ### 🕹️ DOS games
 
