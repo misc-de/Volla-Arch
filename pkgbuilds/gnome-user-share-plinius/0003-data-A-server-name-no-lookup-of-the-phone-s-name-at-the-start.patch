@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:40:00 +0100
+Subject: [PATCH] data: A server name, no lookup of the phone's name at the
+ start
+
+Plinius: without ServerName Apache looks up the fully qualified name of
+the phone when it starts (AH00558). On the phone that waits 5 seconds
+for an answer each time, so File Sharing took about 10 seconds to come
+up after it was switched on; "httpd -t" with the name set takes 0.04 s
+instead of 5 s. The URLs Apache makes itself keep the name the computer
+used, as UseCanonicalName is off.
+---
+ data/dav_user_2.4.conf | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/data/dav_user_2.4.conf b/data/dav_user_2.4.conf
+index 209444d..ba5f08e 100644
+--- a/data/dav_user_2.4.conf
++++ b/data/dav_user_2.4.conf
+@@ -1,6 +1,10 @@
+ ServerRoot ${XDG_CONFIG_HOME}/user-share
+ DefaultRuntimeDir ${XDG_CONFIG_HOME}/user-share
+ PidFile pid
++# Plinius: a name of its own, so Apache does not look up the phone's name when it starts (5 s
++# each time without an answer). Its own URLs keep the name the computer used (UseCanonicalName
++# is off).
++ServerName localhost
+ LogLevel crit
+ #LogLevel info
+ ErrorLog log
+-- 
+2.56.1
+

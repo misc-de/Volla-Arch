@@ -618,6 +618,35 @@ def test_hint_while_the_server_does_not_run(program, gcc_world, share, server):
     assert not r.warnings()
 
 
+def test_starting_while_on_and_not_listening_yet(program, gcc_world, share, tmp_path):
+    """Switched on, gnome-user-share's server takes a moment: the row says so, then the address."""
+    share.gsd([HOME])
+    share.avahi()
+    share.server()
+    pid_file = share.dir / "pid"
+    parked = tmp_path / "pid"
+    pid_file.rename(parked)
+    r = gcc_world.run(program, [
+        *SHOW, settle(200), dump("starting"),
+        call("rename", str(parked), str(pid_file)),
+        wait_for(type="AdwActionRow", subtitle="dav://plinius-2.local:4711", timeout=3000), dump("running")])
+    assert address(r.dump("starting")) == "Starting…"
+    assert copy_usable(r.dump("starting")) is False
+    assert copy_usable(r.dump("running")) is True
+    assert not r.warnings()
+
+
+def test_switched_off_the_hint_again(program, gcc_world, share):
+    share.gsd([HOME])
+    ctl = gcc_world.control("session")
+    r = gcc_world.run(program, [
+        *SHOW, settle(200), dump("on"),
+        ctl.set_reply(SHARING_PATH, SHARING, "ListNetworks", listed([])),
+        set_active(False, **SWITCH), settle(300), dump("off")])
+    assert address(r.dump("on")) == "Starting…"
+    assert address(r.dump("off")) == HINT
+
+
 def test_follows_the_server(program, gcc_world, share, tmp_path):
     """The server starts while the page shows and stops again: the row follows (every 2 s)."""
     share.avahi()

@@ -5089,6 +5089,10 @@ msgid "Shown while File Sharing is on"
 msgstr ""
 
 #: cc-plinius-file-sharing.c
+msgid "Starting…"
+msgstr ""
+
+#: cc-plinius-file-sharing.c
 msgid "Current network"
 msgstr ""
 

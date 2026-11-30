@@ -25,7 +25,8 @@
  * dav://<host name> without the port, with which no computer gets there. The row shows
  * dav://<Avahi's name of the phone>:<port> while the server runs (Avahi's name, as a second
  * phone on the network makes it plinius-2.local), checked every 2 seconds while the page shows,
- * and a hint while it does not run; the copy button works only with an address.
+ * "Starting…" while it is switched on but does not listen yet, and a hint while it is off; the
+ * copy button works only with an address.
  *
  * The password: GNOME wrote it only if ~/.config/user-share was there (gnome-user-share makes
  * it at its first start, so a password set before was lost) and readable by everyone. Here the
@@ -105,6 +106,7 @@ typedef struct {
     gboolean ready;    /* the proxy was made or could not be */
     gboolean syncing;  /* the switch is set from gsd-sharing, not by the user */
     gboolean busy;     /* a call to switch it is running */
+    gboolean on;       /* on for the current network, as gsd-sharing says */
 } FileSharing;
 
 static char *
@@ -154,7 +156,9 @@ refresh_address (FileSharing *self)
 
     if (port)
         address = g_strdup_printf ("dav://%s:%u", self->host, port);
-    adw_action_row_set_subtitle (self->address_row, address ? address : P_("Shown while File Sharing is on"));
+    /* Switched on, gnome-user-share takes a moment until its server listens */
+    adw_action_row_set_subtitle (self->address_row,
+                                 address ? address : self->on ? P_("Starting…") : P_("Shown while File Sharing is on"));
     gtk_widget_set_sensitive (self->copy_button, address != NULL);
 }
 
@@ -490,6 +494,8 @@ show_networks (FileSharing *self, GVariant *networks)
     gtk_widget_set_sensitive (GTK_WIDGET (self->switch_row), usable && !self->busy);
 
     cc_list_row_set_secondary_label (CC_LIST_ROW (self->nav_row), on ? _("On") : _("Off"));
+    self->on = on;
+    refresh_address (self);
 }
 
 static void

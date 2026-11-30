@@ -4673,6 +4673,10 @@ msgid "Shown while File Sharing is on"
 msgstr "Se muestra mientras Compartir archivos está activado"
 
 #: cc-plinius-file-sharing.c
+msgid "Starting…"
+msgstr "Iniciando…"
+
+#: cc-plinius-file-sharing.c
 msgid "Current network"
 msgstr "Red actual"
 

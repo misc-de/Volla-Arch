@@ -2,7 +2,9 @@
 # The <If> it adds to <Location /> refuses everything from anywhere but the local addresses, with or
 # without a password (it is merged after the section and replaces its Require lines). Local means
 # what Secure Shell's firewall takes (plinius-ssh-set: private IPv4, IPv6 link-local and unique
-# local) and the phone itself. The image installs this package, not Arch's gnome-user-share.
+# local) and the phone itself. 0003 gives Apache a ServerName, so it does not look up the phone's
+# name at every start (5 s each on the phone). The image installs this package, not Arch's
+# gnome-user-share.
 
 import ipaddress
 import re
@@ -11,11 +13,12 @@ from conftest import PKG
 
 PACKAGE = PKG / "gnome-user-share-plinius"
 PATCH = PACKAGE / "0002-data-Only-computers-on-local-networks.patch"
+NAME_PATCH = PACKAGE / "0003-data-A-server-name-no-lookup-of-the-phone-s-name-at-the-start.patch"
 ROOT = PKG.parent
 
 
-def added_lines():
-    text = PATCH.read_text()
+def added_lines(patch=PATCH):
+    text = patch.read_text()
     assert "+++ b/data/dav_user_2.4.conf" in text
     return [line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
 
@@ -80,3 +83,14 @@ def test_the_package_takes_gnome_user_shares_place():
     image = (ROOT / "image" / "mkimage.sh").read_text()
     assert re.search(r"\sgnome-user-share-plinius\s", image)
     assert not re.search(r"\sgnome-user-share\s", image)
+
+
+def test_a_server_name_of_its_own():
+    lines = [line for line in added_lines(NAME_PATCH) if line and not line.startswith("#")]
+    assert lines == ["ServerName localhost"]
+    # Globally, right after the pid file, not in the shared location
+    hunk = NAME_PATCH.read_text().split("@@", 2)[2]
+    assert " PidFile pid\n+" in hunk
+    assert "<Location" not in hunk.split("+ServerName localhost")[0]
+    pkgbuild = (PACKAGE / "PKGBUILD").read_text()
+    assert pkgbuild.index("0002-data-") < pkgbuild.index(NAME_PATCH.name)
