@@ -68,7 +68,9 @@ and write access through an ACL, again at every start (Android's vold sets the d
 except to the app data of Android in ~/Android/Android, which .hidden hides from file managers.
 Nothing is linked with the user's folders and nothing of Linux is scanned into Android's media.
 Only a real directory of media_rw is taken, with no symbolic link on its way, and only from the
-user's own Waydroid data.
+user's own Waydroid data. Each directory below the home is opened from the home down without
+following a link and moved and given its ACL through its descriptor (setfacl on /proc/self/fd),
+so a name the user swaps for a link meanwhile changes nothing outside.
 """
 
 import configparser
@@ -949,53 +951,123 @@ def real_path(path):
     return os.path.realpath(path) == os.path.normpath(path)
 
 
-def media_dir(path):
-    """The stat of Android's storage at path: a real directory of media_rw, else None."""
+def open_dir(parent_fd, name):
+    """The directory name below parent_fd (name itself with None), never through a symbolic link;
+    None if it is not one."""
     try:
-        st = os.lstat(path)
-    except OSError:
+        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent_fd)
+    except (FileNotFoundError, NotADirectoryError):
+        # With O_DIRECTORY a symbolic link is "not a directory" (ENOTDIR), not ELOOP
         return None
-    if stat.S_ISDIR(st.st_mode) and st.st_uid == AID_MEDIA_RW and real_path(path):
+
+
+def open_below(fds, fd, path):
+    """The directory at the relative path below fd, opened part by part without following a link
+    (each closed with the ExitStack fds); None if a part is no directory or fd is None."""
+    for name in path.split("/"):
+        if fd is None:
+            return None
+        fd = open_dir(fd, name)
+        if fd is not None:
+            fds.callback(os.close, fd)
+    return fd
+
+
+def exists(dir_fd, name):
+    """Whether there is anything named name in dir_fd (a symbolic link too)."""
+    try:
+        os.lstat(name, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def media_dir(fd):
+    """The stat of Android's storage open at fd: a directory of media_rw, else None."""
+    if fd is None:
+        return None
+    st = os.fstat(fd)
+    if stat.S_ISDIR(st.st_mode) and st.st_uid == AID_MEDIA_RW:
         return st
     return None
 
 
-def grant(paths, spec):
-    paths = list(paths)
-    for i in range(0, len(paths), SETFACL_BATCH):
-        subprocess.run(["setfacl", "-m", spec, "--", *paths[i:i + SETFACL_BATCH]], check=True)
+def mount_point(parent_fd, name, uid, gid, mode):
+    """The directory name made in parent_fd with these owners and mode, set through its descriptor."""
+    os.mkdir(name, 0o700, dir_fd=parent_fd)
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent_fd)
+    try:
+        os.chown(fd, uid, gid)
+        os.chmod(fd, mode)
+    finally:
+        os.close(fd)
 
 
-def grant_tree(top, uid):
-    """Read and write for the user in Android's storage, Android's app data left out; symbolic
-    links are neither followed nor changed."""
-    dirs, files = [], []
-    for root, dnames, fnames in os.walk(top):
-        if root == top and ANDROID_APP_DATA in dnames:
-            dnames.remove(ANDROID_APP_DATA)
-        dirs.append(root)
-        for name in list(dnames):
-            if os.path.islink(os.path.join(root, name)):
-                dnames.remove(name)
-        files.extend(os.path.join(root, name) for name in fnames
-                     if stat.S_ISREG(os.lstat(os.path.join(root, name)).st_mode))
-    grant(dirs, "u:%d:rwx,d:u:%d:rwx" % (uid, uid))
-    grant(files, "u:%d:rw" % uid)
+def grant(fds, spec):
+    """setfacl on open files, through /proc/self/fd: a name swapped for a link after the file was
+    opened leads nowhere else."""
+    fds = list(fds)
+    for i in range(0, len(fds), SETFACL_BATCH):
+        batch = fds[i:i + SETFACL_BATCH]
+        subprocess.run(["setfacl", "-m", spec, "--", *("/proc/self/fd/%d" % fd for fd in batch)],
+                       pass_fds=batch, check=True)
 
 
-def hide_app_data(top):
+def grant_tree(top_fd, uid):
+    """Read and write for the user in Android's storage open at top_fd, Android's app data left
+    out; symbolic links are neither followed nor changed, every name is opened in the directory
+    it is in."""
+    dirs, files = "u:%d:rwx,d:u:%d:rwx" % (uid, uid), "u:%d:rw" % uid
+    pending = {dirs: [], files: []}
+
+    def flush(spec):
+        try:
+            grant(pending[spec], spec)
+        finally:
+            for fd in pending[spec]:
+                os.close(fd)
+            pending[spec] = []
+
+    def add(spec, fd):
+        pending[spec].append(fd)
+        if len(pending[spec]) >= SETFACL_BATCH:
+            flush(spec)
+
+    try:
+        for root, dnames, fnames, dir_fd in os.fwalk(".", dir_fd=top_fd, follow_symlinks=False):
+            if root == "." and ANDROID_APP_DATA in dnames:
+                dnames.remove(ANDROID_APP_DATA)
+            add(dirs, os.dup(dir_fd))
+            for name in fnames:
+                # O_PATH: a device or a pipe is not opened for real
+                fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    add(files, fd)
+                else:
+                    os.close(fd)
+        flush(dirs)
+        flush(files)
+    finally:
+        for fd in pending[dirs] + pending[files]:
+            os.close(fd)
+
+
+def hide_app_data(top_fd):
     """Android's app data out of sight in file managers (.hidden), Android's like the rest."""
-    path = os.path.join(top, ".hidden")
-    if os.path.lexists(path):
+    if exists(top_fd, ".hidden"):
         return
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660)
+    fd = os.open(".hidden", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o660,
+                 dir_fd=top_fd)
     with os.fdopen(fd, "w") as f:
         f.write(ANDROID_APP_DATA + "\n")
-    os.chown(path, AID_MEDIA_RW, AID_MEDIA_RW)
+        os.chown(f.fileno(), AID_MEDIA_RW, AID_MEDIA_RW)
 
 
 def android_dir(uid, data):
-    """~/Android of the user as Android's storage (see the top); the directory to bind, or None."""
+    """~/Android of the user as Android's storage (see the top); the directory to bind, or None.
+    The home belongs to the user, who may swap any directory below it for a link at any time:
+    each one is opened from the home down without following a link and used only through its
+    descriptor."""
     try:
         home = pwd.getpwuid(uid).pw_dir
     except KeyError:
@@ -1003,43 +1075,46 @@ def android_dir(uid, data):
     if os.path.normpath(data) != os.path.join(home, WAYDROID_DATA) or not real_path(data):
         print("Not the Waydroid data of user %d: %s" % (uid, data), file=sys.stderr)
         return None
-    media = os.path.join(data, "media", "0")
     target = os.path.join(home, ANDROID_DIR)
-    if not os.path.lexists(target):
-        st = media_dir(media)
-        if st is None:
-            # Android makes its storage at its first start; it moves at the next one
+    with contextlib.ExitStack() as fds:
+        home_fd = open_dir(None, home)
+        if home_fd is None:
             return None
-        os.rename(media, target)
-        # Where Android looks for its storage: the bind's mount point, as Android made it
-        os.mkdir(media)
-        os.chown(media, st.st_uid, st.st_gid)
-        os.chmod(media, stat.S_IMODE(st.st_mode))
-        print("Android's storage moved to " + target, file=sys.stderr)
+        fds.callback(os.close, home_fd)
+        media_parent = open_below(fds, home_fd, WAYDROID_DATA + "/media")
+        media = open_below(fds, media_parent, "0")
+        if not exists(home_fd, ANDROID_DIR):
+            st = media_dir(media)
+            if st is None:
+                # Android makes its storage at its first start; it moves at the next one
+                return None
+            os.rename("0", ANDROID_DIR, src_dir_fd=media_parent, dst_dir_fd=home_fd)
+            # Where Android looks for its storage: the bind's mount point, as Android made it
+            mount_point(media_parent, "0", st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode))
+            print("Android's storage moved to " + target, file=sys.stderr)
+            try:
+                # media is still the directory moved, wherever its name is by now
+                hide_app_data(media)
+                grant_tree(media, uid)
+            except (OSError, subprocess.CalledProcessError) as e:
+                print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
+            return target
+        android = open_below(fds, home_fd, ANDROID_DIR)
+        if media_dir(android) is None:
+            print(target + " is not Android's storage: Android keeps its own", file=sys.stderr)
+            return None
+        if media is None:
+            # Android's data made anew (reset): the mount point in it, as Android makes it
+            if media_dir(media_parent) is None or exists(media_parent, "0"):
+                return None
+            mount_point(media_parent, "0", AID_MEDIA_RW, AID_MEDIA_RW, 0o2770)
+        elif media_dir(media) is None:
+            return None
         try:
-            hide_app_data(target)
-            grant_tree(target, uid)
+            grant([android], "u:%d:rwx,d:u:%d:rwx" % (uid, uid))
         except (OSError, subprocess.CalledProcessError) as e:
             print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
         return target
-    if media_dir(target) is None:
-        print(target + " is not Android's storage: Android keeps its own", file=sys.stderr)
-        return None
-    if not os.path.lexists(media):
-        # Android's data made anew (reset): the mount point in it, as Android makes it
-        parent = media_dir(os.path.dirname(media))
-        if parent is None:
-            return None
-        os.mkdir(media)
-        os.chown(media, AID_MEDIA_RW, AID_MEDIA_RW)
-        os.chmod(media, 0o2770)
-    elif media_dir(media) is None:
-        return None
-    try:
-        grant([target], "u:%d:rwx,d:u:%d:rwx" % (uid, uid))
-    except (OSError, subprocess.CalledProcessError) as e:
-        print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
-    return target
 
 
 def main():

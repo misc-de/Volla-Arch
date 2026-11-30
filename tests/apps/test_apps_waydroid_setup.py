@@ -1182,7 +1182,20 @@ def test_the_package_applies_the_metadata_patch():
 
 # --- ~/Android: Android's internal storage for the user (--android-dir, 0008) ---
 
-SETFACL = '[ -n "$FAKE_SETFACL_FAILS" ] && exit 1\nexit 0\n'
+# setfacl -m SPEC -- FILE...: what each FILE is when setfacl runs goes to setfacl.targets ("inode
+# path", path as the kernel names the open file); with FAKE_SWAP="NAME TARGET" the user swaps NAME
+# for a link to TARGET first (once), as a race between the checks and setfacl would
+SETFACL = r"""
+if [ -n "$FAKE_SWAP" ] && [ ! -e "$0.swapped" ]; then
+	read -r name target <<< "$FAKE_SWAP"
+	mv "$name" "$name.orig" && ln -s "$target" "$name" && : > "$0.swapped"
+fi
+for f in "${@:4}"; do
+	printf '%s %s\n' "$(stat -L -c %i -- "$f")" "$(readlink -f -- "$f")" >> "$0.targets"
+done
+[ -n "$FAKE_SETFACL_FAILS" ] && exit 1
+exit 0
+"""
 
 
 @pytest.fixture
@@ -1203,7 +1216,7 @@ def storage(setup, fake_bin, monkeypatch, tmp_path):
     monkeypatch.setattr(setup.pwd, "getpwuid", getpwuid)
     monkeypatch.setattr(setup, "AID_MEDIA_RW", os.getuid())
     chowned = []
-    monkeypatch.setattr(setup.os, "chown", lambda path, uid, gid: chowned.append((str(path), uid, gid)))
+    monkeypatch.setattr(setup.os, "chown", lambda path, uid, gid: chowned.append((fd_path(path), uid, gid)))
     fake_bin.stub("setfacl", SETFACL)
     setup.home, setup.data, setup.chowned = home, data, chowned
     return setup
@@ -1223,8 +1236,25 @@ def android_storage(data):
     return media0
 
 
+def fd_path(path):
+    """The path of what is open at path when it is a descriptor."""
+    return os.readlink("/proc/self/fd/%d" % path) if isinstance(path, int) else str(path)
+
+
+def setfacl_targets(fake_bin):
+    """(inode, path) of each file setfacl was given, as it was when setfacl ran."""
+    log = fake_bin.path / "setfacl.targets"
+    lines = log.read_text().splitlines() if log.exists() else []
+    return [(int(ino), path) for ino, path in (line.split(" ", 1) for line in lines)]
+
+
 def setfacl_calls(fake_bin):
-    return [(c[1], c[3:]) for c in fake_bin.calls("setfacl")]
+    """(spec, paths) of each setfacl call; setfacl gets only open files (/proc/self/fd)."""
+    targets = iter(setfacl_targets(fake_bin))
+    calls = fake_bin.calls("setfacl")
+    assert all(c[:1] == ["-m"] and c[2] == "--" and all(f.startswith("/proc/self/fd/") for f in c[3:])
+               for c in calls)
+    return [(c[1], [next(targets)[1] for _ in c[3:]]) for c in calls]
 
 
 def test_storage_moves_to_android_once(storage, fake_bin, capsys):
@@ -1318,6 +1348,160 @@ def test_storage_only_android_own(storage, monkeypatch, capsys, case):
     assert (media0 / "DCIM").exists() or case == "media-symlink"
 
 
+def open_fds():
+    return set(os.listdir("/proc/self/fd"))
+
+
+def victim_dir(tmp_path):
+    """A directory of root's in the real system, here in tmp: where a link of the user points."""
+    victim = tmp_path / "etc"
+    victim.mkdir()
+    (victim / "shadow").write_text("root:x\n")
+    return victim
+
+
+def granted_inodes(fake_bin):
+    return {ino for ino, _ in setfacl_targets(fake_bin)}
+
+
+def tree_inodes(top):
+    return {os.lstat(os.path.join(root, name)).st_ino
+            for root, dnames, fnames in os.walk(top) for name in dnames + fnames} | {os.lstat(top).st_ino}
+
+
+def test_storage_moved_before_never_granted_through_a_link_swapped_in(storage, fake_bin, monkeypatch, tmp_path):
+    # Between the check of ~/Android and setfacl the user swaps it for a link to /etc: the ACL
+    # lands on the directory checked (moved away by the user), never on /etc
+    android_storage(storage.data)
+    storage.android_dir(32011, str(storage.data))
+    android, victim = storage.home / "Android", victim_dir(tmp_path)
+    checked = android.stat().st_ino
+    monkeypatch.setenv("FAKE_SWAP", "%s %s" % (android, victim))
+    assert storage.android_dir(32011, str(storage.data)) == str(android)
+    assert android.is_symlink()
+    assert setfacl_targets(fake_bin)[-1] == (checked, str(storage.home / "Android.orig"))
+    assert not granted_inodes(fake_bin) & tree_inodes(victim)
+
+
+def test_storage_moved_never_walked_through_a_link_swapped_in(storage, fake_bin, monkeypatch, tmp_path):
+    # Right after the move the user swaps ~/Android for a link to /etc: .hidden and every ACL go
+    # into the storage moved, wherever the user has put it, never into /etc
+    android_storage(storage.data)
+    android, victim = storage.home / "Android", victim_dir(tmp_path)
+    real_rename = os.rename
+
+    def rename_then_swap(src, dst, **dir_fds):
+        real_rename(src, dst, **dir_fds)
+        real_rename(android, storage.home / "Android.orig")
+        android.symlink_to(victim)
+    monkeypatch.setattr(storage.os, "rename", rename_then_swap)
+    assert storage.android_dir(32011, str(storage.data)) == str(android)
+    moved = storage.home / "Android.orig"
+    assert (moved / ".hidden").read_text() == "Android\n" and not (victim / ".hidden").exists()
+    assert sorted(p.name for p in victim.iterdir()) == ["shadow"]
+    assert not granted_inodes(fake_bin) & tree_inodes(victim)
+    paths = [p for _, paths in setfacl_calls(fake_bin) for p in paths]
+    assert str(moved) in paths and str(moved / "DCIM" / "Camera" / "a.jpg") in paths
+    assert all(p == str(moved) or p.startswith(str(moved) + "/") for p in paths)
+
+
+def test_storage_walk_never_enters_a_folder_swapped_for_a_link(storage, fake_bin, monkeypatch, tmp_path):
+    # The user swaps a folder for a link to /etc while the walk is in the storage's top: the walk
+    # does not follow it
+    android_storage(storage.data)
+    victim = victim_dir(tmp_path)
+    real_fwalk = os.fwalk
+
+    def racing_fwalk(*args, **kwargs):
+        walk = real_fwalk(*args, **kwargs)
+        yield next(walk)
+        dcim = storage.home / "Android" / "DCIM"
+        os.rename(dcim, storage.home / "DCIM.away")
+        dcim.symlink_to(victim)
+        yield from walk
+    monkeypatch.setattr(storage.os, "fwalk", racing_fwalk)
+    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert not granted_inodes(fake_bin) & tree_inodes(victim)
+
+
+def test_storage_never_moved_from_data_swapped_for_a_link(storage, monkeypatch, tmp_path):
+    # The user swaps the Waydroid data for a link to someone else's after the checks: the storage
+    # checked is moved, the other one stays where it is
+    media0 = android_storage(storage.data)
+    foreign = tmp_path / "foreign"
+    foreign_media0 = foreign / "data" / "media" / "0"
+    foreign_media0.mkdir(parents=True)
+    (foreign_media0 / "theirs").write_text("x")
+    waydroid = storage.data.parent
+    real_media_dir = storage.media_dir
+
+    def media_dir_then_swap(fd):
+        st = real_media_dir(fd)
+        if not waydroid.is_symlink():
+            waydroid.rename(waydroid.parent / "waydroid.orig")
+            waydroid.symlink_to(foreign)
+        return st
+    monkeypatch.setattr(storage, "media_dir", media_dir_then_swap)
+    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert (storage.home / "Android" / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg"
+    assert (foreign_media0 / "theirs").read_text() == "x"
+    # The mount point made anew in the data checked
+    assert list((waydroid.parent / "waydroid.orig" / "data" / "media" / "0").iterdir()) == []
+    assert waydroid.is_symlink()
+
+
+def test_storage_closes_every_descriptor(storage, fake_bin, monkeypatch):
+    media0 = android_storage(storage.data)
+    # A pipe in the storage is neither opened for real (it would hang) nor given an ACL
+    os.mkfifo(media0 / "Download" / "pipe")
+    monkeypatch.setattr(storage, "SETFACL_BATCH", 2)
+    before = open_fds()
+    storage.android_dir(32011, str(storage.data))
+    assert open_fds() == before
+    assert not any(p.endswith("pipe") for _, paths in setfacl_calls(fake_bin) for p in paths)
+    storage.android_dir(32011, str(storage.data))
+    assert open_fds() == before
+    # Also when setfacl fails
+    shutil.rmtree(storage.home / "Android")
+    shutil.rmtree(media0)
+    android_storage(storage.data)
+    monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
+    storage.android_dir(32011, str(storage.data))
+    assert open_fds() == before
+
+
+def test_storage_moved_before_without_access_is_bound_still(storage, monkeypatch, capsys):
+    android_storage(storage.data)
+    storage.android_dir(32011, str(storage.data))
+    monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
+    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert "No access for user 32011 to " + str(storage.home / "Android") in capsys.readouterr().err
+
+
+def test_storage_not_bound_into_a_mount_point_of_someone_else(storage, fake_bin, monkeypatch):
+    # Android's mount point belongs to another user than media_rw: nothing bound, no access given
+    media0 = android_storage(storage.data)
+    storage.android_dir(32011, str(storage.data))
+    calls = len(fake_bin.calls("setfacl"))
+    real_fstat, other = os.fstat, media0.stat().st_ino
+
+    def fstat(fd):
+        st = real_fstat(fd)
+        if st.st_ino != other:
+            return st
+        return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, 4242) + tuple(st)[5:])
+    monkeypatch.setattr(storage.os, "fstat", fstat)
+    assert storage.android_dir(32011, str(storage.data)) is None
+    assert len(fake_bin.calls("setfacl")) == calls
+
+
+def test_storage_of_a_user_without_home(storage, monkeypatch):
+    class Pw:
+        pw_dir = str(storage.home) + "-gone"
+    monkeypatch.setattr(storage.pwd, "getpwuid", lambda uid: Pw)
+    assert storage.android_dir(32011, Pw.pw_dir + "/.local/share/waydroid/data") is None
+
+
 def test_storage_only_from_the_users_own_data(storage, tmp_path, capsys):
     other = tmp_path / "other" / "data"
     android_storage(other)
@@ -1342,7 +1526,7 @@ def test_android_dir_flag(storage, monkeypatch, capsys, fake_bin):
     shutil.rmtree(storage.data / "media" / "0")
     android_storage(storage.data)
 
-    def fails(src, dst):
+    def fails(src, dst, **dir_fds):
         raise OSError(18, "Invalid cross-device link")
     monkeypatch.setattr(storage.os, "rename", fails)
     assert storage.main() == 0

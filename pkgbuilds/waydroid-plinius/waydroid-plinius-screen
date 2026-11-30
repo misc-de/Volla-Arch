@@ -41,7 +41,6 @@ it starts.
 import os
 import pwd
 import re
-import stat
 import subprocess
 import sys
 
@@ -247,21 +246,33 @@ def keyboard_script(api, layout):
 
 def android_dir_access(user):
     """The user's read and write access to ~/Android (only Android's storage there: a real
-    directory of media_rw); False if there is none or it failed."""
+    directory of media_rw); False if there is none or it failed. The user may swap ~/Android for
+    a link at any time: home and ~/Android are opened without following one, and setfacl gets the
+    open directory (/proc/self/fd)."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
         pw = pwd.getpwnam(user)
-        path = os.path.join(pw.pw_dir, ANDROID_DIR)
-        st = os.lstat(path)
+        home = os.open(pw.pw_dir, flags)
     except (KeyError, OSError):
         return False
-    if (not stat.S_ISDIR(st.st_mode) or st.st_uid != AID_MEDIA_RW
-            or os.path.realpath(path) != os.path.normpath(path)):
-        return False
-    spec = "u:%d:rwx,d:u:%d:rwx" % (pw.pw_uid, pw.pw_uid)
+    path = os.path.join(pw.pw_dir, ANDROID_DIR)
     try:
-        ok = subprocess.run(["setfacl", "-m", spec, "--", path], timeout=30).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        ok = False
+        fd = os.open(ANDROID_DIR, flags, dir_fd=home)
+    except OSError:
+        return False
+    finally:
+        os.close(home)
+    try:
+        if os.fstat(fd).st_uid != AID_MEDIA_RW:
+            return False
+        spec = "u:%d:rwx,d:u:%d:rwx" % (pw.pw_uid, pw.pw_uid)
+        try:
+            ok = subprocess.run(["setfacl", "-m", spec, "--", "/proc/self/fd/%d" % fd], pass_fds=(fd,),
+                                timeout=30).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+    finally:
+        os.close(fd)
     if not ok:
         print("No access for %s to %s" % (user, path), file=sys.stderr, flush=True)
     return ok

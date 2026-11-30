@@ -4,6 +4,7 @@
 # is a stub whose status comes from FAKE_STATE, whose Android answers from FAKE_* variables, and
 # which logs its calls; setpriv answers gsettings from FAKE_GS_* variables.
 
+import os
 import weakref
 
 import pytest
@@ -612,16 +613,58 @@ def test_settings_skip_a_file_that_cannot_be_watched(phosh, monkeypatch):
 
 # ---- ~/Android: the user's access, set again once Android has booted ----
 
+# setfacl -m SPEC -- FILE...: what each FILE is when setfacl runs goes to setfacl.targets ("inode
+# path"); with FAKE_SWAP="NAME TARGET" the user swaps NAME for a link to TARGET first, as a race
+# between the check and setfacl would
+SETFACL = r"""
+if [ -n "$FAKE_SWAP" ]; then
+	read -r name target <<< "$FAKE_SWAP"
+	mv "$name" "$name.orig" && ln -s "$target" "$name"
+fi
+for f in "${@:4}"; do
+	printf '%s %s\n' "$(stat -L -c %i -- "$f")" "$(readlink -f -- "$f")" >> "$0.targets"
+done
+[ -n "$FAKE_SETFACL_FAILS" ] && exit 1
+exit 0
+"""
+
+
+def setfacl_targets(fake_bin):
+    """(inode, path) of each file setfacl was given, as it was when setfacl ran."""
+    log = fake_bin.path / "setfacl.targets"
+    lines = log.read_text().splitlines() if log.exists() else []
+    return [(int(ino), path) for ino, path in (line.split(" ", 1) for line in lines)]
+
+
 def test_access_to_android_storage_after_boot(phosh, fake_bin, monkeypatch):
-    fake_bin.stub("setfacl", '[ -n "$FAKE_SETFACL_FAILS" ] && exit 1\nexit 0\n')
-    monkeypatch.setattr(phosh, "AID_MEDIA_RW", __import__("os").getuid())
+    fake_bin.stub("setfacl", SETFACL)
+    monkeypatch.setattr(phosh, "AID_MEDIA_RW", os.getuid())
     (phosh.home / "Android").mkdir()
     assert phosh.apply_settings() == "plinius"
-    assert fake_bin.calls("setfacl") == [["-m", "u:32011:rwx,d:u:32011:rwx", "--", str(phosh.home / "Android")]]
+    [call] = fake_bin.calls("setfacl")
+    # setfacl gets the directory opened, not its name
+    assert call[:3] == ["-m", "u:32011:rwx,d:u:32011:rwx", "--"] and call[3].startswith("/proc/self/fd/")
+    assert setfacl_targets(fake_bin) == [((phosh.home / "Android").stat().st_ino, str(phosh.home / "Android"))]
+
+
+def test_access_never_through_a_link_swapped_in(phosh, fake_bin, monkeypatch, tmp_path):
+    # The user swaps ~/Android for a link to a directory of root's between the check and setfacl:
+    # the ACL lands on the directory checked, which the user has moved away
+    fake_bin.stub("setfacl", SETFACL)
+    monkeypatch.setattr(phosh, "AID_MEDIA_RW", os.getuid())
+    android, victim = phosh.home / "Android", tmp_path / "etc"
+    android.mkdir()
+    victim.mkdir()
+    checked = android.stat().st_ino
+    monkeypatch.setenv("FAKE_SWAP", "%s %s" % (android, victim))
+    assert phosh.android_dir_access("plinius") is True
+    assert android.is_symlink()
+    assert setfacl_targets(fake_bin) == [(checked, str(phosh.home / "Android.orig"))]
+    assert victim.stat().st_ino not in [ino for ino, _ in setfacl_targets(fake_bin)]
 
 
 def test_access_only_to_android_own_storage(phosh, fake_bin, monkeypatch, capsys):
-    fake_bin.stub("setfacl", '[ -n "$FAKE_SETFACL_FAILS" ] && exit 1\nexit 0\n')
+    fake_bin.stub("setfacl", SETFACL)
     android = phosh.home / "Android"
     # None there, a user's folder of that name, a symbolic link
     assert phosh.android_dir_access("plinius") is False
