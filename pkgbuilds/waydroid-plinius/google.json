@@ -1,0 +1,122 @@
+{
+  "comment": "Google's services for Android (waydroid-plinius-google): every file fixed by its SHA-256 and size. microG from microG's own repository (signed with microG's key, which LineageOS lets fake Google's signature); Google's from MindTheGapps, only the members listed here, read out of the zip by range. The privileged permissions of each app must be allowed in the permission files here: Android does not start otherwise (ro.control_privapp_permissions=enforce). A new version needs that checked again.",
+  "variants": [
+    {
+      "id": "microg",
+      "name": "microG",
+      "version": "0.3.18",
+      "packages": [
+        "com.google.android.gms",
+        "com.android.vending"
+      ],
+      "files": [
+        {
+          "url": "https://microg.org/fdroid/repo/com.google.android.gms-252432036.apk",
+          "sha256": "1094fa60ace2367ac52bd08d1bd4f33fa8144ba930e355121b28234b8ebbf382",
+          "size": 108520063,
+          "target": "system/priv-app/GmsCore/GmsCore.apk",
+          "libs": "arm64-v8a"
+        },
+        {
+          "url": "https://microg.org/fdroid/repo/com.android.vending-84022636.apk",
+          "sha256": "3f1bde2f72bca746fbb53b61a32c2a85fcb026f886ee96d6fe9a05de9a6c6d5b",
+          "size": 4212484,
+          "target": "system/priv-app/FakeStore/FakeStore.apk"
+        },
+        {
+          "local": "privapp-permissions-microg.xml",
+          "target": "system/etc/permissions/privapp-permissions-microg.xml"
+        },
+        {
+          "local": "sysconfig-microg.xml",
+          "target": "system/etc/sysconfig/microg.xml"
+        }
+      ]
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "version": "MindTheGapps 16.0.0 20261023",
+      "packages": [
+        "com.google.android.gms",
+        "com.google.android.gsf",
+        "com.android.vending"
+      ],
+      "zip": "https://github.com/MindTheGapps/16.0.0-arm64/releases/download/MindTheGapps-16.0.0-arm64-20261023_034858/MindTheGapps-16.0.0-arm64-20261023_034858.zip",
+      "files": [
+        {
+          "member": "system/product/priv-app/GmsCore/GmsCore.apk",
+          "sha256": "7e8da09f20d490af64f3432ffa0b82fd035546e54bc6c7b9ac6650edbe8533b3",
+          "size": 196153215,
+          "target": "system/product/priv-app/GmsCore/GmsCore.apk"
+        },
+        {
+          "member": "system/product/priv-app/Phonesky/Phonesky.apk",
+          "sha256": "8ee254546102d2a6accf269abe62869c54b098e1ba54fd538a47d2f79b9991d2",
+          "size": 88697354,
+          "target": "system/product/priv-app/Phonesky/Phonesky.apk"
+        },
+        {
+          "member": "system/system_ext/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk",
+          "sha256": "41c0d547ac1466e87ccf783e36192cacbda0f6010128327a2503b4330dc8b534",
+          "size": 4387851,
+          "target": "system/system_ext/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk"
+        },
+        {
+          "member": "system/product/app/GoogleCalendarSyncAdapter/GoogleCalendarSyncAdapter.apk",
+          "sha256": "0b3aa6f8d4bc16645b26136dbc228f3a0fe503c01f54892f577715f61e3ef5a7",
+          "size": 3117863,
+          "target": "system/product/app/GoogleCalendarSyncAdapter/GoogleCalendarSyncAdapter.apk"
+        },
+        {
+          "member": "system/product/app/GoogleContactsSyncAdapter/GoogleContactsSyncAdapter.apk",
+          "sha256": "5396a4ddf818f69a51d34a10ab23c8356add171ef2394f5bbca9e63b74594f4e",
+          "size": 1505961,
+          "target": "system/product/app/GoogleContactsSyncAdapter/GoogleContactsSyncAdapter.apk"
+        },
+        {
+          "member": "system/product/etc/permissions/privapp-permissions-google-product.xml",
+          "sha256": "58ab23164f43ca19ca2fb06dcb7bbfa06c97c8e56d8e67bbf46e3eba62465632",
+          "size": 29572,
+          "target": "system/product/etc/permissions/privapp-permissions-google-product.xml"
+        },
+        {
+          "member": "system/system_ext/etc/permissions/privapp-permissions-google-system-ext.xml",
+          "sha256": "9fa1a0cc067411bba99803e216db8485fe5b921771fa2b9bfeb0ea1d9ee0c805",
+          "size": 4569,
+          "target": "system/system_ext/etc/permissions/privapp-permissions-google-system-ext.xml"
+        },
+        {
+          "member": "system/product/etc/default-permissions/default-permissions-google.xml",
+          "sha256": "4513efc5d1e2efe0619d1b3551a6016813a02beb862c849ef6d6e26f7335ea9c",
+          "size": 3521,
+          "target": "system/product/etc/default-permissions/default-permissions-google.xml"
+        },
+        {
+          "member": "system/product/etc/sysconfig/google.xml",
+          "sha256": "edf812885b78966b74f121d13d1ef7120aeab2b51211182b709bfb3c93b91330",
+          "size": 6127,
+          "target": "system/product/etc/sysconfig/google.xml"
+        },
+        {
+          "member": "system/product/etc/sysconfig/google-hiddenapi-package-allowlist.xml",
+          "sha256": "47612877a9484d9426a9964843016f0da34153f7f1446fbabcfba7e469790cd1",
+          "size": 4259,
+          "target": "system/product/etc/sysconfig/google-hiddenapi-package-allowlist.xml"
+        },
+        {
+          "member": "system/product/etc/security/fsverity/gms_fsverity_cert.der",
+          "sha256": "1a78f5d70b87441c7d13384179e377f4f3105be25814eef05cd95d1b736775b9",
+          "size": 1484,
+          "target": "system/product/etc/security/fsverity/gms_fsverity_cert.der"
+        },
+        {
+          "member": "system/product/overlay/GmsOverlay.apk",
+          "sha256": "fd45182e1028bbfbdb2482d36804011bb26608d367c4cd23a33dad4a2a5f7d78",
+          "size": 12680,
+          "target": "system/product/overlay/GmsOverlay.apk"
+        }
+      ]
+    }
+  ]
+}

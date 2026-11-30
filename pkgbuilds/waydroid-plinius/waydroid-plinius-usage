@@ -10,6 +10,8 @@ only sizes. Prints JSON, in bytes on the disk:
   apps    the calling user's Android: apps, their data, accounts, settings
           (~/.local/share/waydroid)
   files   the calling user's ~/Android, Android's internal storage (photos, downloads)
+  gsf_id  the Android ID of Google's services in the calling user's Android (null without them):
+          Google asks for it to register a phone it does not know (google.com/android/uncertified)
 
 A tree is counted without following symbolic links and without leaving its file system, every
 file once (hard links). A path that is no directory of its own counts 0.
@@ -20,12 +22,17 @@ import configparser
 import json
 import os
 import pwd
+import sqlite3
 import stat
 import sys
 
 WAYDROID_CFG = "/var/lib/waydroid/waydroid.cfg"
 WORK = "/var/lib/waydroid"
 IMAGES = ("system.img", "vendor.img")
+# Google's services keep their Android ID here, in the user's Android data: in GmsCore since it took
+# the database over from GoogleServicesFramework (gservices.db.migrated there), before in GSF
+GSERVICES = tuple((".local", "share", "waydroid", "data", "data", package, "databases", "gservices.db")
+                  for package in ("com.google.android.gms", "com.google.android.gsf"))
 
 
 def tree_size(top):
@@ -87,6 +94,32 @@ def images_size():
     return total
 
 
+def gsf_id(home):
+    """The Android ID of Google's services (a decimal number as text), or None."""
+    for parts in GSERVICES:
+        found = android_id(os.path.join(home, *parts))
+        if found:
+            return found
+    return None
+
+
+def android_id(path):
+    # No symbolic link on the way, only a file of its own
+    if os.path.realpath(path) != os.path.normpath(path) or not os.path.isfile(path):
+        return None
+    try:
+        # Read only, and as it is: no journal or lock is written into Android's data
+        con = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
+        try:
+            row = con.execute("SELECT value FROM main WHERE name = 'android_id'").fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+    value = str(row[0]) if row else ""
+    return value if value.isdigit() and value != "0" else None
+
+
 def main(argv):
     uid = os.environ.get("PKEXEC_UID", "")
     if len(argv) != 1 or not uid.isdigit():
@@ -101,6 +134,7 @@ def main(argv):
         "system": images_size() + tree_size(WORK),
         "apps": tree_size(os.path.join(home, ".local", "share", "waydroid")),
         "files": tree_size(os.path.join(home, "Android")),
+        "gsf_id": gsf_id(home),
     }
     print(json.dumps(result))
     return 0

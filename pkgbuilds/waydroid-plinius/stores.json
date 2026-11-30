@@ -1,0 +1,77 @@
+{
+  "comment": "App stores for Android (waydroid-plinius-stores). Each APK is fixed by its SHA-256: the store updates itself once it is in Android, this version only has to install it. A new version here needs the APK checked again (sha256, size, package, arm64).",
+  "stores": [
+    {
+      "id": "fdroid",
+      "name": "F-Droid",
+      "package": "org.fdroid.fdroid",
+      "default": true,
+      "version": "2.0.3",
+      "size": 12774751,
+      "sha256": "dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959",
+      "urls": [
+        "https://f-droid.org/repo/org.fdroid.fdroid_2000053.apk",
+        "https://f-droid.org/archive/org.fdroid.fdroid_2000053.apk"
+      ]
+    },
+    {
+      "id": "aurora",
+      "name": "Aurora Store",
+      "package": "com.aurora.store",
+      "default": true,
+      "version": "4.8.4",
+      "size": 9360088,
+      "sha256": "fd9c75d90d0f4a7c132b9b4a5a2cf1992a45e03b8d8ff988b7dcfbc0db2c4d11",
+      "urls": [
+        "https://f-droid.org/repo/com.aurora.store_76.apk",
+        "https://f-droid.org/archive/com.aurora.store_76.apk"
+      ]
+    },
+    {
+      "id": "droidify",
+      "name": "Droid-ify",
+      "package": "com.looker.droidify",
+      "default": false,
+      "version": "0.7.8",
+      "size": 5997579,
+      "sha256": "bb23d12e8b82a5cba906e61def49dc39c11468d2333633a72e107ca422e8f879",
+      "urls": [
+        "https://f-droid.org/repo/com.looker.droidify_780.apk",
+        "https://f-droid.org/archive/com.looker.droidify_780.apk"
+      ]
+    },
+    {
+      "id": "obtainium",
+      "name": "Obtainium",
+      "package": "dev.imranr.obtainium.fdroid",
+      "default": false,
+      "version": "1.7.4",
+      "size": 34609838,
+      "sha256": "fe6fdfec826f50cd565e5480ae051cc5883fc65ab2ec89f3b6fd949f2e8d6e1f",
+      "urls": [
+        "https://f-droid.org/repo/dev.imranr.obtainium.fdroid_23623.apk",
+        "https://f-droid.org/archive/dev.imranr.obtainium.fdroid_23623.apk"
+      ]
+    },
+    {
+      "id": "accrescent",
+      "name": "Accrescent",
+      "package": "app.accrescent.client",
+      "default": false,
+      "version": "0.29.1",
+      "size": 7574636,
+      "sha256": "1c86c5af1e247eefbe6d5ee6d1114b1aa1d76f23c03ac00cc435e89c95cb947e",
+      "urls": [
+        "https://github.com/accrescent/accrescent/releases/download/0.29.1/accrescent-0.29.1.apk"
+      ]
+    }
+  ],
+  "repos": [
+    {
+      "id": "izzy",
+      "name": "IzzyOnDroid",
+      "store": "fdroid",
+      "uri": "fdroidrepos://apt.izzysoft.de/fdroid/repo?fingerprint=3BF0D6ABFEAE2F401707B6D966BE743BF0EEE49C2561B9BA39073711F628937A"
+    }
+  ]
+}

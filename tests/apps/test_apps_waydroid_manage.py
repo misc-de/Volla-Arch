@@ -389,7 +389,8 @@ def test_runs_as_a_program(fake_bin):
 
 def test_policy_and_package():
     actions = {a.get("id"): a for a in ET.parse(DIR / "org.plinius.waydroid.policy").getroot().findall("action")}
-    assert set(actions) == {"org.plinius.waydroid.stop-app", "org.plinius.waydroid.manage", "org.plinius.waydroid.usage"}
+    assert set(actions) == {"org.plinius.waydroid.stop-app", "org.plinius.waydroid.manage", "org.plinius.waydroid.usage",
+                            "org.plinius.waydroid.google"}
 
     def rule(action):
         d = actions[action].find("defaults")
@@ -399,6 +400,9 @@ def test_policy_and_package():
     assert rule("org.plinius.waydroid.manage") == ("no", "no", "auth_admin_keep",
                                                    "/usr/lib/waydroid-plinius/waydroid-plinius-manage")
     assert rule("org.plinius.waydroid.usage") == ("no", "no", "yes", "/usr/lib/waydroid-plinius/waydroid-plinius-usage")
+    # Google's services change Android's system for everybody: an administrator's PIN
+    assert rule("org.plinius.waydroid.google") == ("no", "no", "auth_admin_keep",
+                                                   "/usr/lib/waydroid-plinius/waydroid-plinius-google")
     pkgbuild = (DIR / "PKGBUILD").read_text()
     assert "\twaydroid-plinius-manage\n\twaydroid-plinius-usage\n" in pkgbuild
     # The panel and the helpers name the same paths
@@ -502,7 +506,7 @@ def test_usage_reports_system_apps_and_files(usage, capsys, tmp_path):
     result = json.loads(capsys.readouterr().out)
     assert result == {"system": blocks(images / "system.img") + usage.tree_size(str(usage.work)),
                       "apps": blocks(data) + blocks(data / "app"),
-                      "files": blocks(usage.home / "Android")}
+                      "files": blocks(usage.home / "Android"), "gsf_id": None}
     # Images below Waydroid's own directory count with it, not twice
     (usage.work / "waydroid.cfg").write_text(f"[waydroid]\nimages_path = {usage.work}/images\n")
     assert usage.images_size() == 0
@@ -529,3 +533,63 @@ def test_usage_only_through_pkexec(usage, monkeypatch, capsys, uid, argv):
         monkeypatch.setenv("PKEXEC_UID", uid)
     assert usage.main(["waydroid-plinius-usage", *argv]) == 1
     assert capsys.readouterr().out == ""
+
+
+# --- the Android ID of Google's services ------------------------------------------------------------
+
+def gservices(usage, rows=(("android_id", "4242424242424242424"),), table=True, package="com.google.android.gms"):
+    import sqlite3
+    db = usage.home / f".local/share/waydroid/data/data/{package}/databases/gservices.db"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(db)
+    if table:
+        con.execute("CREATE TABLE main (name TEXT PRIMARY KEY, value TEXT)")
+        con.executemany("INSERT INTO main VALUES (?, ?)", rows)
+    con.commit()
+    con.close()
+    return db
+
+
+def test_the_android_id_of_googles_services(usage, capsys):
+    gservices(usage)
+    assert usage.main(["waydroid-plinius-usage"]) == 0
+    assert json.loads(capsys.readouterr().out)["gsf_id"] == "4242424242424242424"
+
+
+def test_the_android_id_where_gsf_kept_it(usage):
+    # Before GmsCore took the database over
+    gservices(usage, package="com.google.android.gsf")
+    assert usage.gsf_id(str(usage.home)) == "4242424242424242424"
+    # GmsCore's comes first
+    gservices(usage, rows=(("android_id", "1111"),))
+    assert usage.gsf_id(str(usage.home)) == "1111"
+
+
+@pytest.mark.parametrize("rows, table", [((), True), ((("android_id", "0"),), True),
+                                         ((("android_id", "abc"),), True), ((), False)])
+def test_no_android_id_yet(usage, rows, table):
+    gservices(usage, rows, table)
+    assert usage.gsf_id(str(usage.home)) is None
+
+
+def test_the_android_id_is_read_without_writing(usage):
+    db = gservices(usage)
+    before = sorted(os.listdir(db.parent))
+    usage.gsf_id(str(usage.home))
+    # No journal, no lock file left in Android's data
+    assert sorted(os.listdir(db.parent)) == before
+
+
+def test_the_android_id_behind_a_link_is_not_read(usage, tmp_path):
+    db = gservices(usage)
+    elsewhere = tmp_path / "elsewhere.db"
+    db.rename(elsewhere)
+    db.symlink_to(elsewhere)
+    assert usage.gsf_id(str(usage.home)) is None
+
+
+def test_a_database_that_is_none(usage):
+    db = usage.home / ".local/share/waydroid/data/data/com.google.android.gms/databases/gservices.db"
+    db.parent.mkdir(parents=True)
+    db.write_text("no database")
+    assert usage.gsf_id(str(usage.home)) is None

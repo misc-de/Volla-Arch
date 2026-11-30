@@ -4736,6 +4736,14 @@ msgstr "Имя задаётся в разделе Система › О сист
 msgid "Computers sign in as “guest”"
 msgstr "Компьютеры входят как «guest»"
 
+#: cc-plinius-file-sharing.c
+msgid "No Password Set"
+msgstr "Пароль не задан"
+
+#: cc-plinius-file-sharing.c
+msgid "No computer gets in until a password is set under Security"
+msgstr "Ни один компьютер не сможет войти, пока в разделе «Безопасность» не задан пароль"
+
 #: cc-android-panel.c
 msgid "Downloading Android"
 msgstr "Загрузка Android"
@@ -4861,12 +4869,6 @@ msgid "Android Is Set Up"
 msgstr "Android настроен"
 
 #: cc-android-panel.c
-msgid ""
-"Android apps start from the app grid. Android itself starts with the first "
-"one, which takes a little longer."
-msgstr "Приложения Android запускаются из сетки приложений. Сам Android запускается вместе с первым из них, это занимает чуть больше времени."
-
-#: cc-android-panel.c
 msgid "Android Was Not Set Up"
 msgstr "Android не настроен"
 
@@ -4885,10 +4887,6 @@ msgstr "Что-то пошло не так. Подробности ниже."
 #: cc-android-panel.c
 msgid "Android Has Been Reset"
 msgstr "Android сброшен"
-
-#: cc-android-panel.c
-msgid "Android starts as new with the next Android app."
-msgstr "Android запустится как новый со следующим приложением Android."
 
 #: cc-android-panel.c
 msgid "Android Was Not Reset"
@@ -5006,3 +5004,202 @@ msgstr "Сбросить Android…"
 #: cc-android-panel.c
 msgid "Remove Android…"
 msgstr "Удалить Android…"
+
+#: cc-android-panel.c
+msgid "Installing the app stores"
+msgstr "Установка магазинов приложений"
+
+#: cc-android-panel.c
+msgid "Free apps, built from their source code and checked by F-Droid"
+msgstr "Свободные приложения, собранные из исходного кода и проверенные F-Droid"
+
+#: cc-android-panel.c
+msgid "Apps from Google Play, without a Google account"
+msgstr "Приложения из Google Play без аккаунта Google"
+
+#: cc-android-panel.c
+msgid "F-Droid's apps in a different look"
+msgstr "Приложения F-Droid в другом оформлении"
+
+#: cc-android-panel.c
+msgid "Apps straight from the release pages of their developers"
+msgstr "Приложения прямо со страниц выпусков их разработчиков"
+
+#: cc-android-panel.c
+msgid "A small store with a focus on privacy and security"
+msgstr "Небольшой магазин с упором на конфиденциальность и безопасность"
+
+#: cc-android-panel.c
+msgid "The store could not be downloaded"
+msgstr "Не удалось загрузить магазин"
+
+#: cc-android-panel.c
+msgid "Android did not start"
+msgstr "Android не запустился"
+
+#: cc-android-panel.c
+msgid "The store could not be installed"
+msgstr "Не удалось установить магазин"
+
+#: cc-android-panel.c
+msgid "The store could not be removed"
+msgstr "Не удалось удалить магазин"
+
+#: cc-android-panel.c
+msgid "F-Droid could not be asked"
+msgstr "Не удалось обратиться к F-Droid"
+
+#: cc-android-panel.c
+msgid "Android apps start from the app grid. The app stores are there too, to install more apps."
+msgstr "Приложения Android запускаются из сетки приложений. Там же есть магазины приложений, чтобы устанавливать новые."
+
+#: cc-android-panel.c
+msgid "Android apps start from the app grid. The app stores could not be installed; turn them on below App Stores."
+msgstr "Приложения Android запускаются из сетки приложений. Магазины приложений установить не удалось; включите их в разделе «Магазины приложений»."
+
+#: cc-android-panel.c
+msgid "Android has started as new. The app stores are in the app grid again."
+msgstr "Android запущен как новый. Магазины приложений снова в сетке приложений."
+
+#: cc-android-panel.c
+msgid "Android starts as new with the next Android app. The app stores could not be installed; turn them on below App Stores."
+msgstr "Android запустится как новый со следующим приложением Android. Магазины приложений установить не удалось; включите их в разделе «Магазины приложений»."
+
+#: cc-android-panel.c
+msgid "App Stores"
+msgstr "Магазины приложений"
+
+#: cc-android-panel.c
+msgid "Stores install Android apps and keep them up to date. Turning one on or off starts Android if need be; the apps of a store stay when it is turned off."
+msgstr "Магазины устанавливают приложения Android и обновляют их. Включение или выключение магазина при необходимости запускает Android; приложения магазина остаются после его выключения."
+
+#: cc-android-panel.c
+msgid "More apps for F-Droid, straight from their developers. F-Droid asks before it adds them."
+msgstr "Больше приложений для F-Droid прямо от их разработчиков. F-Droid спросит, прежде чем добавить их."
+
+#: cc-android-panel.c
+msgid "Add…"
+msgstr "Добавить…"
+
+#: cc-android-panel.c
+msgid "Downloading"
+msgstr "Загрузка"
+
+#: cc-android-panel.c
+msgid "Changing Android's system"
+msgstr "Изменение системы Android"
+
+#: cc-android-panel.c
+msgid "Deleting the data of the old services"
+msgstr "Удаление данных старых служб"
+
+#: cc-android-panel.c
+msgid "Starting Android"
+msgstr "Запуск Android"
+
+#: cc-android-panel.c
+msgid "Changing Google Services"
+msgstr "Изменение служб Google"
+
+#: cc-android-panel.c
+msgid "Google Services Changed"
+msgstr "Службы Google изменены"
+
+#: cc-android-panel.c
+msgid "Android starts without Google's services from now on."
+msgstr "Теперь Android запускается без служб Google."
+
+#: cc-android-panel.c
+msgid "Android has started with microG."
+msgstr "Android запущен с microG."
+
+#: cc-android-panel.c
+msgid "Android has started with Google's services. Register the phone with Google below Google Services, so that the Play Store works."
+msgstr "Android запущен со службами Google. Зарегистрируйте телефон в Google в разделе «Службы Google», чтобы работал Play Маркет."
+
+#: cc-android-panel.c
+msgid "Google Services Not Changed"
+msgstr "Службы Google не изменены"
+
+#: cc-android-panel.c
+msgid "Android did not start with them, so they were taken out again. See the details below."
+msgstr "Android не запустился с ними, поэтому они снова удалены. Подробности ниже."
+
+#: cc-android-panel.c
+msgid "Android Did Not Start"
+msgstr "Android не запустился"
+
+#: cc-android-panel.c
+msgid "Android did not start with the new Google services, and they could not be taken out again. See the details below."
+msgstr "Android не запустился с новыми службами Google, и их не удалось снова удалить. Подробности ниже."
+
+#: cc-android-panel.c
+msgid "The download could not be had. Nothing was changed."
+msgstr "Не удалось выполнить загрузку. Ничего не изменено."
+
+#: cc-android-panel.c
+#, c-format
+msgid "A free replacement for Google's services: signing in, notifications and location, without Google's own apps. Download %s."
+msgstr "Свободная замена служб Google: вход, уведомления и местоположение без собственных приложений Google. Загрузка %s."
+
+#: cc-android-panel.c
+#, c-format
+msgid "Google's own services and the Play Store, from MindTheGapps. Download %s. Apps that insist on a locked bootloader still refuse to run."
+msgstr "Собственные службы Google и Play Маркет от MindTheGapps. Загрузка %s. Приложения, требующие заблокированный загрузчик, по-прежнему не запускаются."
+
+#: cc-android-panel.c
+msgid "Google lets the Play Store work on a phone it does not know only once this ID is entered at google.com/android/uncertified."
+msgstr "Google разрешает работу Play Маркета на незнакомом телефоне только после ввода этого идентификатора на google.com/android/uncertified."
+
+#: cc-android-panel.c
+msgid "The ID shows once Android has started with Google's services and reached Google."
+msgstr "Идентификатор появится, когда Android запустится со службами Google и свяжется с Google."
+
+#: cc-android-panel.c
+msgid "Copied"
+msgstr "Скопировано"
+
+#: cc-android-panel.c
+msgid "Google's services are taken out of Android, for every user of the phone. Apps that need them stay, but may stop working."
+msgstr "Службы Google будут удалены из Android для всех пользователей телефона. Приложения, которым они нужны, останутся, но могут перестать работать."
+
+#: cc-android-panel.c
+#, c-format
+msgid "%s is downloaded (%s) and checked, Android stops and starts again with %s, for every user of the phone."
+msgstr "%s загружается (%s) и проверяется, Android останавливается и снова запускается с %s для всех пользователей телефона."
+
+#: cc-android-panel.c
+msgid "The data of Google's services in Android goes, with the Google accounts there. Your apps and their data stay."
+msgstr "Данные служб Google в Android удаляются вместе с аккаунтами Google. Ваши приложения и их данные остаются."
+
+#: cc-android-panel.c
+msgid "Google's apps are not part of this phone's system: they come from MindTheGapps, and Google's terms apply to them."
+msgstr "Приложения Google не входят в систему этого телефона: они взяты из MindTheGapps, и на них распространяются условия Google."
+
+#: cc-android-panel.c
+msgid "Take Google's Services Out"
+msgstr "Удалить службы Google"
+
+#: cc-android-panel.c
+msgid "Switch"
+msgstr "Переключить"
+
+#: cc-android-panel.c
+msgid "Google Services"
+msgstr "Службы Google"
+
+#: cc-android-panel.c
+msgid "Some Android apps need Google's services, for notifications, maps or signing in. Android here comes without them: choose what it gets, for every user of the phone."
+msgstr "Некоторым приложениям Android нужны службы Google — для уведомлений, карт или входа. Здесь Android поставляется без них: выберите, что он получит, для всех пользователей телефона."
+
+#: cc-android-panel.c
+msgid "No Google services. Apps that need them may lack notifications or refuse to start."
+msgstr "Без служб Google. Приложения, которым они нужны, могут не получать уведомления или не запускаться."
+
+#: cc-android-panel.c
+msgid "Device Registration"
+msgstr "Регистрация устройства"
+
+#: cc-android-panel.c
+msgid "Copy"
+msgstr "Копировать"

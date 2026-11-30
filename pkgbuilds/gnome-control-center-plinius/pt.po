@@ -4712,6 +4712,14 @@ msgstr "O nome define-se em Sistema › Acerca."
 msgid "Computers sign in as “guest”"
 msgstr "Os computadores iniciam sessão como «guest»"
 
+#: cc-plinius-file-sharing.c
+msgid "No Password Set"
+msgstr "Nenhuma palavra-passe definida"
+
+#: cc-plinius-file-sharing.c
+msgid "No computer gets in until a password is set under Security"
+msgstr "Nenhum computador entra até ser definida uma palavra-passe em Segurança"
+
 #: cc-android-panel.c
 msgid "Downloading Android"
 msgstr "A transferir o Android"
@@ -4836,12 +4844,6 @@ msgid "Android Is Set Up"
 msgstr "O Android está configurado"
 
 #: cc-android-panel.c
-msgid ""
-"Android apps start from the app grid. Android itself starts with the first "
-"one, which takes a little longer."
-msgstr "As aplicações Android abrem-se a partir da grelha de aplicações. O próprio Android inicia com a primeira, o que demora um pouco mais."
-
-#: cc-android-panel.c
 msgid "Android Was Not Set Up"
 msgstr "O Android não foi configurado"
 
@@ -4860,10 +4862,6 @@ msgstr "Algo correu mal. Veja os detalhes abaixo."
 #: cc-android-panel.c
 msgid "Android Has Been Reset"
 msgstr "O Android foi reposto"
-
-#: cc-android-panel.c
-msgid "Android starts as new with the next Android app."
-msgstr "O Android inicia como novo com a próxima aplicação Android."
 
 #: cc-android-panel.c
 msgid "Android Was Not Reset"
@@ -4981,3 +4979,202 @@ msgstr "Repor o Android…"
 #: cc-android-panel.c
 msgid "Remove Android…"
 msgstr "Remover o Android…"
+
+#: cc-android-panel.c
+msgid "Installing the app stores"
+msgstr "A instalar as lojas de apps"
+
+#: cc-android-panel.c
+msgid "Free apps, built from their source code and checked by F-Droid"
+msgstr "Apps livres, compiladas a partir do código-fonte e verificadas pelo F-Droid"
+
+#: cc-android-panel.c
+msgid "Apps from Google Play, without a Google account"
+msgstr "Apps do Google Play, sem conta Google"
+
+#: cc-android-panel.c
+msgid "F-Droid's apps in a different look"
+msgstr "As apps do F-Droid com outro aspeto"
+
+#: cc-android-panel.c
+msgid "Apps straight from the release pages of their developers"
+msgstr "Apps diretamente das páginas de lançamento dos seus programadores"
+
+#: cc-android-panel.c
+msgid "A small store with a focus on privacy and security"
+msgstr "Uma loja pequena focada em privacidade e segurança"
+
+#: cc-android-panel.c
+msgid "The store could not be downloaded"
+msgstr "Não foi possível transferir a loja"
+
+#: cc-android-panel.c
+msgid "Android did not start"
+msgstr "O Android não arrancou"
+
+#: cc-android-panel.c
+msgid "The store could not be installed"
+msgstr "Não foi possível instalar a loja"
+
+#: cc-android-panel.c
+msgid "The store could not be removed"
+msgstr "Não foi possível remover a loja"
+
+#: cc-android-panel.c
+msgid "F-Droid could not be asked"
+msgstr "Não foi possível perguntar ao F-Droid"
+
+#: cc-android-panel.c
+msgid "Android apps start from the app grid. The app stores are there too, to install more apps."
+msgstr "As apps Android abrem-se a partir da grelha de apps. Lá estão também as lojas de apps, para instalar mais."
+
+#: cc-android-panel.c
+msgid "Android apps start from the app grid. The app stores could not be installed; turn them on below App Stores."
+msgstr "As apps Android abrem-se a partir da grelha de apps. Não foi possível instalar as lojas de apps; ative-as em «Lojas de apps»."
+
+#: cc-android-panel.c
+msgid "Android has started as new. The app stores are in the app grid again."
+msgstr "O Android arrancou como novo. As lojas de apps estão de novo na grelha de apps."
+
+#: cc-android-panel.c
+msgid "Android starts as new with the next Android app. The app stores could not be installed; turn them on below App Stores."
+msgstr "O Android arranca como novo com a próxima app Android. Não foi possível instalar as lojas de apps; ative-as em «Lojas de apps»."
+
+#: cc-android-panel.c
+msgid "App Stores"
+msgstr "Lojas de apps"
+
+#: cc-android-panel.c
+msgid "Stores install Android apps and keep them up to date. Turning one on or off starts Android if need be; the apps of a store stay when it is turned off."
+msgstr "As lojas instalam apps Android e mantêm-nas atualizadas. Ativar ou desativar uma inicia o Android se for preciso; as apps de uma loja ficam quando ela é desativada."
+
+#: cc-android-panel.c
+msgid "More apps for F-Droid, straight from their developers. F-Droid asks before it adds them."
+msgstr "Mais apps para o F-Droid, diretamente dos seus programadores. O F-Droid pergunta antes de as adicionar."
+
+#: cc-android-panel.c
+msgid "Add…"
+msgstr "Adicionar…"
+
+#: cc-android-panel.c
+msgid "Downloading"
+msgstr "A transferir"
+
+#: cc-android-panel.c
+msgid "Changing Android's system"
+msgstr "A alterar o sistema do Android"
+
+#: cc-android-panel.c
+msgid "Deleting the data of the old services"
+msgstr "A eliminar os dados dos serviços antigos"
+
+#: cc-android-panel.c
+msgid "Starting Android"
+msgstr "A iniciar o Android"
+
+#: cc-android-panel.c
+msgid "Changing Google Services"
+msgstr "A alterar os serviços Google"
+
+#: cc-android-panel.c
+msgid "Google Services Changed"
+msgstr "Serviços Google alterados"
+
+#: cc-android-panel.c
+msgid "Android starts without Google's services from now on."
+msgstr "A partir de agora, o Android arranca sem os serviços Google."
+
+#: cc-android-panel.c
+msgid "Android has started with microG."
+msgstr "O Android arrancou com o microG."
+
+#: cc-android-panel.c
+msgid "Android has started with Google's services. Register the phone with Google below Google Services, so that the Play Store works."
+msgstr "O Android arrancou com os serviços Google. Registe o telefone na Google em «Serviços Google», para que a Play Store funcione."
+
+#: cc-android-panel.c
+msgid "Google Services Not Changed"
+msgstr "Serviços Google não alterados"
+
+#: cc-android-panel.c
+msgid "Android did not start with them, so they were taken out again. See the details below."
+msgstr "O Android não arrancou com eles, por isso foram removidos de novo. Veja os detalhes abaixo."
+
+#: cc-android-panel.c
+msgid "Android Did Not Start"
+msgstr "O Android não arrancou"
+
+#: cc-android-panel.c
+msgid "Android did not start with the new Google services, and they could not be taken out again. See the details below."
+msgstr "O Android não arrancou com os novos serviços Google, e não foi possível removê-los de novo. Veja os detalhes abaixo."
+
+#: cc-android-panel.c
+msgid "The download could not be had. Nothing was changed."
+msgstr "Não foi possível obter a transferência. Nada foi alterado."
+
+#: cc-android-panel.c
+#, c-format
+msgid "A free replacement for Google's services: signing in, notifications and location, without Google's own apps. Download %s."
+msgstr "Um substituto livre dos serviços Google: início de sessão, notificações e localização, sem as apps da Google. Transferência de %s."
+
+#: cc-android-panel.c
+#, c-format
+msgid "Google's own services and the Play Store, from MindTheGapps. Download %s. Apps that insist on a locked bootloader still refuse to run."
+msgstr "Os serviços da própria Google e a Play Store, do MindTheGapps. Transferência de %s. As apps que exigem um bootloader bloqueado continuam a não funcionar."
+
+#: cc-android-panel.c
+msgid "Google lets the Play Store work on a phone it does not know only once this ID is entered at google.com/android/uncertified."
+msgstr "A Google só deixa a Play Store funcionar num telefone que não conhece depois de este ID ser introduzido em google.com/android/uncertified."
+
+#: cc-android-panel.c
+msgid "The ID shows once Android has started with Google's services and reached Google."
+msgstr "O ID aparece assim que o Android tiver arrancado com os serviços Google e contactado a Google."
+
+#: cc-android-panel.c
+msgid "Copied"
+msgstr "Copiado"
+
+#: cc-android-panel.c
+msgid "Google's services are taken out of Android, for every user of the phone. Apps that need them stay, but may stop working."
+msgstr "Os serviços Google são removidos do Android, para todos os utilizadores do telefone. As apps que precisam deles ficam, mas podem deixar de funcionar."
+
+#: cc-android-panel.c
+#, c-format
+msgid "%s is downloaded (%s) and checked, Android stops and starts again with %s, for every user of the phone."
+msgstr "%s é transferido (%s) e verificado, o Android para e volta a arrancar com %s, para todos os utilizadores do telefone."
+
+#: cc-android-panel.c
+msgid "The data of Google's services in Android goes, with the Google accounts there. Your apps and their data stay."
+msgstr "Os dados dos serviços Google no Android são eliminados, com as contas Google aí existentes. As suas apps e os respetivos dados ficam."
+
+#: cc-android-panel.c
+msgid "Google's apps are not part of this phone's system: they come from MindTheGapps, and Google's terms apply to them."
+msgstr "As apps da Google não fazem parte do sistema deste telefone: vêm do MindTheGapps e aplicam-se-lhes os termos da Google."
+
+#: cc-android-panel.c
+msgid "Take Google's Services Out"
+msgstr "Remover os serviços Google"
+
+#: cc-android-panel.c
+msgid "Switch"
+msgstr "Mudar"
+
+#: cc-android-panel.c
+msgid "Google Services"
+msgstr "Serviços Google"
+
+#: cc-android-panel.c
+msgid "Some Android apps need Google's services, for notifications, maps or signing in. Android here comes without them: choose what it gets, for every user of the phone."
+msgstr "Algumas apps Android precisam dos serviços Google para notificações, mapas ou início de sessão. Aqui o Android vem sem eles: escolha o que recebe, para todos os utilizadores do telefone."
+
+#: cc-android-panel.c
+msgid "No Google services. Apps that need them may lack notifications or refuse to start."
+msgstr "Sem serviços Google. As apps que precisam deles podem ficar sem notificações ou recusar-se a arrancar."
+
+#: cc-android-panel.c
+msgid "Device Registration"
+msgstr "Registo do dispositivo"
+
+#: cc-android-panel.c
+msgid "Copy"
+msgstr "Copiar"

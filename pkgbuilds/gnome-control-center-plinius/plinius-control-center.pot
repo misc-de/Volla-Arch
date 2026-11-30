@@ -5128,6 +5128,14 @@ msgstr ""
 msgid "Computers sign in as “guest”"
 msgstr ""
 
+#: cc-plinius-file-sharing.c
+msgid "No Password Set"
+msgstr ""
+
+#: cc-plinius-file-sharing.c
+msgid "No computer gets in until a password is set under Security"
+msgstr ""
+
 #: cc-android-panel.c
 msgid "Downloading Android"
 msgstr ""
@@ -5252,12 +5260,6 @@ msgid "Android Is Set Up"
 msgstr ""
 
 #: cc-android-panel.c
-msgid ""
-"Android apps start from the app grid. Android itself starts with the first "
-"one, which takes a little longer."
-msgstr ""
-
-#: cc-android-panel.c
 msgid "Android Was Not Set Up"
 msgstr ""
 
@@ -5275,10 +5277,6 @@ msgstr ""
 
 #: cc-android-panel.c
 msgid "Android Has Been Reset"
-msgstr ""
-
-#: cc-android-panel.c
-msgid "Android starts as new with the next Android app."
 msgstr ""
 
 #: cc-android-panel.c
@@ -5396,4 +5394,203 @@ msgstr ""
 
 #: cc-android-panel.c
 msgid "Remove Android…"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Installing the app stores"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Free apps, built from their source code and checked by F-Droid"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Apps from Google Play, without a Google account"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "F-Droid's apps in a different look"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Apps straight from the release pages of their developers"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "A small store with a focus on privacy and security"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "The store could not be downloaded"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android did not start"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "The store could not be installed"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "The store could not be removed"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "F-Droid could not be asked"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android apps start from the app grid. The app stores are there too, to install more apps."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android apps start from the app grid. The app stores could not be installed; turn them on below App Stores."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android has started as new. The app stores are in the app grid again."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android starts as new with the next Android app. The app stores could not be installed; turn them on below App Stores."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "App Stores"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Stores install Android apps and keep them up to date. Turning one on or off starts Android if need be; the apps of a store stay when it is turned off."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "More apps for F-Droid, straight from their developers. F-Droid asks before it adds them."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Add…"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Downloading"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Changing Android's system"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Deleting the data of the old services"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Starting Android"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Changing Google Services"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Google Services Changed"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android starts without Google's services from now on."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android has started with microG."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android has started with Google's services. Register the phone with Google below Google Services, so that the Play Store works."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Google Services Not Changed"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android did not start with them, so they were taken out again. See the details below."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android Did Not Start"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Android did not start with the new Google services, and they could not be taken out again. See the details below."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "The download could not be had. Nothing was changed."
+msgstr ""
+
+#: cc-android-panel.c
+#, c-format
+msgid "A free replacement for Google's services: signing in, notifications and location, without Google's own apps. Download %s."
+msgstr ""
+
+#: cc-android-panel.c
+#, c-format
+msgid "Google's own services and the Play Store, from MindTheGapps. Download %s. Apps that insist on a locked bootloader still refuse to run."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Google lets the Play Store work on a phone it does not know only once this ID is entered at google.com/android/uncertified."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "The ID shows once Android has started with Google's services and reached Google."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Copied"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Google's services are taken out of Android, for every user of the phone. Apps that need them stay, but may stop working."
+msgstr ""
+
+#: cc-android-panel.c
+#, c-format
+msgid "%s is downloaded (%s) and checked, Android stops and starts again with %s, for every user of the phone."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "The data of Google's services in Android goes, with the Google accounts there. Your apps and their data stay."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Google's apps are not part of this phone's system: they come from MindTheGapps, and Google's terms apply to them."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Take Google's Services Out"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Switch"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Google Services"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Some Android apps need Google's services, for notifications, maps or signing in. Android here comes without them: choose what it gets, for every user of the phone."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "No Google services. Apps that need them may lack notifications or refuse to start."
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Device Registration"
+msgstr ""
+
+#: cc-android-panel.c
+msgid "Copy"
 msgstr ""

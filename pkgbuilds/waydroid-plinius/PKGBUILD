@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=20
+pkgrel=21
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -53,6 +53,8 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	waydroid-plinius-stop-app
 	waydroid-plinius-manage
 	waydroid-plinius-usage
+	waydroid-plinius-stores
+	waydroid-plinius-google
 	plinius-android-image
 	org.plinius.waydroid.policy
 	50-plinius.conf
@@ -62,7 +64,11 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	plinius-vibrator.xml
 	plinius-health.xml
 	plinius-nfc.xml
-	plinius.waydroid)
+	plinius.waydroid
+	stores.json
+	google.json
+	privapp-permissions-microg.xml
+	sysconfig-microg.xml)
 sha256sums=('SKIP'
 	'acf376524ff8f586460bb917ce9e752e53d503a3626de688636e1ac614617202'
 	'6f23a1ac583a14d1c9dfdefc5432cd1c46f7445e4d0a63633f2acee57a2a05d3'
@@ -78,9 +84,11 @@ sha256sums=('SKIP'
 	'399f398ac29ec5c84f0bcdb06f60c9ebc579898c6b78670592e3e8c035292cd2'
 	'89fa3599e3d56b8264f0e3a81347d2dd6fc1bed322dec47bf2039fdfed81433d'
 	'bcb25fee58be06d3900eb35b2eb37e94380e663652f2b47e0ef334edf006bb40'
-	'38411b31dd47c51e67ef7c9c1913ca8b5f757fd3d66e145fc77bfe543313da9c'
+	'6e393b37a53dd42453134beb95ce710d1bc4eca43aebb7b72dfae5c0cdba7a8a'
+	'13ebd9a365264236ebc237e271266f96d69713fd24362f31b981bd2f064fd9a7'
+	'332b79edacada3121b946be5d1405b4c2aafdc861e948d0f2ef81816948d16a8'
 	'd3989f44db5b54ee1e1c904f09b685627ebc64415e52bc8c020bc6e5032d070a'
-	'd0c2e0e38d8215c97240d3cb83194766b4b9b95c61ac98a80977d23d0ff8bcfb'
+	'67a56f747f1bd450b0d75c1b1bc9469ca56ef6fd7478b92a9419841d28d3c759'
 	'4759f143366cf7ac993e12463ca8e76cfe07b2d48d4c09f26d1b782e6f65dc3a'
 	'5eee68d553baf9f2f4c2214c6d1a146f38c4a5a376d8b64dbc894f0e783797a1'
 	'a34c61ca80fe9ac73ffaac0ca95c9fbe0fce1665d8f32554aef60d3b1899593d'
@@ -88,7 +96,11 @@ sha256sums=('SKIP'
 	'8014f2ab122048c6b0b94f224a28680fc85f64da180400c09c7c312af3a08cf6'
 	'7ae05ae479f7c3292e0bb43f8c761331789eb26b65556236f9b0b17ea50a8a4e'
 	'2623c9a30df1bc691c5adfb45fefff41596c9a8c2ec529e7e939c1b26d6fd791'
-	'3059509ee5bfccbdc2ff35dbbcf4bbb1b94ec818d4e2732be6cfc1c156627396')
+	'3059509ee5bfccbdc2ff35dbbcf4bbb1b94ec818d4e2732be6cfc1c156627396'
+	'6f9aa104fac228b3e7c7acf644f8897340a9578734c43655e63555d883b658b3'
+	'44659655295edc5471fa2b128b8a714e6d36a3b9133941658c1503c005242034'
+	'd5b84d381578303bd071846ae490accc5514432b9fb7433f3951d6b80fc7c290'
+	'0807c8cf3121e47a9bfd0cd1109bb9e5aeb5493ebccba80e1d1d6e92a59dfde9')
 
 prepare() {
 	# On Halium the vendor's device permissions stay (no 777 on media, graphics and DMA heap nodes)
@@ -122,7 +134,7 @@ package() {
 	python -m compileall -o 0 -o 1 -p / -s "$pkgdir" "$pkgdir/usr/lib/waydroid/tools/"
 
 	install -Dm755 waydroid-plinius-setup waydroid-plinius-screen waydroid-plinius-stop-app \
-		waydroid-plinius-manage waydroid-plinius-usage plinius-android-image -t "$pkgdir/usr/lib/waydroid-plinius"
+		waydroid-plinius-manage waydroid-plinius-usage waydroid-plinius-stores waydroid-plinius-google plinius-android-image -t "$pkgdir/usr/lib/waydroid-plinius"
 	# GNOME Usage quits an Android app through it (pkexec, no PIN for the active session); Settings'
 	# Android page sets Android up, resets and removes it (an administrator's PIN) and shows its
 	# storage (no PIN); Settings also lists that page only with this file
@@ -130,6 +142,11 @@ package() {
 	install -Dm644 waydroid-plinius-screen.service -t "$pkgdir/usr/lib/systemd/system"
 	install -Dm644 50-plinius.conf -t "$pkgdir/usr/lib/systemd/system/waydroid-container.service.d"
 	install -Dm644 display_settings.xml -t "$pkgdir/usr/share/waydroid-plinius"
+	# The app stores Settings' Android page offers (waydroid-plinius-stores): each APK fixed by its SHA-256
+	install -Dm644 stores.json -t "$pkgdir/usr/share/waydroid-plinius"
+	# Google's services Settings offers (waydroid-plinius-google): microG and Google's, every file
+	# fixed by its SHA-256, and microG's permission files
+	install -Dm644 google.json privapp-permissions-microg.xml sysconfig-microg.xml -t "$pkgdir/usr/share/waydroid-plinius"
 	install -Dm644 plinius-sensors.xml plinius-gnss.xml plinius-vibrator.xml plinius-health.xml \
 		plinius-nfc.xml \
 		-t "$pkgdir/usr/share/waydroid-plinius/vintf"

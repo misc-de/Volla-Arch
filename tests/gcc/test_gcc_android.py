@@ -4,6 +4,8 @@
 # plinius-android-image, waydroid-plinius-manage and waydroid-plinius-usage are scripts in the
 # program's root that answer from files the test writes and log their arguments; pkexec runs
 # what it is given. Setting up, resetting and removing run on a page that lists the steps.
+# waydroid-plinius-stores is such a script as well: the app stores' switches, and the stores that
+# come in after a set-up or reset.
 
 import json
 
@@ -29,6 +31,8 @@ POLICY = POLICY_DIR + "/org.plinius.waydroid.policy"
 IMAGE = "/usr/lib/waydroid-plinius/plinius-android-image"
 MANAGE = "/usr/lib/waydroid-plinius/waydroid-plinius-manage"
 USAGE = "/usr/lib/waydroid-plinius/waydroid-plinius-usage"
+STORES = "/usr/lib/waydroid-plinius/waydroid-plinius-stores"
+GOOGLE = "/usr/lib/waydroid-plinius/waydroid-plinius-google"
 CFG = "/var/lib/waydroid/waydroid.cfg"
 STATE = "/var/lib/waydroid/plinius-android.json"
 
@@ -73,13 +77,14 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 IMAGE_INFO = {"version": "23.2-20261206.1000", "lineage": "23.2", "android": "16",
               "security_patch": "2026-12-01", "built": 1796500000}
-SETUP_TEXT = ("Android apps start from the app grid. Android itself starts with the first one, "
-              "which takes a little longer.")
+SETUP_TEXT = "Android apps start from the app grid. The app stores are there too, to install more apps."
+STORES_FAILED = "The app stores could not be installed; turn them on below App Stores."
 
 
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
-    reps = [(f'"{p}"', f'"{{root}}{p}"') for p in (POLICY_DIR, POLICY, IMAGE, MANAGE, USAGE, CFG, STATE)]
+    reps = [(f'"{p}"', f'"{{root}}{p}"') for p in (POLICY_DIR, POLICY, IMAGE, MANAGE, USAGE, STORES, GOOGLE, CFG,
+                                                                  STATE)]
     # Looks every second instead of every three
     reps.append(("#define POLL_SECONDS 3", "#define POLL_SECONDS 1"))
     return build_panel(gcc_session, tmp_path_factory.mktemp("android"), "android", ["cc-android-panel.c"], GLUE,
@@ -103,11 +108,14 @@ class Android:
         log = self.tmp / "calls"
         # Each helper: its arguments to the log; stdout from <name>.out, the exit code from
         # <name>.code; with <name>.hold it prints <name>.first, waits for <name>.go, then the rest
-        for p, name in ((IMAGE, "image"), (MANAGE, "manage"), (USAGE, "usage")):
+        for p, name in ((IMAGE, "image"), (MANAGE, "manage"), (USAGE, "usage"), (STORES, "stores"),
+                        (GOOGLE, "google")):
             t = self.tmp / name
             self.path(p).write_text(f"""#!/bin/bash
 echo "{name} $*" >> "{log}"
-[ "{name}" = image ] && [ -e "{t}-$1.out" ] && {{ cat "{t}-$1.out"; exit $(cat "{t}-$1.code" 2>/dev/null || echo 0); }}
+[ -e "{t}-$1.after" ] && bash "{t}-$1.after" "$@"
+[ -e "{t}-$1.hold" ] && for i in $(seq 400); do [ -e "{t}-$1.go" ] && break; sleep 0.05; done
+[ -e "{t}-$1.out" ] && {{ cat "{t}-$1.out"; exit $(cat "{t}-$1.code" 2>/dev/null || echo 0); }}
 if [ -e "{t}.hold" ]; then
 	cat "{t}.first"
 	for i in $(seq 400); do [ -e "{t}.go" ] && break; sleep 0.05; done
@@ -262,7 +270,7 @@ def test_set_up_and_running(program, gcc_world, android):
     assert s.has(type="AdwButtonRow", text="Reset Android…")
     assert "destructive-action" in s.one(type="AdwButtonRow", text="Remove Android…")["classes"]
     assert not s.has(type="GtkButton", text="Updates")
-    assert sorted(android.calls()) == ["image check --json", "usage "]
+    assert sorted(android.calls()) == ["google status --json", "image check --json", "stores list --json", "usage "]
     assert not r.warnings()
 
 
@@ -447,13 +455,14 @@ def test_set_up_lists_its_steps_and_shows_the_download(program, gcc_world, andro
     assert step_rows(s) == [("Downloading Android", "media-playback-start-symbolic", False),
                             ("Unpacking and checking the image", "content-loading-symbolic", True),
                             ("Setting up Android", "content-loading-symbolic", True),
-                            ("Starting Android's service", "content-loading-symbolic", True)]
+                            ("Starting Android's service", "content-loading-symbolic", True),
+                            ("Installing the app stores", "content-loading-symbolic", True)]
     assert s.one(type="GtkProgressBar")["fraction"] == 0
     d = r.dump("done")
     assert d.has(type="GtkLabel", text=SETUP_TEXT)
-    assert [icon for _, icon, _ in step_rows(d)] == ["object-select-symbolic"] * 4
+    assert [icon for _, icon, _ in step_rows(d)] == ["object-select-symbolic"] * 5
     assert not d.has(type="GtkProgressBar") and not d.has(type="GtkLabel", text="Details")
-    assert android.calls()[1] == "manage setup"
+    assert android.calls()[1:3] == ["manage setup", "stores defaults"]
     assert not r.warnings()
 
 
@@ -560,9 +569,11 @@ def test_reset_asks_first(program, gcc_world, android):
     assert any("Android starts as new, as on its first start." in (n.get("subtitle") or "") for n in ask.all())
     assert "manage reset --files" in android.calls()
     d = r.dump("done")
-    assert d.has(type="GtkLabel", text="Android starts as new with the next Android app.")
+    assert d.has(type="GtkLabel", text="Android has started as new. The app stores are in the app grid again.")
     assert step_rows(d) == [("Stopping Android", "object-select-symbolic", False),
-                            ("Deleting your Android data", "object-select-symbolic", False)]
+                            ("Deleting your Android data", "object-select-symbolic", False),
+                            ("Installing the app stores", "object-select-symbolic", False)]
+    assert android.calls().index("stores defaults") > android.calls().index("manage reset --files")
     # Back leads to the panel, not to the page that asked
     assert r.dump("panel").has(type="AdwButtonRow", text="Reset Android…")
 
@@ -639,3 +650,517 @@ def test_the_entry_comes_and_goes_with_the_package(program, gcc_world, android):
     log = [v for v in r.data.get("visibility", []) if v["id"] == "android"]
     assert [v["visibility"] for v in log][:2] == ["hidden", "visible"]
     assert log[-1]["visibility"] == "hidden"
+
+
+# --- app stores ------------------------------------------------------------------------------------
+
+def stores_answer(installed, running=True):
+    """waydroid-plinius-stores list --json: F-Droid, Aurora Store, Droid-ify with installed[i]."""
+    ids = (("fdroid", "F-Droid", True), ("aurora", "Aurora Store", True), ("droidify", "Droid-ify", False))
+    return {"running": running, "stores": [{"id": i, "name": n, "package": f"pkg.{i}", "default": d, "installed": x}
+                                           for (i, n, d), x in zip(ids, installed)]}
+
+
+def stores(android, installed, running=True):
+    android.answer("stores", stores_answer(installed, running), sub="list")
+
+
+def switches(screen):
+    """{store: (active, sensitive)} of the App Stores group."""
+    g = screen.one(type="AdwPreferencesGroup", text="App Stores")
+    out = {}
+    for row in [n for n in g.walk() if n.get("type") == "AdwActionRow"]:
+        sw = [n for n in row.walk() if n.get("type") == "GtkSwitch"]
+        if sw:
+            out[row["text"]] = (sw[0]["active"], sw[0].get("sensitive", True))
+    return out
+
+
+def set_up_running(android, installed=(True, False, None), state="RUNNING"):
+    android.set_up()
+    up_to_date(android)
+    usage(android)
+    stores(android, installed)
+    android.session(state)
+
+
+def test_the_app_stores_with_what_android_has(program, gcc_world, android):
+    set_up_running(android)
+    r = gcc_world.run(program, [wait_for(text="Aurora Store"), wait_for(subtitle="Android is up to date"),
+                                wait_for(text="1.5\xa0GB"), dump("page")])
+    s = r.dump("page")
+    assert groups(s) == [None, "Version", "App Stores", "Storage", None]
+    assert switches(s) == {"F-Droid": (True, True), "Aurora Store": (False, True), "Droid-ify": (False, True)}
+    assert s.one(type="AdwActionRow", text="Aurora Store")["subtitle"] == "Apps from Google Play, without a Google account"
+    assert s.one(type="AdwActionRow", text="F-Droid")["subtitle"] == (
+        "Free apps, built from their source code and checked by F-Droid")
+    # IzzyOnDroid comes with F-Droid, below the stores
+    izzy = s.one(type="AdwActionRow", text="IzzyOnDroid")
+    assert izzy["subtitle"] == "More apps for F-Droid, straight from their developers. F-Droid asks before it adds them."
+    rows = [n["text"] for n in s.one(type="AdwPreferencesGroup", text="App Stores").walk()
+            if n.get("type") == "AdwActionRow"]
+    assert rows == ["F-Droid", "Aurora Store", "Droid-ify", "IzzyOnDroid"]
+    assert not r.warnings()
+
+
+def test_a_store_without_a_summary_and_entries_that_are_no_stores(program, gcc_world, android):
+    set_up_running(android)
+    answer = stores_answer((False, False, False))
+    answer["stores"] += [{"id": "newstore", "name": "New Store", "installed": True}, {"id": "x"}, [1], "text"]
+    android.answer("stores", answer, sub="list")
+    r = gcc_world.run(program, [wait_for(text="New Store"), dump("page")])
+    s = r.dump("page")
+    assert s.one(type="AdwActionRow", text="New Store").get("subtitle") in (None, "")
+    assert switches(s)["New Store"] == (True, True)
+    # Without F-Droid in Android no catalog for it
+    assert not s.has(type="AdwActionRow", text="IzzyOnDroid")
+
+
+@pytest.mark.parametrize("answer, code", [("not json", 0), (json.dumps({"stores": "x"}), 0),
+                                          (json.dumps(stores_answer((True, True, True))), 1)])
+def test_no_app_stores_without_a_list(program, gcc_world, android, answer, code):
+    android.set_up()
+    up_to_date(android)
+    usage(android)
+    android.answer("stores", answer, code=code, sub="list")
+    android.session("RUNNING")
+    r = gcc_world.run(program, [wait_for(text="1.5\xa0GB"), settle(200), dump("page")])
+    assert "App Stores" not in groups(r.dump("page"))
+
+
+def test_stores_not_known_yet_are_off(program, gcc_world, android):
+    set_up_running(android, (None, None, None), state="STOPPED")
+    r = gcc_world.run(program, [wait_for(text="Aurora Store"), dump("page")])
+    assert switches(r.dump("page")) == {"F-Droid": (False, True), "Aurora Store": (False, True),
+                                        "Droid-ify": (False, True)}
+
+
+def test_turning_a_store_on_installs_it(program, gcc_world, android):
+    set_up_running(android)
+    (android.tmp / "stores-install.hold").write_text("")
+    # Once installed, Android has it
+    android.after("stores-install", f"""cat > '{android.tmp}/stores-list.out' <<'X'
+{json.dumps(stores_answer((True, True, None)))}
+X""")
+    go = str(android.tmp / "stores-install.go")
+    r = gcc_world.run(program, [
+        wait_for(text="Aurora Store"),
+        set_active(True, type="GtkSwitch", within={"type": "AdwActionRow", "text": "Aurora Store"}),
+        wait_for(type="AdwSpinner"), dump("busy"),
+        # Another switch waits for this one
+        set_active(True, type="GtkSwitch", within={"type": "AdwActionRow", "text": "Droid-ify"}), dump("other"),
+        call("touch", go),
+        wait(300), settle(), dump("done")])
+    assert switches(r.dump("busy"))["Aurora Store"] == (True, False)
+    assert switches(r.dump("other"))["Droid-ify"] == (False, True)
+    assert switches(r.dump("done")) == {"F-Droid": (True, True), "Aurora Store": (True, True),
+                                        "Droid-ify": (False, True)}
+    assert "stores install aurora" in android.calls()
+    assert "stores install droidify" not in android.calls()
+    assert android.calls().count("stores list --json") >= 2
+    assert not r.dump("done").has(type="AdwSpinner")
+
+
+def test_turning_a_store_off_removes_it(program, gcc_world, android):
+    set_up_running(android)
+    android.answer("stores", "", code=0, sub="remove")
+    android.after("stores-remove", f"""cat > '{android.tmp}/stores-list.out' <<'X'
+{json.dumps(stores_answer((False, False, None)))}
+X""")
+    r = gcc_world.run(program, [
+        wait_for(text="F-Droid"),
+        set_active(False, type="GtkSwitch", within={"type": "AdwActionRow", "text": "F-Droid"}),
+        wait(400), settle(), dump("done")])
+    assert "stores remove fdroid" in android.calls()
+    assert switches(r.dump("done"))["F-Droid"] == (False, True)
+
+
+@pytest.mark.parametrize("sub, store, active, code, text", [
+    ("install", "Aurora Store", True, 4, "The store could not be downloaded"),
+    ("install", "Aurora Store", True, 5, "Android did not start"),
+    ("install", "Aurora Store", True, 1, "The store could not be installed"),
+    ("remove", "F-Droid", False, 1, "The store could not be removed"),
+])
+def test_a_store_change_that_fails_says_why(program, gcc_world, android, sub, store, active, code, text):
+    set_up_running(android)
+    android.answer("stores", "", code=code, sub=sub)
+    r = gcc_world.run(program, [
+        wait_for(text="Aurora Store"),
+        set_active(active, type="GtkSwitch", within={"type": "AdwActionRow", "text": store}),
+        wait_for(text=text), dump("after")])
+    # The switch shows what Android has
+    assert switches(r.dump("after"))[store] == (not active, True)
+
+
+def test_a_store_change_without_the_helper(program, gcc_world, android):
+    set_up_running(android)
+    r = gcc_world.run(program, [
+        wait_for(text="Aurora Store"),
+        call("unlink", str(android.path(STORES))),
+        set_active(True, type="GtkSwitch", within={"type": "AdwActionRow", "text": "Aurora Store"}),
+        wait_for(text="The store could not be installed"), dump("after"),
+        set_active(False, type="GtkSwitch", within={"type": "AdwActionRow", "text": "F-Droid"}),
+        wait_for(text="The store could not be removed")], check=True)
+    assert switches(r.dump("after"))["Aurora Store"] == (False, True)
+    assert any("Cannot run" in w["message"] for w in r.warnings())
+
+
+def test_the_stores_are_listed_again_when_android_starts(program, gcc_world, android):
+    set_up_running(android, (None, None, None), state="STOPPED")
+    ctl = gcc_world.control()
+    r = gcc_world.run(program, [
+        wait_for(subtitle="Not running. It starts with the first Android app."),
+        wait_for(text="Aurora Store"),
+        ctl.set_reply(CONTAINER_PATH, "id.waydro.ContainerManager", "GetSession", "({'state': 'RUNNING'},)"),
+        wait_for(subtitle="Running", timeout=4000), wait(500), settle(), dump("running")])
+    assert android.calls().count("stores list --json") >= 2
+
+
+def test_izzyondroid_asks_f_droid(program, gcc_world, android):
+    set_up_running(android)
+    (android.tmp / "stores-repo.hold").write_text("")
+    android.answer("stores", "", code=0, sub="repo")
+    go = str(android.tmp / "stores-repo.go")
+    r = gcc_world.run(program, [
+        wait_for(text="IzzyOnDroid"),
+        click(type="GtkButton", text="Add…"), wait_for(type="AdwSpinner"), dump("busy"),
+        call("touch", go), wait(300), settle(), dump("done")])
+    assert r.dump("busy").one(type="GtkButton", text="Add…").get("sensitive") is False
+    assert r.dump("done").one(type="GtkButton", text="Add…").get("sensitive", True)
+    assert "stores repo izzy" in android.calls()
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("code, text", [(5, "Android did not start"), (1, "F-Droid could not be asked")])
+def test_izzyondroid_that_fails(program, gcc_world, android, code, text):
+    set_up_running(android)
+    android.answer("stores", "", code=code, sub="repo")
+    gcc_world.run(program, [wait_for(text="IzzyOnDroid"), click(type="GtkButton", text="Add…"), wait_for(text=text)])
+
+
+def test_izzyondroid_without_the_helper(program, gcc_world, android):
+    set_up_running(android)
+    r = gcc_world.run(program, [wait_for(text="IzzyOnDroid"), call("unlink", str(android.path(STORES))),
+                                click(type="GtkButton", text="Add…"), wait_for(text="F-Droid could not be asked")],
+                      check=True)
+    assert any("Cannot run" in w["message"] for w in r.warnings())
+
+
+@pytest.mark.parametrize("code", [4, 5, 1])
+def test_a_set_up_whose_stores_do_not_come(program, gcc_world, android, code):
+    available(android)
+    android.session()
+    android.answer("manage", "step download\nstep unpack\nstep setup\nstep start\n")
+    android.after("manage", f"echo '[waydroid]' > '{android.path(CFG)}'")
+    android.answer("stores", "step stores\nwaydroid-plinius-stores: Android did not start\n", code=code,
+                   sub="defaults")
+    up_to_date(android)
+    usage(android)
+    r = gcc_world.run(program, [wait_for(contains="Download 1.2\xa0GB"), click(type="GtkButton", text="Set Up Android"),
+                                wait_for(text="Android Is Set Up"), dump("done")])
+    d = r.dump("done")
+    assert d.has(type="GtkLabel", text="Android apps start from the app grid. " + STORES_FAILED)
+    assert step_rows(d)[-1] == ("Installing the app stores", "dialog-warning-symbolic", False)
+
+
+def test_a_set_up_whose_stores_are_there_already(program, gcc_world, android):
+    available(android)
+    android.session()
+    android.answer("manage", "step start\n")
+    android.after("manage", f"echo '[waydroid]' > '{android.path(CFG)}'")
+    android.answer("stores", "step stores\n", code=6, sub="defaults")
+    up_to_date(android)
+    usage(android)
+    r = gcc_world.run(program, [wait_for(contains="Download 1.2\xa0GB"), click(type="GtkButton", text="Set Up Android"),
+                                wait_for(text="Android Is Set Up"), dump("done")])
+    assert r.dump("done").has(type="GtkLabel", text=SETUP_TEXT)
+
+
+def test_a_set_up_without_the_stores_helper(program, gcc_world, android):
+    available(android)
+    android.session()
+    android.answer("manage", "step start\n")
+    android.after("manage", f"echo '[waydroid]' > '{android.path(CFG)}'; rm -f '{android.path(STORES)}'")
+    up_to_date(android)
+    usage(android)
+    r = gcc_world.run(program, [wait_for(contains="Download 1.2\xa0GB"), click(type="GtkButton", text="Set Up Android"),
+                                wait_for(text="Android Is Set Up"), dump("done")])
+    assert r.dump("done").has(type="GtkLabel", text="Android apps start from the app grid. " + STORES_FAILED)
+
+
+def test_a_reset_whose_stores_do_not_come(program, gcc_world, android):
+    set_up_running(android)
+    android.answer("manage", "step stop\nstep delete\n")
+    android.answer("stores", "", code=5, sub="defaults")
+    r = gcc_world.run(program, [wait_for(subtitle="Running"), click(type="AdwButtonRow", text="Reset Android…"),
+                                click(type="AdwButtonRow", text="Reset Android"),
+                                wait_for(text="Android Has Been Reset"), dump("done")])
+    assert r.dump("done").has(type="GtkLabel", text="Android starts as new with the next Android app. " + STORES_FAILED)
+
+
+def test_remove_does_not_bring_stores(program, gcc_world, android):
+    set_up_running(android)
+    android.answer("manage", "step stop\nstep delete\n")
+    android.after("manage", f"rm -f '{android.path(CFG)}'")
+    available(android)
+    gcc_world.run(program, [wait_for(subtitle="Running"), click(type="AdwButtonRow", text="Remove Android…"),
+                            click(type="AdwButtonRow", text="Remove Android"), wait_for(text="Android Has Been Removed")])
+    assert "stores defaults" not in android.calls()
+
+
+def test_the_page_going_while_a_store_changes(program, gcc_world, android):
+    set_up_running(android)
+    (android.tmp / "stores-install.hold").write_text("")
+    (android.tmp / "stores-repo.hold").write_text("")
+    r = gcc_world.run(program, [
+        wait_for(text="IzzyOnDroid"),
+        set_active(True, type="GtkSwitch", within={"type": "AdwActionRow", "text": "Aurora Store"}),
+        click(type="GtkButton", text="Add…"), settle(100)])
+    assert not r.warnings()
+
+
+# --- Google's services -----------------------------------------------------------------------------
+
+GOOGLE_VARIANTS = [{"id": "microg", "name": "microG", "version": "0.3.18", "download": 112732547},
+                   {"id": "google", "name": "Google", "version": "MindTheGapps", "download": 293924456}]
+
+
+def google(android, variant="none", last=None, code=0):
+    android.answer("google", {"variant": variant, "last": last, "variants": GOOGLE_VARIANTS}, code=code, sub="status")
+
+
+def checks(screen):
+    """{choice: active} of the Google Services group."""
+    g = screen.one(type="AdwPreferencesGroup", text="Google Services")
+    out = {}
+    for row in [n for n in g.walk() if n.get("type") == "AdwActionRow"]:
+        c = [n for n in row.walk() if n.get("type") == "GtkCheckButton"]
+        if c:
+            out[row["text"]] = c[0]["active"]
+    return out
+
+
+def set_up_google(android, variant="none", last=None, gsf_id=None):
+    android.set_up()
+    up_to_date(android)
+    android.answer("usage", {"apps": 1500000000, "files": 250000000, "system": 3400000000, "gsf_id": gsf_id})
+    google(android, variant, last)
+    android.session("STOPPED")
+
+
+def choose(name):
+    return set_active(True, type="GtkCheckButton", within={"type": "AdwActionRow", "text": name})
+
+
+def test_the_google_choice_as_android_has_it(program, gcc_world, android):
+    set_up_google(android, "microg", "microg")
+    r = gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"), wait_for(text="1.5\xa0GB"),
+                                dump("page")])
+    s = r.dump("page")
+    assert groups(s) == [None, "Version", "Google Services", "Storage", None]
+    assert checks(s) == {"None": False, "microG": True, "Google": False}
+    assert s.one(type="AdwActionRow", text="microG")["subtitle"] == (
+        "A free replacement for Google's services: signing in, notifications and location, without Google's own apps. "
+        "Download 112.7\xa0MB.")
+    assert "Download 293.9\xa0MB." in s.one(type="AdwActionRow", text="Google")["subtitle"]
+    # The registration is only of use with Google's own services
+    assert not s.has(type="AdwActionRow", text="Device Registration")
+    assert "google status --json" in android.calls()
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("answer, code", [("not json", 0), (json.dumps({"variant": "other", "variants": []}), 0),
+                                          (json.dumps({"variant": "none"}), 0),
+                                          (json.dumps({"variant": "none", "variants": []}), 1)])
+def test_no_google_choice_without_a_status(program, gcc_world, android, answer, code):
+    set_up_google(android)
+    android.answer("google", answer, code=code, sub="status")
+    r = gcc_world.run(program, [wait_for(text="1.5\xa0GB"), settle(200), dump("page")])
+    assert "Google Services" not in groups(r.dump("page"))
+
+
+def test_odd_entries_of_the_status(program, gcc_world, android):
+    set_up_google(android)
+    android.answer("google", {"variant": "none", "last": 5, "variants": [1, {"id": "none"}, {"id": "x"},
+                                                                         {"id": "microg", "download": 1000}]},
+                   sub="status")
+    r = gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"), dump("page")])
+    s = r.dump("page")
+    assert checks(s)["None"] is True
+    assert "Download 1.0\xa0kB." in s.one(type="AdwActionRow", text="microG")["subtitle"]
+
+
+def test_google_asks_first_and_switches(program, gcc_world, android):
+    set_up_google(android, "microg", "microg")
+    android.answer("google", "step download\nbytes 0 100\nbytes 100 100\nstep stop\nstep install\nstep data\n",
+                   sub="set")
+    android.answer("stores", "step start\n", sub="start")
+    # Once switched, the status says so
+    android.after("google-set", f"""cat > '{android.tmp}/google-status.out' <<'X'
+{json.dumps({"variant": "google", "last": "google", "variants": GOOGLE_VARIANTS})}
+X""")
+    r = gcc_world.run(program, [
+        wait_for(text="Google Services", type="AdwPreferencesGroup"),
+        choose("Google"), wait_for(type="AdwButtonRow", text="Switch"), dump("ask"),
+        click(type="AdwButtonRow", text="Switch"),
+        wait_for(text="Google Services Changed"), dump("done"),
+        click(type="GtkButton", text="Done"), wait_for(text="Google Services", type="AdwPreferencesGroup"),
+        wait(300), settle(), dump("panel")])
+    ask = r.dump("ask")
+    text = " ".join(n.get("subtitle") or "" for n in ask.all())
+    assert "Google is downloaded (293.9\xa0MB) and checked, Android stops and starts again with Google" in text
+    assert "The data of Google's services in Android goes, with the Google accounts there." in text
+    assert "they come from MindTheGapps, and Google's terms apply to them." in text
+    assert "suggested-action" in ask.one(type="AdwButtonRow", text="Switch")["classes"]
+    d = r.dump("done")
+    assert step_rows(d) == [("Downloading", "object-select-symbolic", False),
+                            ("Stopping Android", "object-select-symbolic", False),
+                            ("Changing Android's system", "object-select-symbolic", False),
+                            ("Deleting the data of the old services", "object-select-symbolic", False),
+                            ("Starting Android", "object-select-symbolic", False)]
+    assert d.has(type="GtkLabel", contains="Register the phone with Google below Google Services")
+    calls = android.calls()
+    assert calls.index("google set google") < calls.index("stores start")
+    assert checks(r.dump("panel")) == {"None": False, "microG": False, "Google": True}
+
+
+def test_microg_without_data_of_another_and_back_without_switching(program, gcc_world, android):
+    set_up_google(android)
+    r = gcc_world.run(program, [
+        wait_for(text="Google Services", type="AdwPreferencesGroup"),
+        choose("microG"), wait_for(type="AdwButtonRow", text="Switch"), dump("ask"),
+        back(), wait_for(text="Google Services", type="AdwPreferencesGroup"), dump("back")])
+    text = " ".join(n.get("subtitle") or "" for n in r.dump("ask").all())
+    assert "microG is downloaded (112.7\xa0MB)" in text
+    assert "The data of Google's services" not in text and "MindTheGapps" not in text
+    # Nothing was chosen: the choice is as Android has it
+    assert checks(r.dump("back"))["None"] is True
+    assert not any(c.startswith("google set") for c in android.calls())
+
+
+def test_microg_steps_without_data(program, gcc_world, android):
+    set_up_google(android)
+    android.answer("google", "step download\nstep stop\nstep install\n", sub="set")
+    r = gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                                choose("microG"), click(type="AdwButtonRow", text="Switch"),
+                                wait_for(text="Google Services Changed"), dump("done")])
+    d = r.dump("done")
+    assert [t for t, _, _ in step_rows(d)] == ["Downloading", "Stopping Android", "Changing Android's system",
+                                               "Starting Android"]
+    assert d.has(type="GtkLabel", text="Android has started with microG.")
+
+
+def test_none_takes_googles_services_out(program, gcc_world, android):
+    set_up_google(android, "google", "google")
+    android.answer("google", "step stop\nstep install\n", sub="set")
+    r = gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                                choose("None"), wait_for(type="AdwButtonRow", text="Take Google's Services Out"),
+                                dump("ask"), click(type="AdwButtonRow", text="Take Google's Services Out"),
+                                wait_for(text="Google Services Changed"), dump("done")])
+    assert "destructive-action" in r.dump("ask").one(type="AdwButtonRow", text="Take Google's Services Out")["classes"]
+    d = r.dump("done")
+    assert [t for t, _, _ in step_rows(d)] == ["Stopping Android", "Changing Android's system"]
+    assert d.has(type="GtkLabel", text="Android starts without Google's services from now on.")
+    assert "google set none" in android.calls() and "stores start" not in android.calls()
+
+
+@pytest.mark.parametrize("code, title, text", [
+    (4, "Google Services Not Changed", "The download could not be had. Nothing was changed."),
+    (1, "Google Services Not Changed", "Something went wrong. See the details below."),
+])
+def test_a_switch_that_fails(program, gcc_world, android, code, title, text):
+    set_up_google(android)
+    android.answer("google", "step download\n", code=code, sub="set")
+    r = gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                                choose("Google"), click(type="AdwButtonRow", text="Switch"),
+                                wait_for(text=title), dump("end")])
+    assert r.dump("end").has(type="GtkLabel", text=text)
+    assert "stores start" not in android.calls()
+
+
+def test_a_switch_with_nothing_to_do_still_starts_android(program, gcc_world, android):
+    set_up_google(android)
+    android.answer("google", "", code=6, sub="set")
+    gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                            choose("microG"), click(type="AdwButtonRow", text="Switch"),
+                            wait_for(text="Android has started with microG.")])
+    assert "stores start" in android.calls()
+
+
+@pytest.mark.parametrize("undo_code, title, text", [
+    (0, "Google Services Not Changed",
+     "Android did not start with them, so they were taken out again. See the details below."),
+    (1, "Android Did Not Start",
+     "Android did not start with the new Google services, and they could not be taken out again. "
+     "See the details below."),
+])
+def test_android_that_does_not_start_takes_them_out_again(program, gcc_world, android, undo_code, title, text):
+    set_up_google(android)
+    android.answer("google", "step download\nstep stop\nstep install\n", sub="set")
+    android.after("google-set", f"[ \"$2\" = none ] && echo {undo_code} > '{android.tmp}/google-set.code'; true")
+    android.answer("stores", "", code=5, sub="start")
+    r = gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                                choose("Google"), click(type="AdwButtonRow", text="Switch"),
+                                wait_for(text=title), dump("end")])
+    assert r.dump("end").has(type="GtkLabel", text=text)
+    calls = android.calls()
+    assert calls.index("stores start") < calls.index("google set none")
+
+
+def test_a_start_that_cannot_run_takes_them_out_again(program, gcc_world, android):
+    set_up_google(android)
+    android.answer("google", "step install\n", sub="set")
+    android.after("google-set", f"rm -f '{android.path(STORES)}'")
+    gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                            choose("Google"), click(type="AdwButtonRow", text="Switch"),
+                            wait_for(text="Google Services Not Changed")], check=True)
+    assert "google set none" in android.calls()
+
+
+def test_an_undo_that_cannot_run(program, gcc_world, android):
+    set_up_google(android)
+    android.answer("google", "step install\n", sub="set")
+    android.answer("stores", "", code=5, sub="start")
+    android.after("stores-start", f"rm -f '{android.path(GOOGLE)}'")
+    gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                            choose("Google"), click(type="AdwButtonRow", text="Switch"),
+                            wait_for(text="Android Did Not Start")], check=True)
+
+
+def test_no_pin_given_for_google_changes_nothing(program, gcc_world, android):
+    set_up_google(android)
+    android.answer("google", "", code=126, sub="set")
+    r = gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                                choose("Google"), click(type="AdwButtonRow", text="Switch"),
+                                wait(500), settle(), dump("back")])
+    assert not r.dump("back").has(type="GtkLabel", text="Changing Google Services")
+    assert "stores start" not in android.calls()
+
+
+def test_a_switch_without_the_helper(program, gcc_world, android):
+    set_up_google(android)
+    r = gcc_world.run(program, [wait_for(text="Google Services", type="AdwPreferencesGroup"),
+                                choose("Google"), wait_for(type="AdwButtonRow", text="Switch"),
+                                call("unlink", str(android.path(GOOGLE))),
+                                call("unlink", str(gcc_world.fake_bin.path / "pkexec")),
+                                click(type="AdwButtonRow", text="Switch"),
+                                wait_for(text="Google Services Not Changed"), dump("end")])
+    assert r.dump("end").has(type="GtkLabel", text="Details")
+
+
+def test_the_device_registration_with_googles_services(program, gcc_world, android):
+    set_up_google(android, "google", "google", gsf_id="4242424242424242424")
+    r = gcc_world.run(program, [wait_for(text="4242424242424242424"), dump("page"),
+                                click(type="GtkButton", tooltip="Copy"), wait_for(text="Copied")])
+    row = r.dump("page").one(type="AdwActionRow", text="Device Registration")
+    assert row["subtitle"] == ("Google lets the Play Store work on a phone it does not know only once this ID is "
+                               "entered at google.com/android/uncertified.")
+
+
+def test_the_device_registration_before_google_answered(program, gcc_world, android):
+    set_up_google(android, "google", "google")
+    r = gcc_world.run(program, [wait_for(text="Device Registration"), wait_for(text="1.5\xa0GB"), dump("page")])
+    s = r.dump("page")
+    assert s.one(type="AdwActionRow", text="Device Registration")["subtitle"] == (
+        "The ID shows once Android has started with Google's services and reached Google.")
+    assert not s.has(type="GtkButton", tooltip="Copy")

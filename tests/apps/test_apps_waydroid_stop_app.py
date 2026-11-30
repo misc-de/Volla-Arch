@@ -118,8 +118,12 @@ def test_policy_lets_the_active_user_run_only_this_helper():
 
 def test_package_installs_helper_and_policy():
     pkgbuild = (DIR / "PKGBUILD").read_text()
-    assert ("waydroid-plinius-stop-app \\\n\t\twaydroid-plinius-manage waydroid-plinius-usage plinius-android-image "
-            "-t \"$pkgdir/usr/lib/waydroid-plinius\"") in pkgbuild
+    assert ("waydroid-plinius-stop-app \\\n\t\twaydroid-plinius-manage waydroid-plinius-usage waydroid-plinius-stores "
+            "waydroid-plinius-google plinius-android-image -t \"$pkgdir/usr/lib/waydroid-plinius\"") in pkgbuild
+    # The stores Settings offers, next to the helper that reads them
+    assert 'install -Dm644 stores.json -t "$pkgdir/usr/share/waydroid-plinius"' in pkgbuild
+    assert ('install -Dm644 google.json privapp-permissions-microg.xml sysconfig-microg.xml '
+            '-t "$pkgdir/usr/share/waydroid-plinius"') in pkgbuild
     assert 'install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"' in pkgbuild
 
 

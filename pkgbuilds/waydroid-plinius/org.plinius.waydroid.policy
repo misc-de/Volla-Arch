@@ -4,7 +4,8 @@
 <!-- GNOME Usage quits an Android app with
      pkexec /usr/lib/waydroid-plinius/waydroid-plinius-stop-app PACKAGE;
      Settings' Android page (gnome-control-center-plinius) sets Android up, resets and removes it
-     with pkexec /usr/lib/waydroid-plinius/waydroid-plinius-manage and shows its storage with
+     with pkexec /usr/lib/waydroid-plinius/waydroid-plinius-manage, chooses Google's services with
+     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-google and shows its storage with
      pkexec /usr/lib/waydroid-plinius/waydroid-plinius-usage.
      The file is also how Settings knows that Waydroid is there (its Android page). -->
 <policyconfig>
@@ -36,7 +37,21 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-manage</annotate>
   </action>
 
-  <!-- Only the sizes of Android's image and of the caller's own Android data -->
+  <!-- Google's services change Android's system for every user of the phone and can delete the
+       data of Google's apps in every user's Android: an administrator's PIN, kept for a moment -->
+  <action id="org.plinius.waydroid.google">
+    <description>Choose Google's services for Android</description>
+    <message>Authentication is required to change Google's services in Android</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-google</annotate>
+  </action>
+
+  <!-- Only the sizes of Android's image and of the caller's own Android data, and the caller's
+       Android ID of Google's services (for Google's registration) -->
   <action id="org.plinius.waydroid.usage">
     <description>Show the storage Android takes</description>
     <message>Authentication is required to show the storage Android takes</message>
