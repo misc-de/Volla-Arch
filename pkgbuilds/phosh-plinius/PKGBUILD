@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=45
+pkgrel=46
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -194,6 +194,8 @@ source=(
 	0128-mode-manager-A-virtual-screen-next-to-the-phone-does.patch
 	0129-splash-Say-when-an-app-waits-for-Android-to-start.patch
 	0130-po-The-splash-s-words-while-Android-starts.patch
+	0131-plugins-File-Sharing-quick-setting.patch
+	0132-po-The-File-Sharing-quick-setting.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -281,7 +283,7 @@ sha256sums=('SKIP'
 	'1bd69a14176e1b6b7bdc5911fbf1058813c61cb07c3cdcaa496dafab2984c1df'
 	'9627add4a12e1a6082b038d0377c470edb45c21dd76c23a94e7b6b1aa3b7c84e'
 	'a8fcd469150acadd8dec4a6c7be4821db2c23edfd14c56d5813b25d00e85b1be'
-	'cf68a2d901bacc07a90d91135623e02c00e389088ad2f3640814b8fc62898589'
+	'b79664a434e7bf4422be64bae7eddefc96bcb2448bb031a821036b9fd722ace1'
 	'bb14a4b48cfbad71b350f9191e76066139e5bda46ca5405de1de0becc39a27f4'
 	'2159b6fbebf5c7a153566898e0c4dc85449dad0f6f17b949654c874e9f4d1433'
 	'ed03b5628b57aa927b7568b78253afa3928ce158ce7ef41b1ee1d996bed7a26b'
@@ -332,6 +334,8 @@ sha256sums=('SKIP'
 	'ff7ef62a32f6ddc3fa2226a5c972eda3a1e16c3e413b5c3b598b8ade324930d9'
 	'b464c7cc878b23233249ad1ecbe3f767bfd687d4d88321e70422e7d55f2731d0'
 	'3b3d41bef41c054469abe5fa0fde6fbaf84bfe13fa4929eb2f40e2d8307c38f7'
+	'14102616cc2e749ef2021cfef1a4e2b2fcf98c27d1ca0239cd25f0d95eeb330e'
+	'1a9be99f5a3cbf01c75bf8773ae361cc4c9f89204ed5a275c622178a1efede83'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -663,6 +667,10 @@ prepare() {
 	# (X-Plinius-StartsAndroid in the app's launcher); 0130 has the words in every language
 	patch -d phosh -Np1 -i "$srcdir/0129-splash-Say-when-an-app-waits-for-Android-to-start.patch"
 	patch -d phosh -Np1 -i "$srcdir/0130-po-The-splash-s-words-while-Android-starts.patch"
+	# A tile switches File Sharing (gnome-user-share, through gsd-sharing) on and off for the
+	# current network, a long press opens its page in Settings > Remote Access; 0132 has its words
+	patch -d phosh -Np1 -i "$srcdir/0131-plugins-File-Sharing-quick-setting.patch"
+	patch -d phosh -Np1 -i "$srcdir/0132-po-The-File-Sharing-quick-setting.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

@@ -1,0 +1,68 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on Arch's gnome-user-share by Jan Alexander Steffens (heftig) <heftig@archlinux.org>
+
+pkgname=gnome-user-share-plinius
+pkgver=48.3
+pkgrel=1
+pkgdesc="GNOME's user-level file sharing (the Public folder over WebDAV), only for computers on local networks"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+url="https://gitlab.gnome.org/GNOME/gnome-user-share"
+license=(GPL-2.0-or-later)
+# As Arch's gnome-user-share
+depends=(
+	apache
+	dconf
+	glib2
+	glibc
+	libgcc
+	mod_dnssd
+)
+makedepends=(git meson rust systemd)
+provides=("gnome-user-share=$pkgver")
+conflicts=(gnome-user-share)
+replaces=(gnome-user-share)
+# The commit of tag $pkgver: a tag can move, a commit hash does not
+_commit=e58291de6018667a1ed75382625d21c759066935
+source=(
+	"git+https://gitlab.gnome.org/GNOME/gnome-user-share.git#commit=$_commit"
+	0001-build-Use-cargo-release-for-all-buildtypes-except-de.patch
+	0002-data-Only-computers-on-local-networks.patch
+)
+sha256sums=('SKIP'
+            'ef21f7ea54a96ce9a2cd0096451e843653ff5f6ef0db551bb084f309b925f3d8'
+            '10151266fb6322331664f464c600ff3b1d680c4c441775afea97b2ea0b2e5c54')
+
+# As Arch: LTO, debug information kept for the debug package
+export CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+export CARGO_PROFILE_RELEASE_DEBUG=2 CARGO_PROFILE_RELEASE_STRIP=false
+
+prepare() {
+	# Arch's: the Rust part in release mode for every build type but debug
+	patch -d gnome-user-share -Np1 -i "$srcdir/0001-build-Use-cargo-release-for-all-buildtypes-except-de.patch"
+	# Requests only from local networks (private IPv4, IPv6 link-local and unique local
+	# addresses), as Secure Shell and the VNC desktop; never from the internet
+	patch -d gnome-user-share -Np1 -i "$srcdir/0002-data-Only-computers-on-local-networks.patch"
+
+	# Fetch the crates now, not during the build
+	cd gnome-user-share
+	CARGO_HOME="$srcdir/cargo-home" \
+		cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+	local meson_options=(
+		-D httpd=/usr/bin/httpd
+		-D modules_path=/usr/lib/httpd/modules
+	)
+
+	CARGO_HOME="$srcdir/cargo-home" arch-meson gnome-user-share build "${meson_options[@]}"
+	CARGO_HOME="$srcdir/cargo-home" meson compile -C build
+}
+
+check() {
+	meson test -C build --print-errorlogs --no-rebuild
+}
+
+package() {
+	meson install -C build --destdir "$pkgdir" --no-rebuild
+}

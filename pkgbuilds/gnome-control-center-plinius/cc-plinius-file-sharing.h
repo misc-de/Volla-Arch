@@ -8,11 +8,15 @@
 
 #include <adwaita.h>
 
+#include "shell/cc-panel.h"
+
 G_BEGIN_DECLS
 
-void cc_plinius_file_sharing_setup (AdwActionRow *address_row,
-                                    GtkWidget    *copy_button,
-                                    GtkEditable  *password_entry);
+/* File Sharing as a page @tag of @panel (Remote Access), @nav_row (a CcListRow of its overview
+ * opening the page) saying On or Off; without gnome-user-share the row is hidden, no page made */
+void cc_plinius_file_sharing_add (CcPanel    *panel,
+                                  GtkWidget  *nav_row,
+                                  const char *tag);
 
 void cc_plinius_file_sharing_write_password (const char *password);
 

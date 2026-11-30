@@ -1,10 +1,11 @@
 /*
  * cc-desktop-vnc-panel.c
  *
- * Plinius: "Remote Access", both ways another computer gets at the phone: a row for Secure Shell
- * and one for "Desktop over VNC", each telling whether it is on and opening a page of its own
- * (subpages "plinius-ssh" and "plinius-vnc", so "gnome-control-center desktop-vnc plinius-vnc"
- * opens the VNC page). The panel keeps the id "desktop-vnc", Phosh's quick setting opens it.
+ * Plinius: "Remote Access", the ways another computer gets at the phone: a row for Secure Shell,
+ * one for "Desktop over VNC" and one for File Sharing, each telling whether it is on and opening a
+ * page of its own (subpages "plinius-ssh", "plinius-vnc" and "plinius-files", so
+ * "gnome-control-center desktop-vnc plinius-vnc" opens the VNC page). The panel keeps the id
+ * "desktop-vnc", Phosh's quick setting opens it.
  *
  * Secure Shell is GNOME's switch and login command (from panels/system/secure-shell, where its
  * dialog no longer has a row) with the allowed networks of plinius-ssh below.
@@ -24,7 +25,10 @@
  * of the viewer's screen (org.plinius.desktop bar-position); a running session moves its bar and
  * the bar's menus at once.
  *
- * The VNC row only shows when plinius-desktop is installed. Our own strings use the gettext
+ * File Sharing (the Public folder over WebDAV, gnome-user-share) is cc-plinius-file-sharing.c.
+ *
+ * The VNC row only shows when plinius-desktop is installed, the File Sharing row only with
+ * gnome-user-share. Our own strings use the gettext
  * domain plinius-control-center (not GNOME's po/), the ones of Secure Shell are GNOME's.
  *
  * SPDX-License-Identifier: MIT
@@ -45,6 +49,7 @@
 #include "cc-desktop-vnc-panel.h"
 #include "cc-hostname.h"
 #include "cc-list-row.h"
+#include "cc-plinius-file-sharing.h"
 #include "panels/system/secure-shell/cc-plinius-ssh.h"
 #include "panels/system/secure-shell/cc-secure-shell.h"
 #include "shell/cc-application.h"
@@ -59,6 +64,7 @@
 #define PORT      5900
 #define TAG_SSH   "plinius-ssh"
 #define TAG_VNC   "plinius-vnc"
+#define TAG_FILES "plinius-files"
 #define DESKTOP_SCHEMA "org.plinius.desktop"
 #define BAR_KEY        "bar-position"
 /* How often the panel looks who is connected while it is showing */
@@ -82,7 +88,7 @@ struct _CcDesktopVncPanel {
     AdwActionRow *ssh_command_row;
 
     /* Rows of the overview, with "On" or "Off" */
-    GtkWidget *ssh_nav_row, *vnc_nav_row;
+    GtkWidget *ssh_nav_row, *vnc_nav_row, *files_nav_row;
 
     AdwSwitchRow *enabled_row;
     AdwActionRow *status_row;
@@ -586,6 +592,9 @@ cc_desktop_vnc_panel_init (CcDesktopVncPanel *self)
     gtk_widget_set_visible (self->vnc_nav_row, has_vnc);
     g_object_bind_property_full (self->enabled_row, "active", self->vnc_nav_row, "secondary-label",
                                  G_BINDING_SYNC_CREATE, on_off_mapping, NULL, NULL, NULL);
+    self->files_nav_row = nav_row_new (group, _("_File Sharing"),
+                                       _("Share files with other devices on the current network"), TAG_FILES);
+    cc_plinius_file_sharing_add (CC_PANEL (self), self->files_nav_row, TAG_FILES);
 
     toolbar = adw_toolbar_view_new ();
     adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
@@ -605,7 +614,8 @@ cc_desktop_vnc_panel_init (CcDesktopVncPanel *self)
     sync_panel (self);
 }
 
-/* Secure Shell is always there, only the VNC row needs plinius-desktop */
+/* Secure Shell is always there, only the VNC row needs plinius-desktop, File Sharing
+ * gnome-user-share */
 void
 cc_desktop_vnc_panel_static_init_func (void)
 {

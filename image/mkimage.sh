@@ -323,9 +323,10 @@ check_host
 # noto-fonts-cjk: Chinese, Japanese and Korean characters (web pages, messages, contact names)
 #   instead of empty boxes; about 310 MB installed.
 # gvfs-mtp, gvfs-smb: cameras and phones on USB, Windows and NAS shares in Files (Nautilus).
-# gnome-user-share: File Sharing in Settings > Sharing, the Public folder over WebDAV for computers
-#   on the Wi-Fi networks chosen there (gsd-sharing starts it only on those), off until switched on,
-#   only with a password (device-volla-ansuz); Apache with mod_dnssd, about 13 MB.
+# gnome-user-share-plinius: File Sharing in Settings > Remote Access (and its quick setting), the
+#   Public folder over WebDAV for computers on the networks chosen there (gsd-sharing starts it
+#   only on those), off until switched on, only with a password (device-volla-ansuz) and only from
+#   local addresses; Apache with mod_dnssd, about 13 MB.
 # exfatprogs, dosfstools: checking and formatting SD cards and USB sticks (the kernel reads both).
 # less: the pager of journalctl, git and man; without it they print everything at once.
 # All of them enable their services themselves.
@@ -347,7 +348,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	plinius-dictate-models plinius-kernel furios-audio-bt-reconnect biomd-pam libgbinder-tools
 	android-headers mce-dev python-evdev plinius-greeter plinius-appaccess plinius-epo
 	plinius-speech plinius-speech-voice-en-us-joe
-	noto-fonts-cjk gvfs-mtp gvfs-smb gnome-user-share exfatprogs dosfstools less)
+	noto-fonts-cjk gvfs-mtp gvfs-smb gnome-user-share-plinius exfatprogs dosfstools less)
 # App selection as in the preview (image/mkpreview.sh): plinius-apps (calls, SMS, contacts; fixed)
 # and recommended.list (removable in Software). snapshot, phosh-tour and gnome-usage come as
 # snapshot-plinius, phosh-tour-plinius and gnome-usage-plinius above, which conflict with them;

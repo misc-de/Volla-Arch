@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:00:00 +0100
+Subject: [PATCH] data: Only computers on local networks
+
+Plinius: the WebDAV server listens on every address of the phone, so
+with a global IPv6 address (or a forwarded port) it could be reached
+from the internet, over plain HTTP. Requests from anywhere but private
+IPv4 addresses, IPv6 link-local and unique local ones are refused now,
+with or without a password: the same networks Secure Shell and the VNC
+desktop take connections from.
+---
+ data/dav_user_2.4.conf | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/data/dav_user_2.4.conf b/data/dav_user_2.4.conf
+index 12cf9c5..209444d 100644
+--- a/data/dav_user_2.4.conf
++++ b/data/dav_user_2.4.conf
+@@ -31,6 +31,14 @@ DNSSDAutoRegisterUserDir Off
+   <Location />
+     DAV On
+ 
++    # Plinius: only computers on the phone's local networks, as for Secure Shell and the VNC
++    # desktop: private IPv4 addresses, IPv6 link-local and unique local ones, never the internet.
++    # The <If> is merged after this section and replaces its Require lines (AuthMerging Off),
++    # so from anywhere else every request is refused, with or without a password.
++    <If "! -R '10.0.0.0/8' && ! -R '172.16.0.0/12' && ! -R '192.168.0.0/16' && ! -R '169.254.0.0/16' && ! -R '127.0.0.0/8' && ! -R 'fe80::/10' && ! -R 'fc00::/7' && ! -R '::1/128'">
++      Require all denied
++    </If>
++
+     <IfDefine RequirePasswordAlways>
+       AuthType Digest
+       AuthName "Please log in as the user guest"
+-- 
+2.56.1
+

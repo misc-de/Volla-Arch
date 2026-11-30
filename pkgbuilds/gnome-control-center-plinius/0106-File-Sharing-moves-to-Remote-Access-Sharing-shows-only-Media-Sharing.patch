@@ -1,0 +1,191 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 03:00:00 +0100
+Subject: [PATCH] File Sharing moves to Remote Access, Sharing shows only Media
+ Sharing
+
+File Sharing (gnome-user-share, the Public folder over WebDAV) is the
+way another computer gets at the phone's files, so it is a page of
+Remote Access now, next to Secure Shell and Desktop over VNC
+(cc-plinius-file-sharing.c, built with that panel, with libnm for the
+list of known networks). Its row on the Sharing panel is hidden, and
+the panel's device name too: that is the one of System > About.
+
+The Sharing panel is listed only while Media Sharing (rygel) is there;
+the phone does not have it, so the panel is gone from the list.
+---
+ panels/desktop-vnc/meson.build    |   3 +-
+ panels/sharing/cc-sharing-panel.c | 117 ++----------------------------
+ 2 files changed, 8 insertions(+), 112 deletions(-)
+
+diff --git a/panels/desktop-vnc/meson.build b/panels/desktop-vnc/meson.build
+index cd4bd15..33c9987 100644
+--- a/panels/desktop-vnc/meson.build
++++ b/panels/desktop-vnc/meson.build
+@@ -9,12 +9,13 @@ install_data(
+ 
+ sources = files(
+   'cc-desktop-vnc-panel.c',
++  'cc-plinius-file-sharing.c',
+ )
+ 
+ panels_libs += static_library(
+   cappletname,
+   sources: sources,
+   include_directories: [ top_inc, common_inc ],
+-  dependencies: common_deps,
++  dependencies: common_deps + [ dependency('libnm', version: '>= 1.52.0') ],
+   c_args: cflags,
+ )
+diff --git a/panels/sharing/cc-sharing-panel.c b/panels/sharing/cc-sharing-panel.c
+index 72bac91..7765125 100644
+--- a/panels/sharing/cc-sharing-panel.c
++++ b/panels/sharing/cc-sharing-panel.c
+@@ -459,108 +459,6 @@ cc_sharing_panel_setup_media_sharing_page (CcSharingPanel *self)
+     cc_sharing_panel_bind_networks_to_label (self, networks, self->media_sharing_row);
+ }
+ 
+-static void
+-cc_sharing_panel_setup_label_with_hostname (CcSharingPanel *self, AdwPreferencesPage *page)
+-{
+-    g_autofree gchar *hostname;
+-
+-    hostname = cc_hostname_get_static_hostname (cc_hostname_get_default ());
+-
+-    if (page == self->personal_file_sharing_prefs_page) {
+-        g_autofree gchar *dav_address = g_strdup_printf ("dav://%s", hostname);
+-        adw_action_row_set_subtitle (self->personal_file_sharing_address_row, dav_address);
+-    } else
+-        g_assert_not_reached ();
+-}
+-
+-static gboolean
+-file_sharing_get_require_password (GValue *value, GVariant *variant, gpointer user_data)
+-{
+-    if (g_str_equal (g_variant_get_string (variant, NULL), "always"))
+-        g_value_set_boolean (value, TRUE);
+-    else
+-        g_value_set_boolean (value, FALSE);
+-
+-    return TRUE;
+-}
+-
+-static GVariant *
+-file_sharing_set_require_password (const GValue *value, const GVariantType *type, gpointer user_data)
+-{
+-    if (g_value_get_boolean (value))
+-        return g_variant_new_string ("always");
+-    else
+-        return g_variant_new_string ("never");
+-}
+-
+-static void
+-file_sharing_password_changed (CcSharingPanel *self)
+-{
+-    file_share_write_out_password (
+-        gtk_editable_get_text (GTK_EDITABLE (self->personal_file_sharing_password_entry_row)));
+-}
+-
+-static void
+-cc_sharing_panel_setup_personal_file_sharing_page (CcSharingPanel *self)
+-{
+-    GSettings *settings;
+-    GtkWidget *networks, *w;
+-
+-    g_autofree gchar *hostname = NULL;
+-    g_autofree gchar *personal_file_sharing_info_text = NULL;
+-
+-    g_object_bind_property (self->personal_file_sharing_require_password_switch, "active",
+-                            self->personal_file_sharing_password_entry_row, "sensitive", G_BINDING_SYNC_CREATE);
+-
+-    /* the password cannot be read, so just make sure the entry is not empty */
+-    gtk_editable_set_text (GTK_EDITABLE (self->personal_file_sharing_password_entry_row), "password");
+-
+-    settings = g_settings_new (FILE_SHARING_SCHEMA_ID);
+-    g_settings_bind_with_mapping (settings, "require-password", self->personal_file_sharing_require_password_switch,
+-                                  "active", G_SETTINGS_BIND_DEFAULT, file_sharing_get_require_password,
+-                                  file_sharing_set_require_password, NULL, NULL);
+-
+-    g_signal_connect_swapped (self->personal_file_sharing_password_entry_row, "notify::text",
+-                              G_CALLBACK (file_sharing_password_changed), self);
+-
+-    networks = cc_sharing_networks_new (self->sharing_proxy, "gnome-user-share-webdav");
+-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (self->personal_file_sharing_prefs_page),
+-                              ADW_PREFERENCES_GROUP (networks));
+-
+-    w = create_switch_with_bindings (GTK_SWITCH (g_object_get_data (G_OBJECT (networks), "switch")));
+-    gtk_widget_set_valign (w, GTK_ALIGN_CENTER);
+-    adw_action_row_add_suffix (self->personal_file_sharing_enable_row, w);
+-    adw_action_row_set_activatable_widget (self->personal_file_sharing_enable_row, w);
+-    self->personal_file_sharing_switch = w;
+-
+-    hostname = cc_hostname_get_display_hostname (cc_hostname_get_default ());
+-    /* Translators: %s is the hostname of the user's device */
+-    personal_file_sharing_info_text =
+-        g_strdup_printf (_("File sharing allows sharing the Public folder with other devices "
+-                                                       "on the current network. This device will be visible as “%s”."),
+-                           hostname);
+-    adw_preferences_page_set_description (self->personal_file_sharing_prefs_page, personal_file_sharing_info_text);
+-
+-    cc_sharing_panel_bind_networks_to_label (self, networks, self->personal_file_sharing_row);
+-}
+-
+-static gboolean
+-cc_sharing_panel_check_schema_available (const gchar *schema_id)
+-{
+-    GSettingsSchemaSource *source;
+-    g_autoptr(GSettingsSchema) schema = NULL;
+-
+-    source = g_settings_schema_source_get_default ();
+-    if (!source)
+-        return FALSE;
+-
+-    schema = g_settings_schema_source_lookup (source, schema_id, TRUE);
+-    if (!schema)
+-        return FALSE;
+-
+-    return TRUE;
+-}
+-
+ static void
+ sharing_proxy_ready (GObject *source, GAsyncResult *res, gpointer user_data)
+ {
+@@ -584,13 +482,8 @@ sharing_proxy_ready (GObject *source, GAsyncResult *res, gpointer user_data)
+     else
+         gtk_widget_set_visible (self->media_sharing_row, FALSE);
+ 
+-    /* personal file sharing */
+-    if (cc_sharing_panel_check_schema_available (FILE_SHARING_SCHEMA_ID))
+-        cc_sharing_panel_setup_personal_file_sharing_page (self);
+-    else
+-        gtk_widget_set_visible (self->personal_file_sharing_row, FALSE);
+-
+-    cc_sharing_panel_setup_label_with_hostname (self, self->personal_file_sharing_prefs_page);
++    /* Plinius: File Sharing is a page of Remote Access (cc-plinius-file-sharing.c) */
++    gtk_widget_set_visible (self->personal_file_sharing_row, FALSE);
+ }
+ 
+ static void
+@@ -599,6 +492,8 @@ cc_sharing_panel_init (CcSharingPanel *self)
+     g_resources_register (cc_sharing_get_resource ());
+ 
+     gtk_widget_init_template (GTK_WIDGET (self));
++    /* Plinius: the device name is the one of System > About */
++    gtk_widget_set_visible (gtk_widget_get_ancestor (self->hostname_entry, ADW_TYPE_PREFERENCES_GROUP), FALSE);
+ 
+     gsd_sharing_proxy_new_for_bus (G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_NONE, "org.gnome.SettingsDaemon.Sharing",
+                                    "/org/gnome/SettingsDaemon/Sharing", cc_panel_get_cancellable (CC_PANEL (self)),
+@@ -619,8 +514,8 @@ cc_sharing_panel_static_init_func (void)
+ 
+     CC_TRACE_MSG ("Updating Sharing panel visibility");
+ 
+-    visible = cc_sharing_panel_check_schema_available (FILE_SHARING_SCHEMA_ID)
+-              || cc_sharing_panel_check_media_sharing_available ();
++    /* Plinius: only Media Sharing (rygel) is left here, File Sharing is on Remote Access */
++    visible = cc_sharing_panel_check_media_sharing_available ();
+ 
+     application = CC_APPLICATION (g_application_get_default ());
+     cc_shell_model_set_panel_visibility (cc_application_get_model (application), "sharing",
+-- 
+2.56.1
+

@@ -4696,6 +4696,42 @@ msgstr "Android использует новую версию со следующ
 msgid "Shown while File Sharing is on"
 msgstr "Показывается, пока включён обмен файлами"
 
+#: cc-plinius-file-sharing.c
+msgid "Current network"
+msgstr "Текущая сеть"
+
+#: cc-plinius-file-sharing.c
+msgid "File Sharing starts by itself on the networks switched on here, only for computers on that network: never from the internet or over mobile data."
+msgstr "Обмен файлами включается сам в сетях, включённых здесь, только для компьютеров этой сети: никогда из интернета или через мобильные данные."
+
+#: cc-plinius-file-sharing.c
+msgid "Not available"
+msgstr "Недоступно"
+
+#: cc-plinius-file-sharing.c
+msgid "Not connected to a network"
+msgstr "Нет подключения к сети"
+
+#: cc-plinius-file-sharing.c
+msgid "Not over mobile data"
+msgstr "Не через мобильные данные"
+
+#: cc-plinius-file-sharing.c
+msgid "Not on an open Wi-Fi network"
+msgstr "Не в открытой сети Wi-Fi"
+
+#: cc-plinius-file-sharing.c
+msgid "Current network: %s"
+msgstr "Текущая сеть: %s"
+
+#: cc-plinius-file-sharing.c
+msgid "The name is set under System › About."
+msgstr "Имя задаётся в разделе Система › О системе."
+
+#: cc-plinius-file-sharing.c
+msgid "Computers sign in as “guest”"
+msgstr "Компьютеры входят как «guest»"
+
 #: cc-android-panel.c
 msgid "Downloading Android"
 msgstr "Загрузка Android"

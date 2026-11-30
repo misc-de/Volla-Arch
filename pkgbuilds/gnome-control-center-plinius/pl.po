@@ -4696,6 +4696,42 @@ msgstr "Android używa nowej wersji od następnego uruchomienia."
 msgid "Shown while File Sharing is on"
 msgstr "Wyświetlany, dopóki udostępnianie plików jest włączone"
 
+#: cc-plinius-file-sharing.c
+msgid "Current network"
+msgstr "Bieżąca sieć"
+
+#: cc-plinius-file-sharing.c
+msgid "File Sharing starts by itself on the networks switched on here, only for computers on that network: never from the internet or over mobile data."
+msgstr "Udostępnianie plików włącza się samo w sieciach włączonych tutaj, tylko dla komputerów w tej sieci: nigdy z internetu ani przez dane komórkowe."
+
+#: cc-plinius-file-sharing.c
+msgid "Not available"
+msgstr "Niedostępne"
+
+#: cc-plinius-file-sharing.c
+msgid "Not connected to a network"
+msgstr "Brak połączenia z siecią"
+
+#: cc-plinius-file-sharing.c
+msgid "Not over mobile data"
+msgstr "Nie przez dane komórkowe"
+
+#: cc-plinius-file-sharing.c
+msgid "Not on an open Wi-Fi network"
+msgstr "Nie w otwartej sieci Wi-Fi"
+
+#: cc-plinius-file-sharing.c
+msgid "Current network: %s"
+msgstr "Bieżąca sieć: %s"
+
+#: cc-plinius-file-sharing.c
+msgid "The name is set under System › About."
+msgstr "Nazwę ustawia się w System › Informacje."
+
+#: cc-plinius-file-sharing.c
+msgid "Computers sign in as “guest”"
+msgstr "Komputery logują się jako „guest”"
+
 #: cc-android-panel.c
 msgid "Downloading Android"
 msgstr "Pobieranie Androida"

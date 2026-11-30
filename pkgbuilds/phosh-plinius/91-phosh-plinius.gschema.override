@@ -4,5 +4,5 @@
 # This replaces the quick settings list of device-volla-ansuz (90-plinius.gschema.override) and
 # Phosh's own, so their entries are kept. The camera icon is Phosh's default since 0.59.
 [mobi.phosh.shell.plugins:Phosh]
-quick-settings=['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', 'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', 'desktop-vnc-quick-setting']
+quick-settings=['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', 'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', 'desktop-vnc-quick-setting', 'file-sharing-quick-setting']
 status-icons=['camera-status-icon', 'nfc-status-icon']

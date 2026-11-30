@@ -1,0 +1,176 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 09:31:00 +0100
+Subject: [PATCH] po: The File Sharing quick setting
+
+Translations of the File Sharing quick setting (0131) for de, es, fr,
+it, nl, pl, pt, pt_BR and ru. Kept apart so that the plugin patch stays
+free of po hunks.
+---
+ po/de.po    | 9 +++++++++
+ po/es.po    | 9 +++++++++
+ po/fr.po    | 9 +++++++++
+ po/it.po    | 9 +++++++++
+ po/nl.po    | 9 +++++++++
+ po/pl.po    | 9 +++++++++
+ po/pt.po    | 9 +++++++++
+ po/pt_BR.po | 9 +++++++++
+ po/ru.po    | 9 +++++++++
+ 9 files changed, 81 insertions(+)
+
+diff --git a/po/de.po b/po/de.po
+index ba525ea9..284a3fb1 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1777,3 +1777,12 @@ msgstr "Android-Umgebung wird gestartet …"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Das kann bis zu einer Minute dauern."
++
++msgid "File Sharing Quick Setting"
++msgstr "Schnelleinstellung Dateifreigabe"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "Der Ordner „Öffentlich“ für Rechner im aktuellen Netzwerk (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Dateifreigabe"
+diff --git a/po/es.po b/po/es.po
+index f18a8b43..7c3f25f3 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1087,3 +1087,12 @@ msgstr "Iniciando el entorno Android…"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Esto puede tardar hasta un minuto."
++
++msgid "File Sharing Quick Setting"
++msgstr "Ajuste rápido de Compartir archivos"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "La carpeta Público para los ordenadores de la red actual (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Compartir archivos"
+diff --git a/po/fr.po b/po/fr.po
+index 5c872a4d..ab58e2f7 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1435,3 +1435,12 @@ msgstr "Démarrage de l’environnement Android…"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Cela peut prendre jusqu’à une minute."
++
++msgid "File Sharing Quick Setting"
++msgstr "Paramètre rapide Partage de fichiers"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "Le dossier Public pour les ordinateurs du réseau actuel (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Partage de fichiers"
+diff --git a/po/it.po b/po/it.po
+index 47f58a09..f64ee415 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1169,3 +1169,12 @@ msgstr "Avvio dell’ambiente Android…"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Può richiedere fino a un minuto."
++
++msgid "File Sharing Quick Setting"
++msgstr "Impostazione rapida Condivisione file"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "La cartella Pubblici per i computer della rete attuale (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Condivisione file"
+diff --git a/po/nl.po b/po/nl.po
+index 890ba4f6..ab0f5b1f 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1780,3 +1780,12 @@ msgstr "Android-omgeving wordt gestart…"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Dit kan tot een minuut duren."
++
++msgid "File Sharing Quick Setting"
++msgstr "Snelle instelling Bestanden delen"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "De map Openbaar voor computers in het huidige netwerk (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Bestanden delen"
+diff --git a/po/pl.po b/po/pl.po
+index a753f61f..ebdc208b 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1745,3 +1745,12 @@ msgstr "Uruchamianie środowiska Android…"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Może to potrwać do minuty."
++
++msgid "File Sharing Quick Setting"
++msgstr "Szybkie ustawienie Udostępnianie plików"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "Folder Publiczny dla komputerów w bieżącej sieci (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Udostępnianie plików"
+diff --git a/po/pt.po b/po/pt.po
+index 5a4a10ef..515dc3fd 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1730,3 +1730,12 @@ msgstr "A iniciar o ambiente Android…"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Isto pode demorar até um minuto."
++
++msgid "File Sharing Quick Setting"
++msgstr "Definição rápida Partilha de ficheiros"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "A pasta Público para os computadores da rede atual (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Partilha de ficheiros"
+diff --git a/po/pt_BR.po b/po/pt_BR.po
+index 417c9d2b..e0904467 100644
+--- a/po/pt_BR.po
++++ b/po/pt_BR.po
+@@ -1822,3 +1822,12 @@ msgstr "A iniciar o ambiente Android…"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Isto pode demorar até um minuto."
++
++msgid "File Sharing Quick Setting"
++msgstr "Configuração rápida Compartilhamento de arquivos"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "A pasta Público para os computadores da rede atual (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Compartilhamento de arquivos"
+diff --git a/po/ru.po b/po/ru.po
+index 6f20e544..d7972c6a 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1842,3 +1842,12 @@ msgstr "Запуск среды Android…"
+ 
+ msgid "This can take up to a minute."
+ msgstr "Это может занять до минуты."
++
++msgid "File Sharing Quick Setting"
++msgstr "Быстрая настройка «Обмен файлами»"
++
++msgid "The Public folder for computers on the current network (gnome-user-share)"
++msgstr "Папка «Общедоступные» для компьютеров в текущей сети (gnome-user-share)"
++
++msgid "File Sharing"
++msgstr "Обмен файлами"
+-- 
+2.56.1
+

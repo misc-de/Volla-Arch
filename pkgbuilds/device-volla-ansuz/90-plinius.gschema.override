@@ -84,7 +84,7 @@ app-grid-search=false
 [org.gnome.desktop.input-sources]
 per-window=true
 
-# File Sharing (gnome-user-share, Settings > Sharing): the Public folder only with a password.
+# File Sharing (gnome-user-share, Settings > Remote Access): the Public folder only with a password.
 # GNOME's default "never" lets everyone on the network read and write it. Without a password set
 # nobody gets in; it is set on the File Sharing page.
 [org.gnome.desktop.file-sharing]

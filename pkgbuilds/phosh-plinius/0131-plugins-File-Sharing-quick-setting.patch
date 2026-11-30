@@ -1,0 +1,478 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 09:30:00 +0100
+Subject: [PATCH] plugins: File Sharing quick setting
+
+Plinius: a tile switches File Sharing (gnome-user-share's WebDAV server
+for the Public folder) on and off for the current network, as the page
+in GNOME Settings does it: gsd-sharing's EnableService and
+DisableService. It is on while gsd-sharing lists the current network
+for it. It goes on only while the phone is unlocked and gsd-sharing
+allows it (not on mobile data or an open Wi-Fi network); switching off
+always works. A long press opens Settings > Remote Access > File
+Sharing. Without gnome-user-share the tile is hidden.
+---
+ .../file-sharing-quick-setting.c              | 229 ++++++++++++++++++
+ .../file-sharing-quick-setting.desktop.in.in  |   8 +
+ .../file-sharing-quick-setting.h              |  17 ++
+ .../file-sharing-quick-setting-symbolic.svg   |   5 +
+ .../icons/file-sharing-symbolic.svg           |   5 +
+ .../file-sharing-quick-setting/meson.build    |  48 ++++
+ .../phosh-plugin-file-sharing-quick-setting.c |  39 +++
+ ...-file-sharing-quick-setting.gresources.xml |   7 +
+ plugins/file-sharing-quick-setting/qs.ui      |  16 ++
+ plugins/meson.build                           |   1 +
+ 10 files changed, 375 insertions(+)
+ create mode 100644 plugins/file-sharing-quick-setting/file-sharing-quick-setting.c
+ create mode 100644 plugins/file-sharing-quick-setting/file-sharing-quick-setting.desktop.in.in
+ create mode 100644 plugins/file-sharing-quick-setting/file-sharing-quick-setting.h
+ create mode 100644 plugins/file-sharing-quick-setting/icons/file-sharing-quick-setting-symbolic.svg
+ create mode 100644 plugins/file-sharing-quick-setting/icons/file-sharing-symbolic.svg
+ create mode 100644 plugins/file-sharing-quick-setting/meson.build
+ create mode 100644 plugins/file-sharing-quick-setting/phosh-plugin-file-sharing-quick-setting.c
+ create mode 100644 plugins/file-sharing-quick-setting/phosh-plugin-file-sharing-quick-setting.gresources.xml
+ create mode 100644 plugins/file-sharing-quick-setting/qs.ui
+
+diff --git a/plugins/file-sharing-quick-setting/file-sharing-quick-setting.c b/plugins/file-sharing-quick-setting/file-sharing-quick-setting.c
+new file mode 100644
+index 00000000..5518bcf6
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/file-sharing-quick-setting.c
+@@ -0,0 +1,229 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#include "file-sharing-quick-setting.h"
++#include "plugin-shell.h"
++#include "quick-setting.h"
++#include "status-icon.h"
++
++#include <glib/gi18n.h>
++
++#define SHARING_NAME "org.gnome.SettingsDaemon.Sharing"
++#define SHARING_PATH "/org/gnome/SettingsDaemon/Sharing"
++#define SERVICE "gnome-user-share-webdav"
++#define WEBDAV "/usr/lib/gnome-user-share-webdav"
++
++/* gsd-sharing's SharingStatus: only then may it be switched on */
++#define STATUS_AVAILABLE 3
++
++/**
++ * PhoshFileSharingQuickSetting:
++ *
++ * File Sharing on and off for the current network, as the page in GNOME Settings (Remote Access >
++ * File Sharing) does it: gsd-sharing's EnableService and DisableService for gnome-user-share's
++ * WebDAV server, which shares the Public folder. The tile is on while gsd-sharing lists the current
++ * network for it. It only goes on while the phone is unlocked and gsd-sharing allows it (not on
++ * mobile data or an open Wi-Fi network); switching off always works. A long press opens the page.
++ * Without gnome-user-share the tile is hidden.
++ */
++struct _PhoshFileSharingQuickSetting {
++  PhoshQuickSetting  parent;
++
++  PhoshStatusIcon   *info;
++
++  GDBusProxy        *proxy;
++  GCancellable      *cancellable;
++  gboolean           on;
++};
++G_DEFINE_TYPE (PhoshFileSharingQuickSetting, phosh_file_sharing_quick_setting, PHOSH_TYPE_QUICK_SETTING);
++
++
++static char *
++proxy_string (GDBusProxy *proxy, const char *name)
++{
++  g_autoptr (GVariant) value = proxy ? g_dbus_proxy_get_cached_property (proxy, name) : NULL;
++
++  return value && g_variant_is_of_type (value, G_VARIANT_TYPE_STRING) ? g_variant_dup_string (value, NULL)
++                                                                      : NULL;
++}
++
++
++static void call (PhoshFileSharingQuickSetting *self, const char *method, GVariant *params);
++
++
++/* On for the current network: its id among ListNetworks' (uuid, name, carrier type) */
++static gboolean
++is_on (GVariant *networks, const char *current)
++{
++  GVariantIter iter;
++  const char *uuid;
++
++  if (!networks || !current || !*current)
++    return FALSE;
++  g_variant_iter_init (&iter, networks);
++  while (g_variant_iter_next (&iter, "(&s&s&s)", &uuid, NULL, NULL)) {
++    if (g_str_equal (uuid, current))
++      return TRUE;
++  }
++  return FALSE;
++}
++
++
++/* @networks: ListNetworks' answer, NULL without gsd-sharing */
++static void
++update (PhoshFileSharingQuickSetting *self, GVariant *networks)
++{
++  g_autofree char *current = proxy_string (self->proxy, "CurrentNetwork");
++
++  self->on = is_on (networks, current);
++  phosh_quick_setting_set_active (PHOSH_QUICK_SETTING (self), self->on);
++  phosh_status_icon_set_info (self->info, _("File Sharing"));
++}
++
++
++static void
++on_clicked (PhoshFileSharingQuickSetting *self)
++{
++  g_autofree char *current = proxy_string (self->proxy, "CurrentNetwork");
++  g_autoptr (GVariant) status = NULL;
++
++  if (!self->proxy || !current || !*current)
++    return;
++
++  if (self->on) {
++    call (self, "DisableService", g_variant_new ("(ss)", SERVICE, current));
++    return;
++  }
++
++  /* Nobody opens the phone to the network from the lock screen */
++  if (phosh_shell_get_locked (phosh_shell_get_default ()))
++    return;
++  status = g_dbus_proxy_get_cached_property (self->proxy, "SharingStatus");
++  if (!status || !g_variant_is_of_type (status, G_VARIANT_TYPE_UINT32) ||
++      g_variant_get_uint32 (status) != STATUS_AVAILABLE)
++    return;
++  call (self, "EnableService", g_variant_new ("(s)", SERVICE));
++}
++
++
++static void
++on_listed (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++  g_autoptr (GVariant) reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, &err);
++  g_autoptr (GVariant) networks = NULL;
++
++  if (!reply) {
++    if (g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      return;
++    /* gsd-sharing is not running */
++    g_debug ("No networks from gsd-sharing: %s", err->message);
++  } else {
++    networks = g_variant_get_child_value (reply, 0);
++  }
++  update (PHOSH_FILE_SHARING_QUICK_SETTING (user_data), networks);
++}
++
++
++static void
++refresh (PhoshFileSharingQuickSetting *self)
++{
++  g_dbus_proxy_call (self->proxy, "ListNetworks", g_variant_new ("(s)", SERVICE),
++                     G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable, on_listed, self);
++}
++
++
++static void
++on_switched (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++  g_autoptr (GVariant) reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, &err);
++
++  if (!reply) {
++    if (g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      return;
++    g_dbus_error_strip_remote_error (err);
++    g_warning ("Could not switch File Sharing: %s", err->message);
++  }
++  /* Also on failure: the tile shows what is true */
++  refresh (PHOSH_FILE_SHARING_QUICK_SETTING (user_data));
++}
++
++
++static void
++call (PhoshFileSharingQuickSetting *self, const char *method, GVariant *params)
++{
++  g_dbus_proxy_call (self->proxy, method, params, G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
++                     on_switched, self);
++}
++
++
++static void
++on_proxy_ready (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++  GDBusProxy *proxy = g_dbus_proxy_new_for_bus_finish (res, &err);
++  PhoshFileSharingQuickSetting *self;
++
++  if (!proxy) {
++    if (!g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_warning ("No proxy for gsd-sharing: %s", err->message);
++    return;
++  }
++  self = PHOSH_FILE_SHARING_QUICK_SETTING (user_data);
++  self->proxy = proxy;
++  /* A network joined or left, gsd-sharing started or stopped, the page switched it */
++  g_signal_connect_object (proxy, "g-properties-changed", G_CALLBACK (refresh), self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (proxy, "notify::g-name-owner", G_CALLBACK (refresh), self, G_CONNECT_SWAPPED);
++  refresh (self);
++}
++
++
++static void
++phosh_file_sharing_quick_setting_dispose (GObject *object)
++{
++  PhoshFileSharingQuickSetting *self = PHOSH_FILE_SHARING_QUICK_SETTING (object);
++
++  g_cancellable_cancel (self->cancellable);
++  g_clear_object (&self->cancellable);
++  g_clear_object (&self->proxy);
++
++  G_OBJECT_CLASS (phosh_file_sharing_quick_setting_parent_class)->dispose (object);
++}
++
++
++static void
++phosh_file_sharing_quick_setting_class_init (PhoshFileSharingQuickSettingClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
++
++  object_class->dispose = phosh_file_sharing_quick_setting_dispose;
++
++  gtk_widget_class_set_template_from_resource (widget_class,
++                                               "/mobi/phosh/plugins/file-sharing-quick-setting/qs.ui");
++  gtk_widget_class_bind_template_child (widget_class, PhoshFileSharingQuickSetting, info);
++  gtk_widget_class_bind_template_callback (widget_class, on_clicked);
++}
++
++
++static void
++phosh_file_sharing_quick_setting_init (PhoshFileSharingQuickSetting *self)
++{
++  gtk_widget_init_template (GTK_WIDGET (self));
++  gtk_icon_theme_add_resource_path (gtk_icon_theme_get_default (),
++                                    "/mobi/phosh/plugins/file-sharing-quick-setting/icons");
++
++  /* No tile without gnome-user-share */
++  gtk_widget_set_no_show_all (GTK_WIDGET (self), TRUE);
++  gtk_widget_set_visible (GTK_WIDGET (self), g_file_test (WEBDAV, G_FILE_TEST_IS_EXECUTABLE));
++
++  update (self, NULL);
++  self->cancellable = g_cancellable_new ();
++  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START, NULL,
++                            SHARING_NAME, SHARING_PATH, SHARING_NAME, self->cancellable,
++                            on_proxy_ready, self);
++}
+diff --git a/plugins/file-sharing-quick-setting/file-sharing-quick-setting.desktop.in.in b/plugins/file-sharing-quick-setting/file-sharing-quick-setting.desktop.in.in
+new file mode 100644
+index 00000000..b0dc59e2
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/file-sharing-quick-setting.desktop.in.in
+@@ -0,0 +1,8 @@
++[Plugin]
++# Translators: This is an internal id, no need to translate it
++Id=@name@
++Name=File Sharing Quick Setting
++Types=quick-setting;
++Comment=The Public folder for computers on the current network (gnome-user-share)
++Plugin=@plugins_dir@/libphosh-plugin-@name@.so
++Icon=file-sharing-quick-setting
+diff --git a/plugins/file-sharing-quick-setting/file-sharing-quick-setting.h b/plugins/file-sharing-quick-setting/file-sharing-quick-setting.h
+new file mode 100644
+index 00000000..e4d07ef4
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/file-sharing-quick-setting.h
+@@ -0,0 +1,17 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include "quick-setting.h"
++
++G_BEGIN_DECLS
++
++#define PHOSH_TYPE_FILE_SHARING_QUICK_SETTING phosh_file_sharing_quick_setting_get_type ()
++G_DECLARE_FINAL_TYPE (PhoshFileSharingQuickSetting, phosh_file_sharing_quick_setting,
++                      PHOSH, FILE_SHARING_QUICK_SETTING, PhoshQuickSetting)
++
++G_END_DECLS
+diff --git a/plugins/file-sharing-quick-setting/icons/file-sharing-quick-setting-symbolic.svg b/plugins/file-sharing-quick-setting/icons/file-sharing-quick-setting-symbolic.svg
+new file mode 100644
+index 00000000..8abe48a0
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/icons/file-sharing-quick-setting-symbolic.svg
+@@ -0,0 +1,5 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
++  <g fill="#222">
++    <path fill-rule="evenodd" d="M2.5 2A1.5 1.5 0 0 0 1 3.5v9A1.5 1.5 0 0 0 2.5 14h11a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 13.5 4H8L6.5 2zM2.5 12.5a5.5 5.5 0 0 1 11 0h-1.25a4.25 4.25 0 0 0-8.5 0zM5 12.5a3 3 0 0 1 6 0H9.75a1.75 1.75 0 0 0-3.5 0zM8.75 12.5a.75.75 0 0 1-1.5 0 .75.75 0 0 1 1.5 0z"/>
++  </g>
++</svg>
+diff --git a/plugins/file-sharing-quick-setting/icons/file-sharing-symbolic.svg b/plugins/file-sharing-quick-setting/icons/file-sharing-symbolic.svg
+new file mode 100644
+index 00000000..8abe48a0
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/icons/file-sharing-symbolic.svg
+@@ -0,0 +1,5 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
++  <g fill="#222">
++    <path fill-rule="evenodd" d="M2.5 2A1.5 1.5 0 0 0 1 3.5v9A1.5 1.5 0 0 0 2.5 14h11a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 13.5 4H8L6.5 2zM2.5 12.5a5.5 5.5 0 0 1 11 0h-1.25a4.25 4.25 0 0 0-8.5 0zM5 12.5a3 3 0 0 1 6 0H9.75a1.75 1.75 0 0 0-3.5 0zM8.75 12.5a.75.75 0 0 1-1.5 0 .75.75 0 0 1 1.5 0z"/>
++  </g>
++</svg>
+diff --git a/plugins/file-sharing-quick-setting/meson.build b/plugins/file-sharing-quick-setting/meson.build
+new file mode 100644
+index 00000000..51db91ed
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/meson.build
+@@ -0,0 +1,48 @@
++# Plinius: File Sharing (gnome-user-share) on and off for the current network, through gsd-sharing
++name = 'file-sharing-quick-setting'
++
++file_sharing_quick_setting_resources = gnome.compile_resources(
++  'phosh-plugin-file-sharing-quick-setting-resources',
++  'phosh-plugin-file-sharing-quick-setting.gresources.xml',
++  c_name: 'phosh_plugin_file_sharing_quick_setting',
++)
++
++file_sharing_quick_setting_plugin_sources = files(
++  'file-sharing-quick-setting.c',
++  'phosh-plugin-file-sharing-quick-setting.c',
++)
++
++phosh_file_sharing_quick_setting_plugin = shared_module(
++  'phosh-plugin-file-sharing-quick-setting',
++  file_sharing_quick_setting_plugin_sources,
++  file_sharing_quick_setting_resources,
++  c_args: [
++    '-DG_LOG_DOMAIN="phosh-plugin-@0@"'.format(name),
++    '-DPLUGIN_NAME="@0@"'.format(name),
++  ],
++  dependencies: plugin_dep,
++  install: true,
++  install_dir: plugins_dir,
++)
++
++pluginconf = configuration_data()
++pluginconf.set('name', name)
++pluginconf.set('plugins_dir', plugins_dir)
++
++i18n.merge_file(
++  input: configure_file(
++    input: name + '.desktop.in.in',
++    output: name + '.desktop.in',
++    configuration: pluginconf,
++  ),
++  output: name + '.plugin',
++  po_dir: meson.project_source_root() / 'po',
++  install: true,
++  install_dir: plugins_dir,
++  type: 'desktop',
++)
++
++install_data(
++  'icons/file-sharing-quick-setting-symbolic.svg',
++  install_dir: phosh_plugin_icon_dir,
++)
+diff --git a/plugins/file-sharing-quick-setting/phosh-plugin-file-sharing-quick-setting.c b/plugins/file-sharing-quick-setting/phosh-plugin-file-sharing-quick-setting.c
+new file mode 100644
+index 00000000..c0bf38e7
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/phosh-plugin-file-sharing-quick-setting.c
+@@ -0,0 +1,39 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ *
++ * Based on the location quick setting plugin
++ */
++
++#include "file-sharing-quick-setting.h"
++#include "phosh-plugin.h"
++
++#include <gio/gio.h>
++#include <gtk/gtk.h>
++
++char **g_io_phosh_plugin_file_sharing_quick_setting_query (void);
++
++void
++g_io_module_load (GIOModule *module)
++{
++  g_type_module_use (G_TYPE_MODULE (module));
++
++  g_io_extension_point_implement (PHOSH_PLUGIN_EXTENSION_POINT_QUICK_SETTING_WIDGET,
++                                  PHOSH_TYPE_FILE_SHARING_QUICK_SETTING,
++                                  PLUGIN_NAME,
++                                  10);
++}
++
++void
++g_io_module_unload (GIOModule *module)
++{
++}
++
++char **
++g_io_phosh_plugin_file_sharing_quick_setting_query (void)
++{
++  char *extension_points[] = {PHOSH_PLUGIN_EXTENSION_POINT_QUICK_SETTING_WIDGET, NULL};
++
++  return g_strdupv (extension_points);
++}
+diff --git a/plugins/file-sharing-quick-setting/phosh-plugin-file-sharing-quick-setting.gresources.xml b/plugins/file-sharing-quick-setting/phosh-plugin-file-sharing-quick-setting.gresources.xml
+new file mode 100644
+index 00000000..9fbbd8c8
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/phosh-plugin-file-sharing-quick-setting.gresources.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<gresources>
++  <gresource prefix="/mobi/phosh/plugins/file-sharing-quick-setting/">
++    <file preprocess="xml-stripblanks">qs.ui</file>
++    <file compressed="true">icons/file-sharing-symbolic.svg</file>
++  </gresource>
++</gresources>
+diff --git a/plugins/file-sharing-quick-setting/qs.ui b/plugins/file-sharing-quick-setting/qs.ui
+new file mode 100644
+index 00000000..edf98b4c
+--- /dev/null
++++ b/plugins/file-sharing-quick-setting/qs.ui
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<interface>
++  <requires lib="gtk+" version="3.24"/>
++  <template class="PhoshFileSharingQuickSetting" parent="PhoshQuickSetting">
++    <property name="status-icon">info</property>
++    <signal name="clicked" handler="on_clicked" object="PhoshFileSharingQuickSetting" swapped="yes"/>
++    <!-- The File Sharing page of GNOME Settings (Remote Access) -->
++    <property name="long-press-action-name">panel.launch-panel</property>
++    <property name="long-press-action-target">(&quot;desktop-vnc&quot;, [&lt;&quot;plinius-files&quot;&gt;])</property>
++  </template>
++  <object class="PhoshStatusIcon" id="info">
++    <property name="visible">1</property>
++    <property name="pixel-size">16</property>
++    <property name="icon-name">file-sharing-symbolic</property>
++  </object>
++</interface>
+diff --git a/plugins/meson.build b/plugins/meson.build
+index 8825993b..19befe15 100644
+--- a/plugins/meson.build
++++ b/plugins/meson.build
+@@ -73,6 +73,7 @@ quick_setting_plugins = [
+   'cast-quick-setting',
+   'dark-mode-quick-setting',
+   'desktop-vnc-quick-setting',
++  'file-sharing-quick-setting',
+   'location-quick-setting',
+   'mobile-data-quick-setting',
+   'nfc-quick-setting',
+-- 
+2.56.1
+

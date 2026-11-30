@@ -1,6 +1,8 @@
-# Remote Access (cc-desktop-vnc-panel.c): the overview with Secure Shell and Desktop over VNC, each
-# saying On or Off; the Secure Shell page (GNOME's switch through systemd and polkit, the login
-# command from hostnamed, our Allowed Networks of cc-plinius-ssh.c, tested in test_gcc_ssh.py);
+# Remote Access (cc-desktop-vnc-panel.c): the overview with Secure Shell, Desktop over VNC and File
+# Sharing (cc-plinius-file-sharing.c, tested in test_gcc_file_sharing.py, here only its row: with
+# gnome-user-share's schema, which the other tests leave out), each saying On or Off; the Secure
+# Shell page (GNOME's switch through systemd and polkit, the login command from hostnamed, our
+# Allowed Networks of cc-plinius-ssh.c, tested in test_gcc_ssh.py);
 # the VNC page: the switch enables the user's plinius-desktop.socket (systemctl --user), the status
 # of a connection from the session's client file, the addresses a viewer can reach, the networks
 # (pkexec plinius-desktop-set allow|deny usb|local, a fake tool in the program's root writing
@@ -15,6 +17,8 @@ import shutil
 import pytest
 
 from fake_programs import Programs
+from fake_schemas import schemas_with, schemas_without
+from fake_sharing import SCHEMA, SCHEMA_XML, SHARING, SHARING_PATH, SHARING_XML, listed
 from gcc_harness import (build_panel, call, click, dump, gcc_session, gcc_world, push,  # noqa: F401
                          select, set_active, settle, wait, wait_for)
 
@@ -166,16 +170,25 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 def program(gcc_session, tmp_path_factory):
     vnc = [(f'"{SET_TOOL}"', f'"{{root}}{SET_TOOL}"'), (f'"{CONF}"', f'"{{root}}{CONF}"')]
     ssh = [(f'"{SSH_TOOL}"', f'"{{root}}{SSH_TOOL}"'), (f'"{SSH_CONF}"', f'"{{root}}{SSH_CONF}"')]
-    return build_panel(gcc_session, tmp_path_factory.mktemp("vnc"), "vnc", ["cc-desktop-vnc-panel.c", "cc-plinius-ssh.c"],
-                       GLUE, replacements={"cc-desktop-vnc-panel.c": vnc, "cc-plinius-ssh.c": ssh},
+    files = ["cc-desktop-vnc-panel.c", "cc-plinius-ssh.c", "cc-plinius-file-sharing.c"]
+    return build_panel(gcc_session, tmp_path_factory.mktemp("vnc"), "vnc", files, GLUE,
+                       replacements={"cc-desktop-vnc-panel.c": vnc, "cc-plinius-ssh.c": ssh,
+                                     "cc-plinius-file-sharing.c": [('"/proc"', '"{root}/proc"')]},
                        upstream=("panels/system/secure-shell/cc-secure-shell.c", "panels/system/cc-systemd-service.c",
                                  "panels/common/cc-hostname.c", "panels/common/hostname-helper.c",
                                  "shell/cc-object-storage.c"),
-                       pkgs=("polkit-gobject-1",))
+                       pkgs=("polkit-gobject-1", "libnm"))
+
+
+@pytest.fixture(scope="module")
+def no_file_sharing(gcc_session, tmp_path_factory):
+    """The schemas without gnome-user-share's, also on a host that has it"""
+    return schemas_without(gcc_session, tmp_path_factory.mktemp("schemas"), "org.gnome.desktop.file-sharing")
 
 
 class Phone:
-    def __init__(self, program, world):
+    def __init__(self, program, world, schemas):
+        world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(schemas)
         self.root = program.root
         for d in list(self.root.iterdir()):
             shutil.rmtree(d) if d.is_dir() else d.unlink()
@@ -242,8 +255,8 @@ echo "$2=$v" >> "{self.path(CONF)}"
 
 
 @pytest.fixture
-def phone(program, gcc_world):
-    return Phone(program, gcc_world)
+def phone(program, gcc_world, no_file_sharing):
+    return Phone(program, gcc_world, no_file_sharing)
 
 
 VNC = {"type": "AdwNavigationPage", "tag": "plinius-vnc"}
@@ -285,6 +298,23 @@ def test_overview_says_what_is_on(program, gcc_world, phone):
     assert [(r["action"], r["target"]) for r in rows] == [("navigation.push", "'plinius-ssh'"),
                                                            ("navigation.push", "'plinius-vnc'")]
     assert gcc_world.calls(SYSTEMD, "GetUnitFileState")[0]["args"] == ["sshd.service"]
+    assert not r.warnings()
+
+
+def test_overview_with_file_sharing(program, gcc_world, phone, gcc_session, tmp_path):
+    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(schemas_with(gcc_session, tmp_path / "s", {SCHEMA: SCHEMA_XML}))
+    phone.system()
+    gcc_world.service("session", SHARING, SHARING_PATH, SHARING_XML,
+                      properties={"CurrentNetwork": "'uuid-home'", "CurrentNetworkName": "'Home'",
+                                  "CarrierType": "'802-11-wireless'", "SharingStatus": "uint32 3"},
+                      replies={"ListNetworks": listed([("uuid-home", "Home", "802-11-wireless")])})
+    r = gcc_world.run(program, [settle(300), dump("overview"), push("plinius-files"),
+                                wait_for(type="AdwNavigationPage", tag="plinius-files"), dump("page")])
+    assert nav_rows(r.dump("overview"))[2] == ("File Sharing", "Share files with other devices on the current network",
+                                              "On")
+    assert r.dump("overview").find(type="CcListRow")[2]["target"] == "'plinius-files'"
+    page = r.dump("page").within(type="AdwNavigationPage", tag="plinius-files")
+    assert page.one(type="AdwSwitchRow", text="File Sharing")["active"] is True
     assert not r.warnings()
 
 

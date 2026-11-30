@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=12
+pkgrel=13
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -45,7 +45,7 @@ optdepends=(
 	'plinius-dnsfilter: DNS Filter on the Network page (blocklists, own rules, query log)'
 	'plinius-ambient>=0.5: animated effect, 360° photos and videos as the background (Appearance > Background)'
 	'gnome-remote-desktop: screen sharing'
-	'gnome-user-share: File Sharing on the Sharing page (the Public folder over WebDAV on chosen Wi-Fi networks)'
+	'gnome-user-share: File Sharing in Remote Access (the Public folder over WebDAV on chosen Wi-Fi networks)'
 	'malcontent: application permission control'
 	'networkmanager: network settings'
 	'openssh: remote login'
@@ -254,9 +254,9 @@ source=(
 	# Privacy: Automatic Connections, the update search and NetworkManager's connection check
 	cc-plinius-connections.c cc-plinius-connections.h
 	0105-privacy-Automatic-Connections-the-update-search-and-the-connection-check.patch
-	# Sharing: File Sharing with its real address (the port) and no pretended password
+	# File Sharing on Remote Access: its real address (the port), no pretended password
 	cc-plinius-file-sharing.c cc-plinius-file-sharing.h
-	0106-sharing-File-Sharing-shows-the-address-with-its-port.patch
+	0106-File-Sharing-moves-to-Remote-Access-Sharing-shows-only-Media-Sharing.patch
 	# Android: set up, versions, storage, reset and remove (waydroid-plinius)
 	cc-android-panel.c cc-android-panel.h gnome-android-panel.desktop plinius-android-symbolic.svg
 	0107-Android-as-a-panel-of-its-own-below-Apps.patch
@@ -386,9 +386,9 @@ sha256sums=('SKIP'
 	'18b307ae157592523e1a15aac55dabce8dffba3207ffd463ff1a1c60fdb5b0db'
 	'2d8885c72d7d4f320f7bf943b89806d2fe2fc9d74b6f7feddbd784a902dba506'
 	'7c4608483ed898959ad9d791851ff23239004af104a0e141b7791ad3eea57845'
-	'4fd31a2bdf1a2174bbad97be2d84915fb16163eebee13943705bdc1173e9597c'
+	'ba5e3deb81290667008507aa4471f898bcd4d235b174362d58ca445f76341898'
 	'545ff2502a03712b24e2cb18835be7316948b7794592c9f12d43e053e16e7791'
-	'75d2ccd0de95a7ff5a9e9ed72c8f8b9effcc20eba90007a8f07a5beff3283225'
+	'f2bbf358d7e15ba5086673d11844b2330f2afe60d7beb3207dac401dc381c4c7'
 	'aa6171e06da2ffdf20d7cf5ac9aa33f8a1d4691de7b4dd110220610172015a2c'
 	'e012316bac540b9aba7badf0f4022a4e78f8ce5b9eaa06bc3bb25adc10af4ca6'
 	'20c5ca2e03f35fc10c4d6f3712670260a3e56455f3c189e1de881d9bb68e0489'
@@ -420,14 +420,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'128d4793c49f872ad3d4b8a9d7a3b489a1052ab80b185d1ad97e0f1a2d774421'
-	'49ab81b3b152e3c95daf1f86ea0a9f831f1fe0a0981306665993e17c8236866f'
-	'c32dcba4f27c19c5664f2c94184864bb08c304248b769533bb77a460cad03979'
-	'2244c9e1f3d1c486f2f8918f80780654f0dee8f447f3765921df65bf8ee9d2c8'
-	'44b4db1971bbd0378a2e904e1c8233ea3d4e1b3184caab8ab72824fe1081fb7e'
-	'dbd2cdad2781ed9bbe5b48666ed92ecb1616c2518b06247feaf0719677ffdf65'
-	'a089cabcef62257461e0ce50cd423e94f2d40c5adc790d78e9a81df3df8cedf5'
-	'0c53ee178bc737f7187dd309573e7d2449a11a11966d25cc4b58468f323fde3c'
+	'1c62213e92afbcddd827c56c99770419f75e237c9c2db50cb78f25a2499203d9'
+	'13acf8df0b6de1f6829511cc88f95e6fc1bb205ad701e73bb30aa82585296e58'
+	'bbefa9b57b30fc2971638c4f1db5d591a84c524c3b45d651851287694c42713b'
+	'ae2eaa52f3451f7cbd10a7f0c3b0a88ef632a91cbd30f4dc1593252df85e1d95'
+	'0d20b425e98fc1c5536c60c651753626096807329712aaa5ab3cc99a9df1475e'
+	'f28c289656d4f402241837686b304faaa114139e8a38fb5d762e640f56d5261f'
+	'17c15229162cef8352cb716993a2bd229beba0868ce56ac94d187898ee66e359'
+	'ca02dcc4997fd1f30e1a69248afb930169f7b1949df0db1a146e0fd7d23a34d7'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'bc2c639aab3b7ca1d3d1ecaf74b34e3fa1bd623122c7740d1130d51040b48936'
@@ -488,9 +488,9 @@ sha256sums=('SKIP'
 	'bfd9955f0174569cb16b8607f29ba58f9663b8b55035cafea1e97f627ec95ca5'
 	'26cd720139fa1a43c4b4104f7263890f92533b3fe2c987321dfddeee1586b551'
 	'8b89056d9dc17214e630bb567025ab415410229d8ee014c776553ea825ba9439'
-	'46f78b76be5ae42e131978056dffeb9a5c0f589dd90349a96625841a9382bea7'
-	'311291e275f504b43631875e993394d3efb79bd1a25d72d5cfd6c671896852b5'
-	'02b14a02c65422a94907c2cb15386f58b1f8b1af373ad6c9827062cdb551570b'
+	'75a69c19b7ffcd0ee3b2f9a1b48f89b22f19abde559334f60a5451885f5e5cc9'
+	'e9412e7c5e003880b95ec94ce48e38dd4be9fa55eac312679a70aa67c1d7b137'
+	'c69f48f37b1f4d3943468d13d79c326fdd5f970e13191b7a21421f7ea2cbe49f'
 	'63b368ff189b70466065b5c1333c3a6c8eb147dbc6ae510579eb9130e41eb8bf'
 	'5d53d6359bbaf81f87b2bf8e25ea17ed2c238bf59c83bb24f41e6205310c9861'
 	'c7cfbaf54227fe9136fe2687abea5a7cfbc8cb0c1d55767a4048486143c6b2d5'
@@ -842,11 +842,12 @@ prepare() {
 	cp "$srcdir"/cc-plinius-connections.{c,h} panels/privacy/
 	patch -Np1 -i "$srcdir/0105-privacy-Automatic-Connections-the-update-search-and-the-connection-check.patch"
 	cp "$srcdir"/cc-speech-panel.{c,h} "$srcdir/gnome-speech-panel.desktop" panels/speech/
-	# Sharing › File Sharing (gnome-user-share): the address with the port the server listens on
-	# while it runs, the password written also before the server's first start (0600), the entry
-	# empty without one instead of pretending a password
-	cp "$srcdir"/cc-plinius-file-sharing.{c,h} panels/sharing/
-	patch -Np1 -i "$srcdir/0106-sharing-File-Sharing-shows-the-address-with-its-port.patch"
+	# File Sharing (gnome-user-share) as a page of Remote Access: the address with the port the
+	# server listens on while it runs, the password written also before the server's first start
+	# (0600), the entry empty without one instead of pretending a password; the Sharing panel
+	# only with Media Sharing (rygel), without its device name (System > About has it)
+	cp "$srcdir"/cc-plinius-file-sharing.{c,h} panels/desktop-vnc/
+	patch -Np1 -i "$srcdir/0106-File-Sharing-moves-to-Remote-Access-Sharing-shows-only-Media-Sharing.patch"
 	# Android, a panel of its own below Apps, listed only with waydroid-plinius
 	patch -Np1 -i "$srcdir/0107-Android-as-a-panel-of-its-own-below-Apps.patch"
 	cp "$srcdir"/cc-android-panel.{c,h} "$srcdir/gnome-android-panel.desktop" panels/android/
