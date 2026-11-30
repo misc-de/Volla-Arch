@@ -1,0 +1,49 @@
+From fa251cba74b75a78e5b73eef62101de798b983f6 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:29:02 +0100
+Subject: [PATCH] app_manager: Full ui without the status bar hack
+
+show-full-ui opened and closed the status bar to have Android compose a
+frame for the new window. The status bar is closed to the host's uid, so
+both calls failed with a SecurityException ("Failed with code: -1") and
+nothing was composed. Android's WayDroidService now wakes Android and
+has the screen composed itself when active_apps becomes Waydroid.
+---
+ tools/actions/app_manager.py | 10 ++--------
+ 1 file changed, 2 insertions(+), 8 deletions(-)
+
+diff --git a/tools/actions/app_manager.py b/tools/actions/app_manager.py
+index 9fceb11..1311193 100644
+--- a/tools/actions/app_manager.py
++++ b/tools/actions/app_manager.py
+@@ -3,12 +3,10 @@
+ import logging
+ import os
+ import shutil
+-import time
+ import tools.config
+ import tools.helpers.props
+ import tools.helpers.ipc
+ from tools.interfaces import IPlatform
+-from tools.interfaces import IStatusBarService
+ import dbus
+ 
+ def install(args):
+@@ -121,12 +119,8 @@ def showFullUI(args):
+         if platformService:
+             platformService.setprop("waydroid.active_apps", "Waydroid")
+             platformService.settingsPutString(2, "policy_control", "null*")
+-            # HACK: Refresh display contents
+-            statusBarService = IStatusBarService.get_service(args)
+-            if statusBarService:
+-                statusBarService.expand()
+-                time.sleep(0.5)
+-                statusBarService.collapse()
++            # Android's WayDroidService wakes Android and has the screen composed for the new
++            # window itself; the status bar is closed to this uid (SecurityException)
+         else:
+             logging.error("Failed to access IPlatform service")
+     maybeLaunchLater(args, justShow)
+-- 
+2.56.1
+
