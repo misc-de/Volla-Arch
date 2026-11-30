@@ -33,6 +33,11 @@
  * (not one of Android's system), after asking, and goes back to the list. The list marks them with
  * Android's icon after the name, as Usage does.
  *
+ * Games of the DOS Installer that start in their sandbox (plinius-dos-installer's sandbox.py:
+ * bubblewrap, a Wayland socket of a security context) are sandboxed for the page as well: no "not
+ * sandboxed" banner, and the group says what the sandbox keeps from them above the rows, which
+ * still apply (the microphone, say).
+ *
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
  *
  * SPDX-License-Identifier: MIT
@@ -71,6 +76,11 @@
 #define ANDROID_APP_HELPER     "/usr/lib/waydroid-plinius/waydroid-plinius-app"
 /* Starts the user's Android in the background (as the user, as the Android page does) */
 #define ANDROID_STORES          "/usr/lib/waydroid-plinius/waydroid-plinius-stores"
+
+/* The DOS Installer's sandbox for games, and the keys of its launchers */
+#define GAME_SANDBOX            "/usr/bin/plinius-game-sandbox"
+#define SCUMMVM_GAME_KEY        "X-Plinius-ScummVM-Target"
+#define DOS_GAME_KEY            "X-Plinius-DOS-Game"
 
 /* Android's permission groups as waydroid-plinius-app names them, in its order */
 static const struct {
@@ -116,6 +126,7 @@ typedef struct {
     GtkWidget       *android_remove;   /* Remove next to the page's Open button */
     GAppInfo        *info;
     gboolean         android;      /* the app is an Android app: none of our rows apply */
+    gboolean         game;         /* a game in the DOS Installer's sandbox */
     char            *android_package;
     gboolean         android_updating;
     GCancellable    *android_cancellable;
@@ -179,9 +190,13 @@ show_access (Access *a, gboolean shown)
         gtk_widget_set_visible (GTK_WIDGET (a->rows[i]), shown);
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (a->group), shown ? P_("Access") : a->title);
     adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (a->group),
-                                           shown ? P_("With “Ask”, the app is blocked when it tries, and a "
-                                                      "notification asks whether to allow it.")
-                                                 : a->description);
+                                           !shown ? a->description
+                                           : a->game ? P_("This game runs in a sandbox of its own: it only sees its "
+                                                          "own files, has no network and cannot reach other apps. "
+                                                          "With “Ask”, the app is blocked when it tries, and a "
+                                                          "notification asks whether to allow it.")
+                                           : P_("With “Ask”, the app is blocked when it tries, and a "
+                                                "notification asks whether to allow it."));
     for (guint i = 0; i < a->others->len && !visible; i++)
         visible = gtk_widget_get_visible (g_ptr_array_index (a->others, i));
     gtk_widget_set_visible (a->group, visible);
@@ -893,6 +908,7 @@ cc_plinius_appaccess_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget 
     a->app = app_id_of (info);
     g_set_object (&a->info, info);
     a->android = cc_plinius_appaccess_is_android_app (info);
+    a->game = cc_plinius_appaccess_is_sandboxed_game (info);
     /* An answer about another app's permissions still on its way */
     g_cancellable_cancel (a->android_cancellable);
     show_access (a, FALSE);
@@ -919,6 +935,46 @@ cc_plinius_appaccess_is_android_app (GAppInfo *info)
     g_auto(GStrv) list = categories ? g_strsplit (categories, ";", -1) : NULL;
 
     return list && g_strv_contains ((const char *const *) list, ANDROID_CATEGORY);
+}
+
+/**
+ * cc_plinius_appaccess_is_sandboxed_game:
+ * @info: an app
+ *
+ * Returns: whether @info is a game of the DOS Installer that starts in its sandbox: a ScummVM
+ * game's launcher (X-Plinius-ScummVM-Target) that runs plinius-game-sandbox, or a DOS game's
+ * (X-Plinius-DOS-Game) that runs plinius-dos-installer --play, which starts DOSBox in it. Only
+ * while the sandbox is installed: a launcher that starts ScummVM itself is no such game.
+ */
+gboolean
+cc_plinius_appaccess_is_sandboxed_game (GAppInfo *info)
+{
+    g_autofree char *scummvm = NULL, *dos = NULL, *exe = NULL;
+
+    if (!G_IS_DESKTOP_APP_INFO (info) || !g_file_test (GAME_SANDBOX, G_FILE_TEST_IS_EXECUTABLE))
+        return FALSE;
+    /* The program as Exec= names it, with or without its folder */
+    exe = g_path_get_basename (g_app_info_get_executable (info));
+    scummvm = g_desktop_app_info_get_string (G_DESKTOP_APP_INFO (info), SCUMMVM_GAME_KEY);
+    dos = g_desktop_app_info_get_string (G_DESKTOP_APP_INFO (info), DOS_GAME_KEY);
+    if (scummvm && *scummvm)
+        return g_str_equal (exe, "plinius-game-sandbox");
+    if (dos && *dos)
+        return g_str_equal (exe, "plinius-dos-installer");
+    return FALSE;
+}
+
+/**
+ * cc_plinius_appaccess_is_sandboxed:
+ * @info: an app
+ *
+ * Returns: whether @info runs in a sandbox of ours: an Android app (Android's) or a game of the
+ * DOS Installer (its own); the Apps page then shows no "not sandboxed" banner
+ */
+gboolean
+cc_plinius_appaccess_is_sandboxed (GAppInfo *info)
+{
+    return cc_plinius_appaccess_is_android_app (info) || cc_plinius_appaccess_is_sandboxed_game (info);
 }
 
 /**

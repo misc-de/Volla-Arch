@@ -387,7 +387,9 @@ def test_play(m, env):
     play.emit("clicked")
     key = m.dosgames._app_id(game)[len(m.dosgames.PREFIX):]
     # The game the folder is named after (the topmost path); a single target as it is
-    assert [c for c, _kw in env.popen] == [["scummvm", "tentacle"], ["scummvm", "loom"],
+    # ScummVM's games in their sandbox, as their launchers start them
+    assert [c for c, _kw in env.popen] == [["plinius-game-sandbox", "scummvm", "tentacle"],
+                                          ["plinius-game-sandbox", "scummvm", "loom"],
                                           ["plinius-dos-installer", "--play", key]]
     assert all(kw == {"start_new_session": True} for _c, kw in env.popen)
 

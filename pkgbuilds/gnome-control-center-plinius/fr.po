@@ -4096,6 +4096,10 @@ msgstr "Accès"
 msgid "With “Ask”, the app is blocked when it tries, and a notification asks whether to allow it."
 msgstr "Avec « Demander », l’application est bloquée lorsqu’elle essaie, et une notification demande s’il faut l’autoriser."
 
+#: cc-plinius-appaccess.c
+msgid "This game runs in a sandbox of its own: it only sees its own files, has no network and cannot reach other apps. With “Ask”, the app is blocked when it tries, and a notification asks whether to allow it."
+msgstr "Ce jeu s’exécute dans son propre bac à sable : il ne voit que ses propres fichiers, n’a pas de réseau et ne peut pas atteindre les autres applications. Avec « Demander », l’application est bloquée lorsqu’elle essaie, et une notification demande s’il faut l’autoriser."
+
 #: 0093-network-Delete-below-the-pages-of-a-known-Wi-Fi-network.patch
 msgid "Delete…"
 msgstr "Supprimer…"

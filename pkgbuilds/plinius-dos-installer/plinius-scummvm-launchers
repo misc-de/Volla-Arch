@@ -201,7 +201,8 @@ def launcher(name, target, icon):
         f"Name={desktop_value(name)}\n"
         "Comment=Play with ScummVM\n"
         "Comment[de]=Mit ScummVM spielen\n"
-        f"Exec=scummvm {target}\n"
+        # In the game's sandbox (plinius-dos-installer's sandbox.py)
+        f"Exec=plinius-game-sandbox scummvm {target}\n"
         f"Icon={desktop_value(icon)}\n"
         "Terminal=false\n"
         # Like the other emulators: no startup notification, Phosh would keep its splash

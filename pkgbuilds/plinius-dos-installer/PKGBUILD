@@ -2,7 +2,7 @@
 
 pkgname=plinius-dos-installer
 pkgver=0.1
-pkgrel=13
+pkgrel=14
 pkgdesc="Installs MS-DOS games from floppy disk images, CDs, archives or GOG installers, each with a launcher and the game's icon"
 arch=(any)
 license=(MIT)
@@ -51,6 +51,12 @@ license=(MIT)
 #   understands) and is unfolded over D-Bus while an installer runs (0.1-2).
 # - The search for a game starts in the home folder, later one level above the last game's
 #   folder (0.1-2).
+# - Every game runs in a sandbox of its own (sandbox.py, bubblewrap, 0.1-14): of the home folder only
+#   its own files, no network, no D-Bus, no Android binder, no devices; its window through a Wayland
+#   socket of a security context, so phoc keeps the privileged protocols (virtual keyboard,
+#   screencopy, layer shell ...) from it; sound through the pulse socket; drawing with Mesa in
+#   software. ScummVM's launchers start plinius-game-sandbox, DOS games' --play runs DOSBox in it;
+#   GNOME Settings shows them as sandboxed. Installers and ScummVM's detection still run outside.
 # The hook hides the launchers of ScummVM and DOSBox, also when they were installed first; they
 # come back on removal.
 depends=(python python-gobject gtk4 libadwaita dosbox scummvm 7zip innoextract
@@ -59,13 +65,16 @@ depends=(python python-gobject gtk4 libadwaita dosbox scummvm 7zip innoextract
 	# The hook uses its launcher hiding script
 	device-volla-ansuz
 	# Stick and buttons on the screen while a game runs
-	'plinius-touch-controls>=0.1-9')
+	'plinius-touch-controls>=0.1-9'
+	# The games' sandbox, and GL in software inside it
+	bubblewrap mesa)
 makedepends=(gettext python)
 install=plinius-dos-installer.install
 _langs=(de es fr it nl pl pt ru)
 _modules=(__init__.py __main__.py app.py dosbox.py dosgames.py fat.py finish.py floppies.py install.py
-	keyboard.py library.py presets.py scummvm.py sources.py)
+	keyboard.py library.py presets.py sandbox.py scummvm.py sources.py)
 source=(plinius-dos-installer
+	plinius-game-sandbox
 	"${_modules[@]}"
 	presets.json
 	plinius-scummvm-launchers
@@ -78,11 +87,12 @@ source=(plinius-dos-installer
 	"${_langs[@]/%/.po}"
 	LICENSE)
 sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
+	'70bf8e81536141faf7bcbf304a33043d1ca80bc231a5de6c4d604ccee77312de'
 	'a9d41717ac6d8ac4bcf6bb38300350453720199add4d7afa6b8dbde326ceebe2'
 	'fe723610d30ad277d4c78829f194481b4ccd598d5fd9ecfff3491c21769de6fd'
-	'a210355a9eedd8b1cdde025599212915ee63fd73e8ac23364f17018bcf64ab5f'
+	'e028ed10217a1fab396807df33d134325f73ce8f255aacec99cd74eb058bcd44'
 	'378fd8c13440126b78a275fe72537cc8357f7b02e9d996a3221c853f0fbf95d0'
-	'16b758a165387dea21da00e8862cda112328b59cbc5252f6c414f0c64fad2ad9'
+	'407dc0fdb3322af288ecff81af37c98760209307fa099d0682c7a5cd0828542c'
 	'fa7193b8e7d2dd0d4dacb143dee318014936b0ddc5207351e9f493a60e784061'
 	'7edfbdd60453edbcdc345ff848b26b10ee4ef72b41d8a48507579de61545fd32'
 	'0c94470cbe1ab1e2030122d89a381cb660cd7dae5acbf6fc270030feb362a252'
@@ -90,10 +100,11 @@ sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
 	'7a0dd02e01fd7d3a14813aff47921060df8ec4351ec21429f9709cf5dada1499'
 	'9539c5955843d40560530d80e74069d58189a53a3481a2b1ac9af44f3e291004'
 	'8a89014d91426934facba8dbcad2f8967a91daeff406253bbe683d85f7e00c1a'
+	'56207c2efbf944d35fc36af0e494f0082dc85393a2a15898af7cdc629b345194'
 	'a8214bd4e060cb3c7df5a73e39024350d5a2ac65c4408897b55de3cd086eb31f'
 	'621326e1c3031b6801e968da478ac1956bc5f31d8c89b8869b0a2fbaf10f0e30'
 	'a351ae17b518a6e916ceb760685563e13a51c72d408aa91804863a93b720f53f'
-	'7ca471bc62da83004aca0336887b21f95ea98a5b81fe541a3c820f744ddbda30'
+	'b4de74884941550ea675b09f3197486af7180d02494529f603b7852e9181f85b'
 	'6baf4fabf08326fa02ebe1dcdf928fca900b44c32ac6ac00a4a57d24fd52345f'
 	'264e7677a92d34cf5c970c7ded73a67ac1c620fa355a49ac1690ae8b4b4a5d9d'
 	'bda558dc8264db41ba1eb1c50dcd660a53542daa59bbcc7700d649f84c1c019e'
@@ -118,7 +129,7 @@ build() {
 
 package() {
 	local lib="$pkgdir/usr/lib/plinius-dos-installer"
-	install -Dm755 plinius-dos-installer -t "$pkgdir/usr/bin"
+	install -Dm755 plinius-dos-installer plinius-game-sandbox -t "$pkgdir/usr/bin"
 	for m in "${_modules[@]}"; do
 		install -Dm644 "$m" "$lib/dosinstall/$m"
 	done

@@ -302,8 +302,9 @@ class Window(Adw.ApplicationWindow):
     def play(self, game, setup=False):
         """Starts the game; with setup a DOSBox game's own setup (dosgames.setup_program)."""
         if game.kind == "scummvm":
-            cmd = ["scummvm", game.targets[-1] if len(game.targets) == 1 else
-                   self._main_target(game)]
+            # In the game's sandbox, as its launcher starts it
+            target = game.targets[-1] if len(game.targets) == 1 else self._main_target(game)
+            cmd = ["plinius-game-sandbox", "scummvm", target]
         else:
             cmd = ["plinius-dos-installer", "--setup" if setup else "--play",
                    dosgames._app_id(game)[len(dosgames.PREFIX):]]

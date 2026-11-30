@@ -5,11 +5,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
 
-from . import keyboard, presets
+from . import keyboard, library, presets, sandbox
 from .dosbox import ENV, PHONE_CONFIG, _quote
 from .scummvm import DATA
 
@@ -197,12 +198,33 @@ def play(game, setup=False):
         conf = f.name
     controls = touch_controls(game)
     try:
-        return subprocess.run(["dosbox", "-userconf", "-conf", conf], env=ENV).returncode
+        return _run_in_sandbox(game, conf, tools)
     finally:
         os.unlink(conf)
         stop_touch_controls(controls)
         if tools:
             shutil.rmtree(tools, ignore_errors=True)
+
+
+def _run_in_sandbox(game, conf, tools):
+    """DOSBox in the game's sandbox (sandbox.py): the game's folder writable, its record
+    (plinius-game.json) only readable, so a game cannot change what the next start runs; the
+    configuration, the mouse program and DOSBox's own settings only readable. Returns DOSBox's
+    exit code, 1 when there is no sandbox for it: the game does not start without one."""
+    real = sandbox.allowed(game.folder)
+    if real is None:
+        print(f"{game.folder}: a game's folder must lie in the home folder or on a memory card",
+              file=sys.stderr)
+        return 1
+    ro = [(real / library.RECORD, game.folder / library.RECORD), conf, Path.home() / ".dosbox"]
+    if tools:
+        ro.append(tools)
+    try:
+        return sandbox.run(["dosbox", "-userconf", "-conf", conf], _app_id(game),
+                           rw=[(real, game.folder)], ro=ro, env=ENV)
+    except sandbox.SandboxError as e:
+        print(f"no sandbox for {game.title}: {e}", file=sys.stderr)
+        return 1
 
 
 # Stick and buttons on the screen beside the picture, shown while DOSBox's window is active

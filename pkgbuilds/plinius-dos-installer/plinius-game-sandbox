@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""Starts a game in its sandbox (dosinstall/sandbox.py).
+
+    plinius-game-sandbox scummvm TARGET   ScummVM's game TARGET (from its launcher)
+
+DOS games start through plinius-dos-installer --play, which runs DOSBox in the same sandbox.
+"""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/plinius-dos-installer")
+
+from dosinstall import sandbox  # noqa: E402
+
+sys.exit(sandbox.main(sys.argv[1:]))

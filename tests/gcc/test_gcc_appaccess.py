@@ -195,6 +195,17 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
         json_builder_end_array (result);
         return TRUE;
     }
+    if (g_str_equal (name, "sandboxed")) {
+        /* What the Apps page asks for its banner, and for the game part alone */
+        g_autoptr(GDesktopAppInfo) info = g_desktop_app_info_new (json_array_get_string_element (args, 0));
+
+        g_assert (info != NULL);
+        json_builder_begin_array (result);
+        json_builder_add_boolean_value (result, cc_plinius_appaccess_is_sandboxed (G_APP_INFO (info)));
+        json_builder_add_boolean_value (result, cc_plinius_appaccess_is_sandboxed_game (G_APP_INFO (info)));
+        json_builder_end_array (result);
+        return TRUE;
+    }
     if (g_str_equal (name, "update")) {
         /* Another app's page: the panel's rows for it first */
         upstream_rows (json_array_get_length (args) > 1 ? json_array_get_string_element (args, 1) : "builtin");
@@ -211,6 +222,7 @@ CHOICES = ["Ask", "Allow", "Don't Allow"]
 
 PERMISSIONS = "/usr/lib/waydroid-plinius/waydroid-plinius-app"
 STORES = "/usr/lib/waydroid-plinius/waydroid-plinius-stores"
+GAME_SANDBOX = "/usr/bin/plinius-game-sandbox"
 
 
 @pytest.fixture(scope="module")
@@ -218,13 +230,14 @@ def program(gcc_session, tmp_path_factory):
     return build_panel(gcc_session, tmp_path_factory.mktemp("appaccess"), "appaccess",
                        ["cc-plinius-appaccess.c"], GLUE, pkgs=("json-glib-1.0",),
                        replacements={"cc-plinius-appaccess.c": [(PERMISSIONS, "{root}" + PERMISSIONS),
-                                                                (STORES, "{root}" + STORES)]})
+                                                                (STORES, "{root}" + STORES),
+                                                                (f'"{GAME_SANDBOX}"', '"{root}' + GAME_SANDBOX + '"')]})
 
 
 @pytest.fixture(autouse=True)
 def no_permissions_helper(program):
-    """waydroid-plinius is not installed unless a test puts its helper there."""
-    for path in (PERMISSIONS, STORES):
+    """waydroid-plinius and the game sandbox are not installed unless a test puts them there."""
+    for path in (PERMISSIONS, STORES, GAME_SANDBOX):
         helper = program.root / path.lstrip("/")
         if helper.exists():
             helper.unlink()
@@ -247,6 +260,27 @@ def android_app(world, package, name, settings=True, categories="X-WayDroid-App;
         text += ("Actions=app-settings;\n\n[Desktop Action app-settings]\nName=App Settings\n"
                  f"Exec=waydroid app intent android.settings.APPLICATION_DETAILS_SETTINGS package:{package}\n")
     (world.data_dir / "applications" / f"waydroid.{package}.desktop").write_text(text)
+
+
+def game(world, app_id, name, exec_line, key):
+    """A launcher of the DOS Installer's: a ScummVM game's (key X-Plinius-ScummVM-Target) or a
+    DOS game's (X-Plinius-DOS-Game). Its program is a stand-in: GLib takes no launcher whose
+    program is missing."""
+    world.fake_bin.stub(exec_line.split()[0])
+    text = (f"[Desktop Entry]\nType=Application\nName={name}\nExec={exec_line}\n"
+            f"Categories=Game;\n{key}=x\n")
+    (world.data_dir / "applications" / f"{app_id}.desktop").write_text(text)
+
+
+def game_sandbox(program, installed=True):
+    """plinius-game-sandbox below the test's root, as the DOS Installer installs it."""
+    tool = program.root / GAME_SANDBOX.lstrip("/")
+    tool.parent.mkdir(parents=True, exist_ok=True)
+    if installed:
+        tool.write_text("#!/bin/sh\n")
+        tool.chmod(0o755)
+    else:
+        tool.unlink(missing_ok=True)
 
 
 def daemon(world, resources=None, **kw):
@@ -1096,3 +1130,70 @@ def test_without_the_stores_helper_there_is_no_start(program, gcc_world):
     r = gcc_world.run(program, [settle(300), dump("page")], params={"app": "waydroid.org.example.maps.desktop"})
     assert r.dump("page").find(type="AdwActionRow", text="Android is not running")
     assert not r.dump("page").find(type="GtkButton", text="Start")
+
+
+# ----- games in the DOS Installer's sandbox -----
+
+GAME_TEXT = ("This game runs in a sandbox of its own: it only sees its own files, has no network and cannot "
+             "reach other apps. With “Ask”, the app is blocked when it tries, and a notification asks whether "
+             "to allow it.")
+ASK_TEXT = "With “Ask”, the app is blocked when it tries, and a notification asks whether to allow it."
+
+GAMES = [
+    ("org.plinius.ScummVM.tentacle", "plinius-game-sandbox scummvm tentacle", "X-Plinius-ScummVM-Target", True),
+    ("org.plinius.DOSGame.Doom_1", "plinius-dos-installer --play Doom_1", "X-Plinius-DOS-Game", True),
+    # A launcher of an older DOS Installer: ScummVM itself, outside
+    ("org.plinius.ScummVM.maniac", "scummvm maniac", "X-Plinius-ScummVM-Target", False),
+    # The keys of the other kind, or none, do not make a sandbox
+    ("org.plinius.ScummVM.mixed", "plinius-dos-installer --play x", "X-Plinius-ScummVM-Target", False),
+    ("org.example.fake", "plinius-game-sandbox scummvm x", "X-Other", False),
+]
+
+
+@pytest.mark.parametrize("app_id, exec_line, key, sandboxed", GAMES)
+def test_game_in_the_sandbox(program, gcc_world, app_id, exec_line, key, sandboxed):
+    game_sandbox(program)
+    game(gcc_world, app_id, "Game", exec_line, key)
+    daemon(gcc_world, [("microphone", 1, 0, 0, 0, 0)])
+    store(gcc_world)
+    r = gcc_world.run(program, [settle(), dump("page"), call("sandboxed", f"{app_id}.desktop", label="s")],
+                      params={"app": f"{app_id}.desktop"})
+    access = r.dump("page").one(type="AdwPreferencesGroup", text="Access")
+    assert access["subtitle"] == (GAME_TEXT if sandboxed else ASK_TEXT)
+    assert r.value("s") == [sandboxed, sandboxed]
+    # The rows still apply: the microphone, say
+    assert [row[0] for row in access_rows(r.dump("page"))] == ["Camera", "Microphone", "FIDO Key", "Network"]
+    assert not r.warnings()
+
+
+def test_game_without_the_sandbox_installed(program, gcc_world):
+    game_sandbox(program, installed=False)
+    game(gcc_world, "org.plinius.ScummVM.tentacle", "Day of the Tentacle",
+         "plinius-game-sandbox scummvm tentacle", "X-Plinius-ScummVM-Target")
+    daemon(gcc_world, [("camera", 1, 0, 0, 0, 0)])
+    store(gcc_world)
+    r = gcc_world.run(program, [settle(), dump("page"),
+                                call("sandboxed", "org.plinius.ScummVM.tentacle.desktop", label="s")],
+                      params={"app": "org.plinius.ScummVM.tentacle.desktop"})
+    assert r.dump("page").one(type="AdwPreferencesGroup", text="Access")["subtitle"] == ASK_TEXT
+    assert r.value("s") == [False, False]
+
+
+def test_android_app_counts_as_sandboxed(program, gcc_world):
+    game_sandbox(program)
+    android_app(gcc_world, "org.example.maps", "Maps")
+    r = gcc_world.run(program, [settle(), call("sandboxed", "waydroid.org.example.maps.desktop", label="s")],
+                      params={"app": "waydroid.org.example.maps.desktop"})
+    assert r.value("s") == [True, False]
+
+
+def test_page_of_a_game_then_another_app(program, gcc_world):
+    game_sandbox(program)
+    game(gcc_world, "org.plinius.DOSGame.Doom_1", "Doom", "plinius-dos-installer --play Doom_1", "X-Plinius-DOS-Game")
+    desktop(gcc_world, "org.example.Notes")
+    daemon(gcc_world, [("camera", 1, 0, 0, 0, 0)])
+    store(gcc_world)
+    r = gcc_world.run(program, [settle(), dump("game"), call("update", "org.example.Notes.desktop"), settle(),
+                                dump("other")], params={"app": "org.plinius.DOSGame.Doom_1.desktop"})
+    assert r.dump("game").one(type="AdwPreferencesGroup", text="Access")["subtitle"] == GAME_TEXT
+    assert r.dump("other").one(type="AdwPreferencesGroup", text="Access")["subtitle"] == ASK_TEXT

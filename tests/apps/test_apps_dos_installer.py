@@ -50,11 +50,12 @@ def dosinstall(tmp_root):
             sys.modules["dosinstall"] = pkg
             spec.loader.exec_module(pkg)
             for name in ("sources", "fat", "floppies", "keyboard", "presets", "dosbox",
-                         "scummvm", "library", "dosgames", "finish", "install", "__main__"):
+                         "scummvm", "sandbox", "library", "dosgames", "finish", "install",
+                         "__main__"):
                 importlib.import_module(f"dosinstall.{name}")
     return types.SimpleNamespace(**{n: sys.modules[f"dosinstall.{n}"] for n in (
-        "sources", "fat", "floppies", "keyboard", "presets", "dosbox", "scummvm", "library",
-        "dosgames", "finish", "install")}, main=sys.modules["dosinstall.__main__"])
+        "sources", "fat", "floppies", "keyboard", "presets", "dosbox", "scummvm", "sandbox",
+        "library", "dosgames", "finish", "install")}, main=sys.modules["dosinstall.__main__"])
 
 
 @pytest.fixture(scope="module")
@@ -73,6 +74,21 @@ def private_tempdir(tmp_path, monkeypatch):
 
 class Home(types.SimpleNamespace):
     pass
+
+
+@pytest.fixture(autouse=True)
+def sandboxes(m, tmp_path, monkeypatch):
+    """DOSBox's sandbox (sandbox.run, tested in test_apps_game_sandbox.py) as a list of what it was
+    asked for; inside it the command runs through subprocess.run, which the tests fake. The home
+    folder is tmp_path, where the games lie."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    calls = []
+
+    def run(argv, app_id, rw=(), ro=(), env=None):
+        calls.append(types.SimpleNamespace(argv=argv, app_id=app_id, rw=rw, ro=ro))
+        return m.dosgames.subprocess.run(argv, env=env).returncode
+    monkeypatch.setattr(m.sandbox, "run", run)
+    return calls
 
 
 @pytest.fixture
@@ -1861,11 +1877,60 @@ def test_play(m, home, monkeypatch):
                               "cd \\ID\\DOOM", "DOOM.EXE", "exit"]
     # The configuration is gone afterwards
     assert not Path(cmd[-1]).exists()
+    (home.games / "Keen").mkdir()
     game = m.library.Game("Keen", "dosbox", home.games / "Keen", [], "", "KEEN.EXE")
     dg.play(game)
     assert autoexec(runs[1][1]) == [f'mount c "{home.games / "Keen/game"}"', "c:", "KEEN.EXE",
                                     "exit"]
     assert "[cpu]" not in runs[1][1]
+
+
+def test_play_in_the_sandbox(m, home, monkeypatch, sandboxes):
+    dg = m.dosgames
+    folder = home.games / "Doom"
+    (folder / "c").mkdir(parents=True)
+    seen = []
+    monkeypatch.setattr(dg.subprocess, "run", lambda cmd, env=None: seen.append(
+        (Path(cmd[-1]).exists(), Path(cmd[-1]).read_text())) or types.SimpleNamespace(returncode=0))
+    game = m.library.Game("Doom", "dosbox", folder, [], "", "DOOM.EXE", mouse=[100, 50])
+    assert dg.play(game) == 0
+    s = sandboxes[-1]
+    conf = s.argv[-1]
+    assert s.argv[:3] == ["dosbox", "-userconf", "-conf"] and s.app_id == dg._app_id(game)
+    # The game's folder writable; its record, the configuration, the mouse program and DOSBox's
+    # own settings only readable
+    assert s.rw == [(folder.resolve(), folder)]
+    tools = s.ro[3]
+    assert s.ro == [(folder.resolve() / "plinius-game.json", folder / "plinius-game.json"), conf,
+                    Path(home.games.parent.parent / ".dosbox"), tools]
+    tools = Path(tools)
+    assert "mount y" in seen[0][1] and str(tools) in seen[0][1]
+    assert not tools.exists() and not Path(conf).exists()
+
+
+@pytest.mark.parametrize("where", ["outside", "hidden", "missing"])
+def test_play_refuses_a_folder_the_sandbox_cannot_give(m, home, tmp_path, monkeypatch, sandboxes,
+                                                       capsys, where):
+    dg = m.dosgames
+    folder = {"outside": Path("/etc"), "hidden": tmp_path / ".config/game",
+              "missing": home.games / "Gone"}[where]
+    if where == "hidden":
+        folder.mkdir(parents=True)
+    assert dg.play(m.library.Game("Keen", "dosbox", folder, [], "", "KEEN.EXE")) == 1
+    assert sandboxes == []
+    assert "must lie in the home folder or on a memory card" in capsys.readouterr().err
+
+
+def test_play_without_a_sandbox_does_not_start(m, home, monkeypatch, capsys):
+    dg = m.dosgames
+    folder = home.games / "Keen"
+    (folder / "game").mkdir(parents=True)
+
+    def no_sandbox(*_a, **_kw):
+        raise m.sandbox.SandboxError("the compositor has no security contexts for sandboxes")
+    monkeypatch.setattr(m.sandbox, "run", no_sandbox)
+    assert dg.play(m.library.Game("Keen", "dosbox", folder, [], "", "KEEN.EXE")) == 1
+    assert "no sandbox for Keen: the compositor has no security contexts" in capsys.readouterr().err
 
 
 class Controls:
@@ -2658,7 +2723,8 @@ def test_launchers_for_every_game(launchers, capsys):
         "org.plinius.ScummVM.monkey-de.desktop", "org.plinius.ScummVM.monkey-en.desktop",
         "org.plinius.ScummVM.plain.desktop", "org.plinius.ScummVM.tentacle.desktop"]
     t = desktop(apps / "org.plinius.ScummVM.tentacle.desktop")
-    assert t["Name"] == "Day of the Tentacle" and t["Exec"] == "scummvm tentacle"
+    assert t["Name"] == "Day of the Tentacle"
+    assert t["Exec"] == "plinius-game-sandbox scummvm tentacle"
     assert t["Icon"] == "org.scummvm.scummvm" and t[L.MARKER] == "tentacle"
     # The same game twice: the full descriptions tell them apart
     assert desktop(apps / "org.plinius.ScummVM.monkey-de.desktop")["Name"] == \
@@ -2784,4 +2850,4 @@ def test_launchers_as_a_program_follow_xdg(tmp_path, monkeypatch, capsys):
         runpy.run_path(str(DOS / "plinius-scummvm-launchers"), run_name="__main__")
     assert e.value.code == 0
     launcher = tmp_path / "xdg_data_home/applications/org.plinius.ScummVM.plinius-test.desktop"
-    assert "Exec=scummvm plinius-test\n" in launcher.read_text()
+    assert "Exec=plinius-game-sandbox scummvm plinius-test\n" in launcher.read_text()

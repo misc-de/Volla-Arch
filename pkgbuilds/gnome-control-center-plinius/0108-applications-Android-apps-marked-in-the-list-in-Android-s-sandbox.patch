@@ -11,6 +11,10 @@ app is not sandboxed: Android runs each app as a user of its own, with
 data of its own and only the permissions Android gave it. The page shows
 those permissions instead and lets the app be removed from Android, with
 Remove next to Open (cc-plinius-appaccess.c, which gets the Open button).
+
+The games of the DOS Installer that start in its sandbox (bubblewrap,
+no network, only their own files) are not "not sandboxed" either
+(cc_plinius_appaccess_is_sandboxed).
 ---
  panels/applications/cc-applications-panel.c | 9 ++++++---
  panels/applications/cc-applications-row.c   | 4 ++++
@@ -25,8 +29,8 @@ index d382004b2..59a02d9f6 100644
          keyfile = get_flatpak_metadata (portal_app_id);
  
 -    is_sandboxed = (keyfile != NULL) || is_snap;
-+    /* Plinius: Android apps run in Android's sandbox, whose permissions the page leads to */
-+    is_sandboxed = (keyfile != NULL) || is_snap || cc_plinius_appaccess_is_android_app (info);
++    /* Plinius: Android apps run in Android's sandbox, the DOS Installer's games in their own */
++    is_sandboxed = (keyfile != NULL) || is_snap || cc_plinius_appaccess_is_sandboxed (info);
      app_id = get_app_id (info);
      update_sandbox_banner (self, app_id, is_sandboxed);
      if (keyfile == NULL)
