@@ -128,6 +128,16 @@ NFC and sound.
 <p align="center"><img src="https://plinius.cais.de/images/13_plinius_android_home.png?v=2026113001" alt="Android's home screen on the phone" width="300">
 <img src="https://plinius.cais.de/images/12_plinius_android.png?v=2026113001" alt="Android's Settings app on the phone" width="300"></p>
 
+**App Stores:** F-Droid and Aurora Store come with Android; Droid-ify, Obtainium and Accrescent are
+one switch away under **Settings › Android**.
+
+| | Store | |
+|---|---|---|
+| <img src="https://plinius.cais.de/images/stores/fdroid.png?v=2026113001" alt="" width="40"> | **F-Droid** (preinstalled) | Free apps, built from their source code and checked by F-Droid |
+| <img src="https://plinius.cais.de/images/stores/aurora.png?v=2026113001" alt="" width="40"> | **Aurora Store** (preinstalled) | Apps from Google Play, without a Google account |
+| <img src="https://plinius.cais.de/images/stores/droidify.png?v=2026113001" alt="" width="40"> | **Droid-ify** | F-Droid's apps in a different look |
+| <img src="https://plinius.cais.de/images/stores/obtainium.png?v=2026113001" alt="" width="40"> | **Obtainium** | Apps straight from the release pages of their developers |
+
 ### 🕹️ DOS games
 
 The DOS Installer sets up MS-DOS games from floppy disk images, CDs, archives or GOG installers.
