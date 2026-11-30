@@ -2,7 +2,7 @@
 
 pkgname=plinius-forward
 pkgver=0.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Whether the phone forwards between its networks (off by default), as a firewall policy"
 arch=(any)
 license=(MIT)
@@ -16,7 +16,7 @@ source=(plinius-forward-set
 	plinius-forward.conf
 	org.plinius.forward.policy
 	LICENSE)
-sha256sums=('8f29d52257403d326656776cf098207424450a107b8c2c3f9cd9103005700673'
+sha256sums=('1f7f40890667f6ccf55b19eb5c360f910a1e2b1cf2f15c8d6ae0cdddbe34163e'
 	'e8a72f33014b1f336d3c70ffc95a719d749077c2c411f786e16ab5059ec0aa42'
 	'ef6e12959161e1cc421f5b6594e83b6178e4d5fcae4812919e71007c7213a351'
 	'ebe5c8d14032fd2b6c9d87622792d0842508fdd539e15f78d6dc12f4073f1e2e'
