@@ -2,7 +2,7 @@
 
 pkgname=plinius-dos-installer
 pkgver=0.1
-pkgrel=14
+pkgrel=15
 pkgdesc="Installs MS-DOS games from floppy disk images, CDs, archives or GOG installers, each with a launcher and the game's icon"
 arch=(any)
 license=(MIT)
@@ -43,7 +43,9 @@ license=(MIT)
 # - Icons: ScummVM's icon for the game, fetched once from github.com/scummvm/scummvm-icons
 #   (GPL-2.0, the full packs are several hundred MB); DOS games get ScummVM's PC icon.
 # - plinius-scummvm-launchers writes a launcher for every ScummVM game, also those added in
-#   ScummVM itself; a user path unit runs it whenever ScummVM's game list or icons change.
+#   ScummVM itself; a user path unit runs it whenever ScummVM's game list changes. Its icons
+#   come only from ScummVM's own pack in /usr/share and the icons fetched here, not from
+#   ScummVM's icons path, which the sandboxed ScummVM may write (0.1-15).
 # - ISO images are read with 7-Zip, GOG installers unpacked with innoextract.
 # The modules lie flat next to this file (makepkg takes no local sources in subfolders) and go
 # into the package dosinstall below /usr/lib/plinius-dos-installer.
@@ -57,6 +59,12 @@ license=(MIT)
 #   screencopy, layer shell ...) from it; sound through the pulse socket; drawing with Mesa in
 #   software. ScummVM's launchers start plinius-game-sandbox, DOS games' --play runs DOSBox in it;
 #   GNOME Settings shows them as sandboxed. Installers and ScummVM's detection still run outside.
+# - ScummVM's sandbox takes no folder from scummvm.ini, which ScummVM writes inside it: a game
+#   that took over an engine could otherwise name ~/Documents as its savepath there and find it
+#   writable from the next start on. Writable are only its own folders (settings, saved games,
+#   cache); read-only the folders of its games: those the records of the games installed here
+#   name, and those in ~/Games/dos a game's path in scummvm.ini leads into, each as a whole
+#   (games installed by hand or by older versions have no record) (0.1-15).
 # The hook hides the launchers of ScummVM and DOSBox, also when they were installed first; they
 # come back on removal.
 depends=(python python-gobject gtk4 libadwaita dosbox scummvm 7zip innoextract
@@ -100,13 +108,13 @@ sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
 	'7a0dd02e01fd7d3a14813aff47921060df8ec4351ec21429f9709cf5dada1499'
 	'9539c5955843d40560530d80e74069d58189a53a3481a2b1ac9af44f3e291004'
 	'8a89014d91426934facba8dbcad2f8967a91daeff406253bbe683d85f7e00c1a'
-	'56207c2efbf944d35fc36af0e494f0082dc85393a2a15898af7cdc629b345194'
+	'dd7f86b6e39cae787a931adb520f9ac72fcf7aeb9d51c3e0c736ab298218e22e'
 	'a8214bd4e060cb3c7df5a73e39024350d5a2ac65c4408897b55de3cd086eb31f'
 	'621326e1c3031b6801e968da478ac1956bc5f31d8c89b8869b0a2fbaf10f0e30'
 	'a351ae17b518a6e916ceb760685563e13a51c72d408aa91804863a93b720f53f'
-	'b4de74884941550ea675b09f3197486af7180d02494529f603b7852e9181f85b'
+	'2c3fe004e8059fbc30acf24befaa79910d531b40c6c2e3d39b473119558a28c3'
 	'6baf4fabf08326fa02ebe1dcdf928fca900b44c32ac6ac00a4a57d24fd52345f'
-	'264e7677a92d34cf5c970c7ded73a67ac1c620fa355a49ac1690ae8b4b4a5d9d'
+	'7fd0c9515dc4d980023f26477fcdb56747b0afed56502b5c9e7c18b5ba1f3a16'
 	'bda558dc8264db41ba1eb1c50dcd660a53542daa59bbcc7700d649f84c1c019e'
 	'e1aeac62cd18452235992aaaff0f281622b6a2c82d2add8d930dc9374dd19e15'
 	'fb0ac3fdf3a1b2b05dfe93f29328afb0e3a124a32d1d26bb43dd62939d1c3a3d'

@@ -5,7 +5,8 @@ formats would otherwise run with everything the user may do. In the sandbox a ga
 
 - the system's programs and settings (/usr, /etc), read-only;
 - of the home folder only the files of its own: a DOS game's folder, ScummVM's settings, saved
-  games and cache, and the folders of ScummVM's games, read-only (sandbox.scummvm);
+  games and cache, and read-only the folders of ScummVM's games in ~/Games/dos
+  (sandbox.scummvm). Nothing writable comes from a file the game can change;
 - no network (a network namespace of its own with only lo), no D-Bus, no other process, of /dev
   only null, zero, random, tty and the like: no Android binder, no GPU, no camera, no input;
 - one Wayland socket made for it through wp_security_context_v1: phoc keeps the privileged
@@ -26,6 +27,7 @@ games through plinius-dos-installer --play, which starts DOSBox through run().
 
 import array
 import configparser
+import json
 import os
 import shutil
 import socket
@@ -311,17 +313,88 @@ def _cache_home():
     return Path(os.environ.get("XDG_CACHE_HOME") or home() / ".cache")
 
 
-# Keys of scummvm.ini that name folders or files of games: read-only, or for saved games and
-# screenshots, writable
-SCUMMVM_READ = ("path", "extrapath", "themepath", "iconspath", "soundfont")
-SCUMMVM_WRITE = ("savepath", "screenshotpath")
+# Keys of scummvm.ini that name a game's folders: bound read-only when they lie in one of the
+# folders of ~/Games/dos (scummvm_paths)
+SCUMMVM_GAME_PATHS = ("path", "extrapath")
+# Keys of scummvm.ini that name folders or files of games or of ScummVM's own (named on stderr
+# when they lie outside what the sandbox has)
+SCUMMVM_PATHS = ("path", "extrapath", "themepath", "iconspath", "soundfont", "savepath",
+                 "screenshotpath")
+# The DOS Installer's games (library.GAMES and library.RECORD; this module stands alone, as
+# plinius-game-sandbox loads it)
+RECORD = "plinius-game.json"
+
+
+def _games_dir():
+    return Path(os.environ.get("PLINIUS_DOS_GAMES") or home() / "Games/dos")
+
+
+def installed_scummvm_games():
+    """The folders of the ScummVM games the DOS Installer installed, as (real path, path)
+    pairs: the folders directly in ~/Games/dos whose record (plinius-game.json) says "scummvm".
+    No sandbox can make one: ScummVM's sees these folders only read-only, a DOS game's its own
+    folder with its record read-only, and neither sees ~/Games/dos itself."""
+    base = _games_dir()
+    try:
+        real_base = base.resolve(strict=True)
+        folders = sorted(base.iterdir())
+    except (OSError, RuntimeError):
+        return []
+    found = []
+    for folder in folders:
+        record = folder / RECORD
+        try:
+            if record.is_symlink() or not record.is_file():
+                continue
+            kind = json.loads(record.read_text(encoding="utf-8")).get("kind")
+        except (OSError, ValueError, AttributeError):
+            continue
+        real = allowed(folder)
+        # Not through a link to somewhere else
+        if kind == "scummvm" and real and real.parent == real_base:
+            found.append((real, folder))
+    return found
+
+
+def games_folder(value):
+    """The folder directly in ~/Games/dos that the path value of scummvm.ini leads into, as a
+    (real path, path) pair; None for anything else: ~/Games/dos itself, a hidden folder there
+    (an installation going on), a folder that is a link, or a path that leads out of it (through
+    "..", or a link to ~/Documents)."""
+    base = _games_dir()
+    real = allowed(value)
+    try:
+        real_base = base.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if real is None or not real.is_relative_to(real_base) or real == real_base:
+        return None
+    name = real.relative_to(real_base).parts[0]
+    folder = base / name
+    if name.startswith(".") or folder.is_symlink() or not folder.is_dir():
+        return None
+    return real_base / name, folder
+
+
+def _within(path, folders):
+    return any(path == f or path.is_relative_to(f) for f in folders)
 
 
 def scummvm_paths(target):
-    """What ScummVM may change and read for target, as two lists of paths: its own folders
-    (settings, saved games, cache) and the folders of all its games, so its launcher can start
-    another one. Paths of scummvm.ini outside allowed() are left out. SandboxError for a target
-    that is not in scummvm.ini."""
+    """What ScummVM may change and read for target, as two lists of (real path, path) pairs:
+    its own folders (settings, saved games, cache) writable, and read-only the folders of all
+    its games, so its launcher can start another one.
+
+    ScummVM writes scummvm.ini inside the sandbox, so a game that took over an engine could name
+    ~/Documents as its savepath there. Hence nothing writable comes from that file: saved games
+    and screenshots stay in ScummVM's own folders, as by default. The games' folders are those
+    the DOS Installer's records name, and those a game's path or extrapath in scummvm.ini leads
+    into, but only folders directly in ~/Games/dos (games_folder), each as a whole and
+    read-only: ~/Games/dos only holds games, so the worst a rewritten scummvm.ini reaches is
+    reading another game, never anything outside ~/Games/dos and never writing (games
+    installed by hand or by older versions have no record). Any other folder scummvm.ini names
+    is left out and named on stderr. SandboxError for a target that is not in
+    scummvm.ini."""
     own = [_config_home() / "scummvm", _data_home() / "scummvm", _cache_home() / "scummvm"]
     ini = own[0] / "scummvm.ini"
     parser = configparser.RawConfigParser(strict=False, interpolation=None,
@@ -335,16 +408,25 @@ def scummvm_paths(target):
         raise SandboxError(f"no game {target!r} in {ini}")
     for d in own:
         d.mkdir(parents=True, exist_ok=True)
-    rw, ro = [(d, d) for d in own], []
+    rw, ro = [(d, d) for d in own], installed_scummvm_games()
     for section in parser.sections():
-        for keys, out in ((SCUMMVM_READ, ro), (SCUMMVM_WRITE, rw)):
-            for key in keys:
-                value = parser.get(section, key, fallback="").strip()
-                real = allowed(value) if value else None
-                # At the path ScummVM knows, also when a link leads there
-                pair = (real, Path(value).expanduser())
-                if real and pair not in out:
-                    out.append(pair)
+        for key in SCUMMVM_GAME_PATHS:
+            value = parser.get(section, key, fallback="").strip()
+            pair = games_folder(value) if value else None
+            if pair and pair[0] not in [real for real, _ in ro]:
+                ro.append(pair)
+    # What ScummVM finds in the sandbox, at the paths it knows
+    inside = [d for d, _ in rw] + [d for _, d in ro]
+    for section in (target, "scummvm"):
+        for key in SCUMMVM_PATHS:
+            value = parser.get(section, key, fallback="").strip()
+            if not value:
+                continue
+            path = Path(os.path.normpath(Path(value).expanduser()))
+            if not path.is_absolute() or not _within(path, inside):
+                print(f"plinius-game-sandbox: {key}={value} of [{section}] in scummvm.ini is "
+                      "not in the sandbox: neither one of ScummVM's own folders nor in a game's "
+                      "folder in ~/Games/dos", file=sys.stderr)
     return rw, ro
 
 

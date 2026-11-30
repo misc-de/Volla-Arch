@@ -7,11 +7,12 @@ each of them, so they sit in the app grid like any other app, and removes the la
 games that were removed from ScummVM again. Only files carrying X-Plinius-ScummVM-Target are
 ever touched.
 
-The icons come from ScummVM's icon packs, ZIP files named gui-icons*.dat: the small one in
-/usr/share/scummvm (freeware games only) and the full one ScummVM downloads into its icons path
-on request (Options > Misc > Download icons). Later packs override earlier ones, as in ScummVM.
-Single icons the DOS Installer fetched for a game it installed (all packs together are several
-hundred MB) come last and win.
+The icons come from ScummVM's icon pack in /usr/share/scummvm (ZIP files named gui-icons*.dat,
+freeware games only) and from the single icons the DOS Installer fetched for a game it installed
+(all packs together are several hundred MB); those come last and win. Not from the packs
+ScummVM downloads into its icons path: ScummVM runs in a sandbox (sandbox.py) that may write
+there and into scummvm.ini, which names that path, and the ZIP files and pictures in them would
+be read and decoded here, outside of it.
 The lookup follows ScummVM's grid: <engineid>-<gameid>.png, then <engineid>.png; after that the
 platform's icon and in the end ScummVM's own icon.
 
@@ -19,8 +20,7 @@ A PNG icon larger than ICON_MAX is stored scaled down to it: the packs have 512 
 GTK 3 keeps no icon from a file, so Phosh decoded and scaled them again whenever it drew a
 folder or button with them anew (120-240 ms for a folder of such games).
 
-Runs from plinius-scummvm-launchers.path whenever scummvm.ini or the icons path changes, and
-once per session. Files are only rewritten when their content changes.
+Runs from plinius-scummvm-launchers.path whenever scummvm.ini changes, and once per session. Files are only rewritten when their content changes.
 """
 
 import configparser
@@ -33,7 +33,6 @@ from pathlib import Path
 
 HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
-CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 
 INI = CONFIG / "scummvm/scummvm.ini"
@@ -61,12 +60,11 @@ def read_ini():
         with open(INI, encoding="utf-8", errors="replace") as f:
             parser.read_file(f)
     except FileNotFoundError:
-        return None, {}
+        return {}
     except configparser.Error as e:
         # Half-written file: keep the launchers as they are, the next change runs again
         print(f"cannot read {INI}: {e}", file=sys.stderr)
-        return None, None
-    general = parser["scummvm"] if parser.has_section("scummvm") else {}
+        return None
     games = {}
     for section in parser.sections():
         if section == "scummvm" or not parser.has_option(section, "gameid"):
@@ -75,21 +73,15 @@ def read_ini():
             print(f"skipping target with unusual name: {section!r}", file=sys.stderr)
             continue
         games[section] = parser[section]
-    return general, games
+    return games
 
 
-def icon_packs(general):
-    """Icon packs in load order: ScummVM's own first, the downloaded ones after it."""
-    dirs = [SYSTEM_PACKS]
-    icons_path = general.get("iconspath") if general else None
-    dirs.append(Path(icons_path).expanduser() if icons_path else CACHE / "scummvm/icons")
-    packs = []
-    for d in dirs:
-        try:
-            packs += sorted(p for p in d.glob("gui-icons*.dat") if p.is_file())
-        except OSError:
-            pass
-    return packs
+def icon_packs():
+    """ScummVM's own icon packs, in load order."""
+    try:
+        return sorted(p for p in SYSTEM_PACKS.glob("gui-icons*.dat") if p.is_file())
+    except OSError:
+        return []
 
 
 def load_icons(packs):
@@ -231,10 +223,10 @@ def is_ours(path):
 
 
 def main():
-    general, games = read_ini()
+    games = read_ini()
     if games is None:
         return 1
-    index = load_icons(icon_packs(general))
+    index = load_icons(icon_packs())
 
     names = launcher_names(games)
     keep_apps, keep_icons = set(), set()

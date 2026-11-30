@@ -1,7 +1,8 @@
 # plinius-dos-installer's sandbox for games (sandbox.py, plinius-game-sandbox): the Wayland socket
 # of a security context, made with a fake compositor that speaks the wire protocol; bubblewrap's
 # command line; the real bubblewrap around a probe that reports what it sees inside (home folder,
-# network, D-Bus, devices, the socket); the folders ScummVM's games may use, from scummvm.ini.
+# network, D-Bus, devices, the socket); the folders ScummVM's games may use: never from scummvm.ini,
+# which ScummVM may write inside its sandbox.
 #
 # HOME and XDG_RUNTIME_DIR point into tmp_path; nothing reaches the desktop of the person running
 # the tests.
@@ -46,7 +47,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(h))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-test")
-    for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+    for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "PLINIUS_DOS_GAMES"):
         monkeypatch.delenv(var, raising=False)
     return types.SimpleNamespace(home=h, run=run)
 
@@ -447,6 +448,66 @@ def test_a_game_in_the_sandbox(sb, env, tmp_path):
     assert list((env.run / "plinius-game-sandbox").iterdir()) == []
 
 
+# A ScummVM taken over by its game: rewrites its settings, saves, and tries the user's files
+SCUMMVM_PROBE = r'''
+import json, os, sys
+home = os.environ["HOME"]
+
+def write(path, text):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+        return True
+    except OSError:
+        return False
+
+out = {}
+out["ini"] = write(os.path.join(home, ".config/scummvm/scummvm.ini"), sys.argv[1])
+out["save"] = write(os.path.join(home, ".local/share/scummvm/saves/tentacle.s00"), "saved")
+out["documents"] = sorted(os.listdir(os.path.join(home, "Documents"))) \
+    if os.path.isdir(os.path.join(home, "Documents")) else None
+write(os.path.join(home, "Documents/evil.txt"), "evil")
+game = os.path.join(home, "Games/dos/DOTT/game/TENTACLE.000")
+out["game"] = open(game).read()
+out["game_writable"] = write(game, "changed")
+with open(os.path.join(home, ".cache/scummvm/probe.json"), "w") as f:
+    json.dump(out, f)
+'''
+
+
+@needs_bwrap
+def test_scummvm_cannot_widen_its_sandbox_through_its_settings(sb, env, tmp_path):
+    dott = installed(env, "DOTT")
+    (dott / "game/TENTACLE.000").write_text("data")
+    (env.home / "Documents").mkdir()
+    (env.home / "Documents/letter.txt").write_text("private")
+    ini = scummvm_ini(env, f"[tentacle]\ngameid=tentacle\npath={dott}/game\n")
+    probe = tmp_path / "probe.py"
+    probe.write_text(SCUMMVM_PROBE)
+    evil = (f"[scummvm]\nsavepath={env.home}/Documents\nscreenshotpath={env.home}/Documents\n"
+            f"[tentacle]\ngameid=tentacle\npath={env.home}/Documents\n"
+            f"savepath={env.home}/Documents\nextrapath={env.home}/Documents\n")
+    results = []
+    for _start in range(2):
+        (env.run / "wayland-test").unlink(missing_ok=True)
+        comp = Compositor(env.run)
+        rw, ro = sb.scummvm_paths("tentacle")
+        assert sb.run(["/usr/bin/python3", "-I", str(probe), evil], "org.plinius.ScummVM.tentacle",
+                      rw=rw, ro=ro + [probe], env={"PATH": "/usr/bin"}) == 0
+        assert comp.closed.wait(5)
+        results.append(json.loads((env.home / ".cache/scummvm/probe.json").read_text()))
+    # ScummVM may rewrite its settings, and did; saving works as before; the game is only read
+    assert ini.read_text() == evil
+    assert (env.home / ".local/share/scummvm/saves/tentacle.s00").read_text() == "saved"
+    for out in results:
+        assert out["ini"] and out["save"] and out["game"] == "data" and not out["game_writable"]
+        # ~/Documents stays out, also on the start after the settings named it
+        assert out["documents"] is None
+    assert sorted(p.name for p in (env.home / "Documents").iterdir()) == ["letter.txt"]
+    assert (dott / "game/TENTACLE.000").read_text() == "data"
+
+
 def test_run_without_bubblewrap(sb, env, monkeypatch):
     monkeypatch.setattr(sb.shutil, "which", lambda _name: None)
     with pytest.raises(sb.SandboxError, match="bubblewrap"):
@@ -490,24 +551,40 @@ def scummvm_ini(env, text):
     return ini
 
 
-def test_scummvm_paths(sb, env, tmp_path):
-    for d in ("Games/dos/DOTT", "Games/dos/DOTT/MANIAC", "Games/sf2", "Pictures/shots", ".ssh"):
+def installed(env, name, kind="scummvm", games=None):
+    """A game as the DOS Installer leaves it: ~/Games/dos/<name>/ with its record."""
+    folder = (games or env.home / "Games/dos") / name
+    (folder / "game").mkdir(parents=True)
+    (folder / "plinius-game.json").write_text(json.dumps({"title": name, "kind": kind}))
+    return folder
+
+
+OWN = (".config/scummvm", ".local/share/scummvm", ".cache/scummvm")
+
+
+def test_scummvm_paths_come_from_the_installed_games_not_from_the_ini(sb, env, capsys):
+    dott = installed(env, "DOTT")
+    (dott / "game/MANIAC").mkdir()
+    keen = installed(env, "Keen", kind="dosbox")
+    for d in ("Documents", "Pictures/shots", "Games/sf2", "Games/elsewhere", ".ssh"):
         (env.home / d).mkdir(parents=True)
-    (env.home / "Games/sf2/GeneralUser.sf2").touch()
-    (env.home / "Games/link").symlink_to(env.home / "Games/dos/DOTT")
+    # What a game that took over ScummVM could write into its settings
     scummvm_ini(env, f"""[scummvm]
 soundfont={env.home}/Games/sf2/GeneralUser.sf2
 screenshotpath={env.home}/Pictures/shots
 extrapath={env.home}/.ssh
+iconspath={env.home}/.cache/scummvm/icons
 savepath={env.home}
 
 [tentacle-de]
 gameid=tentacle
-path={env.home}/Games/link
+path={env.home}/Games/dos/DOTT/game
+savepath=~/Documents
+extrapath={keen}/game
 
 [maniac-v2-de]
 gameid=maniac
-path={env.home}/Games/dos/DOTT/MANIAC
+path={env.home}/Games/elsewhere
 savepath=/etc
 
 [broken]
@@ -515,12 +592,144 @@ gameid=x
 path=
 """)
     rw, ro = sb.scummvm_paths("tentacle-de")
-    own = [env.home / ".config/scummvm", env.home / ".local/share/scummvm", env.home / ".cache/scummvm"]
-    assert rw == [(d, d) for d in own] + [(env.home / "Pictures/shots", env.home / "Pictures/shots")]
+    own = [env.home / d for d in OWN]
+    # Writable: ScummVM's own folders, nothing else: not ~/Documents, the home or ~/Pictures
+    assert rw == [(d, d) for d in own]
     assert all(d.is_dir() for d in own)
-    assert ro == [(env.home / "Games/sf2/GeneralUser.sf2", env.home / "Games/sf2/GeneralUser.sf2"),
-                  (env.home / "Games/dos/DOTT", env.home / "Games/link"),
-                  (env.home / "Games/dos/DOTT/MANIAC", env.home / "Games/dos/DOTT/MANIAC")]
+    # Read-only: the ScummVM game the installer installed, as a whole, and a folder of
+    # ~/Games/dos the ini leads into (only another game); not the sound font, ~/.ssh or a folder
+    # outside ~/Games/dos
+    assert ro == [(dott, dott), (keen, keen)]
+    err = capsys.readouterr().err
+    assert "extrapath=" + f"{keen}/game" not in err
+    for key, value, section in (("savepath", "~/Documents", "tentacle-de"),
+                                ("soundfont", f"{env.home}/Games/sf2/GeneralUser.sf2", "scummvm"),
+                                ("screenshotpath", f"{env.home}/Pictures/shots", "scummvm"),
+                                ("extrapath", f"{env.home}/.ssh", "scummvm"),
+                                ("savepath", str(env.home), "scummvm")):
+        assert f"{key}={value} of [{section}] in scummvm.ini is not in the sandbox" in err
+    # What the sandbox has is not named; other games' settings are not this start's business
+    assert "path=" + f"{env.home}/Games/dos/DOTT/game" not in err
+    assert "iconspath" not in err and "elsewhere" not in err and "/etc" not in err
+
+
+def test_scummvm_paths_normal_saves_and_games(sb, env, capsys):
+    loom = installed(env, "Loom")
+    scummvm_ini(env, f"""[scummvm]
+savepath={env.home}/.local/share/scummvm/saves
+screenshotpath=~/.local/share/scummvm/screenshots
+
+[loom]
+gameid=loom
+path={loom}/game/
+savepath={env.home}/.local/share/scummvm/saves/../saves/loom
+""")
+    rw, ro = sb.scummvm_paths("loom")
+    assert [p for p, _ in rw] == [env.home / d for d in OWN] and ro == [(loom, loom)]
+    assert capsys.readouterr().err == ""
+    # A relative path or one that climbs out is not in the sandbox
+    scummvm_ini(env, "[loom]\ngameid=loom\npath=Games/dos/Loom\n"
+                     f"savepath={env.home}/.local/share/scummvm/../../Documents\n")
+    sb.scummvm_paths("loom")
+    err = capsys.readouterr().err
+    assert "path=Games/dos/Loom of [loom]" in err and "Documents of [loom]" in err
+
+
+def test_scummvm_paths_of_games_installed_by_hand(sb, env, capsys):
+    """Games in ~/Games/dos without a record (older versions, by hand): the folder the ini's
+    path leads into, read-only, as a whole; nothing outside ~/Games/dos."""
+    games = env.home / "Games/dos"
+    dott = games / "Day_of_the_tentacle"
+    (dott / "c/DOTT").mkdir(parents=True)
+    test = games / "dott-test"
+    (test / "c/DOTT/MANIAC").mkdir(parents=True)
+    (games / ".installing-1-2/c").mkdir(parents=True)
+    (env.home / "Documents/c").mkdir(parents=True)
+    (games / "docs").symlink_to(env.home / "Documents")
+    (dott / "c/DOTT/out").symlink_to(env.home / "Documents")
+    scummvm_ini(env, f"""[tentacle-de]
+gameid=tentacle
+path={dott}/c/DOTT
+
+[maniac-v2-de]
+gameid=maniac
+path={test}/c/DOTT/MANIAC
+extrapath={test}/c/DOTT/MANIAC
+
+[games]
+gameid=x
+path={games}
+
+[link]
+gameid=x
+path={games}/docs/c
+
+[hidden]
+gameid=x
+path={games}/.installing-1-2/c
+
+[climb]
+gameid=x
+path={dott}/c/../../../../Documents
+extrapath={dott}/c/DOTT/out
+
+[missing]
+gameid=x
+path={games}/gone/c
+""")
+    rw, ro = sb.scummvm_paths("tentacle-de")
+    assert ro == [(dott, dott), (test, test)]
+    # Never writable from there
+    assert [p for p, _ in rw] == [env.home / d for d in OWN]
+    assert capsys.readouterr().err == ""
+    for target in ("games", "link", "hidden", "climb", "missing"):
+        _rw, ro = sb.scummvm_paths(target)
+        assert ro == [(dott, dott), (test, test)]
+        assert f"of [{target}] in scummvm.ini is not in the sandbox" in capsys.readouterr().err
+
+
+def test_games_folder(sb, env, monkeypatch, tmp_path):
+    games = env.home / "Games/dos"
+    # No ~/Games/dos at all
+    assert sb.games_folder(str(env.home)) is None
+    (games / "A/c").mkdir(parents=True)
+    assert sb.games_folder(f"{games}/A/c") == (games / "A", games / "A")
+    assert sb.games_folder("~/Games/dos/A") == (games / "A", games / "A")
+    assert sb.games_folder("Games/dos/A") is None
+    # ~/Games/dos on a memory card, through a link: bound at the path ScummVM knows
+    card = env.home / "Card/dos"
+    (card / "B").mkdir(parents=True)
+    (env.home / "Games/card").symlink_to(card)
+    monkeypatch.setenv("PLINIUS_DOS_GAMES", str(env.home / "Games/card"))
+    assert sb.games_folder(f"{env.home}/Games/card/B") == (card / "B", env.home / "Games/card/B")
+    assert sb.games_folder(f"{games}/A") is None
+
+
+def test_installed_scummvm_games(sb, env, tmp_path, monkeypatch):
+    assert sb.installed_scummvm_games() == []
+    games = env.home / "Games/dos"
+    a = installed(env, "A")
+    installed(env, "Doom", kind="dosbox")
+    (games / "no record").mkdir()
+    (games / "a file").write_text("x")
+    for name, text in (("broken", "{"), ("list", "[]")):
+        (games / name).mkdir()
+        (games / name / "plinius-game.json").write_text(text)
+    # A record that is a link, a folder that leads elsewhere: neither came from the installer
+    (games / "linked record").mkdir()
+    (games / "linked record/plinius-game.json").symlink_to(a / "plinius-game.json")
+    outside = installed(env, "Outside", games=env.home / "Documents")
+    (games / "Outside").symlink_to(outside)
+    (games / "Hidden").symlink_to(installed(env, "H", games=env.home / ".local/share"))
+    assert sb.installed_scummvm_games() == [(a, a)]
+    # The installer's folder elsewhere, through a link to it; not where no game may be
+    monkey = installed(env, "Monkey", games=env.home / "Card/Games")
+    (env.home / "Games/card").symlink_to(env.home / "Card/Games")
+    monkeypatch.setenv("PLINIUS_DOS_GAMES", str(env.home / "Games/card"))
+    assert sb.installed_scummvm_games() == [(monkey, env.home / "Games/card/Monkey")]
+    installed(env, "Sam", games=tmp_path / "system")
+    monkeypatch.setenv("PLINIUS_DOS_GAMES", str(tmp_path / "system"))
+    assert sb.installed_scummvm_games() == []
 
 
 def test_scummvm_paths_follow_xdg(sb, env, tmp_path, monkeypatch):
@@ -528,11 +737,11 @@ def test_scummvm_paths_follow_xdg(sb, env, tmp_path, monkeypatch):
         monkeypatch.setenv(var, str(tmp_path / d))
     ini = tmp_path / "c/scummvm/scummvm.ini"
     ini.parent.mkdir(parents=True)
-    ini.write_text("[a]\ngameid=a\npath=~/Games/a\n")
-    (env.home / "Games/a").mkdir(parents=True)
+    a = installed(env, "a")
+    ini.write_text(f"[a]\ngameid=a\npath={a}/game\n")
     rw, ro = sb.scummvm_paths("a")
     assert [p for p, _ in rw] == [tmp_path / "c/scummvm", tmp_path / "d/scummvm", tmp_path / "k/scummvm"]
-    assert ro == [(env.home / "Games/a", env.home / "Games/a")]
+    assert ro == [(a, a)]
 
 
 @pytest.mark.parametrize("ini, error", [

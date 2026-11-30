@@ -2681,6 +2681,29 @@ def test_launcher_script_without_the_launcher_updater(m, home, monkeypatch):
     assert not (home.games / "Sky").exists()
 
 
+def test_scummvm_sandbox_finds_the_installed_games(m, home, tmp_path, monkeypatch, capsys):
+    """The ScummVM sandbox finds the games by the records the installer writes, at the paths the
+    installer gives ScummVM, and nothing more."""
+    assert m.sandbox.RECORD == m.library.RECORD
+    for var, d in (("XDG_CONFIG_HOME", home.config), ("XDG_DATA_HOME", home.data),
+                   ("XDG_CACHE_HOME", home.cache)):
+        monkeypatch.setenv(var, str(d))
+    monkeypatch.delenv("PLINIUS_DOS_GAMES", raising=False)
+    sky = m.library.new_folder("Beneath a Steel Sky")
+    (sky / "game").mkdir(parents=True)
+    m.library.save(m.library.Game("Beneath a Steel Sky", "scummvm", sky, targets=["sky"]))
+    doom = m.library.new_folder("Doom")
+    (doom / "game").mkdir(parents=True)
+    m.library.save(m.library.Game("Doom", "dosbox", doom, program="DOOM.EXE"))
+    m.scummvm.INI.parent.mkdir(parents=True)
+    m.scummvm.INI.write_text(f"[sky]\ngameid=sky\npath={m.dosgames.drive(sky)}\n")
+    rw, ro = m.sandbox.scummvm_paths("sky")
+    assert ro == [(sky, sky)]
+    assert [p for p, _ in rw] == [home.config / "scummvm", home.data / "scummvm",
+                                  home.cache / "scummvm"]
+    assert capsys.readouterr().err == ""
+
+
 # ----- plinius-scummvm-launchers -----
 
 @pytest.fixture
@@ -2689,7 +2712,6 @@ def launchers(tmp_path, monkeypatch):
     data = tmp_path / "data"
     monkeypatch.setattr(mod, "INI", tmp_path / "config/scummvm/scummvm.ini")
     monkeypatch.setattr(mod, "SYSTEM_PACKS", tmp_path / "usr-share-scummvm")
-    monkeypatch.setattr(mod, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(mod, "APPS", data / "applications")
     monkeypatch.setattr(mod, "ICONS", data / "plinius-dos-installer/scummvm-icons")
     monkeypatch.setattr(mod, "FETCHED", data / "plinius-dos-installer/scummvm-icons-fetched")
@@ -2763,21 +2785,25 @@ def test_launcher_icons(launchers, tmp_path, capsys):
     pack(L.SYSTEM_PACKS / "gui-icons.dat", {"icons/scumm-tentacle.png": png(), "icons/scumm.png":
                                             png(2, 2), "icons/platforms/amiga.svg": b"<svg/>",
                                             "readme.txt": b"x"})
+    pack(L.SYSTEM_PACKS / "gui-icons-more.dat", {"icons/big-big.png": png(512, 300)})
     (L.SYSTEM_PACKS / "gui-icons-broken.dat").write_bytes(b"no zip")
     L.INI.write_text("[scummvm]\niconspath=%s\n[tentacle]\ngameid=tentacle\nengineid=scumm\n"
                      "[maniac]\ngameid=maniac\nengineid=SCUMM\n"
                      "[agi]\ngameid=kq1\nengineid=agi\nplatform=Amiga\n"
                      "[big]\ngameid=big\nengineid=big\n" % (tmp_path / "icons-path"))
-    # Downloaded packs come after ScummVM's own and win
-    pack(tmp_path / "icons-path/gui-icons-full.dat", {"icons/big-big.png": png(512, 300),
-                                                     "icons/scumm-tentacle.png": png(3, 3)})
+    # Packs where the sandboxed ScummVM may write (the icons path scummvm.ini names, ScummVM's
+    # default one) are not opened here, outside the sandbox
+    for d in (tmp_path / "icons-path", tmp_path / "cache/scummvm/icons"):
+        pack(d / "gui-icons-full.dat", {"icons/scumm-tentacle.png": png(3, 3)})
+        (d / "gui-icons-zz.dat").write_bytes(b"crafted")
     assert L.main() == 0
-    assert "cannot read" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "gui-icons-broken.dat" in err and "crafted" not in err and "gui-icons-zz" not in err
 
     def icon_of(target):
         return Path(desktop(L.APPS / f"org.plinius.ScummVM.{target}.desktop")["Icon"])
-    # Then the engine's icon; then the platform's
-    assert icon_of("tentacle").read_bytes() == png(3, 3)
+    # The game's icon, then the engine's icon; then the platform's
+    assert icon_of("tentacle").read_bytes() == png()
     assert icon_of("maniac").read_bytes() == png(2, 2)
     assert icon_of("agi").read_bytes() == b"<svg/>" and icon_of("agi").suffix == ".svg"
     # A large icon is stored scaled down
@@ -2804,7 +2830,7 @@ def test_launcher_helpers(launchers, capsys):
     assert "cannot scale an icon down" in capsys.readouterr().err
     small = png(10, 10)
     assert L.shrink_icon(small, ".png") == small
-    assert L.icon_packs({}) == []
+    assert L.icon_packs() == []
     assert L.short_name("t", {"description": "(DOS)"}) == "(DOS)"
     assert L.full_name("t", {}) == "t"
     assert L.is_ours(L.APPS / "missing.desktop") is False
@@ -2815,7 +2841,7 @@ def test_launcher_icon_packs_folder_unreadable(launchers, monkeypatch):
     def broken(self, pattern):
         raise PermissionError("no access")
     monkeypatch.setattr(type(launchers.SYSTEM_PACKS), "glob", broken)
-    assert launchers.icon_packs(None) == []
+    assert launchers.icon_packs() == []
 
 
 # ----- run as programs -----
