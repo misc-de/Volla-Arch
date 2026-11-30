@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=19
+pkgrel=20
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -76,6 +76,7 @@ source=(
 	0047-view-A-window-on-the-desktop-s-screen-comes-in-a-des.patch
 	0048-view-A-fullscreen-window-on-a-second-screen-fills-it.patch
 	0049-view-A-window-on-a-second-screen-keeps-a-desktop-s-s.patch
+	0050-view-The-area-a-window-left-on-a-screen-is-drawn-ane.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -124,7 +125,8 @@ sha256sums=('SKIP'
 	'375007c488bbd34fa364f4306585e8a7b4d79637f258dc9307b3b7412aea51c3'
 	'35d0a30064a680f006644b6b104f67098f242dfb71aa9d2f9b0168a9479fc8f9'
 	'5a8d57d3032e3f34bccc9756a39879d952c5529801827fa1ae33c7ff2baf0a9f'
-	'f417bd8169f3ae6cae024a615477ac0196d36a80f49f9323668461cb115f1a9b')
+	'f417bd8169f3ae6cae024a615477ac0196d36a80f49f9323668461cb115f1a9b'
+	'3d96afe561dcc9508ef43f023c8d3ccbba284d5672818044397f7df46cf24d31')
 
 prepare() {
 	# Place the subprojects where phoc's .wrap files expect them (no download during build)
@@ -265,6 +267,9 @@ prepare() {
 	# A window on a second screen keeps a desktop's size when it sizes itself (Firefox restoring
 	# its phone size), the user's own resizing stays
 	patch -d phoc -Np1 -i "$srcdir/0049-view-A-window-on-a-second-screen-keeps-a-desktop-s-s.patch"
+	# The area a window left is drawn anew on every screen (a strip of Firefox stayed on the TV
+	# after it went to the phone)
+	patch -d phoc -Np1 -i "$srcdir/0050-view-The-area-a-window-left-on-a-screen-is-drawn-ane.patch"
 }
 
 build() {

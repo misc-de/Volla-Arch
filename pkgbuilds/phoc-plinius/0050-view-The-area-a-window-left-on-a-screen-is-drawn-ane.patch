@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 13:02:34 +0100
+Subject: [PATCH] view: The area a window left on a screen is drawn anew
+
+Plinius: Firefox brought from the desktop on a TV to the phone left a
+strip of its desktop window on the TV. Its first frame on the phone
+still had its desktop width (1280 px from x 0), which reached past the
+phone's area onto the TV beside it at x 1100; when it narrowed to the
+phone, nothing drew those 180 pixels anew.
+
+view_update_position () and view_update_size () damage the view before
+the change through its surfaces, which already have the new size when
+the client's answer comes in. Now the box the view covered before is
+damaged on every screen it touched as well.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/view.c | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/src/view.c b/src/view.c
+index 095633aa..15261082 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -2217,6 +2217,37 @@ view_set_user_sized (PhocView *self)
+ }
+ 
+ 
++/*
++ * The area a view covered on the screens before it moved or changed its size. The view's
++ * surfaces already have their new size when the client's answer comes in, so damaging them
++ * leaves what the old size covered: a window brought from the desktop to the phone whose
++ * first frame there still had its desktop width reached onto the TV beside, and that strip
++ * stayed there after it narrowed.
++ */
++static void
++view_damage_former_box (const struct wlr_box *before)
++{
++  PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
++  PhocOutput *output;
++
++  if (wlr_box_empty (before))
++    return;
++
++  wl_list_for_each (output, &desktop->outputs, link) {
++    struct wlr_box box = *before;
++
++    if (!wlr_output_layout_intersects (desktop->layout, output->wlr_output, &box))
++      continue;
++
++    box.x -= output->lx;
++    box.y -= output->ly;
++    phoc_utils_scale_box (&box, output->wlr_output->scale);
++    phoc_output_damage_box (output, &box);
++  }
++}
++/* Plinius former box end */
++
++
+ void
+ view_update_position (PhocView *self, int x, int y)
+ {
+@@ -2235,6 +2266,7 @@ view_update_position (PhocView *self, int x, int y)
+   struct wlr_box before;
+   phoc_view_get_box (self, &before);
+   phoc_view_damage_whole (self);
++  view_damage_former_box (&before);
+   self->box.x = x;
+   self->box.y = y;
+   view_update_output (self, &before);
+@@ -2258,6 +2290,7 @@ view_update_size (PhocView *self, int width, int height)
+ 
+   phoc_view_get_box (self, &before);
+   phoc_view_damage_whole (self);
++  view_damage_former_box (&before);
+   self->box.width = width;
+   self->box.height = height;
+   if (self->pending_centering ||
+-- 
+2.56.1
+
