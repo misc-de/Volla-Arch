@@ -119,6 +119,32 @@ def find_by_launcher(key, games):
     return None
 
 
+# plinius-scummvm-launchers' launchers: org.plinius.ScummVM.<target>.desktop
+SCUMMVM_PREFIX = "org.plinius.ScummVM."
+
+
+def find_by_app_id(app_id, games):
+    """The game of a launcher in the app grid (its desktop id, ".desktop" optional): a DOS game's
+    own or plinius-scummvm-launchers' of a ScummVM target; None for any other."""
+    if app_id.endswith(".desktop"):
+        app_id = app_id[:-len(".desktop")]
+    if app_id.startswith(PREFIX):
+        return find_by_launcher(app_id[len(PREFIX):], games)
+    if app_id.startswith(SCUMMVM_PREFIX):
+        target = app_id[len(SCUMMVM_PREFIX):].lower()
+        return next((g for g in games if target in (t.lower() for t in g.targets)), None) if target else None
+    return None
+
+
+def removal(game):
+    """What removing the game deletes: "folder" (a DOS game's folder, saved games included),
+    "files" (a ScummVM game the DOS Installer installed; ScummVM keeps the saved games) or "list"
+    (a game added in ScummVM some other way: only taken off the list)."""
+    if game.folder is None:
+        return "list"
+    return "folder" if game.kind == "dosbox" else "files"
+
+
 # The game's own setup for sound and controls, the likeliest name first; INSTALL last, as some
 # games install again with it
 SETUP_NAMES = ("SETUP", "SETSOUND", "SNDSETUP", "SOUND", "CONFIG", "INSTALL")

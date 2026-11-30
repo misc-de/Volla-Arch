@@ -32,6 +32,11 @@
  * keeps it on while FuriHub is (EXIT_FURIHUB_ON). AppStream marks every Flatpak component with
  * the origin "flatpak", so which remote an app comes from is taken from flatpak itself.
  *
+ * Games the DOS Installer put into the app grid (its DOS games, and ScummVM's through
+ * plinius-scummvm-launchers) have no package of their own: their page gets Remove all the same,
+ * which removes them as the DOS Installer's own Remove does ("plinius-dos-installer --info ID"
+ * says what goes with them, "--remove ID" removes them), without opening it.
+ *
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/). Most of
  * them are plinius-software's, with its translations.
  *
@@ -71,6 +76,8 @@
 /* Android's image for Waydroid from the update channel (waydroid-plinius): plinius-pkg upgrade
  * updates it after the packages when it is there */
 #define ANDROID_IMAGE "/usr/lib/waydroid-plinius/plinius-android-image"
+/* The DOS Installer: removes the games it put into the app grid */
+#define DOS_INSTALLER "/usr/bin/plinius-dos-installer"
 /* Apps of the selection that can be removed (pkgbuilds/plinius-apps/recommended.list) */
 #define RECOMMENDED_FILE "/usr/share/plinius-apps/recommended.list"
 /* Shorter screen side of the Plinius in logical pixels, as in AppStream display_length */
@@ -1842,6 +1849,9 @@ typedef struct {
     char *app_name;
     gboolean app_flatpak;
     GStrv app_removal;
+    /* A game of the DOS Installer: its launcher's id and what removing it deletes */
+    char *dos_app;
+    char *dos_removal;
 } Software;
 
 static void
@@ -1856,6 +1866,8 @@ software_free (Software *sw)
     g_clear_object (&sw->app_cancellable);
     g_free (sw->app_name);
     g_strfreev (sw->app_removal);
+    g_free (sw->dos_app);
+    g_free (sw->dos_removal);
     g_free (sw);
 }
 
@@ -2858,10 +2870,159 @@ app_package_thread (GTask *task, gpointer source, gpointer data, GCancellable *c
     g_task_return_pointer (task, p, (GDestroyNotify) app_package_free);
 }
 
+/* A game removal on its way: the panel (weak: the window may be closed meanwhile), the game */
+typedef struct {
+    GWeakRef panel;
+    char *app;
+    char *name;
+} DosRemoval;
+
+static void
+dos_removal_free (DosRemoval *r)
+{
+    g_weak_ref_clear (&r->panel);
+    g_free (r->app);
+    g_free (r->name);
+    g_free (r);
+}
+
+static void
+dos_removed (GObject *source, GAsyncResult *result, gpointer data)
+{
+    DosRemoval *r = data;
+    g_autoptr(CcPanel) panel = g_weak_ref_get (&r->panel);
+    g_autoptr(GError) error = NULL;
+    gboolean done = g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error);
+    Software *sw = panel ? software_of (panel) : NULL;
+    gboolean shown = sw && !g_strcmp0 (sw->dos_app, r->app);
+
+    if (done) {
+        /* Gone with its launcher: back to the list, which no longer has it */
+        if (shown) {
+            gtk_widget_set_visible (sw->remove_button, FALSE);
+            gtk_widget_activate_action (sw->remove_button, "navigation.pop", NULL);
+        }
+    } else {
+        g_warning ("plinius-dos-installer: cannot remove %s: %s", r->app, error->message);
+        if (panel) {
+            g_autofree char *heading = with_name (P_("{name} was not removed"), r->name);
+            AdwDialog *dialog = adw_alert_dialog_new (heading, P_("The DOS Installer could not remove the game."));
+
+            adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "close", P_("Close"));
+            adw_dialog_present (dialog, GTK_WIDGET (panel));
+        }
+        if (shown)
+            gtk_widget_set_sensitive (sw->remove_button, TRUE);
+    }
+    dos_removal_free (r);
+}
+
+static void
+dos_remove_response (AdwAlertDialog *dialog, const char *response, Software *sw)
+{
+    g_autoptr(GSubprocess) proc = NULL;
+    g_autoptr(GError) error = NULL;
+    DosRemoval *r;
+
+    if (g_strcmp0 (response, "remove") != 0 || !sw->dos_app)
+        return;
+    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE, &error, DOS_INSTALLER, "--remove", sw->dos_app, NULL);
+    if (!proc) {
+        g_warning ("plinius-dos-installer: %s", error->message);
+        return;
+    }
+    gtk_widget_set_sensitive (sw->remove_button, FALSE);
+    r = g_new0 (DosRemoval, 1);
+    g_weak_ref_init (&r->panel, sw->panel);
+    r->app = g_strdup (sw->dos_app);
+    r->name = g_strdup (sw->app_name);
+    g_subprocess_wait_check_async (proc, NULL, dos_removed, r);
+}
+
+/* Ask first, saying what goes with the game */
+static void
+confirm_dos_remove (Software *sw)
+{
+    g_autofree char *heading = with_name (P_("Remove {name}?"), sw->app_name);
+    const char *body = g_str_equal (sw->dos_removal, "folder") ? P_("Its folder is deleted, saved games included.")
+                       : g_str_equal (sw->dos_removal, "files") ? P_("Its files are deleted. Saved games stay in ScummVM.")
+                       : P_("It is taken off the list; its files stay where they are.");
+    AdwDialog *dialog = adw_alert_dialog_new (heading, body);
+
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "cancel", P_("Cancel"));
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "remove", P_("Remove"));
+    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dialog), "remove", ADW_RESPONSE_DESTRUCTIVE);
+    g_signal_connect (dialog, "response", G_CALLBACK (dos_remove_response), sw);
+    adw_dialog_present (dialog, GTK_WIDGET (sw->panel));
+}
+
+/* The DOS Installer knows the game: Remove shows */
+static void
+dos_info_ready (GObject *source, GAsyncResult *result, gpointer data)
+{
+    g_autofree char *out = NULL;
+    g_autoptr(GError) error = NULL;
+    g_autoptr(JsonParser) parser = NULL;
+    const char *removal;
+    JsonNode *root;
+    Software *sw;
+
+    if (!g_subprocess_communicate_utf8_finish (G_SUBPROCESS (source), result, &out, NULL, &error)) {
+        if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+            g_warning ("plinius-dos-installer: %s", error->message);
+        return;
+    }
+    sw = data;
+    parser = json_parser_new ();
+    if (!g_subprocess_get_successful (G_SUBPROCESS (source)) || !json_parser_load_from_data (parser, out, -1, NULL)
+        || !JSON_NODE_HOLDS_OBJECT (root = json_parser_get_root (parser))) {
+        /* Not one of its games (any more): nothing to remove here */
+        g_clear_pointer (&sw->dos_app, g_free);
+        return;
+    }
+    removal = json_object_get_string_member_with_default (json_node_get_object (root), "removal", "");
+    if (!g_strv_contains ((const char *const[]) { "folder", "files", "list", NULL }, removal)) {
+        g_clear_pointer (&sw->dos_app, g_free);
+        return;
+    }
+    g_free (sw->dos_removal);
+    sw->dos_removal = g_strdup (removal);
+    gtk_widget_set_sensitive (sw->remove_button, TRUE);
+    gtk_widget_set_visible (sw->remove_button, TRUE);
+}
+
+/* The launcher of a game of the DOS Installer: one of its DOS games, or of ScummVM's games */
+static gboolean
+is_dos_game (GAppInfo *info)
+{
+    return G_IS_DESKTOP_APP_INFO (info)
+           && (g_desktop_app_info_has_key (G_DESKTOP_APP_INFO (info), "X-Plinius-DOS-Game")
+               || g_desktop_app_info_has_key (G_DESKTOP_APP_INFO (info), "X-Plinius-ScummVM-Target"));
+}
+
+static void
+dos_info_fetch (Software *sw, GAppInfo *info)
+{
+    g_autoptr(GSubprocess) proc = NULL;
+    g_autoptr(GError) error = NULL;
+
+    sw->dos_app = g_strdup (g_app_info_get_id (info));
+    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
+                             DOS_INSTALLER, "--info", sw->dos_app, NULL);
+    if (!proc) {
+        g_warning ("plinius-dos-installer: %s", error->message);
+        g_clear_pointer (&sw->dos_app, g_free);
+        return;
+    }
+    g_subprocess_communicate_utf8_async (proc, NULL, sw->app_cancellable, dos_info_ready, sw);
+}
+
 static void
 app_remove_clicked (Software *sw)
 {
-    if (sw->app_removal)
+    if (sw->dos_app && sw->dos_removal)
+        confirm_dos_remove (sw);
+    else if (sw->app_removal)
         confirm_remove (sw->panel, sw->app_name, sw->app_flatpak, sw->app_removal);
 }
 
@@ -2952,9 +3113,12 @@ cc_plinius_software_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *
     g_cancellable_cancel (sw->app_cancellable);
     g_clear_object (&sw->app_cancellable);
     g_clear_pointer (&sw->app_removal, g_strfreev);
+    g_clear_pointer (&sw->dos_app, g_free);
+    g_clear_pointer (&sw->dos_removal, g_free);
     g_free (sw->app_name);
     sw->app_name = g_strdup (g_app_info_get_display_name (info));
     gtk_widget_set_visible (sw->remove_button, FALSE);
+    gtk_widget_set_sensitive (sw->remove_button, TRUE);
     gtk_widget_set_visible (sw->system_hint, FALSE);
     gtk_widget_set_visible (sw->package_group, FALSE);
     /* Settings does not remove itself */
@@ -2962,6 +3126,8 @@ cc_plinius_software_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *
         return;
 
     sw->app_cancellable = g_cancellable_new ();
+    if (is_dos_game (info) && g_file_test (DOS_INSTALLER, G_FILE_TEST_IS_EXECUTABLE))
+        dos_info_fetch (sw, info);
     task = g_task_new (NULL, sw->app_cancellable, app_package_ready, sw);
     g_task_set_task_data (task, g_strdup (path), g_free);
     g_task_run_in_thread (task, app_package_thread);

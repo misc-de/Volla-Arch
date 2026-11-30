@@ -210,21 +210,24 @@ CHOICES = ["Ask", "Allow", "Don't Allow"]
 
 
 PERMISSIONS = "/usr/lib/waydroid-plinius/waydroid-plinius-app"
+STORES = "/usr/lib/waydroid-plinius/waydroid-plinius-stores"
 
 
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
     return build_panel(gcc_session, tmp_path_factory.mktemp("appaccess"), "appaccess",
                        ["cc-plinius-appaccess.c"], GLUE, pkgs=("json-glib-1.0",),
-                       replacements={"cc-plinius-appaccess.c": [(PERMISSIONS, "{root}" + PERMISSIONS)]})
+                       replacements={"cc-plinius-appaccess.c": [(PERMISSIONS, "{root}" + PERMISSIONS),
+                                                                (STORES, "{root}" + STORES)]})
 
 
 @pytest.fixture(autouse=True)
 def no_permissions_helper(program):
     """waydroid-plinius is not installed unless a test puts its helper there."""
-    helper = program.root / PERMISSIONS.lstrip("/")
-    if helper.exists():
-        helper.unlink()
+    for path in (PERMISSIONS, STORES):
+        helper = program.root / path.lstrip("/")
+        if helper.exists():
+            helper.unlink()
 
 
 def desktop(world, app_id, flatpak=None, name=None):
@@ -683,30 +686,19 @@ def test_android_app_gets_androids_sandbox_and_its_permissions(program, gcc_worl
     access = screen.one(type="AdwPreferencesGroup", text="Access")
     assert access["subtitle"] == ("Android keeps this app in a sandbox of its own: it runs as a user of its own, "
                                   "with data of its own, and only uses what Android allows it.")
-    # Our rows never reach the Waydroid container: only the way to Android's permissions
-    assert group_rows(screen, "Access") == ["Permissions in Android", "Required Permissions"]
-    row = screen.one(type="AdwActionRow", text="Permissions in Android")
-    assert row["subtitle"] == "Every permission and option, in Android's settings"
+    # Our rows never reach the Waydroid container (Android's own switches need waydroid-plinius)
+    assert group_rows(screen, "Access") == ["Required Permissions"]
     assert not combo_rows(access)
+    # No way out to Android's own settings: the page is the place
+    assert not screen.find(type="AdwActionRow", text="Permissions in Android")
     # Neither plinius-appaccess nor the portal is asked about it
     assert not gcc_world.calls(AA) and not gcc_world.calls(PS)
     assert not gcc_world.fake_bin.calls("waydroid")
     assert not r.warnings()
 
 
-def test_permissions_in_android_open_androids_app_info(program, gcc_world):
-    android_app(gcc_world, "org.example.maps", "Maps")
-    daemon(gcc_world)
-    store(gcc_world)
-    r = gcc_world.run(program, [settle(), click(type="AdwActionRow", text="Permissions in Android"), settle(500)],
-                      params={"app": "waydroid.org.example.maps.desktop"})
-    assert gcc_world.fake_bin.calls("waydroid") == [
-        ["app", "intent", "android.settings.APPLICATION_DETAILS_SETTINGS", "package:org.example.maps"]]
-    assert not r.warnings()
-
-
-def test_android_itself_without_app_settings_keeps_the_group_as_it_is(program, gcc_world):
-    # Waydroid.desktop: Android's whole screen, no App info of its own
+def test_android_itself_keeps_the_group_as_it_is(program, gcc_world):
+    # Waydroid.desktop: Android's whole screen, not one app
     android_app(gcc_world, "Waydroid", "Waydroid", settings=False, categories="X-WayDroid-App;Utility;")
     daemon(gcc_world, [("camera", 1, 0, 0, 0, 0)])
     store(gcc_world)
@@ -724,7 +716,7 @@ def test_category_must_be_waydroids_own(program, gcc_world):
     store(gcc_world)
     r = gcc_world.run(program, [settle(), dump("page")], params={"app": "waydroid.org.example.notes.desktop"})
     assert [row[0] for row in access_rows(r.dump("page"))] == ["Camera", "Microphone", "FIDO Key", "Network"]
-    assert not r.dump("page").has(type="AdwActionRow", text="Permissions in Android")
+    assert "Access" in group_titles(r.dump("page"))
 
 
 def test_page_of_an_app_after_an_android_app_and_back(program, gcc_world):
@@ -739,7 +731,7 @@ def test_page_of_an_app_after_an_android_app_and_back(program, gcc_world):
     app = r.dump("app")
     assert group_rows(app, "Access") == ["Camera", "Microphone", "FIDO Key", "Network", "Required Permissions"]
     assert app.one(type="AdwPreferencesGroup", text="Access")["subtitle"].startswith("With “Ask”")
-    assert group_rows(r.dump("android"), "Access") == ["Permissions in Android", "Required Permissions"]
+    assert group_rows(r.dump("android"), "Access") == ["Required Permissions"]
     assert [c["args"] for c in gcc_world.calls(AA, "Get")] == [["org.example.App"]]
 
 
@@ -752,7 +744,7 @@ def test_an_answer_for_the_app_before_is_dropped_on_an_android_page(program, gcc
     r = gcc_world.run(program, [
         call("update", "waydroid.org.example.maps.desktop"), settle(1000), dump("page")],
         params={"app": "org.example.App.desktop"})
-    assert group_rows(r.dump("page"), "Access") == ["Permissions in Android", "Required Permissions"]
+    assert group_rows(r.dump("page"), "Access") == ["Required Permissions"]
 
 
 def test_signals_do_not_read_an_android_app_again(program, gcc_world):
@@ -839,8 +831,7 @@ def test_android_permissions_as_switches_in_androids_order(program, gcc_world):
     screen = r.dump("page")
     assert switches(screen) == [("Camera", True, None, True), ("Location", False, None, True),
                                 ("SMS", False, "Set by Android", False)]
-    assert group_rows(screen, "Access") == ["Camera", "Location", "SMS", "Permissions in Android",
-                                            "Required Permissions"]
+    assert group_rows(screen, "Access") == ["Camera", "Location", "SMS", "Required Permissions"]
     assert perms.calls() == ["list org.example.maps"]
     assert not r.warnings()
 
@@ -878,7 +869,7 @@ def test_android_not_running_says_so(program, gcc_world):
     screen = r.dump("page")
     row = screen.one(type="AdwActionRow", text="Android is not running")
     assert row["subtitle"] == "The permissions show here while Android runs."
-    assert group_rows(screen, "Access") == ["Android is not running", "Permissions in Android", "Required Permissions"]
+    assert group_rows(screen, "Access") == ["Android is not running", "Required Permissions"]
 
 
 @pytest.mark.parametrize("raw, code", [
@@ -889,12 +880,12 @@ def test_android_not_running_says_so(program, gcc_world):
     ('{"state": "running"}', 0),               # no groups
     ('{"state": "running", "groups": [1, {"granted": true}]}', 0),
 ])
-def test_no_answer_to_show_leaves_the_way_to_android(program, gcc_world, raw, code):
+def test_no_answer_to_show_leaves_only_the_sandbox(program, gcc_world, raw, code):
     android_app(gcc_world, "org.example.maps", "Maps")
     perms = Permissions(program, gcc_world)
     perms.answer(None, raw=raw, code=code)
     r = gcc_world.run(program, [settle(300), dump("page")], params={"app": "waydroid.org.example.maps.desktop"})
-    assert group_rows(r.dump("page"), "Access") == ["Permissions in Android", "Required Permissions"]
+    assert group_rows(r.dump("page"), "Access") == ["Required Permissions"]
     assert not r.warnings()
 
 
@@ -914,7 +905,8 @@ def test_only_waydroids_launchers_of_a_package_are_asked_about(program, gcc_worl
         "[Desktop Entry]\nType=Application\nName=Maps\nExec=waydroid app launch x\nCategories=X-WayDroid-App;\n"
         "Actions=app-settings;\n\n[Desktop Action app-settings]\nName=App Settings\nExec=waydroid app intent x\n")
     r = gcc_world.run(program, [settle(300), dump("page")], params={"app": f"{desktop_id}.desktop"})
-    assert group_rows(r.dump("page"), "Access") == ["Permissions in Android", "Required Permissions"]
+    # Not one app of Android: the group as the page has it
+    assert group_rows(r.dump("page"), None) == ["Required Permissions"]
     assert Permissions(program, gcc_world).calls() == []
 
 
@@ -924,7 +916,7 @@ def test_without_pkexec_the_page_stays_without_switches(program, gcc_world):
     (gcc_world.fake_bin.path / "pkexec").unlink()
     r = gcc_world.run(program, [settle(300), dump("page")], params={"app": "waydroid.org.example.maps.desktop"},
                       check=False)
-    assert group_rows(r.dump("page"), "Access") == ["Permissions in Android", "Required Permissions"]
+    assert group_rows(r.dump("page"), "Access") == ["Required Permissions"]
     assert perms.calls() == []
     assert any("waydroid-plinius-app" in w["message"] for w in r.warnings())
 
@@ -1051,3 +1043,56 @@ def test_other_apps_get_no_android_remove(program, gcc_world):
     Permissions(program, gcc_world).answer("running", removable=True)
     r = gcc_world.run(program, [settle(300), dump("page")], params={"app": "org.example.App.desktop"})
     assert not remove_button(r.dump("page"))
+
+
+
+def stores_helper(program, world, code=0, after=""):
+    """waydroid-plinius-stores, which starts Android: its arguments to a log, then after (shell)."""
+    log = world.tmp / "stores.log"
+    helper = program.root / STORES.lstrip("/")
+    helper.parent.mkdir(parents=True, exist_ok=True)
+    helper.write_text(f'#!/bin/bash\necho "$*" >> "{log}"\n{after}\nexit {code}\n')
+    helper.chmod(0o755)
+    return lambda: log.read_text().splitlines() if log.exists() else []
+
+
+def test_start_android_then_its_permissions_show(program, gcc_world):
+    android_app(gcc_world, "org.example.maps", "Maps")
+    perms = Permissions(program, gcc_world)
+    perms.answer("stopped")
+    # Android comes up while the helper runs
+    stores = stores_helper(program, gcc_world, after=(
+        f"echo '{{\"state\": \"running\", \"removable\": true, \"groups\": "
+        f"[{{\"group\": \"camera\", \"granted\": true, \"fixed\": false}}]}}' > \"{perms.dir}/list.out\""))
+    r = gcc_world.run(program, [
+        settle(300), dump("stopped"), click(type="GtkButton", text="Start"), settle(600), dump("running")],
+        params={"app": "waydroid.org.example.maps.desktop"})
+    assert r.dump("stopped").has(type="GtkButton", text="Start")
+    assert stores() == ["start"]
+    running = r.dump("running")
+    assert switches(running) == [("Camera", True, None, True)]
+    assert not running.find(type="AdwActionRow", text="Android is not running")
+    assert remove_button(running)
+    assert perms.calls() == ["list org.example.maps", "list org.example.maps"]
+    assert not r.warnings()
+
+
+def test_android_that_does_not_start_is_said_and_shown_again(program, gcc_world):
+    android_app(gcc_world, "org.example.maps", "Maps")
+    perms = Permissions(program, gcc_world)
+    perms.answer("stopped")
+    stores_helper(program, gcc_world, code=5)
+    r = gcc_world.run(program, [settle(300), click(type="GtkButton", text="Start"), settle(600), dump("page")],
+                      params={"app": "waydroid.org.example.maps.desktop"}, check=False)
+    screen = r.dump("page")
+    assert screen.find(type="AdwActionRow", text="Android is not running")
+    assert screen.one(type="GtkButton", text="Start").get("sensitive", True)
+    assert any("Android did not start" in w["message"] for w in r.warnings())
+
+
+def test_without_the_stores_helper_there_is_no_start(program, gcc_world):
+    android_app(gcc_world, "org.example.maps", "Maps")
+    Permissions(program, gcc_world).answer("stopped")
+    r = gcc_world.run(program, [settle(300), dump("page")], params={"app": "waydroid.org.example.maps.desktop"})
+    assert r.dump("page").find(type="AdwActionRow", text="Android is not running")
+    assert not r.dump("page").find(type="GtkButton", text="Start")

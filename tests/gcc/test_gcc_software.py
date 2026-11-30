@@ -34,7 +34,9 @@ SOFTWARE = "/usr/bin/plinius-software"
 RESTART_HELPER = "/usr/lib/plinius-software/plinius-restart"
 RESTART_RESULT = "/run/plinius-pkg/restart.json"
 ANDROID_IMAGE = "/usr/lib/waydroid-plinius/plinius-android-image"
-PATHS = [HELPER, SOFTWARE, RESTART_HELPER, RESTART_RESULT, ANDROID_IMAGE, "/usr/share/plinius-software/apps.conf",
+DOS_INSTALLER = "/usr/bin/plinius-dos-installer"
+PATHS = [HELPER, SOFTWARE, RESTART_HELPER, RESTART_RESULT, ANDROID_IMAGE, DOS_INSTALLER,
+         "/usr/share/plinius-software/apps.conf",
          "/usr/share/plinius-apps/recommended.list", "/etc/pacman.conf"]
 
 # Declarations for the copy of the panel file: where AppStream loads from, and the screenshots'
@@ -205,6 +207,12 @@ open_app (GccTest *t, GAppInfo *info)
 gboolean
 gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *result)
 {
+    if (g_str_equal (name, "touch")) {
+        /* A file a stand-in program waits for */
+        g_assert (g_file_set_contents (json_array_get_string_element (args, 0), "", 0, NULL));
+        json_builder_add_null_value (result);
+        return TRUE;
+    }
     if (g_str_equal (name, "open_app")) {
         const char *id = json_array_get_string_element (args, 0);
         g_autoptr(GAppInfo) info = NULL;
@@ -1654,3 +1662,158 @@ def test_app_page_of_a_panel_without_tabs_is_left_alone(program, gcc_world, phon
     page = r.dump("page").within(type="AdwNavigationPage", text="App Settings")
     assert not page.has(type="GtkButton", text="Remove")
     assert not [c for c in phone.progs.calls("pacman") if c[:1] == ["-Qqo"]]
+
+
+
+# ----- Games of the DOS Installer -----
+
+DOOM = "org.plinius.DOSGame.Doom_1a2b3c4d"
+DOOM_ENTRY = "Categories=Game;\nX-Plinius-DOS-Game=Doom\n"
+
+
+class DosInstaller:
+    """plinius-dos-installer in the phone's root: its arguments to a log; --info prints what
+    info() set, --remove exits with remove_code (and waits for go() with hold())."""
+
+    def __init__(self, phone, world):
+        self.dir = world.tmp / "dos"
+        self.dir.mkdir(exist_ok=True)
+        d = self.dir
+        phone.write(DOS_INSTALLER, f"""#!/bin/bash
+echo "$*" >> "{d}/log"
+if [ "$1" = --info ]; then cat "{d}/info"; exit $(cat "{d}/info.code"); fi
+if [ -e "{d}/hold" ]; then for i in $(seq 200); do [ -e "{d}/go" ] && break; sleep 0.05; done; fi
+exit $(cat "{d}/remove.code")
+""", mode=0o755)
+        self.info()
+        self.remove_code()
+
+    def info(self, title="Doom", removal="folder", raw=None, code=0):
+        (self.dir / "info").write_text(raw if raw is not None else json.dumps({"title": title, "removal": removal}))
+        (self.dir / "info.code").write_text(str(code))
+
+    def remove_code(self, code=0):
+        (self.dir / "remove.code").write_text(str(code))
+
+    def hold(self):
+        (self.dir / "hold").write_text("")
+
+    def go(self):
+        return {"op": "call", "name": "touch", "args": [str(self.dir / "go")], "label": "go"}
+
+    def calls(self):
+        log = self.dir / "log"
+        return log.read_text().splitlines() if log.exists() else []
+
+
+def dos_remove(screen):
+    return package_group(screen).find(type="GtkButton", text="Remove", classes=["destructive-action"])
+
+
+@pytest.mark.parametrize("removal, body", [
+    ("folder", "Its folder is deleted, saved games included."),
+    ("files", "Its files are deleted. Saved games stay in ScummVM."),
+    ("list", "It is taken off the list; its files stay where they are."),
+])
+def test_a_dos_game_is_removed_without_the_dos_installer_window(program, gcc_world, phone, removal, body):
+    software(phone)
+    phone.desktop(DOOM, "Doom", extra=DOOM_ENTRY)
+    dos = DosInstaller(phone, gcc_world)
+    dos.info(removal=removal)
+    r = gcc_world.run(program, [
+        settle(), call("open_app", f"{DOOM}.desktop"), wait_for(type="GtkButton", text="Remove"), dump("page"),
+        click(type="GtkButton", text="Remove"), wait_for(type="AdwAlertDialog"), dump("ask"),
+        answer("Remove"), settle(500), dump("done")])
+    page = package_group(r.dump("page"))
+    assert dos_remove(r.dump("page"))
+    # No package, and not part of the system
+    assert not page.has(type="GtkLabel", text="Part of the system (Phosh, phone) and cannot be removed.")
+    ask = r.dump("ask").one(type="AdwAlertDialog")
+    assert (ask["text"], ask["subtitle"]) == ("Remove Doom?", body)
+    assert dos.calls() == [f"--info {DOOM}.desktop", f"--remove {DOOM}.desktop"]
+    assert not r.dump("done").find(type="GtkButton", text="Remove", classes=["destructive-action"])
+    assert not r.warnings()
+
+
+def test_a_scummvm_game_goes_the_same_way(program, gcc_world, phone):
+    software(phone)
+    phone.desktop("org.plinius.ScummVM.monkey", "Monkey Island", extra="X-Plinius-ScummVM-Target=monkey\n")
+    dos = DosInstaller(phone, gcc_world)
+    dos.info(title="Monkey Island", removal="files")
+    gcc_world.run(program, [settle(), call("open_app", "org.plinius.ScummVM.monkey.desktop"),
+                            wait_for(type="GtkButton", text="Remove")])
+    assert dos.calls() == ["--info org.plinius.ScummVM.monkey.desktop"]
+
+
+def test_cancel_removes_no_game(program, gcc_world, phone):
+    software(phone)
+    phone.desktop(DOOM, "Doom", extra=DOOM_ENTRY)
+    dos = DosInstaller(phone, gcc_world)
+    r = gcc_world.run(program, [
+        settle(), call("open_app", f"{DOOM}.desktop"), wait_for(type="GtkButton", text="Remove"),
+        click(type="GtkButton", text="Remove"), wait_for(type="AdwAlertDialog"), answer("Cancel"), settle(300),
+        dump("page")])
+    assert dos.calls() == [f"--info {DOOM}.desktop"]
+    assert dos_remove(r.dump("page"))
+
+
+def test_a_game_that_was_not_removed_says_so(program, gcc_world, phone):
+    software(phone)
+    phone.desktop(DOOM, "Doom", extra=DOOM_ENTRY)
+    dos = DosInstaller(phone, gcc_world)
+    dos.remove_code(1)
+    r = gcc_world.run(program, [
+        settle(), call("open_app", f"{DOOM}.desktop"), wait_for(type="GtkButton", text="Remove"),
+        click(type="GtkButton", text="Remove"), wait_for(type="AdwAlertDialog"), answer("Remove"),
+        wait_for(type="AdwAlertDialog", text="Doom was not removed"), dump("failed")], check=False)
+    alert = r.dump("failed").one(type="AdwAlertDialog")
+    assert alert["subtitle"] == "The DOS Installer could not remove the game."
+    button = dos_remove(r.dump("failed"))
+    assert button and button[0].get("sensitive", True)
+    assert any("cannot remove" in w["message"] for w in r.warnings())
+
+
+@pytest.mark.parametrize("raw, code", [
+    ("", 1),                                         # no such game (any more)
+    ("not json", 0),
+    ('["Doom"]', 0),
+    ('{"title": "Doom", "removal": "everything"}', 0),
+    ('{"title": "Doom"}', 0),
+])
+def test_no_remove_for_what_the_dos_installer_does_not_know(program, gcc_world, phone, raw, code):
+    software(phone)
+    phone.desktop(DOOM, "Doom", extra=DOOM_ENTRY)
+    dos = DosInstaller(phone, gcc_world)
+    dos.info(raw=raw, code=code)
+    r = gcc_world.run(program, [settle(), call("open_app", f"{DOOM}.desktop"), settle(500), dump("page")])
+    assert not dos_remove(r.dump("page"))
+    assert dos.calls() == [f"--info {DOOM}.desktop"]
+    assert not r.warnings()
+
+
+def test_other_apps_and_no_dos_installer_ask_nothing(program, gcc_world, phone):
+    software(phone)
+    phone.desktop("org.example.Notes", "Notes")
+    phone.desktop(DOOM, "Doom", extra=DOOM_ENTRY)
+    dos = DosInstaller(phone, gcc_world)
+    r = gcc_world.run(program, [settle(), call("open_app", "org.example.Notes.desktop"), settle(300)])
+    assert dos.calls() == []
+    phone.path(DOS_INSTALLER).unlink()
+    r = gcc_world.run(program, [settle(), call("open_app", f"{DOOM}.desktop"), settle(300), dump("page")])
+    assert not dos_remove(r.dump("page"))
+
+
+def test_a_removal_done_after_leaving_the_page_touches_nothing_there(program, gcc_world, phone):
+    software(phone)
+    phone.desktop(DOOM, "Doom", extra=DOOM_ENTRY)
+    phone.desktop("org.plinius.ScummVM.sky", "Sky", extra="X-Plinius-ScummVM-Target=sky\n")
+    dos = DosInstaller(phone, gcc_world)
+    dos.hold()
+    r = gcc_world.run(program, [
+        settle(), call("open_app", f"{DOOM}.desktop"), wait_for(type="GtkButton", text="Remove"),
+        click(type="GtkButton", text="Remove"), wait_for(type="AdwAlertDialog"), answer("Remove"), settle(100),
+        call("open_app", "org.plinius.ScummVM.sky.desktop", label="open sky"), settle(300), dos.go(), settle(500),
+        dump("sky")])
+    # Sky's page keeps its Remove
+    assert dos_remove(r.dump("sky"))
+    assert dos.calls()[:2] == [f"--info {DOOM}.desktop", f"--remove {DOOM}.desktop"]

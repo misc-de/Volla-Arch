@@ -5183,9 +5183,6 @@ msgstr "Copier"
 msgid "Android app"
 msgstr "Application Android"
 
-#: cc-plinius-appaccess.c
-msgid "Permissions in Android"
-msgstr "Autorisations dans Android"
 
 
 #: cc-plinius-appaccess.c
@@ -5240,9 +5237,6 @@ msgstr "Android n’est pas lancé"
 msgid "The permissions show here while Android runs."
 msgstr "Les autorisations s’affichent ici pendant qu’Android fonctionne."
 
-#: cc-plinius-appaccess.c
-msgid "Every permission and option, in Android's settings"
-msgstr "Toutes les autorisations et options, dans les paramètres d’Android"
 
 #: cc-plinius-appaccess.c
 msgid "{name} was not removed"
@@ -5255,3 +5249,23 @@ msgstr "Android n’a pas supprimé l’application."
 #: cc-plinius-appaccess.c
 msgid "The app and its data are removed from Android."
 msgstr "L’application est supprimée d’Android avec ses données."
+
+#: cc-plinius-appaccess.c
+msgid "Start"
+msgstr "Démarrer"
+
+#: cc-plinius-software.c
+msgid "Its folder is deleted, saved games included."
+msgstr "Son dossier est supprimé, sauvegardes comprises."
+
+#: cc-plinius-software.c
+msgid "Its files are deleted. Saved games stay in ScummVM."
+msgstr "Ses fichiers sont supprimés. Les sauvegardes restent dans ScummVM."
+
+#: cc-plinius-software.c
+msgid "It is taken off the list; its files stay where they are."
+msgstr "Il est retiré de la liste ; ses fichiers restent où ils sont."
+
+#: cc-plinius-software.c
+msgid "The DOS Installer could not remove the game."
+msgstr "Le DOS Installer n’a pas pu supprimer le jeu."

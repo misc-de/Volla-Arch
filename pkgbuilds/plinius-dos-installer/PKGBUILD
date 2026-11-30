@@ -2,7 +2,7 @@
 
 pkgname=plinius-dos-installer
 pkgver=0.1
-pkgrel=12
+pkgrel=13
 pkgdesc="Installs MS-DOS games from floppy disk images, CDs, archives or GOG installers, each with a launcher and the game's icon"
 arch=(any)
 license=(MIT)
@@ -77,12 +77,12 @@ source=(plinius-dos-installer
 	plinius-dos-installer-hide.hook
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('1ff96fcd5a8c5e3f903f5be19767093564ad9f0baa1460889703efb9bd5e6069'
+sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
 	'a9d41717ac6d8ac4bcf6bb38300350453720199add4d7afa6b8dbde326ceebe2'
 	'fe723610d30ad277d4c78829f194481b4ccd598d5fd9ecfff3491c21769de6fd'
 	'a210355a9eedd8b1cdde025599212915ee63fd73e8ac23364f17018bcf64ab5f'
 	'378fd8c13440126b78a275fe72537cc8357f7b02e9d996a3221c853f0fbf95d0'
-	'e4605141778184c3dc9172686fdad0e3657a36c88571476663f263c2c5d50663'
+	'16b758a165387dea21da00e8862cda112328b59cbc5252f6c414f0c64fad2ad9'
 	'fa7193b8e7d2dd0d4dacb143dee318014936b0ddc5207351e9f493a60e784061'
 	'7edfbdd60453edbcdc345ff848b26b10ee4ef72b41d8a48507579de61545fd32'
 	'0c94470cbe1ab1e2030122d89a381cb660cd7dae5acbf6fc270030feb362a252'

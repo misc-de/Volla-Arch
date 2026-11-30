@@ -2545,6 +2545,77 @@ def test_launcher_script_plays_a_game(m, home, monkeypatch):
     assert e.value.code == "no such game: nothing"
 
 
+
+def test_find_by_app_id_and_what_removal_deletes(m, home):
+    dg = m.dosgames
+    folder = home.games / "Doom"
+    folder.mkdir(parents=True)
+    doom = m.library.Game("Doom", "dosbox", folder)
+    monkey = m.library.Game("Monkey Island", "scummvm", home.games / "Monkey", targets=["monkey", "monkey-cd"])
+    other = m.library.Game("Sky", "scummvm", targets=["Sky"])
+    games = [doom, monkey, other]
+    app_id = dg._app_id(doom)
+    assert dg.find_by_app_id(app_id, games) is doom
+    assert dg.find_by_app_id(app_id + ".desktop", games) is doom
+    # ScummVM's launchers by target, whatever case scummvm.ini gives it
+    assert dg.find_by_app_id("org.plinius.ScummVM.monkey-cd.desktop", games) is monkey
+    assert dg.find_by_app_id("org.plinius.ScummVM.sky", games) is other
+    for none in ("org.plinius.ScummVM.", "org.plinius.ScummVM.nothing", "org.plinius.DOSGame.nothing",
+                 "org.gnome.Maps.desktop", "org.plinius.DOSInstaller"):
+        assert dg.find_by_app_id(none, games) is None
+    assert [dg.removal(g) for g in games] == ["folder", "files", "list"]
+
+
+def _cli(m, monkeypatch, *args):
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "argv", ["plinius-dos-installer", *args])
+    with pytest.raises(SystemExit) as e:
+        load_script(DOS / "plinius-dos-installer", "plinius_dos_installer_cli")
+    return e.value.code
+
+
+def test_launcher_script_tells_about_a_game_and_removes_it(m, home, monkeypatch, capsys, fake_bin):
+    folder = home.games / "Doom"
+    folder.mkdir(parents=True)
+    game = m.library.Game("Doom “II”", "dosbox", folder, [], "", "DOOM.EXE")
+    m.library.save(game)
+    launcher = m.dosgames.write_launcher(game)
+    app_id = launcher.name
+    launchers = fake_bin.stub("plinius-scummvm-launchers")
+    monkeypatch.setenv("PLINIUS_SCUMMVM_LAUNCHERS", str(launchers))
+    assert _cli(m, monkeypatch, "--info", app_id) == 0
+    assert json.loads(capsys.readouterr().out) == {"title": "Doom “II”", "removal": "folder"}
+    assert _cli(m, monkeypatch, "--remove", app_id) == 0
+    # Gone with its folder and launcher; ScummVM's launchers follow
+    assert not folder.exists() and not launcher.exists()
+    assert fake_bin.calls("plinius-scummvm-launchers") == [[]]
+    assert _cli(m, monkeypatch, "--info", app_id) == f"no such game: {app_id}"
+    assert _cli(m, monkeypatch, "--remove", "org.gnome.Maps.desktop") == "no such game: org.gnome.Maps.desktop"
+
+
+def test_launcher_script_removal_errors(m, home, monkeypatch):
+    folder = home.games / "Doom"
+    folder.mkdir(parents=True)
+    game = m.library.Game("Doom", "dosbox", folder)
+    m.library.save(game)
+    app_id = m.dosgames._app_id(game)
+
+    def refuse(g, delete_files=True):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(m.library, "remove", refuse)
+    assert _cli(m, monkeypatch, "--remove", app_id) == "could not remove Doom: Permission denied"
+    assert folder.exists()
+
+
+def test_launcher_script_without_the_launcher_updater(m, home, monkeypatch):
+    (home.games / "Sky").mkdir(parents=True)
+    m.library.save(m.library.Game("Sky", "scummvm", home.games / "Sky", targets=["sky"]))
+    monkeypatch.setenv("PLINIUS_SCUMMVM_LAUNCHERS", "/nonexistent/plinius-scummvm-launchers")
+    assert _cli(m, monkeypatch, "--remove", "org.plinius.ScummVM.sky.desktop") == 0
+    assert not (home.games / "Sky").exists()
+
+
 # ----- plinius-scummvm-launchers -----
 
 @pytest.fixture
