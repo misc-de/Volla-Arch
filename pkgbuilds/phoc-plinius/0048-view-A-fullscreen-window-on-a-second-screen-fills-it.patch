@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:56:57 +0100
+Subject: [PATCH] view: A fullscreen window on a second screen fills it from
+ the top
+
+On the desktop on a TV a video in fullscreen sat 48 pixels too low:
+black above it, its lower edge cut off. phoc_view_set_fullscreen()
+moved the window onto the screen before marking it fullscreen, so the
+move still took it for a floating window and 0041 kept its top below
+the taskbar.
+
+The view is marked fullscreen before the move now; the move fills the
+screen as it should.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/view.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/view.c b/src/view.c
+index c253e1da..e9c9a52c 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -1283,13 +1283,14 @@ phoc_view_set_fullscreen (PhocView *self, bool fullscreen, PhocOutput *output)
+ 
+     struct wlr_box output_box;
+     wlr_output_layout_get_box (desktop->layout, output->wlr_output, &output_box);
++    /* Fullscreen before the move: a floating window is kept below a bar */
++    priv->fullscreen_output = output;
+     phoc_view_move_resize (self,
+                            output_box.x - view_geom.x * priv->scale,
+                            output_box.y - view_geom.y * priv->scale,
+                            output_box.width,
+                            output_box.height);
+ 
+-    priv->fullscreen_output = output;
+     phoc_output_set_fullscreen_view (output, self);
+   }
+ 

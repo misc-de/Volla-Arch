@@ -1,0 +1,175 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 11:38:25 +0100
+Subject: [PATCH] view: A window on a second screen keeps a desktop's size
+
+Plinius: Firefox came on the desktop on a TV in its phone layout, or
+larger than the screen. Restoring a session it opens its windows with
+the size it keeps as its normal one, that of the phone after use there,
+and ignores phoc's first configure; 0043 asks once more only right
+after the configure was answered, and only for the size asked for.
+
+Now a floating window on a second screen that sizes itself below a
+desktop's size (0047's two thirds of the usable width, three quarters of
+its height) or beyond the usable area is asked for a size in between, at
+its place while that fits, else centered. The user's own resizing stays
+as picked, and after three asks the app's own size does, for an app that
+can't be that large. Dialogs keep their size.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/seat.c         |  2 ++
+ src/view-private.h |  2 ++
+ src/view.c         | 79 ++++++++++++++++++++++++++++++++++++++++++++++
+ src/xdg-toplevel.c |  1 +
+ 4 files changed, 84 insertions(+)
+
+diff --git a/src/seat.c b/src/seat.c
+index 51008253..6d7ec5fc 100644
+--- a/src/seat.c
++++ b/src/seat.c
+@@ -21,6 +21,7 @@
+ #include "tablet-tool.h"
+ #include "tablet.h"
+ #include "touch.h"
++#include "view-private.h"
+ #include "xwayland-surface.h"
+ 
+ #include <wayland-server-core.h>
+@@ -1735,6 +1736,7 @@ phoc_seat_begin_resize (PhocSeat *seat, PhocView *view, uint32_t edges)
+   int32_t touch_id = seat_grab_touch_id (seat);
+ 
+   phoc_cursor_set_mode (cursor, PHOC_CURSOR_RESIZE);
++  view_set_user_sized (view);
+   phoc_cursor_set_grab_touch_id (cursor, touch_id);
+   if (touch_id != -1)
+     wlr_cursor_warp (cursor->cursor, NULL, seat->touch_x, seat->touch_y);
+diff --git a/src/view-private.h b/src/view-private.h
+index 68d7f93f..925e0bef 100644
+--- a/src/view-private.h
++++ b/src/view-private.h
+@@ -17,6 +17,8 @@ void             phoc_view_setup                     (PhocView *self);
+ void             view_update_position                (PhocView *self, int x, int y);
+ void             view_update_size                    (PhocView *self, int width, int height);
+ void             view_ask_float_size_again           (PhocView *self);
++void             view_keep_desktop_size              (PhocView *self);
++void             view_set_user_sized                 (PhocView *self);
+ void             phoc_view_set_initial_focus         (PhocView *self);
+ void             phoc_view_map                       (PhocView *self, struct wlr_surface *surface);
+ void             phoc_view_unmap                     (PhocView *self);
+diff --git a/src/view.c b/src/view.c
+index e9c9a52c..095633aa 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -80,6 +80,9 @@ typedef struct _PhocViewPrivate {
+   /* The size asked for on a second screen, asked once more if answered otherwise */
+   struct wlr_box float_ask;
+   gboolean       float_asked;
++  /* A window on a second screen kept at a desktop's size: how often, and whether the user sized it */
++  guint          desktop_size_asks;
++  gboolean       user_sized;
+ 
+   /* wlr-toplevel-management handling */
+   struct wlr_foreign_toplevel_handle_v1 *toplevel_handle;
+@@ -1484,6 +1487,8 @@ view_float_on_output (PhocView *self, PhocOutput *output)
+   struct wlr_box box, geom;
+ 
+   known = view_lookup_geometry (self, output, &box);
++  priv->desktop_size_asks = 0;
++  priv->user_sized = FALSE;
+ 
+   /* The scale the window had on the phone means nothing here: it would be corrected after the
+    * first commit, which centers the window and loses its remembered position */
+@@ -2138,6 +2143,80 @@ view_ask_float_size_again (PhocView *self)
+ }
+ 
+ 
++/* How often a window that keeps taking a size of its own is asked for a desktop's size */
++#define VIEW_DESKTOP_SIZE_ASKS 3
++
++/*
++ * A floating window on a second screen that sizes itself (not the user) below a desktop's size
++ * or beyond the screen's usable area is asked for a size that fits: at least a desktop's
++ * (VIEW_DESKTOP_MIN_*), at most the usable area, at its place while that fits, else centered.
++ * Firefox restores the size it keeps from the phone for the windows of a restored session and
++ * ignores the first configure: they came in its phone layout, or larger than the screen. A
++ * size the user picked by resizing stays, and after VIEW_DESKTOP_SIZE_ASKS asks the app's own
++ * size does (an app that can't be that large).
++ */
++void
++view_keep_desktop_size (PhocView *self)
++{
++  PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
++  PhocViewPrivate *priv = phoc_view_get_instance_private (self);
++  PhocOutput *output;
++  struct wlr_box out, geom;
++  int min_width, min_height, width, height;
++  double x, y, scale;
++
++  if (self->configure_pending || priv->user_sized || self->parent ||
++      priv->desktop_size_asks >= VIEW_DESKTOP_SIZE_ASKS || !phoc_view_is_floating (self) ||
++      !phoc_view_is_mapped (self) || self->box.width <= 0 || self->box.height <= 0)
++    return;
++
++  output = phoc_view_get_output (self);
++  if (output == NULL || view_output_is_phone (output))
++    return;
++
++  wlr_output_layout_get_box (desktop->layout, output->wlr_output, &out);
++  if (wlr_box_empty (&out))
++    return;
++  if (!wlr_box_empty (&output->usable_area)) {
++    out.x += output->usable_area.x;
++    out.y += output->usable_area.y;
++    out.width = output->usable_area.width;
++    out.height = output->usable_area.height;
++  }
++
++  min_width = out.width * VIEW_DESKTOP_MIN_WIDTH_SHARE;
++  min_height = out.height * VIEW_DESKTOP_MIN_HEIGHT_SHARE;
++  width = CLAMP (self->box.width, min_width, out.width);
++  height = CLAMP (self->box.height, min_height, out.height);
++  if (width == self->box.width && height == self->box.height)
++    return;
++
++  scale = priv->scale > 0 ? priv->scale : 1.0;
++  phoc_view_get_geometry (self, &geom);
++  x = self->box.x + geom.x * scale;
++  y = self->box.y + geom.y * scale;
++  if (x < out.x || y < out.y || x + width > out.x + out.width || y + height > out.y + out.height) {
++    x = out.x + (out.width - width) / 2;
++    y = out.y + (out.height - height) / 2;
++  }
++
++  priv->desktop_size_asks++;
++  g_debug ("View %p sized itself %dx%d on a second screen, asking for %dx%d (%u)", self,
++           self->box.width, self->box.height, width, height, priv->desktop_size_asks);
++  phoc_view_move_resize (self, x - geom.x * scale, y - geom.y * scale, width, height);
++}
++
++
++/* The user resizes the window: the size picked is the one it keeps */
++void
++view_set_user_sized (PhocView *self)
++{
++  PhocViewPrivate *priv = phoc_view_get_instance_private (self);
++
++  priv->user_sized = TRUE;
++}
++
++
+ void
+ view_update_position (PhocView *self, int x, int y)
+ {
+diff --git a/src/xdg-toplevel.c b/src/xdg-toplevel.c
+index 7fca7055..b1e2b784 100644
+--- a/src/xdg-toplevel.c
++++ b/src/xdg-toplevel.c
+@@ -528,6 +528,7 @@ handle_surface_commit (struct wl_listener *listener, void *data)
+   self->saved_geometry = geometry;
+ 
+   view_ask_float_size_again (view);
++  view_keep_desktop_size (view);
+ }
+ 
+ 

@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=18
+pkgrel=19
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -74,6 +74,8 @@ source=(
 	0045-view-The-desktop-s-task-bar-brings-a-window-from-the.patch
 	0046-desktop-Beside-the-built-in-panel-a-second-screen-tu.patch
 	0047-view-A-window-on-the-desktop-s-screen-comes-in-a-des.patch
+	0048-view-A-fullscreen-window-on-a-second-screen-fills-it.patch
+	0049-view-A-window-on-a-second-screen-keeps-a-desktop-s-s.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -120,7 +122,9 @@ sha256sums=('SKIP'
 	'522d87faea7a748e6c8d7544b4744b4c2c005d8768c37c1ae357e9fc650e1c3b'
 	'44a776e6ecfe711445477bb689efacd13ed431946ec17ccfe3f0857a69cb76e2'
 	'375007c488bbd34fa364f4306585e8a7b4d79637f258dc9307b3b7412aea51c3'
-	'35d0a30064a680f006644b6b104f67098f242dfb71aa9d2f9b0168a9479fc8f9')
+	'35d0a30064a680f006644b6b104f67098f242dfb71aa9d2f9b0168a9479fc8f9'
+	'5a8d57d3032e3f34bccc9756a39879d952c5529801827fa1ae33c7ff2baf0a9f'
+	'f417bd8169f3ae6cae024a615477ac0196d36a80f49f9323668461cb115f1a9b')
 
 prepare() {
 	# Place the subprojects where phoc's .wrap files expect them (no download during build)
@@ -256,6 +260,11 @@ prepare() {
 	patch -d phoc -Np1 -i "$srcdir/0046-desktop-Beside-the-built-in-panel-a-second-screen-tu.patch"
 	# A window on the desktop's screen comes in at least a desktop's size, not its minimal one
 	patch -d phoc -Np1 -i "$srcdir/0047-view-A-window-on-the-desktop-s-screen-comes-in-a-des.patch"
+	# A fullscreen window on a second screen fills it from the top, not from below its bar
+	patch -d phoc -Np1 -i "$srcdir/0048-view-A-fullscreen-window-on-a-second-screen-fills-it.patch"
+	# A window on a second screen keeps a desktop's size when it sizes itself (Firefox restoring
+	# its phone size), the user's own resizing stays
+	patch -d phoc -Np1 -i "$srcdir/0049-view-A-window-on-a-second-screen-keeps-a-desktop-s-s.patch"
 }
 
 build() {

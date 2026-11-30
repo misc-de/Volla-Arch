@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=schwupp
-pkgver=0.7.6
+pkgver=0.7.7
 pkgrel=1
 pkgdesc="Cast the screen, YouTube and media to TVs, and all sound to Cast, Sonos, DLNA and AirPlay speakers"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -14,9 +14,10 @@ license=(MIT)
 # (GetSettings/SetSetting), so the app itself has no launcher on the phone. The screen comes from
 # xdg-desktop-portal-wlr-plinius, H.264 from the phone's hardware encoder (v4l2h264enc).
 # AirPlay TVs get the screen and sound through Schwupp's own AirPlay mirroring (same capture and
-# hardware encoder, sound as ALAC, the pairing made when connecting also covers it). Only devices
-# that require FairPlay (Apple TV) would need doubletake, which is not packaged. HLS (hlssink2
-# from gst-plugins-bad) stays for AirPlay TVs that take video URLs.
+# hardware encoder, sound as AAC-ELD through libfdk-aac as an iPhone sends it, ALAC where a TV
+# offers only that: LG TVs accept ALAC but stay silent; the pairing made when connecting also
+# covers it). Only devices that require FairPlay (Apple TV) would need doubletake, which is not
+# packaged. HLS (hlssink2 from gst-plugins-bad) stays for AirPlay TVs that take video URLs.
 # Speakers get all sound of the phone: a virtual output (pactl) feeds a live MP3 stream
 # (lamemp3enc from gst-plugins-good) for Cast, Sonos and DLNA; AirPlay speakers go through
 # PipeWire's RAOP sink (pipewire-zeroconf, Avahi).
@@ -24,7 +25,7 @@ license=(MIT)
 # pyatv; they are vendored into /usr/lib/schwupp/vendor.
 depends=(
 	gst-plugin-pipewire gst-plugins-bad gst-plugins-bad-libs gst-plugins-base gst-plugins-good gstreamer gtk4
-	libadwaita libpulse
+	libadwaita libfdk-aac libpulse
 	pipewire-zeroconf python
 	python-aiohttp python-cffi python-chacha20poly1305-reuseable python-cryptography
 	python-gobject python-ifaddr python-protobuf python-pychromecast python-pydantic
@@ -36,7 +37,7 @@ optdepends=(
 	'gst-plugins-ugly: x264enc where no hardware H.264 encoder exists'
 )
 # Commit of tag v$pkgver: a tag can be moved later, a commit hash cannot
-_commit=fe91e4d4f3b65abe7c2ea7a2c1dabcd4babfce0a
+_commit=4576fa1541273c940796afa968e60134a9eb2a8b
 source=(
 	"git+$url.git#commit=$_commit"
 	schwupp.sh
