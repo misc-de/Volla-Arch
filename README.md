@@ -125,7 +125,8 @@ Android 16 runs on the phone in a container of its own. Android apps sit in the 
 to the Linux apps, open in windows of their own and use the phone's graphics chip, sensors, GPS,
 NFC and sound.
 
-<p align="center"><img src="https://plinius.cais.de/images/12_plinius_android.png?v=2026113001" alt="Android's Settings app on the phone" width="300"></p>
+<p align="center"><img src="https://plinius.cais.de/images/13_plinius_android_home.png?v=2026113001" alt="Android's home screen on the phone" width="300">
+<img src="https://plinius.cais.de/images/12_plinius_android.png?v=2026113001" alt="Android's Settings app on the phone" width="300"></p>
 
 ### 🕹️ DOS games
 
