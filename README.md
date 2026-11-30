@@ -119,6 +119,14 @@ smartphone work on the same apps together.
 
 <p align="center"><img src="https://plinius.cais.de/images/6_desktop.png" alt="The phone's desktop on a large screen"></p>
 
+### 🤖 Android apps
+
+Android 16 runs on the phone in a container of its own. Android apps sit in the app overview next
+to the Linux apps, open in windows of their own and use the phone's graphics chip, sensors, GPS,
+NFC and sound.
+
+<p align="center"><img src="https://plinius.cais.de/images/12_plinius_android.png?v=2026113001" alt="Android's Settings app on the phone" width="300"></p>
+
 ### 🕹️ DOS games
 
 The DOS Installer sets up MS-DOS games from floppy disk images, CDs, archives or GOG installers.
