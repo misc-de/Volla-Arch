@@ -33,7 +33,8 @@
  * directory is made and the file is 0600 (replaced, not rewritten: GLib would keep GNOME's 0644);
  * an empty password removes the file (while a password is required nobody gets in then). The
  * entry shows dots only when a password was set; GNOME showed them always and so pretended one.
- * Computers log in as "guest", which the page says.
+ * Computers log in as "guest", which the page says. While a password is required and none is set,
+ * a row under the address says that no computer gets in.
  *
  * Without gnome-user-share (it brings the schema org.gnome.desktop.file-sharing) the overview's
  * row is hidden. GNOME's strings keep GNOME's translations; our own use the gettext domain
@@ -94,6 +95,8 @@ typedef struct {
     AdwSwitchRow *switch_row;
     AdwActionRow *address_row;
     GtkWidget *copy_button;
+    GtkWidget *no_password_row; /* shown while a password is required and none is set */
+    AdwSwitchRow *require_row;
     AdwPreferencesGroup *networks_group;
     GPtrArray *network_rows;
     GSettings *settings;
@@ -573,6 +576,8 @@ got_proxy (GObject *source, GAsyncResult *res, gpointer user_data)
 
 /* ----- The page ----- */
 
+static void refresh_no_password (FileSharing *self);
+
 static gboolean
 tick (gpointer data)
 {
@@ -595,6 +600,7 @@ on_page_showing (FileSharing *self)
     adw_preferences_page_set_description (self->prefs, text);
 
     refresh_address (self);
+    refresh_no_password (self);
     if (!self->timeout_id)
         self->timeout_id = g_timeout_add_seconds (REFRESH_SECONDS, tick, self);
     refresh_networks (self);
@@ -619,10 +625,29 @@ require_set (const GValue *value, const GVariantType *type, gpointer user_data)
     return g_variant_new_string (g_value_get_boolean (value) ? "always" : "never");
 }
 
+static gboolean
+has_password (void)
+{
+    g_autofree char *passwd = share_file ("passwd");
+    g_autofree char *text = NULL;
+    gsize len = 0;
+
+    return g_file_get_contents (passwd, &text, &len, NULL) && len > 0;
+}
+
+/* Apache asks for a password then but has none to compare with: nobody gets in */
 static void
-on_password_changed (GtkEditable *entry)
+refresh_no_password (FileSharing *self)
+{
+    gtk_widget_set_visible (self->no_password_row,
+                            adw_switch_row_get_active (self->require_row) && !has_password ());
+}
+
+static void
+on_password_changed (GtkEditable *entry, GParamSpec *pspec, FileSharing *self)
 {
     cc_plinius_file_sharing_write_password (gtk_editable_get_text (entry));
+    refresh_no_password (self);
 }
 
 static GtkWidget *
@@ -641,9 +666,6 @@ build_page (FileSharing *self, const char *tag)
 {
     GtkWidget *toolbar = adw_toolbar_view_new ();
     GtkWidget *group, *row, *require, *entry;
-    g_autofree char *passwd = share_file ("passwd");
-    g_autofree char *text = NULL;
-    gsize len = 0;
 
     self->prefs = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
 
@@ -671,6 +693,14 @@ build_page (FileSharing *self, const char *tag)
     adw_action_row_add_suffix (ADW_ACTION_ROW (row), self->copy_button);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), row);
 
+    row = adw_action_row_new ();
+    self->no_password_row = row;
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("No Password Set"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
+                                 P_("No computer gets in until a password is set under Security"));
+    adw_action_row_add_prefix (ADW_ACTION_ROW (row), gtk_image_new_from_icon_name ("dialog-warning-symbolic"));
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), row);
+
     group = new_group (self, NULL);
     row = adw_button_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("_Open Public Folder"));
@@ -684,6 +714,7 @@ build_page (FileSharing *self, const char *tag)
     /* The password */
     group = new_group (self, _("Security"));
     require = adw_switch_row_new ();
+    self->require_row = ADW_SWITCH_ROW (require);
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (require), _("_Require Password"));
     adw_preferences_row_set_use_underline (ADW_PREFERENCES_ROW (require), TRUE);
     adw_action_row_set_subtitle (ADW_ACTION_ROW (require), P_("Computers sign in as “guest”"));
@@ -699,9 +730,10 @@ build_page (FileSharing *self, const char *tag)
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), entry);
     /* The password cannot be read back: dots for one that is set, nothing without (before the
      * signal, so this does not write one) */
-    gtk_editable_set_text (GTK_EDITABLE (entry),
-                           g_file_get_contents (passwd, &text, &len, NULL) && len > 0 ? "password" : "");
-    g_signal_connect (entry, "notify::text", G_CALLBACK (on_password_changed), NULL);
+    gtk_editable_set_text (GTK_EDITABLE (entry), has_password () ? "password" : "");
+    g_signal_connect (entry, "notify::text", G_CALLBACK (on_password_changed), self);
+    g_signal_connect_swapped (require, "notify::active", G_CALLBACK (refresh_no_password), self);
+    refresh_no_password (self);
 
     /* The other networks it is on */
     self->networks_group = ADW_PREFERENCES_GROUP (new_group (self, _("Networks")));

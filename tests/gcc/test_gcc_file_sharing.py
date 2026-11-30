@@ -12,7 +12,8 @@
 #   again every 2 seconds while the page shows. Avahi is a fake on the test's system bus.
 # - The password goes to ~/.config/user-share/passwd in Apache's htdigest format, 0600, its
 #   directory made when missing; an empty one removes the file; the entry shows dots only when a
-#   password is set. Require Password is the schema's require-password.
+#   password is set. Require Password is the schema's require-password; while it is on and no
+#   password is set, a row under the address says that no computer gets in.
 # - The page's description names the device name of System › About (hostnamed's PrettyHostname).
 
 import hashlib
@@ -789,3 +790,51 @@ def test_failures_are_warnings(program, gcc_world, share):
     r = gcc_world.run(program, [call("write", "")])
     msgs = [m["message"] for m in r.warnings()]
     assert len(msgs) == 1 and msgs[0].startswith(f"Could not remove {share.passwd()}: "), msgs
+
+
+# ----- No password set -----
+
+NO_PASSWORD = {"type": "AdwActionRow", "text": "No Password Set"}
+
+
+def no_password_shown(screen):
+    hits = page(screen).find(**NO_PASSWORD)
+    if hits:
+        assert hits[0]["subtitle"] == "No computer gets in until a password is set under Security"
+    return bool(hits)
+
+
+@pytest.mark.parametrize("require, content, shown", [
+    ("always", None, True),                    # Apache asks for one and has none: nobody gets in
+    ("always", "", True),
+    ("always", "guest:realm:0123\n", False),
+    ("never", None, False),                    # no password asked for
+])
+def test_a_row_says_when_nobody_can_get_in(program, gcc_world, share, require, content, shown):
+    if content is not None:
+        share.dir.mkdir(parents=True)
+        share.passwd().write_text(content)
+    r = gcc_world.run(program, [call("set_require", require), settle(50), *SHOW, dump("page")])
+    assert no_password_shown(r.dump("page")) is shown
+    assert not r.warnings()
+
+
+def test_the_row_follows_the_password_and_the_switch(program, gcc_world, share):
+    entry = {"type": "AdwPasswordEntryRow", "text": "Password"}
+    r = gcc_world.run(program, [
+        call("set_require", "always"), settle(50), *SHOW, dump("none"),
+        set_text("s3cret", **entry), settle(50), dump("set"),
+        set_text("", **entry), settle(50), dump("cleared"),
+        set_active(False, type="AdwSwitchRow", text="Require Password"), settle(50), dump("not_required"),
+        set_active(True, type="AdwSwitchRow", text="Require Password"), settle(50), dump("required")])
+    assert [no_password_shown(r.dump(k)) for k in ("none", "set", "cleared", "not_required", "required")] == \
+        [True, False, True, False, True]
+
+
+def test_the_row_is_read_anew_when_the_page_shows(program, gcc_world, share):
+    """A password set elsewhere (another Settings window) is seen on the next showing."""
+    r = gcc_world.run(program, [
+        call("set_require", "always"), settle(50), *SHOW, dump("before"), back(), settle(100),
+        call("write", "s3cret"), *SHOW, settle(100), dump("after")])
+    assert no_password_shown(r.dump("before")) is True
+    assert no_password_shown(r.dump("after")) is False
