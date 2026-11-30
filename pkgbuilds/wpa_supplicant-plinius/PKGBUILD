@@ -4,7 +4,7 @@
 
 pkgname=wpa_supplicant-plinius
 pkgver=2.12
-pkgrel=5
+pkgrel=6
 epoch=2
 pkgdesc="wpa_supplicant with a hotspot that MediaTek WLAN drivers accept"
 arch=(aarch64)
@@ -18,8 +18,9 @@ makedepends=(docbook-sgml docbook-utils git perl-sgmls)
 # AKMP). Patch 0009 offers plain PSK in AP mode when PMF is off (docs/HARDWARE.md, Hotspot).
 provides=("wpa_supplicant=$epoch:$pkgver")
 conflicts=(wpa_supplicant)
-# Commit of tag hostap_2_12: a tag can be moved later, a commit hash cannot
-_commit=831364bf02710ad09c2f27d3efa92abeeb5634c0
+# Head of the stable branch 2_12 (hostap_2_12 and the fixes after it, many of them for frames
+# from the air: AP, P2P, WNM, FT, DPP and NAN are built in); a commit hash, not the branch name
+_commit=7917c914b29a7bf95e17a38da0773bba22f0ce77
 source=(
 	"git+https://git.w1.fi/hostap.git#commit=$_commit"
 	wpa_supplicant_config
