@@ -110,9 +110,12 @@ def test_a_touch_before_any_button_begins_a_touch_move(seat):
 
 def test_both_begin_move_and_begin_resize_ask_it(prepared):
     text = (prepared / "seat.c").read_text()
-    for mode in ("PHOC_CURSOR_MOVE", "PHOC_CURSOR_RESIZE"):
+    # A resize also marks the window as sized by the user (0049) before the grab
+    for mode, between in (("PHOC_CURSOR_MOVE", ""),
+                          ("PHOC_CURSOR_RESIZE", "  view_set_user_sized (view);\n")):
         assert (f"  int32_t touch_id = seat_grab_touch_id (seat);\n\n"
                 f"  phoc_cursor_set_mode (cursor, {mode});\n"
+                f"{between}"
                 f"  phoc_cursor_set_grab_touch_id (cursor, touch_id);\n"
                 f"  if (touch_id != -1)\n"
                 f"    wlr_cursor_warp (cursor->cursor, NULL, seat->touch_x, seat->touch_y);\n") in text
