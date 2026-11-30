@@ -136,7 +136,7 @@ to Google.
 |---|---|---|
 | <img src="https://plinius.cais.de/images/stores/fdroid.png?v=2026113002" alt="" width="40"> | **F-Droid** (preinstalled) | Free apps, built from their source code and checked by F-Droid |
 | <img src="https://plinius.cais.de/images/stores/aurora.png?v=2026113002" alt="" width="40"> | **Aurora Store** (preinstalled) | Apps from Google Play, without a Google account |
-| <img src="https://plinius.cais.de/images/stores/play.png?v=2026113002" alt="" width="40"> | **Play Store** (with Google Services) | Google's own store, with a Google account |
+| <img src="https://plinius.cais.de/images/stores/play.png?v=2026113002" alt="" width="40"> | **Play Store** (optional) | Google's own store, with a Google account |
 | <img src="https://plinius.cais.de/images/stores/droidify.png?v=2026113002" alt="" width="40"> | **Droid-ify** (optional) | F-Droid's apps in a different look |
 | <img src="https://plinius.cais.de/images/stores/obtainium.png?v=2026113002" alt="" width="40"> | **Obtainium** (optional) | Apps straight from the release pages of their developers |
 
