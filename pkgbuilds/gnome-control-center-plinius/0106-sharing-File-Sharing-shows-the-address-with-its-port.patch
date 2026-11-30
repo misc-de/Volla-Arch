@@ -1,0 +1,133 @@
+From 1ea55c77c14cc800825a0a0d4451338fa0c5fbeb Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 18:28:56 +0100
+Subject: [PATCH] sharing: File Sharing shows the address with its port, sets
+ no password it pretends
+
+gnome-user-share listens on a port of its own choosing and is found over
+mDNS; the page showed dav://<host name> without it, with which no
+computer gets there. The address row now shows dav://<Avahi's name of
+the phone>:<port> while the server runs, a hint while it does not, and
+the copy button works only with an address.
+
+The password entry always showed dots, also when no password had been
+set, and a password typed before gnome-user-share's first start was
+lost (its directory was not there yet). cc-plinius-file-sharing.c makes
+the directory, writes the file readable only by the user and leaves the
+entry empty without a password; this only calls it.
+---
+ panels/sharing/cc-sharing-panel.blp |  2 +-
+ panels/sharing/cc-sharing-panel.c   | 29 ++++++++++-------------------
+ panels/sharing/meson.build          |  1 +
+ 3 files changed, 12 insertions(+), 20 deletions(-)
+
+diff --git a/panels/sharing/cc-sharing-panel.blp b/panels/sharing/cc-sharing-panel.blp
+index ec2d090..f0554af 100644
+--- a/panels/sharing/cc-sharing-panel.blp
++++ b/panels/sharing/cc-sharing-panel.blp
+@@ -67,7 +67,7 @@ template $CcSharingPanel: $CcPanel {
+               ]
+ 
+               [suffix]
+-              Button {
++              Button personal_file_sharing_copy_button {
+                 valign: center;
+                 tooltip-text: _("Copy");
+                 icon-name: "edit-copy-symbolic";
+diff --git a/panels/sharing/cc-sharing-panel.c b/panels/sharing/cc-sharing-panel.c
+index 72bac91..4f604e5 100644
+--- a/panels/sharing/cc-sharing-panel.c
++++ b/panels/sharing/cc-sharing-panel.c
+@@ -29,6 +29,7 @@
+ #include "cc-media-sharing.h"
+ #include "cc-sharing-networks.h"
+ #include "cc-sharing-resources.h"
++#include "cc-plinius-file-sharing.h"
+ #include "file-share-properties.h"
+ #include "org.gnome.SettingsDaemon.Sharing.h"
+ 
+@@ -55,6 +56,7 @@ struct _CcSharingPanel {
+     AdwToastOverlay *personal_file_sharing_toast_overlay;
+     AdwActionRow *personal_file_sharing_enable_row;
+     AdwActionRow *personal_file_sharing_address_row;
++    GtkWidget *personal_file_sharing_copy_button;
+     AdwPreferencesPage *personal_file_sharing_prefs_page;
+     GtkWidget *personal_file_sharing_password_entry_row;
+     GtkWidget *personal_file_sharing_require_password_switch;
+@@ -126,6 +128,7 @@ cc_sharing_panel_class_init (CcSharingPanelClass *klass)
+     gtk_widget_class_bind_template_child (widget_class, CcSharingPanel, personal_file_sharing_toast_overlay);
+     gtk_widget_class_bind_template_child (widget_class, CcSharingPanel, personal_file_sharing_enable_row);
+     gtk_widget_class_bind_template_child (widget_class, CcSharingPanel, personal_file_sharing_address_row);
++    gtk_widget_class_bind_template_child (widget_class, CcSharingPanel, personal_file_sharing_copy_button);
+     gtk_widget_class_bind_template_child (widget_class, CcSharingPanel, personal_file_sharing_prefs_page);
+     gtk_widget_class_bind_template_child (widget_class, CcSharingPanel, personal_file_sharing_password_entry_row);
+     gtk_widget_class_bind_template_child (widget_class, CcSharingPanel, personal_file_sharing_require_password_switch);
+@@ -459,20 +462,6 @@ cc_sharing_panel_setup_media_sharing_page (CcSharingPanel *self)
+     cc_sharing_panel_bind_networks_to_label (self, networks, self->media_sharing_row);
+ }
+ 
+-static void
+-cc_sharing_panel_setup_label_with_hostname (CcSharingPanel *self, AdwPreferencesPage *page)
+-{
+-    g_autofree gchar *hostname;
+-
+-    hostname = cc_hostname_get_static_hostname (cc_hostname_get_default ());
+-
+-    if (page == self->personal_file_sharing_prefs_page) {
+-        g_autofree gchar *dav_address = g_strdup_printf ("dav://%s", hostname);
+-        adw_action_row_set_subtitle (self->personal_file_sharing_address_row, dav_address);
+-    } else
+-        g_assert_not_reached ();
+-}
+-
+ static gboolean
+ file_sharing_get_require_password (GValue *value, GVariant *variant, gpointer user_data)
+ {
+@@ -496,7 +485,8 @@ file_sharing_set_require_password (const GValue *value, const GVariantType *type
+ static void
+ file_sharing_password_changed (CcSharingPanel *self)
+ {
+-    file_share_write_out_password (
++    /* Plinius: also before gnome-user-share's first start, readable only by the user */
++    cc_plinius_file_sharing_write_password (
+         gtk_editable_get_text (GTK_EDITABLE (self->personal_file_sharing_password_entry_row)));
+ }
+ 
+@@ -512,8 +502,11 @@ cc_sharing_panel_setup_personal_file_sharing_page (CcSharingPanel *self)
+     g_object_bind_property (self->personal_file_sharing_require_password_switch, "active",
+                             self->personal_file_sharing_password_entry_row, "sensitive", G_BINDING_SYNC_CREATE);
+ 
+-    /* the password cannot be read, so just make sure the entry is not empty */
+-    gtk_editable_set_text (GTK_EDITABLE (self->personal_file_sharing_password_entry_row), "password");
++    /* Plinius: the address with the server's port while it runs, the entry empty without a
++     * password (before the signal below, so this does not write one) */
++    cc_plinius_file_sharing_setup (self->personal_file_sharing_address_row,
++                                   self->personal_file_sharing_copy_button,
++                                   GTK_EDITABLE (self->personal_file_sharing_password_entry_row));
+ 
+     settings = g_settings_new (FILE_SHARING_SCHEMA_ID);
+     g_settings_bind_with_mapping (settings, "require-password", self->personal_file_sharing_require_password_switch,
+@@ -589,8 +582,6 @@ sharing_proxy_ready (GObject *source, GAsyncResult *res, gpointer user_data)
+         cc_sharing_panel_setup_personal_file_sharing_page (self);
+     else
+         gtk_widget_set_visible (self->personal_file_sharing_row, FALSE);
+-
+-    cc_sharing_panel_setup_label_with_hostname (self, self->personal_file_sharing_prefs_page);
+ }
+ 
+ static void
+diff --git a/panels/sharing/meson.build b/panels/sharing/meson.build
+index 34805e0..74ec761 100644
+--- a/panels/sharing/meson.build
++++ b/panels/sharing/meson.build
+@@ -30,6 +30,7 @@ sources = files(
+   'cc-sharing-panel.c',
+   'cc-media-sharing.c',
+   'cc-sharing-networks.c',
++  'cc-plinius-file-sharing.c',
+   'file-share-properties.c',
+ )
+ 
+-- 
+2.56.1
+

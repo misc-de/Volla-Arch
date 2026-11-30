@@ -12,17 +12,30 @@ phone mounts).
 
   check [--json]  as any user (Settings' Updates page, the update timer): whether the channel
                   has an image other than the one Waydroid has; prints JSON with --json
-  upgrade         as root (plinius-pkg upgrade): downloads the images, checks each against
+  available [--json]
+                  as any user (Settings' Android page): what the channel has, also before
+                  Android is set up: versions, the size of the download and of the images
+  upgrade [--progress]
+                  as root (plinius-pkg upgrade): downloads the images, checks each against
                   android.json, and puts them in place of Waydroid's images. A running Android
                   keeps the old ones (they stay open until it stops) and starts with the new
                   ones the next time.
+  install [--progress]
+                  as root (waydroid-plinius-manage setup), only before Android is set up: the
+                  same for the first image, into /etc/waydroid-extra/images, where waydroid init
+                  takes it from.
 
-Only where Android is set up (Waydroid's images_path with system.img and vendor.img); nothing
-else changes here. Which image Waydroid has is known by the SHA-256 of its images, kept in STATE
-(written by upgrade) and, for a check, worked out once and cached where no STATE says it.
+All downloads come first, then each image is unpacked and checked. --progress prints "step
+download", "bytes DONE TOTAL" and "step unpack" on stdout for Settings' progress page.
 
-Exit: 0 an update (check) or updated (upgrade), 6 nothing to do (no Android, no image in the
-channel, the same image), 1 an error, 4 the update server did not hand out the description.
+check and upgrade work only where Android is set up (Waydroid's images_path with system.img and
+vendor.img); nothing else changes here. Which image Waydroid has is known by the SHA-256 of its
+images, kept in STATE (written by upgrade and install) and, for a check, worked out once and
+cached where no STATE says it.
+
+Exit: 0 an update (check), an image (available) or updated (upgrade, install), 6 nothing to do
+(no Android, no image in the channel, the same image, Android set up already for install), 1 an
+error, 4 the update server did not hand out the description.
 """
 
 import configparser
@@ -43,6 +56,8 @@ WAYDROID_CFG = "/var/lib/waydroid/waydroid.cfg"
 # Which image Waydroid has, written by upgrade: per image its SHA-256, size and mtime
 STATE = "/var/lib/waydroid/plinius-android.json"
 CACHE = "/var/cache/plinius-android"
+# Where waydroid init looks for images first (Waydroid's preinstalled_images_paths)
+PREINSTALLED = "/etc/waydroid-extra/images"
 IMAGES = ("system", "vendor")
 USER_AGENT = "Plinius Arch Linux"
 TIMEOUT = 60
@@ -53,6 +68,8 @@ SPARE = 512 * 1024 * 1024
 MAX_IMAGE = 8 * 1024 ** 3
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 CHUNK = 1 << 20
+# Seconds between two progress lines of a download
+PROGRESS_INTERVAL = 0.25
 
 EXIT_UPDATE = 0
 EXIT_NOTHING = 6
@@ -219,8 +236,31 @@ def check(as_json):
         EXIT_NOTHING if result["result"] in ("noandroid", "ok", "stale", "skip", "none") else EXIT_ERROR)
 
 
-def download(url, path, size, digest):
-    """The file at url to path, at most size bytes, with the SHA-256 digest; raises OSError."""
+class Progress:
+    """Machine-readable progress on stdout for Settings (--progress): "step NAME" as a step
+    begins, "bytes DONE TOTAL" while a download runs (at most every PROGRESS_INTERVAL seconds,
+    and once at its end). Without --progress it says nothing."""
+
+    def __init__(self, on):
+        self.on = on
+        self.last = float("-inf")
+
+    def step(self, name):
+        if self.on:
+            print("step " + name, flush=True)
+
+    def bytes(self, done, total, final=False):
+        if not self.on:
+            return
+        now = time.monotonic()
+        if final or now - self.last >= PROGRESS_INTERVAL:
+            self.last = now
+            print(f"bytes {done} {total}", flush=True)
+
+
+def download(url, path, size, digest, counted=None):
+    """The file at url to path, at most size bytes, with the SHA-256 digest; raises OSError.
+    counted(n) is told of every block of n bytes."""
     h = hashlib.sha256()
     got = 0
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -234,18 +274,15 @@ def download(url, path, size, digest):
                 raise OSError(f"{url} is larger than its description says")
             h.update(block)
             f.write(block)
+            if counted:
+                counted(len(block))
     if got != size or h.hexdigest() != digest:
         raise OSError(f"{url} is not the file its description names")
 
 
-def upgrade():
-    if os.geteuid() != 0:
-        log("upgrade needs root")
-        return EXIT_ERROR
-    images = images_dir()
-    if images is None:
-        log("Android is not set up, nothing to update")
-        return EXIT_NOTHING
+def channel_description():
+    """(verdict, description) of the update channel as root (CACHE), or an exit code for a
+    channel without a usable description (logged)."""
     os.makedirs(CACHE, mode=0o755, exist_ok=True)
     verdict, manifest = description(os.path.join(CACHE, "android.json"))
     result = verdict.get("result")
@@ -258,11 +295,14 @@ def upgrade():
     if manifest is None:
         log("the description of the Android image is malformed")
         return EXIT_ERROR
-    have = installed(images)
-    if all(have[n] == manifest["images"][n]["image_sha256"] for n in IMAGES):
-        log(f"Android {manifest['version']} is already in place")
-        return EXIT_NOTHING
-    wanted = [n for n in IMAGES if have[n] != manifest["images"][n]["image_sha256"]]
+    return verdict, manifest
+
+
+def fetch(verdict, manifest, wanted, images, progress):
+    """The wanted images of the description into images, each checked: first all downloads
+    into CACHE, then each unpacked next to its final name (.NAME.img.new) and checked again.
+    Returns the exit code: EXIT_UPDATE once every one is in place under its name (each by a
+    rename, so a running Android keeps the file it has open) and in STATE."""
     need_cache = sum(manifest["images"][n]["size"] for n in wanted)
     need_images = sum(manifest["images"][n]["image_size"] for n in wanted)
     for path, need in ((CACHE, need_cache), (images, need_images)):
@@ -273,30 +313,41 @@ def upgrade():
     if not server.startswith("https://"):
         log("no https server for the Android image")
         return EXIT_ERROR
+    packed = {n: os.path.join(CACHE, n + ".img.zst") for n in wanted}
     staged = []
+    done = 0
+
+    def counted(n):
+        nonlocal done
+        done += n
+        progress.bytes(done, need_cache)
+
     try:
+        progress.step("download")
         for name in wanted:
             image = manifest["images"][name]
-            packed = os.path.join(CACHE, name + ".img.zst")
             log(f"downloading the {name} image ({image['size'] // 1048576} MiB)")
-            download(server + "/" + image["file"], packed, image["size"], image["sha256"])
+            download(server + "/" + image["file"], packed[name], image["size"], image["sha256"], counted)
+        progress.bytes(done, need_cache, final=True)
+        progress.step("unpack")
+        for name in wanted:
+            image = manifest["images"][name]
             target = os.path.join(images, "." + name + ".img.new")
             staged.append(target)
             log(f"unpacking the {name} image")
-            subprocess.run(["zstd", "-d", "-q", "-f", "--long=27", "-o", target, packed], check=True, timeout=3600)
-            os.remove(packed)
+            subprocess.run(["zstd", "-d", "-q", "-f", "--long=27", "-o", target, packed[name]], check=True, timeout=3600)
+            os.remove(packed[name])
             if os.path.getsize(target) != image["image_size"] or sha256(target) != image["image_sha256"]:
                 raise OSError(f"the unpacked {name} image is not the one described")
             os.chmod(target, 0o644)
     except (OSError, urllib.error.URLError, subprocess.SubprocessError, ValueError) as e:
-        log(f"the Android image was not updated: {e}")
-        for path in staged + [os.path.join(CACHE, n + ".img.zst") for n in wanted]:
+        log(f"the Android image was not put in place: {e}")
+        for path in staged + list(packed.values()):
             try:
                 os.remove(path)
             except OSError:
                 pass
         return EXIT_UNREACHABLE if isinstance(e, urllib.error.URLError) else EXIT_ERROR
-    # Both checked: into place, each by a rename (a running Android keeps its open image)
     entries = dict(read_json(STATE).get("images", {}))
     for name, target in zip(wanted, staged):
         final = os.path.join(images, name + ".img")
@@ -304,18 +355,108 @@ def upgrade():
         st = os.stat(final)
         entries[name] = {"sha256": manifest["images"][name]["image_sha256"], "size": st.st_size, "mtime": st.st_mtime_ns}
     write_json(STATE, {"images": entries, "installed": summary(manifest)})
-    log(f"Android {manifest['android']} (LineageOS {manifest['lineage']}, security update "
-        f"{manifest['security_patch']}) is in place as {manifest['version']}; it is used from Android's next start")
     return EXIT_UPDATE
+
+
+def upgrade(progress):
+    if os.geteuid() != 0:
+        log("upgrade needs root")
+        return EXIT_ERROR
+    images = images_dir()
+    if images is None:
+        log("Android is not set up, nothing to update")
+        return EXIT_NOTHING
+    got = channel_description()
+    if isinstance(got, int):
+        return got
+    verdict, manifest = got
+    have = installed(images)
+    if all(have[n] == manifest["images"][n]["image_sha256"] for n in IMAGES):
+        log(f"Android {manifest['version']} is already in place")
+        return EXIT_NOTHING
+    wanted = [n for n in IMAGES if have[n] != manifest["images"][n]["image_sha256"]]
+    code = fetch(verdict, manifest, wanted, images, progress)
+    if code == EXIT_UPDATE:
+        log(f"Android {manifest['android']} (LineageOS {manifest['lineage']}, security update "
+            f"{manifest['security_patch']}) is in place as {manifest['version']}; it is used from Android's next start")
+    return code
+
+
+def install(progress):
+    """The channel's image where Waydroid looks for one first (PREINSTALLED), for Android's
+    first set-up (waydroid-plinius-manage setup runs waydroid init afterwards). An image that is
+    there already and is the described one is kept."""
+    if os.geteuid() != 0:
+        log("install needs root")
+        return EXIT_ERROR
+    if images_dir() is not None:
+        log("Android is set up already; its image comes with the updates")
+        return EXIT_NOTHING
+    got = channel_description()
+    if isinstance(got, int):
+        return got
+    verdict, manifest = got
+    os.makedirs(PREINSTALLED, mode=0o755, exist_ok=True)
+    wanted = []
+    for name in IMAGES:
+        path = os.path.join(PREINSTALLED, name + ".img")
+        image = manifest["images"][name]
+        if not (os.path.isfile(path) and os.path.getsize(path) == image["image_size"]
+                and sha256(path) == image["image_sha256"]):
+            wanted.append(name)
+    if not wanted:
+        st = {n: os.stat(os.path.join(PREINSTALLED, n + ".img")) for n in IMAGES}
+        write_json(STATE, {"images": {n: {"sha256": manifest["images"][n]["image_sha256"], "size": st[n].st_size,
+                                          "mtime": st[n].st_mtime_ns} for n in IMAGES},
+                           "installed": summary(manifest)})
+        log(f"Android {manifest['version']} is already in place")
+        return EXIT_UPDATE
+    code = fetch(verdict, manifest, wanted, PREINSTALLED, progress)
+    if code == EXIT_UPDATE:
+        log(f"Android {manifest['android']} (LineageOS {manifest['lineage']}, security update "
+            f"{manifest['security_patch']}) is in place as {manifest['version']}")
+    return code
+
+
+def available(as_json):
+    """What the channel has, whether or not Android is set up (Settings' Android page before
+    the set-up): its versions and the sizes of the download and of the images."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    out = os.path.join(CACHE if os.geteuid() == 0 else os.path.join(runtime, "plinius-software"), "android.json")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    state = None if os.geteuid() == 0 else os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state"),
+        "plinius-software", "repo-stamp")
+    verdict, manifest = description(out, state)
+    result = {"result": verdict.get("result", "failed"), "available": None}
+    if verdict.get("result") in ("ok", "stale") and manifest is None:
+        result["result"] = "malformed"
+    if manifest is not None:
+        result["available"] = dict(summary(manifest),
+                                   download=sum(manifest["images"][n]["size"] for n in IMAGES),
+                                   size=sum(manifest["images"][n]["image_size"] for n in IMAGES))
+    if as_json:
+        print(json.dumps(result))
+    else:
+        print(f"Android image: {result['result']}" +
+              (f", {result['available']['version']}" if result["available"] else ""))
+    if manifest is not None:
+        return EXIT_UPDATE
+    return EXIT_UNREACHABLE if result["result"] in ("android_unreachable", "unreachable", "http", "missing") else (
+        EXIT_NOTHING if result["result"] in ("noandroid", "skip", "none") else EXIT_ERROR)
 
 
 def main(argv):
     args = argv[1:]
     if args in (["check"], ["check", "--json"]):
         return check(args[-1] == "--json")
-    if args == ["upgrade"]:
-        return upgrade()
-    print("usage: plinius-android-image check [--json] | upgrade", file=sys.stderr)
+    if args in (["available"], ["available", "--json"]):
+        return available(args[-1] == "--json")
+    if args in (["upgrade"], ["upgrade", "--progress"], ["install"], ["install", "--progress"]):
+        progress = Progress(args[-1] == "--progress")
+        return upgrade(progress) if args[0] == "upgrade" else install(progress)
+    print("usage: plinius-android-image check [--json] | available [--json] | upgrade [--progress] | "
+          "install [--progress]", file=sys.stderr)
     return EXIT_ERROR
 
 

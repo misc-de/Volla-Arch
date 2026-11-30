@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=19
+pkgrel=20
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -51,6 +51,8 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	waydroid-plinius-screen
 	waydroid-plinius-screen.service
 	waydroid-plinius-stop-app
+	waydroid-plinius-manage
+	waydroid-plinius-usage
 	plinius-android-image
 	org.plinius.waydroid.policy
 	50-plinius.conf
@@ -75,8 +77,10 @@ sha256sums=('SKIP'
 	'c8cd03828edf5d0e07f811196d5375750ce0c1360b3fe01aa032f751fede251e'
 	'399f398ac29ec5c84f0bcdb06f60c9ebc579898c6b78670592e3e8c035292cd2'
 	'89fa3599e3d56b8264f0e3a81347d2dd6fc1bed322dec47bf2039fdfed81433d'
-	'3e8aef94add0e20a5c3adcf6218435a12e934875ed9112de71ca06bed959bd07'
-	'e36c402c66d8ed4357493e7c7123c872c45e7e2813b63ff3d4d9f52257285304'
+	'bcb25fee58be06d3900eb35b2eb37e94380e663652f2b47e0ef334edf006bb40'
+	'38411b31dd47c51e67ef7c9c1913ca8b5f757fd3d66e145fc77bfe543313da9c'
+	'd3989f44db5b54ee1e1c904f09b685627ebc64415e52bc8c020bc6e5032d070a'
+	'd0c2e0e38d8215c97240d3cb83194766b4b9b95c61ac98a80977d23d0ff8bcfb'
 	'4759f143366cf7ac993e12463ca8e76cfe07b2d48d4c09f26d1b782e6f65dc3a'
 	'5eee68d553baf9f2f4c2214c6d1a146f38c4a5a376d8b64dbc894f0e783797a1'
 	'a34c61ca80fe9ac73ffaac0ca95c9fbe0fce1665d8f32554aef60d3b1899593d'
@@ -118,8 +122,10 @@ package() {
 	python -m compileall -o 0 -o 1 -p / -s "$pkgdir" "$pkgdir/usr/lib/waydroid/tools/"
 
 	install -Dm755 waydroid-plinius-setup waydroid-plinius-screen waydroid-plinius-stop-app \
-		plinius-android-image -t "$pkgdir/usr/lib/waydroid-plinius"
-	# GNOME Usage quits an Android app through it (pkexec, no PIN for the active session)
+		waydroid-plinius-manage waydroid-plinius-usage plinius-android-image -t "$pkgdir/usr/lib/waydroid-plinius"
+	# GNOME Usage quits an Android app through it (pkexec, no PIN for the active session); Settings'
+	# Android page sets Android up, resets and removes it (an administrator's PIN) and shows its
+	# storage (no PIN); Settings also lists that page only with this file
 	install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"
 	install -Dm644 waydroid-plinius-screen.service -t "$pkgdir/usr/lib/systemd/system"
 	install -Dm644 50-plinius.conf -t "$pkgdir/usr/lib/systemd/system/waydroid-container.service.d"

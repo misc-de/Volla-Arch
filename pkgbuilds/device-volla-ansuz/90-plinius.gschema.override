@@ -83,3 +83,9 @@ app-grid-search=false
 # with this on, so it is the default here. GNOME's default is one layout for all windows.
 [org.gnome.desktop.input-sources]
 per-window=true
+
+# File Sharing (gnome-user-share, Settings > Sharing): the Public folder only with a password.
+# GNOME's default "never" lets everyone on the network read and write it. Without a password set
+# nobody gets in; it is set on the File Sharing page.
+[org.gnome.desktop.file-sharing]
+require-password='always'

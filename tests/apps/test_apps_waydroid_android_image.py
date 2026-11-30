@@ -1,7 +1,8 @@
 # plinius-android-image (waydroid-plinius): Android's image for Waydroid from the update channel.
 # check compares what the channel describes (android.json, vouched for by plinius-repo-stamp
-# android) with Waydroid's images; upgrade downloads, checks each file and image against the
-# description and puts them in place. plinius-repo-stamp is a stub that writes FAKE_ANDROID to
+# android) with Waydroid's images; available says what the channel has, also before a set-up;
+# upgrade downloads, checks each file and image against the description and puts them in place;
+# install does the same for the first image, where waydroid init takes it from. plinius-repo-stamp is a stub that writes FAKE_ANDROID to
 # --out and prints FAKE_VERDICT; the server is a patched urlopen; zstd is the real one; every path
 # is in tmp; "root" is a patched geteuid.
 
@@ -53,6 +54,8 @@ class World:
         monkeypatch.setattr(mod, "WAYDROID_CFG", str(cfg))
         monkeypatch.setattr(mod, "STATE", str(tmp / "var" / "plinius-android.json"))
         monkeypatch.setattr(mod, "CACHE", str(tmp / "cache"))
+        self.preinstalled = tmp / "etc" / "waydroid-extra" / "images"
+        monkeypatch.setattr(mod, "PREINSTALLED", str(self.preinstalled))
         monkeypatch.setattr(mod, "SPARE", 0)
         monkeypatch.setattr(mod.time, "sleep", lambda s: self.slept.append(s))
         self.slept = []
@@ -274,7 +277,7 @@ def test_upgrade_takes_nothing_that_is_not_described(world, capsys, damage):
     assert (world.images / "vendor.img").read_bytes() == b"old vendor"
     assert sorted(os.listdir(world.images)) == ["system.img", "vendor.img"]
     assert sorted(os.listdir(world.tmp / "cache")) == ["android.json"]
-    assert "was not updated" in capsys.readouterr().err
+    assert "was not put in place" in capsys.readouterr().err
 
 
 def test_upgrade_without_the_server(world, capsys):
@@ -324,4 +327,165 @@ def test_kept_hashes_that_cannot_be_written(world, capsys, monkeypatch):
 
 def test_usage(world, capsys):
     assert world.run() == 1 and world.run("check", "--yaml") == 1 and world.run("upgrade", "now") == 1
+    assert world.run("install", "--json") == 1 and world.run("available", "--progress") == 1
     assert "usage: plinius-android-image" in capsys.readouterr().err
+
+
+# --- progress --------------------------------------------------------------------------------------
+
+def progress_lines(out):
+    return [line for line in out.splitlines() if line.startswith(("step ", "bytes "))]
+
+
+def test_upgrade_with_progress(world, capsys, monkeypatch):
+    world.root(True)
+    m = world.publish()
+    total = m["images"]["system"]["size"] + m["images"]["vendor"]["size"]
+    assert world.run("upgrade", "--progress") == 0
+    lines = progress_lines(capsys.readouterr().out)
+    # All downloads first, then the unpacking; the last byte count is the whole download
+    assert lines[0] == "step download" and lines[-1] == "step unpack"
+    assert lines[-2] == f"bytes {total} {total}"
+    assert all(line.startswith("bytes ") for line in lines[1:-1])
+    # Without --progress nothing on stdout
+    world.publish(version="23.2-20261213.1000", system=b"newer system")
+    assert world.run("upgrade") == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_progress_lines_come_at_most_four_times_a_second(world, capsys, monkeypatch):
+    clock = iter([0.0, 0.1, 0.2, 0.3, 0.6, 0.7])
+    monkeypatch.setattr(world.mod.time, "monotonic", lambda: next(clock))
+    p = world.mod.Progress(True)
+    for done in (1, 2, 3, 4, 5):
+        p.bytes(done, 9)
+    p.bytes(9, 9, final=True)
+    assert capsys.readouterr().out == "bytes 1 9\nbytes 4 9\nbytes 5 9\nbytes 9 9\n"
+    quiet = world.mod.Progress(False)
+    quiet.step("download")
+    quiet.bytes(1, 9, final=True)
+    assert capsys.readouterr().out == ""
+
+
+# --- available -------------------------------------------------------------------------------------
+
+def available(world, capsys):
+    rc = world.run("available", "--json")
+    return rc, json.loads(capsys.readouterr().out)
+
+
+def test_available_also_before_the_set_up(world, capsys):
+    shutil.rmtree(world.images)
+    m = world.publish()
+    rc, result = available(world, capsys)
+    assert rc == 0 and result["result"] == "ok"
+    assert result["available"] == {
+        "version": "23.2-20261206.1000", "lineage": "23.2", "android": "16", "security_patch": "2026-12-01",
+        "built": 1796500000, "download": m["images"]["system"]["size"] + m["images"]["vendor"]["size"],
+        "size": len(b"new system") + len(b"new vendor")}
+    # As the user: in the runtime directory, nothing of the system's
+    assert (world.tmp / "run" / "plinius-software" / "android.json").exists()
+    assert not os.path.exists(world.mod.STATE)
+    assert world.run("available") == 0
+    assert capsys.readouterr().out == "Android image: ok, 23.2-20261206.1000\n"
+    world.root(True)
+    assert world.run("available") == 0 and (world.tmp / "cache" / "android.json").exists()
+
+
+@pytest.mark.parametrize("verdict, code", [("noandroid", 6), ("none", 6), ("android_unreachable", 4),
+                                           ("unreachable", 4), ("unsigned", 1)])
+def test_available_verdicts(world, capsys, verdict, code):
+    world.verdict(verdict)
+    rc, result = available(world, capsys)
+    assert rc == code and result == {"result": verdict, "available": None}
+    assert world.run("available") == code
+    assert capsys.readouterr().out == f"Android image: {verdict}\n"
+
+
+def test_available_malformed(world, capsys):
+    world.publish(broken=lambda m: m.update(format=3))
+    rc, result = available(world, capsys)
+    assert rc == 1 and result == {"result": "malformed", "available": None}
+
+
+# --- install ---------------------------------------------------------------------------------------
+
+def unset(world):
+    """Android not set up: no images where waydroid.cfg points."""
+    shutil.rmtree(world.images)
+
+
+def test_install_puts_the_first_image_where_waydroid_init_takes_it(world, capsys):
+    unset(world)
+    world.root(True)
+    m = world.publish()
+    assert world.run("install", "--progress") == 0
+    assert (world.preinstalled / "system.img").read_bytes() == b"new system"
+    assert (world.preinstalled / "vendor.img").read_bytes() == b"new vendor"
+    assert oct(os.stat(world.preinstalled / "vendor.img").st_mode & 0o777) == "0o644"
+    assert sorted(os.listdir(world.preinstalled)) == ["system.img", "vendor.img"]
+    assert sorted(os.listdir(world.tmp / "cache")) == ["android.json"]
+    state = world.state()
+    assert state["installed"]["version"] == "23.2-20261206.1000"
+    assert state["images"]["vendor"]["sha256"] == m["images"]["vendor"]["image_sha256"]
+    out, err = capsys.readouterr()
+    lines = progress_lines(out)
+    assert lines[0] == "step download" and lines[-1] == "step unpack"
+    assert "is in place as 23.2-20261206.1000" in err
+
+
+def test_install_keeps_an_image_that_is_the_described_one(world, capsys):
+    unset(world)
+    world.root(True)
+    world.preinstalled.mkdir(parents=True)
+    (world.preinstalled / "system.img").write_bytes(b"new system")
+    (world.preinstalled / "vendor.img").write_bytes(b"half a vendor")
+    world.publish()
+    assert world.run("install") == 0
+    assert [u.rsplit("/", 1)[-1] for u in world.calls] == ["vendor-23.2-20261206.1000.img.zst"]
+    assert (world.preinstalled / "vendor.img").read_bytes() == b"new vendor"
+    # Both there: nothing to download, the state is written all the same
+    world.calls.clear()
+    os.unlink(world.mod.STATE)
+    assert world.run("install") == 0 and world.calls == []
+    assert world.state()["installed"]["version"] == "23.2-20261206.1000"
+    assert "already in place" in capsys.readouterr().err
+
+
+def test_install_only_as_root_and_before_the_set_up(world, capsys):
+    world.publish()
+    assert world.run("install") == 1 and "needs root" in capsys.readouterr().err
+    world.root(True)
+    assert world.run("install") == 6 and "set up already" in capsys.readouterr().err
+    assert world.calls == [] and not world.preinstalled.exists()
+
+
+@pytest.mark.parametrize("verdict, code", [("noandroid", 6), ("android_unreachable", 4), ("replay", 1)])
+def test_install_verdicts(world, capsys, verdict, code):
+    unset(world)
+    world.root(True)
+    world.verdict(verdict)
+    assert world.run("install") == code
+    assert not world.preinstalled.exists()
+
+
+def test_install_takes_nothing_that_is_not_described(world, capsys):
+    unset(world)
+    world.root(True)
+    m = world.publish()
+    world.files[f"{SERVER}/{m['images']['system']['file']}"] = zst(b"evil system")
+    assert world.run("install", "--progress") == 1
+    assert os.listdir(world.preinstalled) == []
+    assert not os.path.exists(world.mod.STATE)
+    out = capsys.readouterr().out
+    # The step stays at the download, it never reached the unpacking
+    assert "step unpack" not in out
+
+
+def test_install_needs_the_space(world, capsys, monkeypatch):
+    unset(world)
+    world.root(True)
+    world.publish()
+    monkeypatch.setattr(world.mod.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10, 10, 10))
+    assert world.run("install") == 1 and "not enough space" in capsys.readouterr().err
+    assert world.calls == []

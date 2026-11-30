@@ -2,7 +2,11 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!-- GNOME Usage quits an Android app with
-     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-stop-app PACKAGE -->
+     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-stop-app PACKAGE;
+     Settings' Android page (gnome-control-center-plinius) sets Android up, resets and removes it
+     with pkexec /usr/lib/waydroid-plinius/waydroid-plinius-manage and shows its storage with
+     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-usage.
+     The file is also how Settings knows that Waydroid is there (its Android page). -->
 <policyconfig>
   <vendor>Plinius</vendor>
 
@@ -17,5 +21,30 @@
       <allow_active>yes</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-stop-app</annotate>
+  </action>
+
+  <!-- Setting Android up downloads and mounts a system for the whole phone; resetting and
+       removing delete data: an administrator's PIN, kept for a moment. -->
+  <action id="org.plinius.waydroid.manage">
+    <description>Set up, reset or remove Android</description>
+    <message>Authentication is required to change Android on this phone</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-manage</annotate>
+  </action>
+
+  <!-- Only the sizes of Android's image and of the caller's own Android data -->
+  <action id="org.plinius.waydroid.usage">
+    <description>Show the storage Android takes</description>
+    <message>Authentication is required to show the storage Android takes</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-usage</annotate>
   </action>
 </policyconfig>

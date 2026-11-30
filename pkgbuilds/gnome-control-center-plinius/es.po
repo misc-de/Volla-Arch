@@ -4667,3 +4667,277 @@ msgstr "Android se ha actualizado"
 #: cc-plinius-software.c
 msgid "Android uses the new version from its next start."
 msgstr "Android usa la nueva versión a partir de su próximo inicio."
+
+#: cc-plinius-file-sharing.c
+msgid "Shown while File Sharing is on"
+msgstr "Se muestra mientras Compartir archivos está activado"
+
+#: cc-android-panel.c
+msgid "Downloading Android"
+msgstr "Descargando Android"
+
+#: cc-android-panel.c
+msgid "Unpacking and checking the image"
+msgstr "Descomprimiendo y comprobando la imagen"
+
+#: cc-android-panel.c
+msgid "Setting up Android"
+msgstr "Configurando Android"
+
+#: cc-android-panel.c
+msgid "Starting Android's service"
+msgstr "Iniciando el servicio de Android"
+
+#: cc-android-panel.c
+msgid "Stopping Android"
+msgstr "Deteniendo Android"
+
+#: cc-android-panel.c
+msgid "Deleting your Android data"
+msgstr "Eliminando tus datos de Android"
+
+#: cc-android-panel.c
+msgid "Removing Android"
+msgstr "Quitando Android"
+
+#. Translators: Android's version and the version of LineageOS it is built from
+#: cc-android-panel.c
+#, c-format
+msgid "%s (LineageOS %s)"
+msgstr "%s (LineageOS %s)"
+
+#. Translators: the security update's date; the size of the download; the size on the phone
+#: cc-android-panel.c
+#, c-format
+msgid "Security update from %s. Download %s, %s on the phone."
+msgstr "Actualización de seguridad del %s. Descarga de %s, %s en el teléfono."
+
+#: cc-android-panel.c
+msgid "Android Image"
+msgstr "Imagen de Android"
+
+#: cc-android-panel.c
+msgid "The update channel has no Android image yet"
+msgstr "El canal de actualizaciones aún no tiene imagen de Android"
+
+#: cc-android-panel.c
+msgid "The update server cannot be reached"
+msgstr "No se puede acceder al servidor de actualizaciones"
+
+#: cc-android-panel.c
+msgid "The Android image of the update channel cannot be checked"
+msgstr "No se puede comprobar la imagen de Android del canal de actualizaciones"
+
+#: cc-android-panel.c
+msgid "Update Available"
+msgstr "Actualización disponible"
+
+#. Translators: Android's versions ("16 (LineageOS 23.2)"), then the image's version
+#: cc-android-panel.c
+#, c-format
+msgid "Android %s, version %s. It is installed with the system updates."
+msgstr "Android %s, versión %s. Se instala con las actualizaciones del sistema."
+
+#: cc-android-panel.c
+msgid "Android is up to date"
+msgstr "Android está actualizado"
+
+#: cc-android-panel.c
+msgid "The update channel has no Android image"
+msgstr "El canal de actualizaciones no tiene imagen de Android"
+
+#: cc-android-panel.c
+msgid "Android's service is not running"
+msgstr "El servicio de Android no se está ejecutando"
+
+#: cc-android-panel.c
+msgid "Running"
+msgstr "En ejecución"
+
+#: cc-android-panel.c
+msgid "Paused while no Android app is in use"
+msgstr "En pausa mientras no se usa ninguna aplicación de Android"
+
+#: cc-android-panel.c
+msgid "Not running. It starts with the first Android app."
+msgstr "No se está ejecutando. Se inicia con la primera aplicación de Android."
+
+#: cc-android-panel.c
+msgid "Android could not be stopped"
+msgstr "No se pudo detener Android"
+
+#: cc-android-panel.c
+msgid "Looking for the image in the update channel…"
+msgstr "Buscando la imagen en el canal de actualizaciones…"
+
+#: cc-android-panel.c
+msgid "Checking for a new version…"
+msgstr "Buscando una versión nueva…"
+
+#: cc-android-panel.c
+msgid "less than a minute left"
+msgstr "queda menos de un minuto"
+
+#: cc-android-panel.c
+#, c-format
+msgid "about %u minute left"
+msgid_plural "about %u minutes left"
+msgstr[0] "queda aproximadamente %u minuto"
+msgstr[1] "quedan aproximadamente %u minutos"
+
+#. Translators: amount ("350 MB of 1.2 GB") · rate ("5 MB") per second · time left
+#: cc-android-panel.c
+#, c-format
+msgid "%s · %s/s · %s"
+msgstr "%s · %s/s · %s"
+
+#: cc-android-panel.c
+msgid "Android Is Set Up"
+msgstr "Android está configurado"
+
+#: cc-android-panel.c
+msgid ""
+"Android apps start from the app grid. Android itself starts with the first "
+"one, which takes a little longer."
+msgstr "Las aplicaciones de Android se abren desde la cuadrícula de aplicaciones. Android se inicia con la primera, lo que tarda un poco más."
+
+#: cc-android-panel.c
+msgid "Android Was Not Set Up"
+msgstr "Android no se ha configurado"
+
+#: cc-android-panel.c
+msgid "The update channel has no Android image."
+msgstr "El canal de actualizaciones no tiene imagen de Android."
+
+#: cc-android-panel.c
+msgid "The update server cannot be reached. Nothing was changed."
+msgstr "No se puede acceder al servidor de actualizaciones. No se ha cambiado nada."
+
+#: cc-android-panel.c
+msgid "Something went wrong. See the details below."
+msgstr "Algo ha salido mal. Consulta los detalles más abajo."
+
+#: cc-android-panel.c
+msgid "Android Has Been Reset"
+msgstr "Android se ha restablecido"
+
+#: cc-android-panel.c
+msgid "Android starts as new with the next Android app."
+msgstr "Android se iniciará como nuevo con la próxima aplicación de Android."
+
+#: cc-android-panel.c
+msgid "Android Was Not Reset"
+msgstr "Android no se ha restablecido"
+
+#: cc-android-panel.c
+msgid "Android Has Been Removed"
+msgstr "Android se ha quitado"
+
+#: cc-android-panel.c
+msgid "Android can be set up again on this page."
+msgstr "Android se puede volver a configurar en esta página."
+
+#: cc-android-panel.c
+msgid "Android Was Not Removed"
+msgstr "Android no se ha quitado"
+
+#: cc-android-panel.c
+msgid "Setting Up Android"
+msgstr "Configurando Android"
+
+#: cc-android-panel.c
+msgid "Resetting Android"
+msgstr "Restableciendo Android"
+
+#: cc-android-panel.c
+msgid "Reset Android"
+msgstr "Restablecer Android"
+
+#: cc-android-panel.c
+msgid "Remove Android"
+msgstr "Quitar Android"
+
+#: cc-android-panel.c
+msgid ""
+"Your Android apps, their data, your accounts in Android and Android's "
+"settings are deleted. Android starts as new, as on its first start."
+msgstr "Se eliminan tus aplicaciones de Android, sus datos, tus cuentas en Android y la configuración de Android. Android se inicia como nuevo, como la primera vez."
+
+#: cc-android-panel.c
+msgid ""
+"Android's image and its set-up are removed from the phone, and with them "
+"your Android apps, their data, your accounts in Android and Android's "
+"settings. Android can be set up again here."
+msgstr "La imagen de Android y su configuración se quitan del teléfono, y con ellas tus aplicaciones de Android, sus datos, tus cuentas en Android y la configuración de Android. Android se puede volver a configurar aquí."
+
+#: cc-android-panel.c
+msgid "Also Delete Android's Files"
+msgstr "Eliminar también los archivos de Android"
+
+#: cc-android-panel.c
+msgid ""
+"The Android folder in your home: photos, downloads and other files of "
+"Android's apps"
+msgstr "La carpeta Android de tu carpeta personal: fotos, descargas y otros archivos de las aplicaciones de Android"
+
+#: cc-android-panel.c
+msgid ""
+"Android apps run next to Linux in a container of their own, each in a window "
+"of its own. Android does not see Linux's files and gets the phone's hardware "
+"only through Linux."
+msgstr "Las aplicaciones de Android se ejecutan junto a Linux en un contenedor propio, cada una en su propia ventana. Android no ve los archivos de Linux y solo accede al hardware del teléfono a través de Linux."
+
+#: cc-android-panel.c
+msgid "Ends Android and its apps until the next Android app starts"
+msgstr "Detiene Android y sus aplicaciones hasta que se inicie la próxima aplicación de Android"
+
+#: cc-android-panel.c
+msgid ""
+"The image comes from the update channel, signed like the system's packages, "
+"and is updated with the system."
+msgstr "La imagen procede del canal de actualizaciones, firmada como los paquetes del sistema, y se actualiza con el sistema."
+
+#: cc-android-panel.c
+msgid "Set Up Android"
+msgstr "Configurar Android"
+
+#: cc-android-panel.c
+msgid "Version"
+msgstr "Versión"
+
+#: cc-android-panel.c
+msgid "Security Update"
+msgstr "Actualización de seguridad"
+
+#: cc-android-panel.c
+msgid "Image"
+msgstr "Imagen"
+
+#: cc-android-panel.c
+msgid ""
+"Not known yet. It shows once Android has an image from the update channel."
+msgstr "Aún no se conoce. Aparece cuando Android tenga una imagen del canal de actualizaciones."
+
+#: cc-android-panel.c
+msgid "Apps and Data"
+msgstr "Aplicaciones y datos"
+
+#: cc-android-panel.c
+msgid "Your Android apps, their data and Android's settings"
+msgstr "Tus aplicaciones de Android, sus datos y la configuración de Android"
+
+#: cc-android-panel.c
+msgid "Files"
+msgstr "Archivos"
+
+#: cc-android-panel.c
+msgid "Android's image, for every user of the phone"
+msgstr "La imagen de Android, para todos los usuarios del teléfono"
+
+#: cc-android-panel.c
+msgid "Reset Android…"
+msgstr "Restablecer Android…"
+
+#: cc-android-panel.c
+msgid "Remove Android…"
+msgstr "Quitar Android…"

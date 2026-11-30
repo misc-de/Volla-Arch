@@ -1,0 +1,94 @@
+From 3836a7648507d8ccfe49e4d33b973c6d840f3efb Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 20:00:00 +0100
+Subject: [PATCH] Android as a panel of its own below Apps
+
+Plinius: a panel "Android" in the Apps section right after Apps: whether
+Android in the Waydroid container runs (with Stop), the versions of its
+image and its updates, the storage it takes, and setting it up, resetting
+and removing it through waydroid-plinius-manage. The panel
+(cc-android-panel.*) and its desktop file come as separate files; it is
+only listed with waydroid-plinius.
+---
+ panels/android/meson.build | 20 ++++++++++++++++++++
+ panels/meson.build         |  1 +
+ shell/cc-panel-list.c      |  1 +
+ shell/cc-panel-loader.c    |  4 ++++
+ 4 files changed, 26 insertions(+)
+ create mode 100644 panels/android/meson.build
+
+diff --git a/panels/android/meson.build b/panels/android/meson.build
+new file mode 100644
+index 0000000..5379bcb
+--- /dev/null
++++ b/panels/android/meson.build
+@@ -0,0 +1,20 @@
++# Plinius: Android panel (waydroid-plinius). The sources and the desktop file (with its
++# translations) come as separate files of gnome-control-center-plinius.
++panels_list += cappletname
++
++install_data(
++  'gnome-android-panel.desktop',
++  install_dir: control_center_desktopdir,
++)
++
++sources = files(
++  'cc-android-panel.c',
++)
++
++panels_libs += static_library(
++  cappletname,
++  sources: sources,
++  include_directories: [ top_inc, common_inc ],
++  dependencies: common_deps + [ json_glib_dep ],
++  c_args: cflags,
++)
+diff --git a/panels/meson.build b/panels/meson.build
+index eaaa7fe..b8cae44 100644
+--- a/panels/meson.build
++++ b/panels/meson.build
+@@ -5,6 +5,7 @@ dependent_panels = [
+ ]
+ 
+ panels = [
++  'android',
+   'applications',
+   'assistant',
+   'background',
+diff --git a/shell/cc-panel-list.c b/shell/cc-panel-list.c
+index f2801da..0963b3d 100644
+--- a/shell/cc-panel-list.c
++++ b/shell/cc-panel-list.c
+@@ -358,6 +358,7 @@ static const gchar *const panel_order[] = {
+ 
+     "#Apps",
+     "applications",
++    "android",
+     "notifications",
+     "search",
+     "wellbeing",
+diff --git a/shell/cc-panel-loader.c b/shell/cc-panel-loader.c
+index a820123..1448a5f 100644
+--- a/shell/cc-panel-loader.c
++++ b/shell/cc-panel-loader.c
+@@ -32,6 +32,8 @@
+ 
+ /* Extension points */
+ extern GType cc_applications_panel_get_type (void);
++extern GType cc_android_panel_get_type (void);
++extern void cc_android_panel_static_init_func (void);
+ extern GType cc_accounts_panel_get_type (void);
+ extern GType cc_connected_devices_panel_get_type (void);
+ extern GType cc_lock_panel_get_type (void);
+@@ -111,6 +113,8 @@ static CcPanelLoaderVtable default_panels[] = {
+     PANEL_TYPE ("lock", cc_lock_panel_get_type, NULL),
+     PANEL_TYPE ("security", cc_security_panel_get_type, NULL),
+     PANEL_TYPE ("applications", cc_applications_panel_get_type, NULL),
++    /* Plinius: Android, below Apps (waydroid-plinius) */
++    PANEL_TYPE ("android", cc_android_panel_get_type, cc_android_panel_static_init_func),
+     PANEL_TYPE ("assistant", cc_assistant_panel_get_type, cc_assistant_panel_static_init_func),
+     PANEL_TYPE ("background", cc_background_panel_get_type, NULL),
+ #ifdef BUILD_BLUETOOTH
+-- 
+2.56.1
+

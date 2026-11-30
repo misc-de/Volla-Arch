@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=11
+pkgrel=12
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -17,9 +17,9 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-hub-panels.c, cc-lock-panel.*, cc-security-panel.c, cc-plinius-software.*,
 # cc-plinius-hidden-wifi.*, cc-plinius-battery-usage.*, cc-plinius-dnsfilter.*,
 # cc-plinius-webapps.*, cc-plinius-widevine.*, cc-plinius-appearance.*, cc-plinius-bgcolor.*,
-# cc-plinius-connections.*,
+# cc-plinius-connections.*, cc-plinius-file-sharing.*,
 # cc-plinius-bt-contacts.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
-# cc-speech-panel.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
+# cc-speech-panel.*, cc-android-panel.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
 license=(GPL-2.0-or-later MIT)
 # Why a custom build: GNOME Settings has no plugins, all pages are compiled in.
 # Our own settings should still live here, not in separate apps.
@@ -45,7 +45,7 @@ optdepends=(
 	'plinius-dnsfilter: DNS Filter on the Network page (blocklists, own rules, query log)'
 	'plinius-ambient>=0.5: animated effect, 360° photos and videos as the background (Appearance > Background)'
 	'gnome-remote-desktop: screen sharing'
-	'gnome-user-share: WebDAV file sharing'
+	'gnome-user-share: File Sharing on the Sharing page (the Public folder over WebDAV on chosen Wi-Fi networks)'
 	'malcontent: application permission control'
 	'networkmanager: network settings'
 	'openssh: remote login'
@@ -67,6 +67,7 @@ optdepends=(
 	'plinius-pinguard: Wait After Wrong PINs on the Screen Lock page'
 	'schwupp: Streaming panel (settings for mirroring the screen to TVs)'
 	'plinius-usb: USB panel (file sharing, network and internet for a computer)'
+	'waydroid-plinius>=1.6.3-20: Android panel (set up, versions, storage, reset and remove Android)'
 	'stevia-plinius: look of the on-screen keyboard on the Keyboard page'
 	'plinius-ssh: allowed networks (USB, local, all) on the Secure Shell page'
 	'plinius-forward: Forward Between Networks on the Security page'
@@ -253,10 +254,16 @@ source=(
 	# Privacy: Automatic Connections, the update search and NetworkManager's connection check
 	cc-plinius-connections.c cc-plinius-connections.h
 	0105-privacy-Automatic-Connections-the-update-search-and-the-connection-check.patch
+	# Sharing: File Sharing with its real address (the port) and no pretended password
+	cc-plinius-file-sharing.c cc-plinius-file-sharing.h
+	0106-sharing-File-Sharing-shows-the-address-with-its-port.patch
+	# Android: set up, versions, storage, reset and remove (waydroid-plinius)
+	cc-android-panel.c cc-android-panel.h gnome-android-panel.desktop plinius-android-symbolic.svg
+	0107-Android-as-a-panel-of-its-own-below-Apps.patch
 )
-sha256sums=('7b104148f38e7004d2594eb86811b70f4b2572a3f9b8a8adf7a44860d4f8d572'
+sha256sums=('SKIP'
 	'SKIP'
-	'ca801b54d5de3521c4cf475623deaf146a64cbdc36722ac651dd1a21bcd8ff71'
+	'SKIP'
 	'af960ddd70039ce9b98d6dae80b2e7efdf33f55cad8d8364d31af007ad5f80cd'
 	'ba7c72727801316c2650ef9ca15e65b0ae9ac9cea5b7b78a7a6ba2974f3ae93a'
 	'62025df5ef5c7ff29e5ea64ac664e74163d4fd65fb569bcae846112919e10270'
@@ -413,14 +420,14 @@ sha256sums=('7b104148f38e7004d2594eb86811b70f4b2572a3f9b8a8adf7a44860d4f8d572'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'28e75263fe3cf566b1125a016ca273e08fc1fc0e342227d91b3649b1f0bd3e60'
-	'99ebf6c17c4eb2ae4e1170eaee2b40481df0cd9686af7eb6a30bda8936f06e5b'
-	'5c3558d730b51c15354ebabe4e4832f3fe8e7b1f587bbfd146378c2288ceeccb'
-	'305d333bdade75651c10ad6ae337eb84cc3d4e8da8c86e3542335e19f623ed39'
-	'b96af68557551cd9c60741fe9df9abe05726d48ef304374a8c4e4a197386bafb'
-	'88112e4a7d8a6b53ef24694b2ac1bbc64e7b8a1f97f0097fcda25b589058a09e'
-	'273a74e0a253aa7721c95d3c6e5ff04ab6941b2259a021210545ace239a0bfe0'
-	'97190f1f6126bb3609c164d82311132010c9343060e41d3c12d51446a20269ac'
+	'128d4793c49f872ad3d4b8a9d7a3b489a1052ab80b185d1ad97e0f1a2d774421'
+	'49ab81b3b152e3c95daf1f86ea0a9f831f1fe0a0981306665993e17c8236866f'
+	'c32dcba4f27c19c5664f2c94184864bb08c304248b769533bb77a460cad03979'
+	'2244c9e1f3d1c486f2f8918f80780654f0dee8f447f3765921df65bf8ee9d2c8'
+	'44b4db1971bbd0378a2e904e1c8233ea3d4e1b3184caab8ab72824fe1081fb7e'
+	'dbd2cdad2781ed9bbe5b48666ed92ecb1616c2518b06247feaf0719677ffdf65'
+	'a089cabcef62257461e0ce50cd423e94f2d40c5adc790d78e9a81df3df8cedf5'
+	'0c53ee178bc737f7187dd309573e7d2449a11a11966d25cc4b58468f323fde3c'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'bc2c639aab3b7ca1d3d1ecaf74b34e3fa1bd623122c7740d1130d51040b48936'
@@ -480,7 +487,15 @@ sha256sums=('7b104148f38e7004d2594eb86811b70f4b2572a3f9b8a8adf7a44860d4f8d572'
 	'e59ad128d198f97a9452d4ede3e44b7af64f897b9132f931270bbd861b0362df'
 	'bfd9955f0174569cb16b8607f29ba58f9663b8b55035cafea1e97f627ec95ca5'
 	'26cd720139fa1a43c4b4104f7263890f92533b3fe2c987321dfddeee1586b551'
-	'8b89056d9dc17214e630bb567025ab415410229d8ee014c776553ea825ba9439')
+	'8b89056d9dc17214e630bb567025ab415410229d8ee014c776553ea825ba9439'
+	'46f78b76be5ae42e131978056dffeb9a5c0f589dd90349a96625841a9382bea7'
+	'311291e275f504b43631875e993394d3efb79bd1a25d72d5cfd6c671896852b5'
+	'02b14a02c65422a94907c2cb15386f58b1f8b1af373ad6c9827062cdb551570b'
+	'63b368ff189b70466065b5c1333c3a6c8eb147dbc6ae510579eb9130e41eb8bf'
+	'5d53d6359bbaf81f87b2bf8e25ea17ed2c238bf59c83bb24f41e6205310c9861'
+	'c7cfbaf54227fe9136fe2687abea5a7cfbc8cb0c1d55767a4048486143c6b2d5'
+	'745ba26eb5a6f7a97e0906833864a106e09a8960c71f0ad2d18e4826fcdc547d'
+	'5ec9b0c28914998c8a26a567dc440f4f6501ee7bafbf1438042fae563167c380')
 
 prepare() {
 	cd gnome-control-center
@@ -827,6 +842,14 @@ prepare() {
 	cp "$srcdir"/cc-plinius-connections.{c,h} panels/privacy/
 	patch -Np1 -i "$srcdir/0105-privacy-Automatic-Connections-the-update-search-and-the-connection-check.patch"
 	cp "$srcdir"/cc-speech-panel.{c,h} "$srcdir/gnome-speech-panel.desktop" panels/speech/
+	# Sharing › File Sharing (gnome-user-share): the address with the port the server listens on
+	# while it runs, the password written also before the server's first start (0600), the entry
+	# empty without one instead of pretending a password
+	cp "$srcdir"/cc-plinius-file-sharing.{c,h} panels/sharing/
+	patch -Np1 -i "$srcdir/0106-sharing-File-Sharing-shows-the-address-with-its-port.patch"
+	# Android, a panel of its own below Apps, listed only with waydroid-plinius
+	patch -Np1 -i "$srcdir/0107-Android-as-a-panel-of-its-own-below-Apps.patch"
+	cp "$srcdir"/cc-android-panel.{c,h} "$srcdir/gnome-android-panel.desktop" panels/android/
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po
@@ -863,7 +886,7 @@ package() {
 	rmdir --ignore-fail-on-non-empty -p "$pkgdir/usr/share/gettext/its" "$pkgdir/usr/share/pkgconfig"
 
 	# Sidebar icons of the NFC, Streaming and USB panels (the latter two as in Phosh's tiles)
-	install -Dm644 plinius-{nfc,cast,usb,vibration,speech}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
 
 	# Labels of the SIM cards (Mobile Network and the eSIM page)
 	install -Dm644 org.plinius.sim.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"

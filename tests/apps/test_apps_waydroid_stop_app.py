@@ -118,7 +118,8 @@ def test_policy_lets_the_active_user_run_only_this_helper():
 
 def test_package_installs_helper_and_policy():
     pkgbuild = (DIR / "PKGBUILD").read_text()
-    assert "waydroid-plinius-stop-app \\\n\t\tplinius-android-image -t \"$pkgdir/usr/lib/waydroid-plinius\"" in pkgbuild
+    assert ("waydroid-plinius-stop-app \\\n\t\twaydroid-plinius-manage waydroid-plinius-usage plinius-android-image "
+            "-t \"$pkgdir/usr/lib/waydroid-plinius\"") in pkgbuild
     assert 'install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"' in pkgbuild
 
 

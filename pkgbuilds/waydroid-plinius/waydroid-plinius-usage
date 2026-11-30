@@ -1,0 +1,110 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""waydroid-plinius-usage: how much storage Android takes, for Settings' Android page.
+
+Run through pkexec (org.plinius.waydroid.usage, no PIN for the active session): Android's files
+belong to Android's own user IDs, which the phone's user cannot look into. It only reads, and
+only sizes. Prints JSON, in bytes on the disk:
+
+  system  Android's image and Waydroid's set-up of the phone (shared by every user)
+  apps    the calling user's Android: apps, their data, accounts, settings
+          (~/.local/share/waydroid)
+  files   the calling user's ~/Android, Android's internal storage (photos, downloads)
+
+A tree is counted without following symbolic links and without leaving its file system, every
+file once (hard links). A path that is no directory of its own counts 0.
+Exit: 0, 1 an error (not run through pkexec).
+"""
+
+import configparser
+import json
+import os
+import pwd
+import stat
+import sys
+
+WAYDROID_CFG = "/var/lib/waydroid/waydroid.cfg"
+WORK = "/var/lib/waydroid"
+IMAGES = ("system.img", "vendor.img")
+
+
+def tree_size(top):
+    """Bytes on the disk of everything below top (top a real directory), 0 otherwise."""
+    # No symbolic link on the way either (a home's .local could lead anywhere)
+    if os.path.realpath(top) != os.path.normpath(top):
+        return 0
+    try:
+        st = os.lstat(top)
+    except OSError:
+        return 0
+    if not stat.S_ISDIR(st.st_mode):
+        return 0
+    seen = set()
+    total = st.st_blocks * 512
+    device = st.st_dev
+    pending = [top]
+    while pending:
+        path = pending.pop()
+        try:
+            entries = list(os.scandir(path))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                est = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if est.st_dev != device:
+                continue
+            if est.st_nlink > 1:
+                if (est.st_dev, est.st_ino) in seen:
+                    continue
+                seen.add((est.st_dev, est.st_ino))
+            total += est.st_blocks * 512
+            if stat.S_ISDIR(est.st_mode):
+                pending.append(entry.path)
+    return total
+
+
+def images_size():
+    cfg = configparser.ConfigParser()
+    try:
+        cfg.read(WAYDROID_CFG)
+        path = cfg.get("waydroid", "images_path")
+    except (configparser.Error, OSError):
+        return 0
+    # Images under WORK count with it
+    if os.path.normpath(path).startswith(WORK.rstrip("/") + "/"):
+        return 0
+    total = 0
+    for name in IMAGES:
+        try:
+            st = os.stat(os.path.join(path, name))
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            total += st.st_blocks * 512
+    return total
+
+
+def main(argv):
+    uid = os.environ.get("PKEXEC_UID", "")
+    if len(argv) != 1 or not uid.isdigit():
+        print("usage: pkexec waydroid-plinius-usage", file=sys.stderr)
+        return 1
+    try:
+        home = pwd.getpwuid(int(uid)).pw_dir
+    except KeyError:
+        print(f"waydroid-plinius-usage: no user {uid}", file=sys.stderr)
+        return 1
+    result = {
+        "system": images_size() + tree_size(WORK),
+        "apps": tree_size(os.path.join(home, ".local", "share", "waydroid")),
+        "files": tree_size(os.path.join(home, "Android")),
+    }
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
