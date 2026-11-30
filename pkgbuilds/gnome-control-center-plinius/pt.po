@@ -4077,8 +4077,8 @@ msgid "Microphone"
 msgstr "Microfone"
 
 #: cc-plinius-appaccess.c:236
-msgid "Security Key"
-msgstr "Chave de segurança"
+msgid "FIDO Key"
+msgstr "Chave FIDO"
 
 #: cc-plinius-appaccess.c:237
 msgid "Ask"
@@ -5178,3 +5178,80 @@ msgstr "Registo do dispositivo"
 #: cc-android-panel.c
 msgid "Copy"
 msgstr "Copiar"
+
+#: cc-plinius-appaccess.c
+msgid "Android app"
+msgstr "App Android"
+
+#: cc-plinius-appaccess.c
+msgid "Permissions in Android"
+msgstr "Permissões no Android"
+
+
+#: cc-plinius-appaccess.c
+msgid "Android keeps this app in a sandbox of its own: it runs as a user of its own, with data of its own, and only uses what Android allows it."
+msgstr "O Android mantém este app numa sandbox própria: ele roda como um usuário próprio, com dados próprios, e só usa o que o Android lhe permite."
+
+#: cc-plinius-appaccess.c
+msgid "Nearby Devices"
+msgstr "Dispositivos próximos"
+
+#: cc-plinius-appaccess.c
+msgid "Notifications"
+msgstr "Notificações"
+
+#: cc-plinius-appaccess.c
+msgid "Calendar"
+msgstr "Calendário"
+
+#: cc-plinius-appaccess.c
+msgid "Call Logs"
+msgstr "Registo de chamadas"
+
+#: cc-plinius-appaccess.c
+msgid "SMS"
+msgstr "SMS"
+
+#: cc-plinius-appaccess.c
+msgid "Photos and Videos"
+msgstr "Fotos e vídeos"
+
+#: cc-plinius-appaccess.c
+msgid "Music and Audio"
+msgstr "Música e áudio"
+
+#: cc-plinius-appaccess.c
+msgid "Physical Activity"
+msgstr "Atividade física"
+
+#: cc-plinius-appaccess.c
+msgid "Body Sensors"
+msgstr "Sensores corporais"
+
+#: cc-plinius-appaccess.c
+msgid "Set by Android"
+msgstr "Definido pelo Android"
+
+#: cc-plinius-appaccess.c
+msgid "Android is not running"
+msgstr "O Android não está em execução"
+
+#: cc-plinius-appaccess.c
+msgid "The permissions show here while Android runs."
+msgstr "As permissões aparecem aqui enquanto o Android está em execução."
+
+#: cc-plinius-appaccess.c
+msgid "Every permission and option, in Android's settings"
+msgstr "Todas as permissões e opções, nas definições do Android"
+
+#: cc-plinius-appaccess.c
+msgid "{name} was not removed"
+msgstr "{name} não foi removido"
+
+#: cc-plinius-appaccess.c
+msgid "Android did not remove the app."
+msgstr "O Android não removeu o app."
+
+#: cc-plinius-appaccess.c
+msgid "The app and its data are removed from Android."
+msgstr "O app é removido do Android junto com os seus dados."

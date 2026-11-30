@@ -4435,7 +4435,7 @@ msgid "Microphone"
 msgstr ""
 
 #: cc-plinius-appaccess.c:236
-msgid "Security Key"
+msgid "FIDO Key"
 msgstr ""
 
 #: cc-plinius-appaccess.c:237
@@ -5593,4 +5593,81 @@ msgstr ""
 
 #: cc-android-panel.c
 msgid "Copy"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Android app"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Permissions in Android"
+msgstr ""
+
+
+#: cc-plinius-appaccess.c
+msgid "Android keeps this app in a sandbox of its own: it runs as a user of its own, with data of its own, and only uses what Android allows it."
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Nearby Devices"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Notifications"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Calendar"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Call Logs"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "SMS"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Photos and Videos"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Music and Audio"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Physical Activity"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Body Sensors"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Set by Android"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Android is not running"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "The permissions show here while Android runs."
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Every permission and option, in Android's settings"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "{name} was not removed"
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "Android did not remove the app."
+msgstr ""
+
+#: cc-plinius-appaccess.c
+msgid "The app and its data are removed from Android."
 msgstr ""

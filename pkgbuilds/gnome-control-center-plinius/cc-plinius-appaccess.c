@@ -1,9 +1,10 @@
 /*
- * cc-plinius-appaccess.c: the group "Access" on an app's page (Apps › app): whether the app may
- * use a camera, the microphone, a security key and the network - Ask, Allow or Don't Allow - and
- * how often it used them or was blocked, from plinius-appaccessd (org.plinius.AppAccess1 on the
- * system bus). The group is the page's own group of Required Permissions: the four rows go on top
- * of it, the page's rows stay below them. Without the daemon the group is as the page has it.
+ * cc-plinius-appaccess.c: the group "Access" on an app's page (Apps › app): whether the app may use
+ * a camera, the microphone, a FIDO key (a security key for passkeys) and the network - Ask, Allow
+ * or Don't Allow - and how often it used them or was blocked, from plinius-appaccessd
+ * (org.plinius.AppAccess1 on the system bus). The group is the page's own group of Required
+ * Permissions: the four rows go on top of it, the page's rows stay below them. Without the daemon
+ * the group is as the page has it.
  *
  * Camera: the phone's own cameras reach the apps through the camera portal, which keeps its own
  * answer per app (permission store, table devices, id camera: yes/no, none = it asks); cameras on
@@ -23,6 +24,15 @@
  * Network: the attempts plinius-appaccess blocked, and the app's connections of the last 24 hours
  * from plinius-netlogd (org.plinius.NetLog1, the same app ids), when it answers.
  *
+ * Android apps (Waydroid's launchers, category X-WayDroid-App) run in the Waydroid container, which
+ * neither plinius-appaccess nor the portals reach: their page says that Android keeps the app in
+ * its sandbox, shows the app's permissions as Android's settings group them (camera, microphone,
+ * location ...) with a switch each, through waydroid-plinius-app (pkexec, no PIN; only
+ * while the user's own Android runs), and leads to the rest in Android (Waydroid's action
+ * "app-settings", Android's App info). Next to Open, Remove uninstalls an app the user installed
+ * (not one of Android's system), after asking, and goes back to the list. The list marks them with
+ * Android's icon after the name, as Usage does.
+ *
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
  *
  * SPDX-License-Identifier: MIT
@@ -33,6 +43,7 @@
 #include <adwaita.h>
 #include <gio/gdesktopappinfo.h>
 #include <glib/gi18n.h>
+#include <json-glib/json-glib.h>
 
 #include "cc-plinius-appaccess.h"
 
@@ -54,6 +65,34 @@
 #define PERM_STORE_PATH      "/org/freedesktop/impl/portal/PermissionStore"
 #define PERM_STORE_INTERFACE "org.freedesktop.impl.portal.PermissionStore"
 
+/* Waydroid's launchers of Android apps, and their action that opens the app's page in Android */
+#define ANDROID_CATEGORY        "X-WayDroid-App"
+#define ANDROID_SETTINGS_ACTION "app-settings"
+#define ANDROID_ICON            "plinius-android-app-symbolic"
+#define ANDROID_APP_HELPER     "/usr/lib/waydroid-plinius/waydroid-plinius-app"
+
+/* Android's permission groups as waydroid-plinius-app names them, in its order */
+static const struct {
+    const char *id;
+    const char *title;
+} android_groups[] = {
+    { "camera", N_("Camera") },
+    { "microphone", N_("Microphone") },
+    { "location", N_("Location") },
+    { "nearby", N_("Nearby Devices") },
+    { "notifications", N_("Notifications") },
+    { "contacts", N_("Contacts") },
+    { "calendar", N_("Calendar") },
+    { "phone", N_("Phone") },
+    { "call_log", N_("Call Logs") },
+    { "sms", N_("SMS") },
+    { "photos", N_("Photos and Videos") },
+    { "music", N_("Music and Audio") },
+    { "files", N_("Files") },
+    { "activity", N_("Physical Activity") },
+    { "sensors", N_("Body Sensors") },
+};
+
 enum { RES_CAMERA, RES_MICROPHONE, RES_KEY, RES_NETWORK, RES_MAX };
 
 /* The daemon's names; the rows' choices are its policies in this order: 0 ask, 1 allow, 2 deny */
@@ -70,6 +109,15 @@ typedef struct {
     GtkWidget       *gnome_camera; /* GNOME's camera switch of Flatpak apps */
     GtkWidget       *gnome_microphone; /* … and its microphone switch */
     AdwComboRow     *rows[RES_MAX];
+    GtkWidget       *android_row;  /* the app's permissions in Android */
+    GtkWidget       *android_switches[G_N_ELEMENTS (android_groups)];
+    GtkWidget       *android_stopped;  /* "Android is not running" */
+    GtkWidget       *android_remove;   /* Remove next to the page's Open button */
+    GAppInfo        *info;
+    gboolean         android;      /* the app is an Android app: none of our rows apply */
+    char            *android_package;
+    gboolean         android_updating;
+    GCancellable    *android_cancellable;
     guint32          allowed[RES_MAX], denied[RES_MAX];  /* the daemon's counts */
     gint64           last_allowed[RES_MAX], last_denied[RES_MAX];
     gint64           connections;  /* plinius-netlogd's, -1 unknown */
@@ -89,6 +137,9 @@ access_free (Access *a)
 {
     g_cancellable_cancel (a->cancellable);
     g_clear_object (&a->cancellable);
+    g_cancellable_cancel (a->android_cancellable);
+    g_clear_object (&a->android_cancellable);
+    g_free (a->android_package);
     for (guint i = 0; i < G_N_ELEMENTS (a->signal_ids); i++)
         if (a->signal_ids[i])
             g_dbus_connection_signal_unsubscribe (a->bus, a->signal_ids[i]);
@@ -98,6 +149,7 @@ access_free (Access *a)
     g_free (a->title);
     g_free (a->description);
     g_free (a->app);
+    g_clear_object (&a->info);
     g_free (a);
 }
 
@@ -117,6 +169,12 @@ show_access (Access *a, gboolean shown)
 {
     gboolean visible = shown;
 
+    gtk_widget_set_visible (a->android_row, FALSE);
+    gtk_widget_set_visible (a->android_stopped, FALSE);
+    for (guint i = 0; i < G_N_ELEMENTS (a->android_switches); i++)
+        gtk_widget_set_visible (a->android_switches[i], FALSE);
+    if (a->android_remove)
+        gtk_widget_set_visible (a->android_remove, FALSE);
     for (int i = 0; i < RES_MAX; i++)
         gtk_widget_set_visible (GTK_WIDGET (a->rows[i]), shown);
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (a->group), shown ? P_("Access") : a->title);
@@ -127,6 +185,308 @@ show_access (Access *a, gboolean shown)
     for (guint i = 0; i < a->others->len && !visible; i++)
         visible = gtk_widget_get_visible (g_ptr_array_index (a->others, i));
     gtk_widget_set_visible (a->group, visible);
+}
+
+/* The package of Waydroid's launcher waydroid.PACKAGE.desktop, NULL for anything else: an Android
+ * package name, nothing the helper would take for an option */
+static char *
+android_package_of (GAppInfo *info)
+{
+    const char *id = g_app_info_get_id (info);
+    g_autofree char *package = NULL;
+    gboolean start = TRUE, dot = FALSE;
+
+    if (!id || !g_str_has_prefix (id, "waydroid.") || !g_str_has_suffix (id, ".desktop"))
+        return NULL;
+    package = g_strndup (id + strlen ("waydroid."), strlen (id) - strlen ("waydroid.") - strlen (".desktop"));
+    for (const char *c = package; *c; c++) {
+        if (*c == '.') {
+            if (start)
+                return NULL;
+            start = dot = TRUE;
+        } else if (start ? g_ascii_isalpha (*c) : (g_ascii_isalnum (*c) || *c == '_')) {
+            start = FALSE;
+        } else {
+            return NULL;
+        }
+    }
+    return dot && !start ? g_steal_pointer (&package) : NULL;
+}
+
+/* The helper's answer: a switch for each group the app asks for, "Android is not running" while it
+ * does not; nothing more when the helper fails or it is another user's Android */
+static void
+on_android_listed (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    g_autofree char *out = NULL;
+    g_autoptr(GError) error = NULL;
+    g_autoptr(JsonParser) parser = NULL;
+    JsonObject *root;
+    JsonArray *groups;
+    const char *state;
+    Access *a;
+
+    if (!g_subprocess_communicate_utf8_finish (G_SUBPROCESS (source), result, &out, NULL, &error)) {
+        if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+            g_warning ("waydroid-plinius-app: %s", error->message);
+        return;
+    }
+    a = user_data;
+    parser = json_parser_new ();
+    if (!g_subprocess_get_successful (G_SUBPROCESS (source)) || !json_parser_load_from_data (parser, out, -1, NULL)
+        || !JSON_NODE_HOLDS_OBJECT (json_parser_get_root (parser))) {
+        g_debug ("waydroid-plinius-app: no answer");
+        return;
+    }
+    root = json_node_get_object (json_parser_get_root (parser));
+    state = json_object_get_string_member_with_default (root, "state", "");
+    for (guint i = 0; i < G_N_ELEMENTS (a->android_switches); i++)
+        gtk_widget_set_visible (a->android_switches[i], FALSE);
+    gtk_widget_set_visible (a->android_stopped, g_str_equal (state, "stopped"));
+    if (a->android_remove) {
+        gtk_widget_set_sensitive (a->android_remove, TRUE);
+        gtk_widget_set_visible (a->android_remove, g_str_equal (state, "running")
+                                && json_object_get_boolean_member_with_default (root, "removable", FALSE));
+    }
+    groups = json_object_has_member (root, "groups") ? json_object_get_array_member (root, "groups") : NULL;
+    if (!g_str_equal (state, "running") || !groups)
+        return;
+    a->android_updating = TRUE;
+    for (guint n = 0; n < json_array_get_length (groups); n++) {
+        JsonNode *node = json_array_get_element (groups, n);
+        JsonObject *g = JSON_NODE_HOLDS_OBJECT (node) ? json_node_get_object (node) : NULL;
+        const char *id = g ? json_object_get_string_member_with_default (g, "group", "") : "";
+        gboolean fixed = g && json_object_get_boolean_member_with_default (g, "fixed", FALSE);
+
+        for (guint i = 0; i < G_N_ELEMENTS (android_groups); i++) {
+            if (!g_str_equal (id, android_groups[i].id))
+                continue;
+            adw_switch_row_set_active (ADW_SWITCH_ROW (a->android_switches[i]),
+                                       json_object_get_boolean_member_with_default (g, "granted", FALSE));
+            gtk_widget_set_sensitive (a->android_switches[i], !fixed);
+            adw_action_row_set_subtitle (ADW_ACTION_ROW (a->android_switches[i]), fixed ? P_("Set by Android") : NULL);
+            gtk_widget_set_visible (a->android_switches[i], TRUE);
+        }
+    }
+    a->android_updating = FALSE;
+}
+
+static void
+android_fetch (Access *a)
+{
+    g_autoptr(GSubprocess) proc = NULL;
+    g_autoptr(GError) error = NULL;
+
+    g_cancellable_cancel (a->android_cancellable);
+    g_clear_object (&a->android_cancellable);
+    a->android_cancellable = g_cancellable_new ();
+    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
+                             "pkexec", ANDROID_APP_HELPER, "list", a->android_package, NULL);
+    if (!proc) {
+        g_warning ("waydroid-plinius-app: %s", error->message);
+        return;
+    }
+    g_subprocess_communicate_utf8_async (proc, NULL, a->android_cancellable, on_android_listed, a);
+}
+
+/* A switch on its way: the panel (a reference: the page may be gone when it is done), the app and
+ * the switch */
+typedef struct {
+    CcPanel   *panel;
+    char      *package;
+    GtkWidget *row;
+} AndroidSet;
+
+static void
+on_android_set (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    AndroidSet *set = user_data;
+    g_autoptr(GError) error = NULL;
+    gboolean done = g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error);
+    Access *a = g_object_get_data (G_OBJECT (set->panel), "plinius-appaccess");
+
+    if (!done)
+        g_warning ("waydroid-plinius-app: cannot change the permission: %s", error->message);
+    /* Still the page of that app: the switch again, and what holds if Android refused */
+    if (a && a->android && !g_strcmp0 (a->android_package, set->package)) {
+        gtk_widget_set_sensitive (set->row, TRUE);
+        if (!done)
+            android_fetch (a);
+    }
+    g_object_unref (set->panel);
+    g_object_unref (set->row);
+    g_free (set->package);
+    g_free (set);
+}
+
+static void
+on_android_switched (AdwSwitchRow *row, GParamSpec *pspec, Access *a)
+{
+    guint i = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (row), "group"));
+    g_autoptr(GSubprocess) proc = NULL;
+    g_autoptr(GError) error = NULL;
+    AndroidSet *set;
+
+    if (a->android_updating || !a->android_package)
+        return;
+    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_NONE, &error, "pkexec", ANDROID_APP_HELPER, "set",
+                             a->android_package, android_groups[i].id, adw_switch_row_get_active (row) ? "on" : "off",
+                             NULL);
+    if (!proc) {
+        g_warning ("waydroid-plinius-app: %s", error->message);
+        android_fetch (a);
+        return;
+    }
+    gtk_widget_set_sensitive (GTK_WIDGET (row), FALSE);
+    set = g_new0 (AndroidSet, 1);
+    set->panel = g_object_ref (a->panel);
+    set->package = g_strdup (a->android_package);
+    set->row = g_object_ref (GTK_WIDGET (row));
+    g_subprocess_wait_check_async (proc, NULL, on_android_set, set);
+}
+
+/* The app's name in a text of ours: "{name}" stands for it */
+static char *
+with_app_name (const char *text, const char *name)
+{
+    g_auto(GStrv) parts = g_strsplit (text, "{name}", -1);
+
+    return g_strjoinv (name, parts);
+}
+
+/* A removal on its way: the panel (a reference: the page may be gone when it is done), the app */
+typedef struct {
+    CcPanel *panel;
+    char    *package;
+    char    *name;
+} AndroidRemoval;
+
+static void
+android_removal_free (AndroidRemoval *r)
+{
+    g_object_unref (r->panel);
+    g_free (r->package);
+    g_free (r->name);
+    g_free (r);
+}
+
+static void
+on_android_removed (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    AndroidRemoval *r = user_data;
+    g_autoptr(GError) error = NULL;
+    gboolean done = g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error);
+    Access *a = g_object_get_data (G_OBJECT (r->panel), "plinius-appaccess");
+    gboolean shown = a && a->android && !g_strcmp0 (a->android_package, r->package);
+
+    if (done) {
+        /* Gone, and Waydroid took its launcher away: back to the list, which no longer has it */
+        if (shown) {
+            gtk_widget_set_visible (a->android_remove, FALSE);
+            gtk_widget_activate_action (a->group, "navigation.pop", NULL);
+        }
+    } else {
+        g_autofree char *heading = with_app_name (P_("{name} was not removed"), r->name);
+        AdwDialog *dialog = adw_alert_dialog_new (heading, P_("Android did not remove the app."));
+
+        g_warning ("waydroid-plinius-app: cannot remove %s: %s", r->package, error->message);
+        adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "close", P_("Close"));
+        adw_dialog_present (dialog, GTK_WIDGET (r->panel));
+        if (shown)
+            android_fetch (a);
+    }
+    android_removal_free (r);
+}
+
+static void
+on_android_remove_response (AdwAlertDialog *dialog, const char *response, Access *a)
+{
+    g_autoptr(GSubprocess) proc = NULL;
+    g_autoptr(GError) error = NULL;
+    AndroidRemoval *r;
+
+    if (g_strcmp0 (response, "remove") != 0 || !a->android_package)
+        return;
+    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_NONE, &error, "pkexec", ANDROID_APP_HELPER, "remove",
+                             a->android_package, NULL);
+    if (!proc) {
+        g_warning ("waydroid-plinius-app: %s", error->message);
+        return;
+    }
+    gtk_widget_set_sensitive (a->android_remove, FALSE);
+    r = g_new0 (AndroidRemoval, 1);
+    r->panel = g_object_ref (a->panel);
+    r->package = g_strdup (a->android_package);
+    r->name = g_strdup (g_app_info_get_display_name (a->info));
+    g_subprocess_wait_check_async (proc, NULL, on_android_removed, r);
+}
+
+/* Ask first: the app goes with its data */
+static void
+on_android_remove_clicked (Access *a)
+{
+    g_autofree char *heading = with_app_name (P_("Remove {name}?"), g_app_info_get_display_name (a->info));
+    AdwDialog *dialog = adw_alert_dialog_new (heading, P_("The app and its data are removed from Android."));
+
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "cancel", P_("Cancel"));
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "remove", P_("Remove"));
+    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dialog), "remove", ADW_RESPONSE_DESTRUCTIVE);
+    g_signal_connect (dialog, "response", G_CALLBACK (on_android_remove_response), a);
+    adw_dialog_present (dialog, a->group);
+}
+
+/* Remove next to the page's Open button (as plinius-software puts its own Remove there) */
+static void
+add_android_remove (Access *a, GtkWidget *launch_button)
+{
+    GtkWidget *wrap = launch_button ? gtk_widget_get_parent (launch_button) : NULL;
+
+    if (a->android_remove || !(ADW_IS_WRAP_BOX (wrap) || GTK_IS_BOX (wrap)))
+        return;
+    a->android_remove = gtk_button_new_with_label (P_("Remove"));
+    gtk_widget_add_css_class (a->android_remove, "pill");
+    gtk_widget_add_css_class (a->android_remove, "destructive-action");
+    gtk_button_set_can_shrink (GTK_BUTTON (a->android_remove), TRUE);
+    gtk_widget_set_visible (a->android_remove, FALSE);
+    g_signal_connect_swapped (a->android_remove, "clicked", G_CALLBACK (on_android_remove_clicked), a);
+    if (ADW_IS_WRAP_BOX (wrap))
+        adw_wrap_box_append (ADW_WRAP_BOX (wrap), a->android_remove);
+    else
+        gtk_box_append (GTK_BOX (wrap), a->android_remove);
+}
+
+/* An Android app: Android's sandbox, its permissions and the way to the rest of them in Android
+ * instead of our rows. Without Waydroid's action (Android itself, Waydroid.desktop) the group is as
+ * the page has it. */
+static void
+show_android (Access *a)
+{
+    const char *const *actions = g_desktop_app_info_list_actions (G_DESKTOP_APP_INFO (a->info));
+
+    if (!actions || !g_strv_contains (actions, ANDROID_SETTINGS_ACTION))
+        return;
+    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (a->group), P_("Access"));
+    adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (a->group),
+                                           P_("Android keeps this app in a sandbox of its own: it runs as a "
+                                              "user of its own, with data of its own, and only uses what "
+                                              "Android allows it."));
+    gtk_widget_set_visible (a->android_row, TRUE);
+    gtk_widget_set_visible (a->group, TRUE);
+    g_free (a->android_package);
+    a->android_package = android_package_of (a->info);
+    if (a->android_package && g_file_test (ANDROID_APP_HELPER, G_FILE_TEST_IS_EXECUTABLE))
+        android_fetch (a);
+}
+
+/* Android's App info of the app, as the launcher's action "App Settings" (Waydroid starts Android
+ * first if it does not run) */
+static void
+on_android_activated (AdwActionRow *row, Access *a)
+{
+    g_autoptr(GdkAppLaunchContext) context = gdk_display_get_app_launch_context (gtk_widget_get_display (GTK_WIDGET (row)));
+
+    g_desktop_app_info_launch_action (G_DESKTOP_APP_INFO (a->info), ANDROID_SETTINGS_ACTION,
+                                      G_APP_LAUNCH_CONTEXT (context));
 }
 
 /* "14:02" today, else the date and time in the locale's way */
@@ -402,7 +762,7 @@ on_signal (GDBusConnection *bus, const char *sender, const char *path, const cha
     if (g_variant_n_children (params) < 1)
         return;
     g_variant_get_child (params, 0, "&s", &app);
-    if (a->app && g_str_equal (app, a->app) && gtk_widget_get_mapped (GTK_WIDGET (a->rows[0])))
+    if (!a->android && a->app && g_str_equal (app, a->app) && gtk_widget_get_mapped (GTK_WIDGET (a->rows[0])))
         fetch (a);
 }
 
@@ -427,7 +787,7 @@ app_id_of (GAppInfo *info)
 static Access *
 access_new (CcPanel *panel, GtkWidget *group)
 {
-    static const char *const titles[RES_MAX] = { N_("Camera"), N_("Microphone"), N_("Security Key"), N_("Network") };
+    static const char *const titles[RES_MAX] = { N_("Camera"), N_("Microphone"), N_("FIDO Key"), N_("Network") };
     const char *choices[] = { P_("Ask"), P_("Allow"), P_("Don't Allow"), NULL };
     Access *a = g_new0 (Access, 1);
     GtkWidget *row;
@@ -456,6 +816,28 @@ access_new (CcPanel *panel, GtkWidget *group)
         g_signal_connect (a->rows[i], "notify::selected", G_CALLBACK (on_selected), a);
         adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (a->rows[i]));
     }
+    for (guint i = 0; i < G_N_ELEMENTS (android_groups); i++) {
+        a->android_switches[i] = adw_switch_row_new ();
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (a->android_switches[i]), P_(android_groups[i].title));
+        gtk_widget_set_visible (a->android_switches[i], FALSE);
+        g_object_set_data (G_OBJECT (a->android_switches[i]), "group", GUINT_TO_POINTER (i));
+        g_signal_connect (a->android_switches[i], "notify::active", G_CALLBACK (on_android_switched), a);
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), a->android_switches[i]);
+    }
+    a->android_stopped = adw_action_row_new ();
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (a->android_stopped), P_("Android is not running"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (a->android_stopped),
+                                 P_("The permissions show here while Android runs."));
+    gtk_widget_set_visible (a->android_stopped, FALSE);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), a->android_stopped);
+    a->android_row = adw_action_row_new ();
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (a->android_row), P_("Permissions in Android"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (a->android_row), P_("Every permission and option, in Android's settings"));
+    adw_action_row_add_suffix (ADW_ACTION_ROW (a->android_row), gtk_image_new_from_icon_name ("adw-external-link-symbolic"));
+    gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (a->android_row), TRUE);
+    gtk_widget_set_visible (a->android_row, FALSE);
+    g_signal_connect (a->android_row, "activated", G_CALLBACK (on_android_activated), a);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), a->android_row);
     for (guint i = 0; i < a->others->len; i++)
         adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), g_ptr_array_index (a->others, i));
     if (a->bus) {
@@ -477,22 +859,83 @@ access_new (CcPanel *panel, GtkWidget *group)
  *   the group "Access", the four rows on top
  * @gnome_camera: GNOME's camera switch of Flatpak apps, hidden while "Access" shows
  * @gnome_microphone: GNOME's microphone switch of Flatpak apps, hidden as well
+ * @launch_button: the page's Open button: Remove of Android apps goes next to it
  *
  * Shows plinius-appaccessd's policies and counts for the app (the group as the page has it
  * without the daemon).
  */
 void
 cc_plinius_appaccess_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *group, GtkWidget *gnome_camera,
-                                      GtkWidget *gnome_microphone)
+                                      GtkWidget *gnome_microphone, GtkWidget *launch_button)
 {
     Access *a = g_object_get_data (G_OBJECT (panel), "plinius-appaccess");
 
     if (!a)
         a = access_new (panel, group);
+    add_android_remove (a, launch_button);
     a->gnome_camera = gnome_camera;
     a->gnome_microphone = gnome_microphone;
     g_free (a->app);
     a->app = app_id_of (info);
+    g_set_object (&a->info, info);
+    a->android = cc_plinius_appaccess_is_android_app (info);
+    /* An answer about another app's permissions still on its way */
+    g_cancellable_cancel (a->android_cancellable);
     show_access (a, FALSE);
+    if (a->android) {
+        /* An answer still on its way is another app's */
+        g_cancellable_cancel (a->cancellable);
+        show_android (a);
+        return;
+    }
     fetch (a);
+}
+
+/**
+ * cc_plinius_appaccess_is_android_app:
+ * @info: an app
+ *
+ * Returns: whether @info is one of Waydroid's launchers (an Android app, or Android itself)
+ */
+gboolean
+cc_plinius_appaccess_is_android_app (GAppInfo *info)
+{
+    const char *categories = G_IS_DESKTOP_APP_INFO (info)
+                                 ? g_desktop_app_info_get_categories (G_DESKTOP_APP_INFO (info)) : NULL;
+    g_auto(GStrv) list = categories ? g_strsplit (categories, ";", -1) : NULL;
+
+    return list && g_strv_contains ((const char *const *) list, ANDROID_CATEGORY);
+}
+
+/**
+ * cc_plinius_appaccess_mark_android_row:
+ * @row: an app's row in the list of installed apps
+ *
+ * Puts Android's icon right after the app's name, as Usage shows Android apps: the first of the
+ * row's suffixes, the name no longer taking the row's width.
+ */
+void
+cc_plinius_appaccess_mark_android_row (AdwActionRow *row)
+{
+    GtkWidget *icon = gtk_image_new_from_icon_name (ANDROID_ICON);
+    GtkWidget *header = gtk_list_box_row_get_child (GTK_LIST_BOX_ROW (row));
+    GtkWidget *suffixes, *title = NULL;
+
+    gtk_widget_set_tooltip_text (icon, P_("Android app"));
+    gtk_accessible_update_property (GTK_ACCESSIBLE (icon), GTK_ACCESSIBLE_PROPERTY_LABEL, P_("Android app"), -1);
+    gtk_widget_set_valign (icon, GTK_ALIGN_CENTER);
+    adw_action_row_add_suffix (row, icon);
+    suffixes = gtk_widget_get_parent (icon);
+    if (GTK_IS_BOX (suffixes))
+        gtk_box_reorder_child_after (GTK_BOX (suffixes), icon, NULL);
+    /* The row's title box (libadwaita's header: prefixes, icon, title box, suffixes) */
+    for (GtkWidget *c = header ? gtk_widget_get_first_child (header) : NULL; c && !title;
+         c = gtk_widget_get_next_sibling (c))
+        if (GTK_IS_BOX (c) && gtk_widget_has_css_class (c, "title"))
+            title = c;
+    if (title) {
+        gtk_widget_set_hexpand (title, FALSE);
+        gtk_widget_set_hexpand (icon, TRUE);
+        gtk_widget_set_halign (icon, GTK_ALIGN_START);
+    }
 }

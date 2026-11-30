@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=15
+pkgrel=16
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -260,6 +260,9 @@ source=(
 	# Android: set up, versions, storage, reset and remove (waydroid-plinius)
 	cc-android-panel.c cc-android-panel.h gnome-android-panel.desktop plinius-android-symbolic.svg
 	0107-Android-as-a-panel-of-its-own-below-Apps.patch
+	# Android apps: Android's icon after the name, Android's sandbox instead of "not sandboxed"
+	plinius-android-app-symbolic.svg
+	0108-applications-Android-apps-marked-in-the-list-in-Android-s-sandbox.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -420,14 +423,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'5cf572c700377504852d12247b4d45b15375da659311c192b6d0215e8fcfaa30'
-	'12d4e37633ea83e56e380d6dcbb6f6cb1e33c9d97b7eae7ac0c29f46ee435f2a'
-	'f1c8573ea3d968f66555fdb017bb8094e4db556a85a0e2630468ad8a4eec1b59'
-	'1cc007a0b6a78fe7c91e6a245633e4d5ac6f95ae8203a10c27d80b55ecc365d1'
-	'0af829e82519d2af37c09972518a24958aff8216feee482725f19e44fddc4d9c'
-	'be3e29b891923dce4e00113424e2ce9764536251d88dcea4f101f7f6f493430e'
-	'58fb339ee0343d529e74b327ad1678dc1c9bb99f950afdc80264fcc3bf1ae8c4'
-	'6a6998e583a3850ac5116bc728f253bf7e9d663f3257033bfd7871de972f3c46'
+	'f3edd1fd4e548b4bdb09284522f662d4b14de4281f33b787cda709b0000fa6f1'
+	'e36870de7a65fc14043f798b866b563bd7c2cc787d67bd7823cedfe80fd485e5'
+	'886bc673509d0cea3134f3f22c03182d6ad17c44e2f07bf76b03edd73bc53479'
+	'485e284b7844045bf61fb368a39945e3c74e002bcaeb7007b02f177b997d7b1e'
+	'6e173287d1effd4d5d642e4840a4e7626812016af3332d069c2f593131c92125'
+	'57d8b9f40855b8acdc807febaf8cf50686d110fa90a8273cedf20e139bbc13aa'
+	'c7cfc813398e7109b59f612a7446f8cbde6901add687a22dead3665a4113accb'
+	'0293c3e8ff4a75b2db39052d540a1890393a52f28d45c27032be277c591dbd1c'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'bc2c639aab3b7ca1d3d1ecaf74b34e3fa1bd623122c7740d1130d51040b48936'
@@ -457,8 +460,8 @@ sha256sums=('SKIP'
 	'821d79feed2709976784464c9b7dca2d51eeb6a118cba1e3ef4afd1bf3f82c2f'
 	'1adb5ba19193459775d14d1c9ef2b86dd70df5291ab3f02a16fdb6d21c76a179'
 	'd396fdfea9e197d7e910eae9629b882099ac929cf9fedd706d38ef6a444a73af'
-	'772e28794a206f44892205fe8dac5594ed8460367c4cf884af43787a0c371b75'
-	'1f4e71a044ae35d8ea8f3b48713751b2e4266c25e3b7d659096e43ab1d202325'
+	'b7f6786bf336362f450587b30a473131eb39f1817735de5b547c1ae455b97377'
+	'cfb9c4ab3f17a4032433879ff586904ecdcad5e1a9c1ac2bac0ff77c45e91399'
 	'aa8e7553818883ab95a98749ff9936b1d24499607d719acc14e97d09477db2bb'
 	'777c37ee6a95fe2c72e1bf1c3489b779e067ed2b475d8705817ae437e73c4163'
 	'3f6e7a1bdda909f8eaeb6c585f8757396f4072dcb184cf543066f6ef92cea394'
@@ -495,7 +498,9 @@ sha256sums=('SKIP'
 	'5d53d6359bbaf81f87b2bf8e25ea17ed2c238bf59c83bb24f41e6205310c9861'
 	'c7cfbaf54227fe9136fe2687abea5a7cfbc8cb0c1d55767a4048486143c6b2d5'
 	'745ba26eb5a6f7a97e0906833864a106e09a8960c71f0ad2d18e4826fcdc547d'
-	'5ec9b0c28914998c8a26a567dc440f4f6501ee7bafbf1438042fae563167c380')
+	'5ec9b0c28914998c8a26a567dc440f4f6501ee7bafbf1438042fae563167c380'
+	'c8cb14ee24632b177e586ccc5ba4111243d59e878fda261f3742981144495d17'
+	'2b6c8c4b31240c9e14f4e851289378de8ca48805ab8043b8cf3a047007adfd49')
 
 prepare() {
 	cd gnome-control-center
@@ -851,6 +856,8 @@ prepare() {
 	# Android, a panel of its own below Apps, listed only with waydroid-plinius
 	patch -Np1 -i "$srcdir/0107-Android-as-a-panel-of-its-own-below-Apps.patch"
 	cp "$srcdir"/cc-android-panel.{c,h} "$srcdir/gnome-android-panel.desktop" panels/android/
+	# Android apps in the list with Android's icon, on their page in Android's sandbox
+	patch -Np1 -i "$srcdir/0108-applications-Android-apps-marked-in-the-list-in-Android-s-sandbox.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po
@@ -886,8 +893,9 @@ package() {
 		"$pkgdir/usr/share/pkgconfig/gnome-keybindings.pc"
 	rmdir --ignore-fail-on-non-empty -p "$pkgdir/usr/share/gettext/its" "$pkgdir/usr/share/pkgconfig"
 
-	# Sidebar icons of the NFC, Streaming and USB panels (the latter two as in Phosh's tiles)
-	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+	# Sidebar icons of the NFC, Streaming and USB panels (the latter two as in Phosh's tiles), and
+	# Android's icon after the name of Android apps (as GNOME Usage has it)
+	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android,android-app}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
 
 	# Labels of the SIM cards (Mobile Network and the eSIM page)
 	install -Dm644 org.plinius.sim.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"

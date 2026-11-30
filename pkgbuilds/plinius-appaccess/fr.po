@@ -21,8 +21,8 @@ msgstr "%s veut utiliser une caméra"
 #. TRANSLATORS: %s is the name of an app
 #: plinius-appaccess-agent.c:61
 #, c-format
-msgid "%s wants to use a security key"
-msgstr "%s veut utiliser une clé de sécurité"
+msgid "%s wants to use a FIDO key"
+msgstr "%s veut utiliser une clé FIDO"
 
 #. TRANSLATORS: %s is the name of an app
 #, c-format

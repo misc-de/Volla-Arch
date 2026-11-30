@@ -1555,7 +1555,7 @@ def notify(title, icon, actions, replaces=0, desktop=None):
 
 @pytest.mark.parametrize("res,title,icon", [
     ("camera", "Camera wants to use a camera", "camera-web-symbolic"),
-    ("security-key", "Camera wants to use a security key", "security-high-symbolic"),
+    ("security-key", "Camera wants to use a FIDO key", "security-high-symbolic"),
     ("network", "Camera wants to use the network", "network-workgroup-symbolic"),
     ("microphone", "Camera wants to use the microphone", "audio-input-microphone-symbolic"),
 ])
@@ -1695,10 +1695,10 @@ def test_the_question_in_german(session):
                       LANGUAGE="de")
     d, c = calls(out[1])
     # Phosh translates its own buttons
-    assert d == dialog("org.gnome.Snapshot", "Kamera möchte einen Sicherheitsschlüssel verwenden",
+    assert d == dialog("org.gnome.Snapshot", "Kamera möchte einen FIDO-Stick verwenden",
                        "security-high-symbolic",
                        body="Der Zugriff wurde blockiert. Wenn du ihn erlaubst, versuche es in der App noch einmal.")
-    assert "title=Kamera möchte einen Sicherheitsschlüssel verwenden " in c
+    assert "title=Kamera möchte einen FIDO-Stick verwenden " in c
     assert "body=Der Zugriff wurde blockiert. Wenn du ihn erlaubst, versuche es in der App noch einmal. " in c
     assert "actions=once,Einmal erlauben,always,Immer erlauben,never,Nicht erlauben " in c
 

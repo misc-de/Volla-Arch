@@ -6,7 +6,9 @@
      Settings' Android page (gnome-control-center-plinius) sets Android up, resets and removes it
      with pkexec /usr/lib/waydroid-plinius/waydroid-plinius-manage, chooses Google's services with
      pkexec /usr/lib/waydroid-plinius/waydroid-plinius-google and shows its storage with
-     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-usage.
+     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-usage; the page of an Android app under Apps
+     shows and switches its permissions with
+     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-app.
      The file is also how Settings knows that Waydroid is there (its Android page). -->
 <policyconfig>
   <vendor>Plinius</vendor>
@@ -61,5 +63,18 @@
       <allow_active>yes</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-usage</annotate>
+  </action>
+
+  <!-- An Android app's permissions in the caller's own Android (the running session must be
+       theirs): as Android's own settings change them, no PIN for the active session -->
+  <action id="org.plinius.waydroid.app">
+    <description>Change the permissions of an Android app</description>
+    <message>Authentication is required to change the permissions of an Android app</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-app</annotate>
   </action>
 </policyconfig>

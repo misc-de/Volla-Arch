@@ -162,7 +162,7 @@ static char *title_for(const char *resource, const char *name)
 		return g_strdup_printf(_("%s wants to use a camera"), name);
 	if (g_str_equal(resource, "security-key"))
 		/* TRANSLATORS: %s is the name of an app */
-		return g_strdup_printf(_("%s wants to use a security key"), name);
+		return g_strdup_printf(_("%s wants to use a FIDO key"), name);
 	if (g_str_equal(resource, "microphone"))
 		/* TRANSLATORS: %s is the name of an app */
 		return g_strdup_printf(_("%s wants to use the microphone"), name);

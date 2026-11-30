@@ -2,8 +2,8 @@
 
 pkgname=plinius-appaccess
 pkgver=0.2
-pkgrel=9
-pkgdesc="Per app: cameras, security keys, network and microphone allowed, refused or asked for, with the attempts counted (cgroup BPF, WirePlumber), for GNOME Settings"
+pkgrel=10
+pkgdesc="Per app: cameras, FIDO keys, network and microphone allowed, refused or asked for, with the attempts counted (cgroup BPF, WirePlumber), for GNOME Settings"
 arch=(aarch64 x86_64)
 # The daemon and the agent are MIT; the BPF programs are GPL-2.0-only (the kernel's helpers ask for it)
 license=(MIT GPL-2.0-only)
@@ -34,7 +34,7 @@ source=(appaccess.h
 sha256sums=('032858997d14510200c52add27e5d065c08342a3ee83d587e316f347c4af451a'
 	'09cb4e0cb3a27e2f76c216d26d61f6e6ba2d9e59873255542df1d349f1a27b0c'
 	'7fe57890e0d2f98105bfd0da1a856937d841cf1c7239b45c4e87b3c8cc364ccf'
-	'ee9e3438833e51ca6437942218f8ec54e5849e8a7f7c20ca3c5ec92922966ec0'
+	'4d6cc112b3dc675f11fe9640ff03505ab9cc36a088d9dc320166b554a87cdca4'
 	'1db38f12dbb45bb8b7020a5ba151b8d3eac74f33f05024f23efe7b1f4ed88c18'
 	'27be798178a0f4cd90e8a988e2c33e3e559d3697d1344c6e78d0f34baa8edd0f'
 	'038c19e571cf9dfbf045a4d9ec0bb81c1dd2ce0a4d3d0848c9160ea2627021be'
@@ -43,14 +43,14 @@ sha256sums=('032858997d14510200c52add27e5d065c08342a3ee83d587e316f347c4af451a'
 	'1dce14f6df3cc02910005dac984523d3a7a30d853cf550f0c50ea07895e6b86b'
 	'92afd5acca56fdbeb243da3b6a0cb48480039cc3c5c9232391cb4895e608ad27'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'fa4e639f10c3fabb21bb8ae422033faad01ac9b15fa35e163003422692e7f7a2'
-	'e663a577438f28d164149e3c6b5cb13dbd35b8706dace0dcc3d7cd6815322592'
-	'f1248ca672640e5d2142cfd00f82431c4ca2088b5c95bd067b4ca45d6c4a6dc4'
-	'a70d4acc3394de8b1ce7ac535fcc1918968b706bb6e0a419c10a996343fb02e1'
-	'2bd4f2f43f005a7de2f55a9a854b78211f56f56fb4c91c27d5f31e88cf57431c'
-	'feac7dc03f183bdd6fbeb4c87ebb969f171a90ae3ff771ee10b540657eabdafb'
-	'cae8edf429978a696d6f1cf06bdc8f6741eee67781b1620a99e720b11d3ea266'
-	'8f117f1d4ff47de167dba002852f56a3d57328471a558b117b578526ccc911da')
+	'9d0d75a4740beeb4c20ab7e0945b3d9cc79bb53ff0c3868a54d41a8fc33318ca'
+	'cbec453fc7aa4d59884ebba721829b12bf1e8923b0af76d49ff106f7f993f092'
+	'32bea2284381d063726e40fd4f6c14073231c22afa4c3bfc96ec825b0a8280f3'
+	'71705082f085a5a38c176c48e28ada696b9b96773d21610b711d5f112e74e9b6'
+	'f437dc92678f1cf35697ede8acd2b3cf8546bc4590be489ed9a89b7d7542c444'
+	'c43a5bbe1bde94ddca27e96f4319d6130f35a1f91a5a52ca6cbb04c2cf99b517'
+	'327fd2e6703f899dc71b607283a656e1945ee75d931e05ef57b3b17c842a9957'
+	'385bf38f2009fd1e9a38cb1a17ade34e8f3bdbcd2370aa3c3494b1e2a5ee8292')
 
 build() {
 	# -g: libbpf reads the map definitions from the BTF

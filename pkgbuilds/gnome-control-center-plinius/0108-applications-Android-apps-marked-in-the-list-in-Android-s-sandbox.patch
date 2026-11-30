@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 18:00:00 +0100
+Subject: [PATCH] applications: Android apps marked in the list, in Android's
+ sandbox
+
+Plinius: Waydroid's launchers of Android apps (category X-WayDroid-App)
+show Android's icon right after their name in the list of installed
+apps, as GNOME Usage shows them, and their page no longer says that the
+app is not sandboxed: Android runs each app as a user of its own, with
+data of its own and only the permissions Android gave it. The page shows
+those permissions instead and lets the app be removed from Android, with
+Remove next to Open (cc-plinius-appaccess.c, which gets the Open button).
+---
+ panels/applications/cc-applications-panel.c | 9 ++++++---
+ panels/applications/cc-applications-row.c   | 4 ++++
+ 2 files changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/panels/applications/cc-applications-panel.c b/panels/applications/cc-applications-panel.c
+index d382004b2..59a02d9f6 100644
+--- a/panels/applications/cc-applications-panel.c
++++ b/panels/applications/cc-applications-panel.c
+@@ -805,7 +805,8 @@ add_static_permissions (CcApplicationsPanel *self, GAppInfo *info, const gchar *
+     if (portal_app_id && !is_snap)
+         keyfile = get_flatpak_metadata (portal_app_id);
+ 
+-    is_sandboxed = (keyfile != NULL) || is_snap;
++    /* Plinius: Android apps run in Android's sandbox, whose permissions the page leads to */
++    is_sandboxed = (keyfile != NULL) || is_snap || cc_plinius_appaccess_is_android_app (info);
+     app_id = get_app_id (info);
+     update_sandbox_banner (self, app_id, is_sandboxed);
+     if (keyfile == NULL)
+@@ -1462,9 +1463,11 @@ update_panel (CcApplicationsPanel *self, GtkListBoxRow *row)
+     update_handler_dialog (self, info);
+     update_usage_section (self, info);
+     /* Plinius: camera, microphone, security key and network per app (plinius-appaccess), on top
+-     * of the group of Required Permissions */
++     * of the group of Required Permissions; for Android apps their permissions in Android and
++     * Remove next to Open */
+     cc_plinius_appaccess_update_app_page (CC_PANEL (self), info, GTK_WIDGET (self->required_permissions_group),
+-                                          GTK_WIDGET (self->camera_row), GTK_WIDGET (self->microphone_row));
++                                          GTK_WIDGET (self->camera_row), GTK_WIDGET (self->microphone_row),
++                                          GTK_WIDGET (self->launch_button));
+ 
+     g_set_object (&self->current_app_info, info);
+     self->current_app_id = get_app_id (info);
+diff --git a/panels/applications/cc-applications-row.c b/panels/applications/cc-applications-row.c
+index b365e6404..48b88b546 100644
+--- a/panels/applications/cc-applications-row.c
++++ b/panels/applications/cc-applications-row.c
+@@ -23,6 +23,7 @@
+ 
+ #include "cc-applications-resources.h"
+ #include "cc-applications-row.h"
++#include "cc-plinius-appaccess.h"
+ 
+ struct _CcApplicationsRow {
+     AdwActionRow parent;
+@@ -84,6 +85,9 @@ cc_applications_row_new (GAppInfo *info)
+     gtk_widget_add_css_class (w, "lowres-icon");
+     gtk_image_set_icon_size (GTK_IMAGE (w), GTK_ICON_SIZE_LARGE);
+     adw_action_row_add_prefix (ADW_ACTION_ROW (self), w);
++    /* Plinius: Android apps (Waydroid) with Android's icon after the name, as in Usage */
++    if (cc_plinius_appaccess_is_android_app (info))
++        cc_plinius_appaccess_mark_android_row (ADW_ACTION_ROW (self));
+ 
+     return self;
+ }
