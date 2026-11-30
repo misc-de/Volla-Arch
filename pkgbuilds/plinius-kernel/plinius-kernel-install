@@ -169,21 +169,88 @@ have_card() {
 		grep '^Inode:' >/dev/null
 }
 
+# The card's boot partition is not encrypted: whoever had the card in hand may have put symlinks,
+# device files or paths with ".." on it, pointing at the phone's own files (/etc/shadow), which
+# root would then copy onto the card or overwrite. It is used only through a mount that follows no
+# symlink and takes no device file, set-uid bit or program from it: a mount of the card elsewhere
+# (Files) only when it has these options, else the card is mounted once more at $mnt. Each name
+# taken from the card is checked besides (card_check), also for a mount made by someone else.
+card_opts=nosymfollow,nodev,nosuid,noexec
 card_mount() {
-	local at
-	at=$(findmnt -rno TARGET -S "$card" | head -1 || true)
-	if [[ -n $at ]]; then
-		echo "$at"
-		return
-	fi
-	install -d "$mnt"
-	mount -t ext4 "$card" "$mnt"
+	local at opts o ok
+	while read -r at opts; do
+		ok=1
+		for o in ${card_opts//,/ }; do
+			[[ ,$opts, == *,$o,* ]] || ok=
+		done
+		if [[ -n $at && -n $ok ]]; then
+			echo "$at"
+			return
+		fi
+	done < <(findmnt -rn -o TARGET,OPTIONS -S "$card" || true)
+	# A mount of ours without these options (an older version, cut off) goes first
+	card_umount
+	install -d -m 700 "$mnt"
+	mount -t ext4 -o "$card_opts" "$card" "$mnt"
 	echo "$mnt"
 }
 
 card_umount() {
 	sync
 	if findmnt -rno TARGET "$mnt" >/dev/null 2>&1; then umount "$mnt"; fi
+}
+
+# --- names taken from the card: plain names below its root, no symlink on the way ---
+# A file of an entry (its "linux" line): DIR/FILE of plain names, neither starting with a dot
+card_rel_ok() { [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; }
+
+# The name of an entry (its file in db/entries without .conf)
+entry_name_ok() { [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; }
+
+# card_file_ok ROOT REL: REL (DIR/FILE) below ROOT is a regular file or missing, in a directory
+# that is a real one or missing; resolved, it lies where it is named
+card_file_ok() {
+	local root=$1 rel=$2 p=$1/$2
+	[[ ! -L ${p%/*} && ( ! -e ${p%/*} || -d ${p%/*} ) ]] || return 1
+	[[ ! -L $p && ( ! -e $p || -f $p ) ]] || return 1
+	[[ ! -e $p || $(realpath -e -- "$p") == "$(realpath -e -- "$root")/$rel" ]]
+}
+
+# A card that names something outside of it is refused before anything is written there
+card_refuse() {
+	card_umount
+	die "the boot menu on the memory card is refused, nothing written: $*"
+}
+
+# card_check ROOT [ENTRY]: what this script reads and writes on the card at ROOT stays on it:
+# db and db/entries are real directories, and the files written through a rename are no symlinks.
+# With ENTRY (the entry of an Arch on the card): its file in db/entries, its kernel (the "linux"
+# line, DIR/FILE of plain names) and its fallback "<ENTRY>-kernel-previous" as well. The entry's
+# other lines (initrd, dtb, logo) are only copied into the fallback entry, never opened here.
+card_check() {
+	local root=$1 entry=${2:-} f rel
+	for f in db db/entries; do
+		[[ -d $root/$f && ! -L $root/$f ]] || card_refuse "$f is no directory"
+	done
+	card_file_ok "$root" db/last_index.new || card_refuse "db/last_index.new is no plain file"
+	card_file_ok "$root" "db/$previous.conf.new" || card_refuse "db/$previous.conf.new is no plain file"
+	[[ -n $entry ]] || return 0
+	entry_name_ok "$entry" || card_refuse "the entry name '$entry' is no plain name"
+	f=$root/db/entries/$entry.conf
+	[[ -f $f && ! -L $f ]] || card_refuse "db/entries/$entry.conf is no plain file"
+	rel=$(entry_field "$f" linux)
+	card_rel_ok "$rel" || card_refuse "the kernel '$rel' of the entry $entry is not DIR/FILE on the card"
+	for f in "$rel" "$rel.new" "$entry-kernel-previous/zImage" "$entry-kernel-previous/zImage.new" \
+		"db/$entry-kernel-previous.conf.new"; do
+		card_file_ok "$root" "$f" || card_refuse "$f of the entry $entry is no plain file on the card"
+	done
+}
+
+# card_check of the card as it is mounted
+card_check_mounted() {
+	local root
+	root=$(card_mount)
+	card_check "$root"
 }
 
 # The menu numbers its entries in the order they lie in db/entries (lwext4 reads the directory
@@ -206,6 +273,7 @@ card_autostart() {
 	card_umount
 	index=$(card_index "$name")
 	root=$(card_mount)
+	rm -f "$root/db/last_index.new"
 	{ printf '%s' "$index"; head -c $(( 128 - ${#index} )) /dev/zero; } > "$root/db/last_index.new"
 	mv "$root/db/last_index.new" "$root/db/last_index"
 	card_umount
@@ -262,6 +330,7 @@ card_entry() {
 	rm -rf "$dir"
 	mv "$dir.new" "$dir"
 	# A new entry file goes in through a rename from outside db/entries, in one step
+	rm -f "$root/db/$name.conf.new"
 	cp "$dir/entry.conf" "$root/db/$name.conf.new"
 	mv "$root/db/$name.conf.new" "$root/db/entries/$name.conf"
 	card_order "$root"
@@ -288,12 +357,13 @@ card_order() {
 	fi
 	rm -rf "$new"
 	install -d -m "$(stat -c %a "$d")" -o "$(stat -c %u "$d")" -g "$(stat -c %g "$d")" "$new"
+	# Copied as they are (-P): a symlink stays one, nothing is read through it
 	for f in real.conf "$previous.conf" "$trial.conf"; do
-		if [[ -e $d/$f ]]; then cp -p "$d/$f" "$new/"; order+=("$f"); fi
+		if [[ -e $d/$f || -L $d/$f ]]; then cp -pP "$d/$f" "$new/"; order+=("$f"); fi
 	done
 	# A card system's entry with its previous kernel and trial right below it
 	for f in "$d"/*; do
-		[[ -e $f && ! -e $new/${f##*/} ]] || continue
+		[[ ( -e $f || -L $f ) && ! -e $new/${f##*/} && ! -L $new/${f##*/} ]] || continue
 		# They follow their entry (copied below when it comes)
 		if [[ $f == *-kernel-trial.conf && -e ${f%-kernel-trial.conf}.conf ]] ||
 			[[ $f == *-kernel-previous.conf && -e ${f%-kernel-previous.conf}.conf ]]; then
@@ -303,7 +373,7 @@ card_order() {
 		order+=("${f##*/}")
 		[[ $f == *.conf && $f != *-kernel-trial.conf && $f != *-kernel-previous.conf ]] || continue
 		for x in "${f%.conf}-kernel-previous.conf" "${f%.conf}-kernel-trial.conf"; do
-			if [[ -e $x ]]; then cp -p "$x" "$new/"; order+=("${x##*/}"); fi
+			if [[ -e $x || -L $x ]]; then cp -pP "$x" "$new/"; order+=("${x##*/}"); fi
 		done
 	done
 	sync
@@ -315,6 +385,7 @@ card_order() {
 	for f in "${order[@]}"; do
 		[[ $f == *.conf ]] || continue
 		if [[ $f == "$auto" ]]; then
+			rm -f "$root/db/last_index.new"
 			{ printf '%s' "$i"; head -c $(( 128 - ${#i} )) /dev/zero; } > "$root/db/last_index.new"
 			mv "$root/db/last_index.new" "$root/db/last_index"
 			return 0
@@ -330,6 +401,33 @@ card_order() {
 bootcheck_accept() {
 	command -v plinius-bootcheck > /dev/null || return 0
 	plinius-bootcheck accept --written "$@" >&2 || say "plinius-bootcheck did not take $*"
+}
+
+# changed_at_start PATH...: the check of this start reported one of PATH as changed (in the names
+# of plinius-bootcheck: a partition, or abm:/FILE for a file on the boot menu card). A fallback
+# copied from there is no kernel that started for sure: it is not accepted, so the alarm carries
+# over to it and the user confirms it (state "unconfirmed", also for restore).
+changed_at_start() {
+	local out p
+	command -v plinius-bootcheck > /dev/null || return 1
+	# 0: unchanged or not checked yet; 2: the changed paths follow, indented
+	out=$(plinius-bootcheck status 2>/dev/null) && return 1
+	for p; do
+		if grep -qxF -- "  $p" <<< "$out"; then return 0; fi
+	done
+	return 1
+}
+
+# The partitions whose ramdisks card_entry copies into the fallback entry, reported as changed
+ramdisks_changed() {
+	local s
+	s=$(slot)
+	changed_at_start "/dev/disk/by-partlabel/vendor_boot$s" "/dev/disk/by-partlabel/init_boot$s"
+}
+
+unconfirmed_note() {
+	say "the fallback $1 is a copy of what plinius-bootcheck reported as changed at this start:" \
+		"not accepted, the next check reports it for you to confirm"
 }
 
 # drop_trial ROOT NAME: the trial entry NAME of an older version goes; the caller orders the
@@ -357,7 +455,8 @@ own_entry() {
 	local -a found=()
 	word=$(card_word)
 	for f in "$root"/db/entries/*.conf; do
-		[[ -e $f ]] || continue
+		# Only plain files: nothing is read through a symlink
+		[[ -f $f && ! -L $f ]] || continue
 		name=${f##*/}
 		name=${name%.conf}
 		[[ $name == *-kernel-trial || $name == *-kernel-previous ]] && continue
@@ -367,11 +466,14 @@ own_entry() {
 	echo "${found[0]}"
 }
 
-# The kernel file of the entry ENTRY on the card at ROOT
+# The kernel file of the entry ENTRY on the card at ROOT (checked by card_check)
 own_kernel() { echo "$1/$(entry_field "$1/db/entries/$2.conf" linux)"; }
 
-# Copies a file to the card through a rename and reads it back
+# Copies a plain file to the card through a rename and reads it back. A stale temporary file goes
+# first: cp would write through a symlink there.
 copy_to_card() {
+	[[ -f $1 && ! -L $1 ]] || die "$1 is no plain file, not copied"
+	rm -f "$2.new"
 	cp "$1" "$2.new"
 	sync
 	mv "$2.new" "$2"
@@ -385,6 +487,7 @@ copy_to_card() {
 own_entry_conf() {
 	local root=$1 entry=$2 name=$3 title=$4 extra=$5 src=$1/db/entries/$2.conf opts
 	opts=$(entry_field "$src" options | sed -E 's/(^| )plinius\.kernel=[a-z]*//g')
+	rm -f "$root/db/$name.conf.new"
 	{
 		echo "title $title"
 		echo "linux $name/zImage"
@@ -395,11 +498,12 @@ own_entry_conf() {
 }
 
 card_system_install() {
-	local rel=$1 dir=$2 root entry kernel running installed title new="" wrote=""
+	local rel=$1 dir=$2 root entry kernel running installed title new="" wrote="" made=""
 	local -a accept=()
 	have_card || die "this Arch runs from a memory card partition, but the boot menu is missing"
 	root=$(card_mount)
 	entry=$(own_entry "$root")
+	card_check "$root" "$entry"
 	kernel=$(own_kernel "$root" "$entry")
 	[[ -f $kernel ]] || die "$kernel missing"
 	running=$(uname -r)
@@ -426,6 +530,12 @@ card_system_install() {
 			own_entry_conf "$root" "$entry" "$entry-kernel-previous" "$title (previous kernel $installed)" \
 				plinius.kernel=previous
 			put previous "$installed"
+			made=1
+			if changed_at_start "abm:/${kernel#"$root"/}"; then
+				put unconfirmed "$installed"
+			else
+				unset_state unconfirmed
+			fi
 		fi
 		copy_to_card "$dir/Image.gz" "$kernel"
 	fi
@@ -435,7 +545,11 @@ card_system_install() {
 	drop_trial_state
 	card_order "$root"
 	accept=("abm-entry:$entry")
-	[[ ! -e $root/db/entries/$entry-kernel-previous.conf ]] || accept+=("abm-entry:$entry-kernel-previous")
+	if [[ -n $made && -n $(get unconfirmed) ]]; then
+		unconfirmed_note "boot menu entry $entry-kernel-previous"
+	elif [[ -e $root/db/entries/$entry-kernel-previous.conf ]]; then
+		accept+=("abm-entry:$entry-kernel-previous")
+	fi
 	# The new kernel is the default, also after the fallback was chosen in the menu
 	card_autostart "$entry"
 	[[ -z $new$wrote ]] || bootcheck_accept "${accept[@]}"
@@ -450,12 +564,17 @@ card_system_restore() {
 	have_card || die "the boot menu on the memory card is missing"
 	root=$(card_mount)
 	entry=$(own_entry "$root")
+	card_check "$root" "$entry"
 	[[ -f $root/$entry-kernel-previous/zImage ]] || die "no previous kernel in the boot menu"
 	kernel=$(own_kernel "$root" "$entry")
 	prev=$(get previous)
 	copy_to_card "$root/$entry-kernel-previous/zImage" "$kernel"
 	card_umount
-	bootcheck_accept "abm-entry:$entry"
+	if [[ -n $(get unconfirmed) ]]; then
+		unconfirmed_note "kernel $prev"
+	else
+		bootcheck_accept "abm-entry:$entry"
+	fi
 	put installed "$prev"
 	say "fallback $prev written to the boot menu entry $entry; it starts with the next restart"
 }
@@ -468,6 +587,7 @@ save_fallback() {
 	[[ -e $state/boot-orig.img ]] || dump_part "$part" "$state/boot-orig.img"
 	dump_part "$part" "$state/boot-previous.img"
 	put previous "$rel"
+	if changed_at_start "$part"; then put unconfirmed "$rel"; else unset_state unconfirmed; fi
 }
 
 # Release in boot<slot>: what we wrote there, or the original kernel read from the partition
@@ -483,7 +603,7 @@ installed_release() {
 
 # --- commands ---
 cmd_install() {
-	local rel=$1 dir part running installed root="" new="" fresh="" wrote=""
+	local rel=$1 dir part running installed root="" new="" fresh="" wrote="" made=""
 	local -a accept=()
 	dir=$lib/$rel
 	[[ -f $dir/boot.img && -f $dir/Image.gz ]] || die "no kernel $rel in $lib"
@@ -493,6 +613,8 @@ cmd_install() {
 	fi
 	part=$(boot_part)
 	[[ -b $part ]] || die "$part missing"
+	# A card that names something outside of it is refused before anything is written
+	if have_card; then card_check_mounted; fi
 	running=$(uname -r)
 	installed=$(installed_release)
 
@@ -519,12 +641,17 @@ cmd_install() {
 			card_entry "$root" "$previous" "Arch Linux (previous kernel $(get previous))" \
 				"$state/boot-previous.img" previous
 			wrote=1
+			made=1
 		fi
 		[[ ! -e $root/db/entries/$trial.conf ]] || wrote=1
 		drop_trial "$root" "$trial"
 		card_order "$root"
 		accept=("$part")
-		[[ ! -e $root/db/entries/$previous.conf ]] || accept+=("abm-entry:$previous")
+		if [[ -n $made ]] && { [[ -n $(get unconfirmed) ]] || ramdisks_changed; }; then
+			unconfirmed_note "boot menu entry $previous"
+		elif [[ -e $root/db/entries/$previous.conf ]]; then
+			accept+=("abm-entry:$previous")
+		fi
 	fi
 	drop_trial_state
 	[[ -z $new ]] || write_boot "$dir/boot.img" "$part"
@@ -556,6 +683,7 @@ first_fallback() {
 		have_card || die "this Arch runs from a memory card partition, but the boot menu is missing"
 		root=$(card_mount)
 		entry=$(own_entry "$root")
+		card_check "$root" "$entry"
 		if [[ ! -e $root/db/entries/$entry-kernel-previous.conf ]]; then
 			title=$(entry_field "$root/db/entries/$entry.conf" title)
 			install -d -m 700 "$root/$entry-kernel-previous"
@@ -581,6 +709,7 @@ first_fallback() {
 	fi
 	if have_card; then
 		root=$(card_mount)
+		card_check "$root"
 		made=
 		if [[ ! -e $root/db/entries/$previous.conf ]]; then
 			card_entry "$root" "$previous" "Arch Linux (previous kernel $prev)" \
@@ -588,7 +717,11 @@ first_fallback() {
 			made=1
 		fi
 		card_umount
-		[[ -z $made ]] || bootcheck_accept "abm-entry:$previous"
+		if [[ -n $made ]] && ramdisks_changed; then
+			unconfirmed_note "boot menu entry $previous"
+		elif [[ -n $made ]]; then
+			bootcheck_accept "abm-entry:$previous"
+		fi
 	fi
 	say "fallback: kernel $prev ('plinius-kernel-install restore' writes it back)"
 }
@@ -657,7 +790,11 @@ cmd_restore() {
 	part=$(boot_part)
 	prev=$(get previous)
 	write_part "$state/boot-previous.img" "$part"
-	bootcheck_accept "$part"
+	if [[ -n $(get unconfirmed) ]]; then
+		unconfirmed_note "kernel $prev"
+	else
+		bootcheck_accept "$part"
+	fi
 	put installed "$prev"
 	say "fallback $prev written to $part; it starts with the next restart"
 }

@@ -6,6 +6,7 @@
 # plain files ("-b" becomes "-e" in the copy), the card is a directory that a debugfs stand-in
 # reads and that findmnt reports as mounted. Every other program that changes state is a stub.
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -42,6 +43,15 @@ MAPPING = {
 
 VENDOR_CMDLINE = "bootopt=64S3,32N2,64N2 androidboot.selinux=permissive"
 
+CARD_OPTS = "rw,nosuid,nodev,noexec,relatime,nosymfollow"
+FINDMNT = r"""
+if [[ " $* " == *" -S "* ]]; then
+    at=$(cat "${@: -1}" 2>/dev/null) || exit 0
+    if [[ " $* " == *OPTIONS* ]]; then echo "$at ${FAKE_CARD_OPTS:-%s}"; else echo "$at"; fi
+    exit 0
+fi
+exit 1""" % CARD_OPTS
+
 
 class Phone:
     """The phone as plinius-kernel-install sees it, below tmp_path."""
@@ -77,8 +87,9 @@ class Phone:
         (self.parts / "init_boot_b").write_bytes(init_boot(self.generic_ramdisk))
 
         fake_bin.stub("debugfs", DEBUGFS)
-        # The card counts as mounted at its directory; the script's own mount point never is
-        fake_bin.stub("findmnt", 'if [[ " $* " == *" -S "* ]]; then cat "${@: -1}" 2>/dev/null; exit 0; fi\nexit 1')
+        # The card counts as mounted at its directory, with the options the script asks for
+        # (FAKE_CARD_OPTS: others); the script's own mount point never is mounted
+        fake_bin.stub("findmnt", FINDMNT)
         fake_bin.stub("mount")
         fake_bin.stub("umount")
         fake_bin.stub("sync")
@@ -167,7 +178,7 @@ class Phone:
         return (self.parts / f"boot_{slot}").read_bytes()
 
     def accepted(self):
-        return self.fake_bin.calls("plinius-bootcheck")
+        return [c for c in self.fake_bin.calls("plinius-bootcheck") if c[:1] == ["accept"]]
 
 
 @pytest.fixture
@@ -1225,6 +1236,359 @@ def test_card_system_kernel_update_raises_no_boot_chain_alarm(phone, tmp_path):
     (own / "initrd.cpio.gz").write_bytes(b"a prompt that keeps the password")
     r = check()
     assert r.returncode == 2 and "abm:/plinius/initrd.cpio.gz" in r.stderr
+
+
+# --- the card is not trusted: nothing it names leads off it ---------------------------------------
+
+def tree(root):
+    """Everything below root: files with their content, symlinks with their target."""
+    out = {}
+    for d, dirs, files in os.walk(root):
+        for n in dirs + files:
+            p = Path(d) / n
+            rel = str(p.relative_to(root))
+            if p.is_symlink():
+                out[rel] = ("link", os.readlink(p))
+            elif p.is_dir():
+                out[rel] = ("dir",)
+            else:
+                out[rel] = ("file", p.read_bytes())
+    return out
+
+
+class Outside:
+    """Files of the phone that a card must never reach: a secret and an empty directory."""
+
+    def __init__(self, tmp_path):
+        self.dir = tmp_path / "outside"
+        self.dir.mkdir()
+        self.secret = self.dir / "secret"
+        self.secret.write_bytes(b"root:$y$j9T$hash-of-the-pin:20000::::::\n")
+        self.empty = self.dir / "empty"
+        self.empty.mkdir()
+
+    def untouched(self):
+        assert self.secret.read_bytes() == b"root:$y$j9T$hash-of-the-pin:20000::::::\n"
+        assert list(self.empty.iterdir()) == []
+
+
+@pytest.fixture
+def outside(tmp_path):
+    return Outside(tmp_path)
+
+
+def refused(phone, r, before):
+    """The install stopped before writing anything: card, state and boot partition as they were."""
+    fails(r)
+    assert "refused, nothing written" in r.stderr
+    assert tree(phone.card) == before
+    assert phone.get("installed") is None and phone.get("previous") is None
+    assert phone.boot() == avb_partition(phone.orig_img, PART_SIZE, VB_OFF)
+    assert phone.accepted() == []
+
+
+def set_linux(phone, value, entry="plinius"):
+    conf = phone.card / "db/entries" / f"{entry}.conf"
+    lines = [f"linux {value}" if line.startswith("linux ") else line for line in conf.read_text().splitlines()]
+    conf.write_text("\n".join(lines) + "\n")
+
+
+def test_card_mount_follows_no_symlink_and_takes_no_device_files(phone):
+    mnt = phone.root / "run/plinius-kernel/card"
+    # Not mounted yet
+    r = ok(phone.call("card_mount"))
+    assert r.stdout.strip() == str(mnt)
+    assert phone.fake_bin.calls("mount") == [
+        ["-t", "ext4", "-o", "nosymfollow,nodev,nosuid,noexec", str(phone.card_dev), str(mnt)]]
+
+
+def test_card_mount_elsewhere_without_the_options_is_not_used(phone):
+    phone.boot_menu()
+    mnt = phone.root / "run/plinius-kernel/card"
+    r = ok(phone.call("card_mount", FAKE_CARD_OPTS="rw,nosuid,nodev,relatime"))
+    assert r.stdout.strip() == str(mnt)
+    assert phone.fake_bin.calls("mount")[0][2:4] == ["-o", "nosymfollow,nodev,nosuid,noexec"]
+    # With them it is used as it is
+    phone.fake_bin.path.joinpath("mount.log").unlink()
+    r = ok(phone.call("card_mount"))
+    assert r.stdout.strip() == str(phone.card)
+    assert phone.fake_bin.calls("mount") == []
+
+
+@pytest.mark.parametrize("linux", ["../outside/secret", "plinius/../../outside/secret", "ABS",
+                                   "plinius", "plinius/zImage/x", ".hidden/zImage", "plinius/..",
+                                   "plinius/zImage extra"])
+def test_card_system_kernel_path_leading_off_the_card_is_refused(phone, outside, linux):
+    phone.package(NEW)
+    phone.card_system()
+    set_linux(phone, str(outside.secret) if linux == "ABS" else linux)
+    before = tree(phone.card)
+    r = phone.run("install", NEW)
+    refused(phone, r, before)
+    assert "is not DIR/FILE on the card" in r.stderr
+    outside.untouched()
+
+
+def symlink_kernel(phone, outside):
+    (phone.card / "plinius/zImage").unlink()
+    (phone.card / "plinius/zImage").symlink_to(outside.secret)
+
+
+def symlink_kernel_dir(phone, outside):
+    shutil.move(phone.card / "plinius", outside.dir / "plinius")
+    (phone.card / "plinius").symlink_to(outside.dir / "plinius")
+
+
+def symlink_previous_dir(phone, outside):
+    (phone.card / "plinius-kernel-previous").symlink_to(outside.empty)
+
+
+def symlink_previous_kernel(phone, outside):
+    (phone.card / "plinius-kernel-previous").mkdir()
+    (phone.card / "plinius-kernel-previous/zImage").symlink_to(outside.secret)
+
+
+def symlink_previous_new(phone, outside):
+    (phone.card / "plinius-kernel-previous").mkdir()
+    (phone.card / "plinius-kernel-previous/zImage.new").symlink_to(outside.secret)
+
+
+def symlink_kernel_new(phone, outside):
+    (phone.card / "plinius/zImage.new").symlink_to(outside.secret)
+
+
+def symlink_conf_new(phone, outside):
+    (phone.card / "db/plinius-kernel-previous.conf.new").symlink_to(outside.secret)
+
+
+def symlink_last_index_new(phone, outside):
+    (phone.card / "db/last_index.new").symlink_to(outside.secret)
+
+
+def symlink_entries(phone, outside):
+    shutil.move(phone.card / "db/entries", outside.dir / "entries")
+    (phone.card / "db/entries").symlink_to(outside.dir / "entries")
+
+
+@pytest.mark.parametrize("plant", [symlink_kernel, symlink_kernel_dir, symlink_previous_dir,
+                                   symlink_previous_kernel, symlink_previous_new, symlink_kernel_new,
+                                   symlink_conf_new, symlink_last_index_new, symlink_entries])
+def test_card_system_symlink_on_the_card_is_refused(phone, outside, plant):
+    """Whoever had the card in hand cannot make root copy a file of the phone onto it (the kernel
+    as the fallback) or overwrite one (the new kernel, an entry, the autostart)."""
+    phone.package(NEW)
+    phone.card_system()
+    plant(phone, outside)
+    before_outside = tree(outside.dir)
+    before = tree(phone.card)
+    r = phone.run("install", NEW)
+    refused(phone, r, before)
+    outside.untouched()
+    assert tree(outside.dir) == before_outside
+
+
+def test_card_system_restore_from_a_symlinked_fallback_is_refused(phone, outside):
+    phone.package(NEW)
+    own = phone.card_system()
+    symlink_previous_kernel(phone, outside)
+    r = fails(phone.run("restore", uname=NEW))
+    assert "refused, nothing written" in r.stderr
+    assert (own / "zImage").read_bytes() == kernel_blob(ORIG)
+    assert phone.accepted() == []
+
+
+def test_install_with_card_refuses_a_symlink_before_writing_the_partition(phone, outside):
+    phone.package(NEW)
+    phone.boot_menu()
+    symlink_last_index_new(phone, outside)
+    before = tree(phone.card)
+    r = phone.run("install", NEW)
+    refused(phone, r, before)
+    outside.untouched()
+
+
+def test_first_fallback_on_a_card_system_refuses_a_symlinked_fallback_dir(phone, outside):
+    phone.package(NEW)
+    phone.kept(OLDER)
+    phone.card_system(kernel=NEW)
+    symlink_previous_dir(phone, outside)
+    r = fails(phone.run("boot", uname=NEW))
+    assert "refused, nothing written" in r.stderr
+    outside.untouched()
+
+
+def test_card_system_entry_with_a_name_that_is_no_plain_name_is_refused(phone):
+    phone.package(NEW)
+    phone.card_system(entry="bad name")
+    before = tree(phone.card)
+    r = phone.run("install", NEW)
+    refused(phone, r, before)
+    assert "the entry name 'bad name' is no plain name" in r.stderr
+
+
+def test_copy_to_card_replaces_a_symlinked_temporary_file_without_following_it(phone, outside, tmp_path):
+    src = tmp_path / "Image.gz"
+    src.write_bytes(b"KERNEL")
+    dst = tmp_path / "card-dir" / "zImage"
+    dst.parent.mkdir()
+    (dst.parent / "zImage.new").symlink_to(outside.secret)
+    ok(phone.call(f'copy_to_card "{src}" "{dst}"'))
+    outside.untouched()
+    assert dst.read_bytes() == b"KERNEL" and not dst.is_symlink()
+    assert not (dst.parent / "zImage.new").exists() and not (dst.parent / "zImage.new").is_symlink()
+    # A symlink as the source is not read
+    (tmp_path / "link").symlink_to(outside.secret)
+    r = fails(phone.call(f'copy_to_card "{tmp_path / "link"}" "{dst}"'))
+    assert "no plain file" in r.stderr
+    assert dst.read_bytes() == b"KERNEL"
+
+
+def test_card_system_stale_temporary_files_are_replaced(phone, tmp_path):
+    """What a cut-off run left (plain files) is no reason to refuse the card."""
+    need_inode_order(tmp_path)
+    phone.package(NEW)
+    own = phone.card_system()
+    (own / "zImage.new").write_bytes(b"half")
+    (phone.card / "db/last_index.new").write_bytes(b"7")
+    ok(phone.run("install", NEW))
+    assert (own / "zImage").read_bytes() == kernel_blob(NEW)
+    assert not (own / "zImage.new").exists() and not (phone.card / "db/last_index.new").exists()
+
+
+def test_card_system_symlinked_entries_of_others_are_kept_as_links_and_never_read(phone, outside, tmp_path):
+    need_inode_order(tmp_path)
+    phone.package(NEW)
+    phone.card_system()
+    # A symlink that would even name this system: it is not taken as its entry
+    outside.secret.write_text("title Fake\nlinux plinius/zImage\noptions systempart=/dev/mmcblk0p2\n")
+    (phone.card / "db/entries/rom3.conf").symlink_to(outside.secret)
+    (phone.card / "db/entries/plinius-previous.conf").symlink_to(outside.secret)
+    ok(phone.run("install", NEW))
+    assert phone.get("entry") == "plinius"
+    for name in ("rom3.conf", "plinius-previous.conf"):
+        assert os.readlink(phone.card / "db/entries" / name) == str(outside.secret)
+    # The secret's content was copied nowhere onto the card
+    files = [v[1] for v in tree(phone.card).values() if v[0] == "file"]
+    assert not any(b"Fake" in f for f in files)
+
+
+# --- a fallback copied from what plinius-bootcheck reported as changed is not accepted ----------
+
+def bootcheck_reports(phone, *paths):
+    """plinius-bootcheck whose check at this start reported PATHS as changed."""
+    lines = "".join(f"echo '  {p}'\n" for p in paths)
+    phone.fake_bin.stub("plinius-bootcheck",
+                        '[[ $1 == status ]] || exit 0\necho "changed since the last accepted state:"\n'
+                        f"{lines}exit 2")
+
+
+def test_install_does_not_accept_a_fallback_from_a_changed_boot_partition(phone, tmp_path):
+    need_inode_order(tmp_path)
+    phone.package(NEW)
+    phone.boot_menu()
+    bootcheck_reports(phone, phone.parts / "boot_b", "abm:/real/zImage")
+    r = ok(phone.run("install", NEW))
+    # The fallback is still made (the phone stays startable), but it carries the alarm on
+    assert (phone.card / "plinius-previous/zImage").read_bytes() == kernel_blob(ORIG)
+    assert phone.accepted() == [["accept", "--written", str(phone.parts / "boot_b")]]
+    assert phone.get("unconfirmed") == ORIG
+    assert "boot menu entry plinius-previous is a copy of what plinius-bootcheck reported" in r.stdout
+    # restore writes it back, still unconfirmed
+    r = ok(phone.run("restore", uname=NEW))
+    assert phone.boot() == avb_partition(phone.orig_img, PART_SIZE, VB_OFF)
+    assert len(phone.accepted()) == 1
+    assert f"the fallback kernel {ORIG} is a copy" in r.stdout
+
+
+def test_install_does_not_accept_a_fallback_entry_with_changed_ramdisks(phone, tmp_path):
+    need_inode_order(tmp_path)
+    phone.package(NEW)
+    phone.boot_menu()
+    bootcheck_reports(phone, phone.parts / "vendor_boot_b")
+    ok(phone.run("install", NEW))
+    assert phone.accepted() == [["accept", "--written", str(phone.parts / "boot_b")]]
+    # The kernel itself is confirmed: restore of boot<slot> is accepted
+    assert phone.get("unconfirmed") is None
+    ok(phone.run("restore", uname=NEW))
+    assert phone.accepted()[-1] == ["accept", "--written", str(phone.parts / "boot_b")]
+
+
+def test_install_from_an_unchanged_partition_clears_an_old_unconfirmed_fallback(phone, tmp_path):
+    need_inode_order(tmp_path)
+    phone.package(NEW)
+    phone.boot_menu()
+    phone.state.mkdir(parents=True)
+    (phone.state / "unconfirmed").write_text("6.1.100-old\n")
+    bootcheck_reports(phone, "abm:/real/logo.bin")  # something else changed
+    ok(phone.run("install", NEW))
+    assert phone.get("unconfirmed") is None
+    assert phone.accepted() == [["accept", "--written", str(phone.parts / "boot_b"),
+                                 "abm-entry:plinius-previous"]]
+
+
+def test_card_system_install_does_not_accept_a_fallback_from_a_changed_kernel(phone, tmp_path):
+    need_inode_order(tmp_path)
+    phone.package(NEW)
+    own = phone.card_system()
+    bootcheck_reports(phone, "abm:/plinius/zImage")
+    r = ok(phone.run("install", NEW))
+    assert (phone.card / "plinius-kernel-previous/zImage").read_bytes() == kernel_blob(ORIG)
+    assert phone.accepted() == [["accept", "--written", "abm-entry:plinius"]]
+    assert phone.get("unconfirmed") == ORIG
+    assert "boot menu entry plinius-kernel-previous is a copy" in r.stdout
+    r = ok(phone.run("restore", uname=NEW))
+    assert (own / "zImage").read_bytes() == kernel_blob(ORIG)
+    assert len(phone.accepted()) == 1 and "is a copy" in r.stdout
+    # An update while the fallback runs keeps it, and keeps it unaccepted
+    phone.fake_bin.stub("plinius-bootcheck")
+    phone.package(NEWER)
+    phone.cmdline(entry(phone, "plinius").split("options ", 1)[1].split("\n")[0] + " plinius.kernel=previous")
+    ok(phone.run("install", NEWER, uname=ORIG))
+    assert phone.accepted()[-1] == ["accept", "--written", "abm-entry:plinius", "abm-entry:plinius-kernel-previous"]
+
+
+def test_first_fallback_entry_with_changed_ramdisks_is_not_accepted(phone, tmp_path):
+    need_inode_order(tmp_path)
+    phone.package(NEW)
+    phone.kept(OLDER)
+    phone.boot_menu()
+    bootcheck_reports(phone, phone.parts / "init_boot_b")
+    r = ok(phone.run("boot", uname=NEW))
+    assert (phone.card / "plinius-previous/zImage").read_bytes() == kernel_blob(OLDER)
+    assert phone.accepted() == []
+    assert "not accepted" in r.stdout
+
+
+def test_changed_boot_partition_keeps_the_alarm_on_its_fallback(phone, tmp_path):
+    """With the real plinius-bootcheck: a boot partition swapped behind the user's back raises the
+    alarm; an update at that start copies it into the fallback entry, which raises it as well."""
+    from release_sim import bootcheck_copy
+    need_inode_order(tmp_path)
+    phone.package(NEW)
+    phone.boot_menu()
+    lists = phone.root / "usr/lib/plinius-bootcheck.d"
+    lists.mkdir(parents=True)
+    (lists / "device.list").write_text(f"{phone.parts}/boot@slot\n{phone.parts}/vendor_boot@slot\n"
+                                       f"{phone.parts}/init_boot@slot\nabm {phone.card_dev}\n")
+    bootcheck = bootcheck_copy(PKG / "plinius-bootcheck" / "plinius-bootcheck",
+                               phone.fake_bin.path / "plinius-bootcheck", phone.root)
+    phone.fake_bin.stub("id", "echo 0")
+
+    def check():
+        env = phone.fake_bin.env(isolated=True)
+        return subprocess.run(["bash", str(bootcheck), "check"], env=env, capture_output=True,
+                              text=True, timeout=60)
+
+    assert check().returncode == 0
+    evil = "6.1.145-evil"
+    (phone.parts / "boot_b").write_bytes(avb_partition(boot_img(evil), PART_SIZE, VB_OFF))
+    r = check()
+    assert r.returncode == 2 and "boot_b" in r.stderr
+    r = ok(phone.run("install", NEW))
+    assert (phone.card / "plinius-previous/zImage").read_bytes() == kernel_blob(evil)
+    r = check()
+    assert r.returncode == 2
+    assert "abm:/plinius-previous/zImage" in r.stderr and "boot_b" in r.stderr
 
 
 # --- the pacman hooks and the unit call it the way it expects ------------------------------------

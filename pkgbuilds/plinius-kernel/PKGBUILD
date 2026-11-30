@@ -31,7 +31,7 @@ pkgname=plinius-kernel
 _kcommit=68ec656752b738e6c420def339c66b98e8c36792
 pkgver=6.1.193
 # 100: the check build of 6.1.193 ran as pkgrel 99 on a phone, which takes 99 for newer than 1
-pkgrel=105
+pkgrel=106
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -63,7 +63,7 @@ sha256sums=('9b196515e5ed38ddd6632d229c7483643ebc74ac4dd49e6d5aa099962be2ba5d'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
             '94dade8930576dbf267b40fa355fcf7068853f51ccc4f88b491a867cd98c07e3'
             'aa644341a1004b6558059faf2674a70fe8ade8b49f5d5c5074f8ff3de79cd54f'
-            '21f8ed3e44d1dee4b3ac5141072f2e3520fb4413975abbe023189a8608fac381'
+            'cc93929b5c4d09ac760a8f2252d2eb1a3d6f88879b988b63292b4dc0e436513f'
             '5697bf01731d1a2b78c3457f6388ad68ef130d78e4fb466fa3136a9501128c57'
             '24ce40f5507e0de8f34dbf4f32a581c2d1fe9c604cf00252bbbb2f81de4643a3'
             '265b4a8ff700dc57095c1ab0d27df2209bda064b5df05b14cea1a68b7acfd3f8'
