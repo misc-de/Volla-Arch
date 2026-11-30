@@ -58,6 +58,15 @@
         "https://github.com/uclouvain/openjpeg/commit/7bd884f8750892de4f50bf4642fcfbe7011c6bdf"
       ]
     },
+    "CVE-2021-35940": {
+      "status": "fixed",
+      "note": "An out-of-bounds read in apr_time_exp*() that only APR 1.7.0 had (a regression of CVE-2017-12613). Fixed in APR 1.7.1; the installed 1.7.6 contains the fix. The Arch tracker still lists the issue as open.",
+      "date": "2026-11-30",
+      "sources": [
+        "https://www.openwall.com/lists/oss-security/2021/08/23/1",
+        "https://security-tracker.debian.org/tracker/CVE-2021-35940"
+      ]
+    },
     "CVE-2021-36770": {
       "status": "fixed",
       "note": "Only Encode 3.05 to 3.11 were affected; fixed in Encode 3.12. The installed Perl 5.44 ships Encode 3.24.",
