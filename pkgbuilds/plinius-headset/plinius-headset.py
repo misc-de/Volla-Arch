@@ -32,7 +32,9 @@ import gi
 gi.require_version("GLibUnix", "2.0")
 from gi.repository import Gio, GLib, GLibUnix  # noqa: E402
 
-_ = gettext.translation("plinius-headset", fallback=True).gettext
+_translation = gettext.translation("plinius-headset", fallback=True)
+_ = _translation.gettext
+ngettext = _translation.ngettext
 
 BUS_NAME = "org.plinius.Headset"
 OBJECT_PATH = "/org/plinius/Headset"
@@ -48,6 +50,18 @@ AUDIO_SINK_UUID = "0000110b-0000-1000-8000-00805f9b34fb"
 SOUNDCORE_UUID = re.compile(r"^0cf12d31-fac3-4553-bd80-d6832e7[0-9a-f]{5}$")
 OPENSCQ30 = "openscq30"
 OPENSCQ30_I18N = "/usr/share/openscq30/i18n"
+OPENSCQ30_FTL = "openscq30-lib.ftl"
+# Our own translations of what openscq30's are still missing, one <lang>.ftl per language
+OPENSCQ30_EXTRA = "/usr/share/plinius-headset/openscq30"
+# Settings whose message is not their id spelled out (#[translate] in openscq30's settings.rs)
+VENDOR_KEYS = {
+    "presetEqualizerProfile": "preset-profile",
+    "customEqualizerProfile": "custom-profile",
+    "limitHighVolumeDbLimit": "db-limit",
+    "limitHighVolumeRefreshRate": "db-refresh-rate",
+}
+# Durations among openscq30's options: 10s, 1m, 60m
+VENDOR_DURATION = re.compile(r"^([0-9]+)([smh])$")
 # openscq30 setting types the page can show, as the page's type names
 VENDOR_TYPES = {
     "toggle": "toggle",
@@ -179,23 +193,60 @@ def parse_ftl(text):
     return messages
 
 
+def read_ftl(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return parse_ftl(f.read())
+    except OSError:
+        return {}
+
+
+def ftl_key(ident):
+    """ambientSoundMode → ambient-sound-mode"""
+    return re.sub(r"(?<=[a-z0-9])([A-Z])", r"-\1", ident).lower()
+
+
 class VendorNames:
-    def __init__(self, root=OPENSCQ30_I18N, languages=None):
+    def __init__(self, root=OPENSCQ30_I18N, languages=None, extra=OPENSCQ30_EXTRA):
         self.messages = {}
         for lang in reversed(languages or ui_languages()):
-            try:
-                with open(os.path.join(root, lang, "openscq30-lib.ftl"), encoding="utf-8") as f:
-                    self.messages.update(parse_ftl(f.read()))
-            except OSError:
-                pass
+            # openscq30's own translation wins, ours only fills its gaps
+            self.messages.update(read_ftl(os.path.join(extra, lang + ".ftl")))
+            self.messages.update(read_ftl(os.path.join(root, lang, OPENSCQ30_FTL)))
+        # openscq30's command line labels its options in English only
+        self.english = read_ftl(os.path.join(root, "en", OPENSCQ30_FTL))
+        self.by_english = {}
+        for key, text in self.english.items():
+            self.by_english.setdefault(text, key)
 
     def name(self, ident):
         """ambientSoundMode → the name of ambient-sound-mode, or the id spelled out."""
-        key = re.sub(r"(?<=[a-z0-9])([A-Z])", r"-\1", ident).lower()
+        key = VENDOR_KEYS.get(ident) or ftl_key(ident)
         if key in self.messages:
             return self.messages[key]
         words = key.replace("-", " ")
         return words[:1].upper() + words[1:]
+
+    def option(self, ident, label):
+        """An option's English label from openscq30 in the user's language.
+
+        Only labels that are one of openscq30's messages are translated: device names and
+        the like stay as they are."""
+        m = VENDOR_DURATION.match(ident)
+        if m:
+            n = int(m.group(1))
+            if m.group(2) == "s":
+                return ngettext("{n} second", "{n} seconds", n).format(n=n)
+            if m.group(2) == "m":
+                return ngettext("{n} minute", "{n} minutes", n).format(n=n)
+            return ngettext("{n} hour", "{n} hours", n).format(n=n)
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", ident):
+            return label  # an address or a name, not one of openscq30's ids
+        key = ftl_key(ident)
+        if key not in self.english or label not in (ident, self.english[key]):
+            # RnB is rnb, not rn-b: the English label names the message too
+            key = self.by_english.get(label)
+        return self.messages.get(key, label) if key else label
 
 
 # ----- running programs -----
@@ -568,6 +619,7 @@ def vendor_settings(listing, values, names):
                 labels = [str(o) for o in info.get("localizedOptions") or options]
                 if len(labels) != len(options):
                     labels = options
+                labels = [names.option(o, label) for o, label in zip(options, labels)]
                 if s.get("type") == "optionalSelect":
                     options, labels = [""] + options, [names.name("none")] + labels
                 extra["options"] = GLib.Variant("as", options)

@@ -2,7 +2,7 @@
 
 pkgname=plinius-headset
 pkgver=0.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Settings of Bluetooth headphones: codec, an equalizer per device on the phone, and the headphones' own settings"
 arch=(any)
 license=(MIT)
@@ -13,26 +13,38 @@ depends=(python python-gobject glib2 pipewire pipewire-pulse libpulse wireplumbe
 	openscq30-cli)
 makedepends=(gettext)
 _langs=(de es fr it nl pl pt ru)
+# What openscq30's own translations of its setting names are still missing
+_ftl=("${_langs[@]/#/openscq30-}")
+_ftl=("${_ftl[@]/%/.ftl}")
 source=(plinius-headset.py
 	plinius-headset.service
 	org.plinius.Headset.service
 	plinius-eq.conf
 	plinius-eq.service
 	"${_langs[@]/%/.po}"
+	"${_ftl[@]}"
 	LICENSE)
-sha256sums=('f58324d61cf175d70e3965e8e2ef2321a8f359250c7d518efb3950cc84c7b2ee'
+sha256sums=('c2e595b25a69d8a0cb97f8ad250c0d6a424212bb006db5972fc80dc327315908'
 	'519487234f94d5867a3e1d29a698de7ff90d7f1dc313574c14009bd655710ad3'
 	'7666fa2c81df4c29c03b576d83028a0bb466c627fe6d5df8ae80a7b43a31785f'
 	'bb1dbd0ce293670467bec13daa96727611d2515d41af4ec680dbfd278a67a565'
 	'76098df144d207ed64c7235c7bf8557bff6657a491af1fa5e6e9a30f4fd8a564'
-	'd79681a2b4ad675bc29afd772ea5111b47177416ecb3d775a81ad61c9f9dd9ef'
-	'bd9e94edabb9b1512b95fa10b2e2ab71db0f0206df0a6f36c42dfd024bdf2b76'
-	'685f6d5245acf03fe85552953eea3f960c064b14000211e3eec2365678562b14'
-	'e4852b292466fbe0f779712983a63fd5f417d6071083618be6c532ab4cc8683d'
-	'b9a44079b66e33d7c3d12c48425155f0573498a023675642d6127182377f0900'
-	'eb7e6ffaa01c8788f3c8fe17951ddd1485df8b3ce436536dd50dc5a4d1fecfa9'
-	'0a0b61457f7ccb347047481be912eb71f90277b7be63745d773b756d3c42f16b'
-	'f44eb81716086334e3abe0a38d0e6c1a6a94da225ad58f7699add4a7fcacc094'
+	'fe6e19f2df0ec637ee9dd66b6c96080de53a1718ba9172d06b8baba9c4d6b957'
+	'c2e70043a64e240f3f2dab41045bb523a5d661b270320b2c6858c1af8a5670b3'
+	'4c13fc9db914a00c5ba85ea544f92356e05c499a02a0a6cbf4ef34d3a63294bc'
+	'9181661955c7b078b31f8030b8db2530eac4661ecf49b9d990d3ddc4b2326228'
+	'ea359625194ea8a59684700ccc7afbb4e76c8b641a8b073a6faa9aa6904b0960'
+	'50321e8e960fd0c415d819f6a255370bbf899f92f52593ad4d748f526de6a1f4'
+	'1013bea23b14a6e5bc28bfcbcede38ad5252b784411a303d8bb350d81b998cbc'
+	'6caab1eeaf168a654ea9c671c14b27c99d7e54dfc259cd3a547b29a1f6fd454a'
+	'598292d6525afb67f4888c4b1b5ea2a17c6245e81236b8dc470ad5c3eb2f111e'
+	'04a96772a8a45221c4cf54e5e184d4980f6207e6a37e6a49b3dea8c2840d7745'
+	'e32c858cdfc0ebc6c8a564c4a64964542c099032dd6a819837368def75ba84e4'
+	'9a1290c78dec575e7a7a35d1c717624a60782f215a106d36ddfd3e15edee41f0'
+	'a67af3e72158963ba44c79acaf0bbbea2e5a954ae1839310b412644486fd65ad'
+	'11b420107cd395d8c0f4daff2e7cb984b070aa70ee15f0859ca88e1a021abe1b'
+	'a1fa7787efc8058a5e98f8d98744fb7ef6a741dfceba8e9de80858494dabbfe1'
+	'10498f962a1201f072bb256b67618ed2a8e5cc970b1236672889e214253c8608'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -51,6 +63,7 @@ package() {
 	install -Dm644 -t "$pkgdir/usr/share/pipewire" plinius-eq.conf
 	for l in "${_langs[@]}"; do
 		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-headset.mo"
+		install -Dm644 "openscq30-$l.ftl" "$pkgdir/usr/share/plinius-headset/openscq30/$l.ftl"
 	done
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

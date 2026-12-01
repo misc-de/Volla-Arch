@@ -80,6 +80,84 @@ def test_vendor_names_most_wanted_language_wins(hs, tmp_path):
     assert names.name("lowBatteryPrompt") == "Low battery prompt"
 
 
+def write_ftl(root, lang, body):
+    (root / lang).mkdir(parents=True, exist_ok=True)
+    (root / lang / "openscq30-lib.ftl").write_text(body)
+
+
+def test_vendor_names_ours_only_fill_the_gaps(hs, tmp_path):
+    write_ftl(tmp_path / "i18n", "en", "volume-up = Volume Up\nnext-song = Next Song\n")
+    write_ftl(tmp_path / "i18n", "de", "volume-up = Lautstärke erhöhen\n")
+    (tmp_path / "extra").mkdir()
+    (tmp_path / "extra" / "de.ftl").write_text("volume-up = Lauter\nnext-song = Nächstes Lied\n")
+    names = hs.VendorNames(root=str(tmp_path / "i18n"), languages=["de", "en"],
+                           extra=str(tmp_path / "extra"))
+    assert names.name("volumeUp") == "Lautstärke erhöhen"  # openscq30's own wins
+    assert names.name("nextSong") == "Nächstes Lied"
+
+
+def test_vendor_names_of_settings_with_another_message(hs, tmp_path):
+    write_ftl(tmp_path / "i18n", "en", "preset-profile = Preset Profile\ndb-limit = DB Limit\n")
+    names = hs.VendorNames(root=str(tmp_path / "i18n"), languages=["en"],
+                           extra=str(tmp_path / "none"))
+    assert names.name("presetEqualizerProfile") == "Preset Profile"
+    assert names.name("limitHighVolumeDbLimit") == "DB Limit"
+
+
+def test_vendor_names_translate_options(hs, tmp_path):
+    write_ftl(tmp_path / "i18n", "en", "noise-canceling = Noise Canceling\nrnb = RnB\n"
+              "normal = Normal\nhip-hop = Hip Hop\n")
+    write_ftl(tmp_path / "i18n", "de", "noise-canceling = Geräuschunterdrückung\nrnb = R&B\n"
+              "normal = Normal\nhip-hop = Hip-Hop\n")
+    names = hs.VendorNames(root=str(tmp_path / "i18n"), languages=["de", "en"],
+                           extra=str(tmp_path / "none"))
+    assert names.option("NoiseCanceling", "Noise Canceling") == "Geräuschunterdrückung"
+    # Without a label of its own the id still finds its message
+    assert names.option("NoiseCanceling", "NoiseCanceling") == "Geräuschunterdrückung"
+    # rn-b is no message: the English label names it
+    assert names.option("RnB", "RnB") == "R&B"
+    assert names.option("HipHop", "Hip Hop") == "Hip-Hop"
+    # A label that is none of the messages stays as openscq30 gave it
+    assert names.option("English", "English") == "English"
+    assert names.option("Japanese", "日本語") == "日本語"
+    # Addresses of paired phones keep their names, even one called like a message
+    assert names.option("56:7F:AB:C6:9E:58", "Normal") == "Normal"
+    assert names.option("A7:9C:AA:46:1B:FE", "printer.local") == "printer.local"
+
+
+@pytest.mark.parametrize("ident, expect", [
+    ("1s", "1 second"), ("10s", "10 seconds"), ("1m", "1 minute"), ("60m", "60 minutes"),
+    ("1h", "1 hour"), ("2h", "2 hours"),
+])
+def test_vendor_names_durations(hs, ident, expect):
+    names = hs.VendorNames(root="/nonexistent", languages=["en"], extra="/nonexistent")
+    assert names.option(ident, "\u2068" + ident + "\u2069") == expect
+
+
+def test_vendor_settings_translates_option_labels(hs, tmp_path):
+    write_ftl(tmp_path / "i18n", "en", "none = None\nvolume-up = Volume Up\n")
+    write_ftl(tmp_path / "i18n", "de", "none = Nichts\nvolume-up = Lautstärke erhöhen\n")
+    names = hs.VendorNames(root=str(tmp_path / "i18n"), languages=["de", "en"],
+                           extra=str(tmp_path / "none"))
+    listing = [{"categoryId": "buttons", "settings": [
+        {"settingId": "leftSinglePress", "type": "optionalSelect",
+         "setting": {"options": ["VolumeUp", "10s"], "localizedOptions": ["Volume Up", "10 seconds"]}}]}]
+    s = unpack(hs.vendor_settings(listing, [], names))[0]
+    assert s["options"] == ["", "VolumeUp", "10s"]
+    assert s["option-labels"] == ["Nichts", "Lautstärke erhöhen", "10 seconds"]
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it", "nl", "pl", "pt", "ru"])
+def test_shipped_openscq30_translations_are_plain_messages(hs, lang):
+    path = PKG / "plinius-headset" / f"openscq30-{lang}.ftl"
+    lines = [x for x in path.read_text(encoding="utf-8").splitlines()
+             if x and not x.startswith("#")]
+    messages = hs.parse_ftl(path.read_text(encoding="utf-8"))
+    # Every line is one plain message, none of them twice
+    assert len(messages) == len(lines) > 0
+    assert all("{" not in v for v in messages.values())
+
+
 # ----- running programs -----
 
 def test_run_reports_failures(hs, fake_bin, capsys):
@@ -359,7 +437,8 @@ def test_soundcore_settings(hs, scq, fake_bin, monkeypatch, tmp_path):
     (tmp_path / "i18n/en/openscq30-lib.ftl").write_text(
         "sound-modes = Sound Modes\nambient-sound-mode = Ambient Sound Mode\nnone = None\nldac = LDAC\n")
     monkeypatch.setattr(hs, "OPENSCQ30_I18N", str(tmp_path / "i18n"))
-    monkeypatch.setattr(hs.VendorNames.__init__, "__defaults__", (str(tmp_path / "i18n"), ["en"]))
+    monkeypatch.setattr(hs.VendorNames.__init__, "__defaults__",
+                        (str(tmp_path / "i18n"), ["en"], str(tmp_path / "extra")))
     sc = hs.Soundcore()
     settings, error = get_vendor(sc)
     assert error is None
