@@ -1,0 +1,42 @@
+From 0fe7eb0efd36571069279431836355eb8923c4b8 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 09:52:48 +0100
+Subject: [PATCH] unl0kr: no theme toggle in the header
+
+The look of the prompt is the default theme, chosen in the settings of
+the phone; both Plinius themes are dark. The button only switched between
+them and sat next to the keyboard toggle.
+---
+ unl0kr/main.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/unl0kr/main.c b/unl0kr/main.c
+index 952b406..7a83ece 100644
+--- a/unl0kr/main.c
++++ b/unl0kr/main.c
+@@ -504,7 +504,10 @@ int main(int argc, char *argv[]) {
+     /* Configure header */
+     bbx_header_config_t header_config;
+     bbx_header_init_config(&header_config);
+-    header_config.theme_symbol = UL_SYMBOL_ADJUST;
++    /* Plinius: no theme toggle. The look is chosen in the settings of the phone (the default
++     * theme), both Plinius themes are dark, and a button that changes the look of the password
++     * prompt only invites a mistap next to the keyboard toggle. */
++    header_config.show_theme_toggle = false;
+     header_config.dropdown_options = sq2lv_layout_short_names;
+     /* The padding grows with the density of the display, so that the 90 px of the header leave no
+      * room for the name and the arrow on a phone */
+@@ -519,7 +522,9 @@ int main(int argc, char *argv[]) {
+     lv_theme_apply(header);
+ 
+     /* Attach callbacks */
+-    lv_obj_add_event_cb(header_widgets.theme_toggle_btn, toggle_theme_btn_clicked_cb, LV_EVENT_CLICKED, NULL);
++    if (header_widgets.theme_toggle_btn) {
++        lv_obj_add_event_cb(header_widgets.theme_toggle_btn, toggle_theme_btn_clicked_cb, LV_EVENT_CLICKED, NULL);
++    }
+     lv_obj_add_event_cb(header_widgets.keyboard_toggle_btn, toggle_kb_btn_clicked_cb, LV_EVENT_CLICKED, NULL);
+     lv_obj_add_event_cb(header_widgets.layout_dropdown, layout_dropdown_value_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+     lv_obj_add_event_cb(header_widgets.shutdown_btn, shutdown_btn_clicked_cb, LV_EVENT_CLICKED, NULL);
+-- 
+2.56.1
+
