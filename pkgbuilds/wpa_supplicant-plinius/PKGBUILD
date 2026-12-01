@@ -4,7 +4,7 @@
 
 pkgname=wpa_supplicant-plinius
 pkgver=2.12
-pkgrel=7
+pkgrel=8
 epoch=2
 pkgdesc="wpa_supplicant with a hotspot that MediaTek WLAN drivers accept"
 arch=(aarch64)
