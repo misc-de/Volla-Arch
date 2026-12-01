@@ -1,7 +1,7 @@
 <p align="center">
   <img src="https://plinius.cais.de/images/2_plinius_phosh.png?v=2026112102" width="250" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust">
   &nbsp;&nbsp;
-  <img src="https://plinius.cais.de/images/5_plinius_quickmenue.png?v=2026112102" width="250" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop">
+  <img src="https://plinius.cais.de/images/5_plinius_quickmenue.png?v=2026120101" width="250" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop">
 </p>
 
 <p align="center"><sub><b>VOLLA PHONE PLINIUS &amp; PLINIUS PLUS</b></sub></p>
@@ -100,8 +100,8 @@ for the phone, and a quick menu with everything a phone needs.
 <table>
 <tr>
 <td align="center" width="25%"><img src="https://plinius.cais.de/images/2_plinius_phosh.png?v=2026112102" width="180" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust"><br><sub>Home screen with open apps</sub></td>
-<td align="center" width="25%"><img src="https://plinius.cais.de/images/5_plinius_quickmenue.png?v=2026112102" width="180" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop"><br><sub>Quick settings</sub></td>
-<td align="center" width="25%"><img src="https://plinius.cais.de/images/3_plinius_gcc.png?v=2026112102" width="180" alt="Settings app with phone pages"><br><sub>Settings</sub></td>
+<td align="center" width="25%"><img src="https://plinius.cais.de/images/5_plinius_quickmenue.png?v=2026120101" width="180" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop"><br><sub>Quick settings</sub></td>
+<td align="center" width="25%"><img src="https://plinius.cais.de/images/3_plinius_gcc.png?v=2026120101" width="180" alt="Settings app with phone pages"><br><sub>Settings</sub></td>
 <td align="center" width="25%"><img src="https://plinius.cais.de/images/4_plinius_security.png?v=2026112102" width="180" alt="Device security checks"><br><sub>Device security at a glance</sub></td>
 </tr>
 <tr>
