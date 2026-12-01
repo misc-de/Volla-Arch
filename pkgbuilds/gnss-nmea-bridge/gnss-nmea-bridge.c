@@ -21,6 +21,20 @@
  * the session status of the HAL go to Android's callback unchanged. Android gets no
  * extensions (measurements, PSDS, batching, geofences, AGNSS).
  *
+ * Only Android's system may call (ANDROID_CALLERS): the container's apps reach its service
+ * manager too (Waydroid runs Android without SELinux), and would get positions without
+ * Android's location permission. The kernel names the caller's effective uid; the container has
+ * no user namespace of its own, so that is the Android uid itself.
+ *
+ * Android gets positions only while location is on for the phone's user: the switch
+ * (org.gnome.system.location enabled, Phosh's quick setting) reaches the system bus as the
+ * MaxAccuracyLevel of geoclue's agent, Phosh, 0 when off. The bridge looks for the agent among
+ * the connections of human users (uid AGENT_MIN_UID and above; its D-Bus policy allows it that
+ * one Get), and follows the agent's PropertiesChanged. Android gets positions while at least one
+ * agent is known and none of them is at 0; without the bus or an agent it gets none, as geoclue
+ * gives no app a position without an agent. The NMEA socket stays as it is: geoclue asks the
+ * agent itself.
+ *
  * SPDX-License-Identifier: MIT
  */
 
@@ -52,7 +66,14 @@
 #define TX_GET_INTERFACE_HASH    0x00fffffe
 /* AIDL exception codes */
 #define EX_NONE                  0
+#define EX_SECURITY              (-1)
 #define EX_UNSUPPORTED_OPERATION (-7)
+/* Who may call: Android's root (its own tools) and its system (the location service in
+ * system_server) */
+#define AID_ROOT   0
+#define AID_SYSTEM 1000
+#define ANDROID_CALLERS(uid) ((uid) == AID_ROOT || (uid) == AID_SYSTEM)
+#define ANDROID_WHAT "GNSS"
 
 /* IGnss */
 enum {
@@ -120,6 +141,19 @@ typedef struct {
 } Android;
 
 static Android android;
+
+/* The location switch of the phone's user, as geoclue's agents tell it */
+typedef struct {
+  GDBusConnection *bus;
+  GHashTable      *agents;   /* unique name -> MaxAccuracyLevel */
+  GHashTable      *found;    /* the same, being collected by a scan */
+  guint            pending;  /* replies the scan still waits for */
+  gboolean         rescan;   /* scan again once this one is done */
+  guint            retry_id;
+  gboolean         allowed;  /* Android gets positions */
+} Host;
+
+static Host host;
 
 static void bridge_update (void);
 static gboolean on_retry (gpointer user_data);
@@ -486,7 +520,7 @@ on_retry (gpointer user_data)
 static void
 bridge_update (void)
 {
-  gboolean want = bridge.clients != NULL || android.started;
+  gboolean want = bridge.clients != NULL || (android.started && host.allowed);
 
   if (want == bridge.running)
     return;
@@ -534,6 +568,229 @@ on_incoming (GSocketService *service, GSocketConnection *conn, GObject *source, 
   return TRUE;
 }
 
+/* ---- The location switch ---- */
+
+#define AGENT_PATH     "/org/freedesktop/GeoClue2/Agent"
+#define AGENT_IFACE    "org.freedesktop.GeoClue2.Agent"
+#define DBUS_NAME      "org.freedesktop.DBus"
+#define DBUS_PATH      "/org/freedesktop/DBus"
+/* An agent answers at once; a connection that does not is none */
+#define AGENT_CALL_MS  2000
+/* How often to look again while Android wants positions and no agent is known */
+#define AGENT_RETRY_S  10
+/* The first uid of human users (login.defs UID_MIN): system services are no agents */
+static guint32 agent_min_uid = 1000;
+
+static gboolean
+agents_known (void)
+{
+  return host.agents && g_hash_table_size (host.agents) > 0;
+}
+
+static gboolean
+location_allowed (void)
+{
+  GHashTableIter it;
+  gpointer level;
+
+  if (!agents_known ())
+    return FALSE;
+  g_hash_table_iter_init (&it, host.agents);
+  while (g_hash_table_iter_next (&it, NULL, &level))
+    if (!GPOINTER_TO_UINT (level))
+      return FALSE;
+  return TRUE;
+}
+
+static void location_scan (void);
+
+static gboolean
+on_location_retry (gpointer user_data)
+{
+  host.retry_id = 0;
+  location_scan ();
+  return G_SOURCE_REMOVE;
+}
+
+/* Android wants positions but no agent is known: look again from time to time (Phosh restarted,
+ * or the scan came before it) */
+static void
+location_retry (void)
+{
+  if (host.bus && android.started && !agents_known () && !host.pending && !host.retry_id)
+    host.retry_id = g_timeout_add_seconds (AGENT_RETRY_S, on_location_retry, NULL);
+}
+
+/* After any change of the agents: Android's positions and the receiver follow */
+static void
+location_changed (void)
+{
+  gboolean allowed = location_allowed ();
+
+  if (allowed != host.allowed) {
+    host.allowed = allowed;
+    g_message (allowed ? "Location is on: Android gets positions"
+                       : "Location is off: Android gets no positions");
+    bridge_update ();
+  }
+  location_retry ();
+}
+
+/* One reply of a scan less to wait for; after the last one its agents count */
+static void
+scan_reply_done (void)
+{
+  if (--host.pending)
+    return;
+  g_clear_pointer (&host.agents, g_hash_table_unref);
+  host.agents = g_steal_pointer (&host.found);
+  location_changed ();
+  if (host.rescan) {
+    host.rescan = FALSE;
+    location_scan ();
+  }
+}
+
+static void
+on_agent_level (GObject *source, GAsyncResult *res, gpointer user_data)
+{
+  g_autofree char *name = user_data;
+  g_autoptr (GVariant) reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), res, NULL);
+  g_autoptr (GVariant) level = NULL;
+
+  if (reply) {
+    g_variant_get (reply, "(v)", &level);
+    if (g_variant_is_of_type (level, G_VARIANT_TYPE_UINT32))
+      g_hash_table_insert (host.found, g_steal_pointer (&name),
+                           GUINT_TO_POINTER (g_variant_get_uint32 (level)));
+  }
+  scan_reply_done ();
+}
+
+/* A connection of a human user: asked for the agent's level (an error if it is no agent) */
+static void
+on_connection_uid (GObject *source, GAsyncResult *res, gpointer user_data)
+{
+  g_autofree char *name = user_data;
+  g_autoptr (GVariant) reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), res, NULL);
+  guint32 uid;
+
+  if (reply) {
+    g_variant_get (reply, "(u)", &uid);
+    if (uid >= agent_min_uid) {
+      char *dest = g_steal_pointer (&name);
+
+      host.pending++;
+      g_dbus_connection_call (host.bus, dest, AGENT_PATH, "org.freedesktop.DBus.Properties", "Get",
+                              g_variant_new ("(ss)", AGENT_IFACE, "MaxAccuracyLevel"),
+                              G_VARIANT_TYPE ("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, AGENT_CALL_MS,
+                              NULL, on_agent_level, dest);
+    }
+  }
+  scan_reply_done ();
+}
+
+static void
+on_names (GObject *source, GAsyncResult *res, gpointer user_data)
+{
+  g_autoptr (GVariant) reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), res, NULL);
+  g_autoptr (GVariantIter) names = NULL;
+  const char *own = g_dbus_connection_get_unique_name (host.bus);
+  const char *name;
+
+  if (reply) {
+    g_variant_get (reply, "(as)", &names);
+    while (g_variant_iter_next (names, "&s", &name))
+      if (name[0] == ':' && g_strcmp0 (name, own)) {
+        host.pending++;
+        g_dbus_connection_call (host.bus, DBUS_NAME, DBUS_PATH, DBUS_NAME, "GetConnectionUnixUser",
+                                g_variant_new ("(s)", name), G_VARIANT_TYPE ("(u)"),
+                                G_DBUS_CALL_FLAGS_NONE, AGENT_CALL_MS, NULL, on_connection_uid,
+                                g_strdup (name));
+      }
+  }
+  scan_reply_done ();
+}
+
+/* Looks for the agents anew: the connections of human users that answer for one */
+static void
+location_scan (void)
+{
+  if (!host.bus)
+    return;
+  if (host.pending) {
+    host.rescan = TRUE;
+    return;
+  }
+  g_clear_handle_id (&host.retry_id, g_source_remove);
+  host.found = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  host.pending = 1;
+  g_dbus_connection_call (host.bus, DBUS_NAME, DBUS_PATH, DBUS_NAME, "ListNames", NULL,
+                          G_VARIANT_TYPE ("(as)"), G_DBUS_CALL_FLAGS_NONE, AGENT_CALL_MS, NULL,
+                          on_names, NULL);
+}
+
+/* The user switched: the agent's PropertiesChanged. Taken from a known agent only; anyone else
+ * (a new agent, or not one at all) makes the bridge look again */
+static void
+on_agent_changed (GDBusConnection *bus, const char *sender, const char *path, const char *iface,
+                  const char *signal, GVariant *params, gpointer user_data)
+{
+  const char *changed_iface;
+  g_autoptr (GVariant) changed = NULL;
+  guint32 level;
+
+  if (!g_variant_is_of_type (params, G_VARIANT_TYPE ("(sa{sv}as)")))
+    return;
+  g_variant_get (params, "(&s@a{sv}@as)", &changed_iface, &changed, NULL);
+  if (g_strcmp0 (changed_iface, AGENT_IFACE) ||
+      !g_variant_lookup (changed, "MaxAccuracyLevel", "u", &level))
+    return;
+  if (host.pending || !g_hash_table_contains (host.agents, sender)) {
+    location_scan ();
+    return;
+  }
+  g_hash_table_insert (host.agents, g_strdup (sender), GUINT_TO_POINTER (level));
+  location_changed ();
+}
+
+/* An agent left the bus (Phosh ended) */
+static void
+on_name_owner_changed (GDBusConnection *bus, const char *sender, const char *path,
+                       const char *iface, const char *signal, GVariant *params, gpointer user_data)
+{
+  const char *name, *old_owner, *new_owner;
+
+  if (!g_variant_is_of_type (params, G_VARIANT_TYPE ("(sss)")))
+    return;
+  g_variant_get (params, "(&s&s&s)", &name, &old_owner, &new_owner);
+  if (*new_owner)
+    return;
+  if (host.pending && g_hash_table_contains (host.found, name))
+    host.rescan = TRUE;
+  if (g_hash_table_remove (host.agents, name))
+    location_changed ();
+}
+
+/* Follows the agents on the system bus; without one Android gets no positions */
+static void
+location_watch (GDBusConnection *bus)
+{
+  host.agents = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  host.bus = bus;
+  if (!bus) {
+    g_message ("No system bus: Android gets no positions");
+    return;
+  }
+  g_dbus_connection_signal_subscribe (bus, NULL, "org.freedesktop.DBus.Properties",
+                                      "PropertiesChanged", AGENT_PATH, AGENT_IFACE,
+                                      G_DBUS_SIGNAL_FLAGS_NONE, on_agent_changed, NULL, NULL);
+  g_dbus_connection_signal_subscribe (bus, DBUS_NAME, DBUS_NAME, "NameOwnerChanged", DBUS_PATH,
+                                      NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_name_owner_changed,
+                                      NULL, NULL);
+  location_scan ();
+}
+
 /* ---- IGnss for Android ---- */
 
 /* A callback of the HAL goes on to Android unchanged (the rest of the request after the
@@ -547,7 +804,7 @@ android_forward (guint code, const GBinderReader *reader)
   gsize size = 0, rest;
   const guint8 *data;
 
-  if (!android.callback || !android.started)
+  if (!android.callback || !android.started || !host.allowed)
     return;
   if (code != CB_STATUS && code != CB_LOCATION && !(code == CB_SV_STATUS && android.sv_status) &&
       !(code == CB_NMEA && android.nmea))
@@ -588,7 +845,7 @@ write_exception (GBinderWriter *w, gint32 code)
 {
   gbinder_writer_append_int32 (w, code);
   if (code != EX_NONE) {
-    gbinder_writer_append_string16 (w, "Not supported");
+    gbinder_writer_append_string16 (w, code == EX_SECURITY ? "Caller not allowed" : "Not supported");
     gbinder_writer_append_int32 (w, 0); /* no remote stack trace */
   }
 }
@@ -616,6 +873,21 @@ android_set_callback (GBinderReader *reader)
   return EX_NONE;
 }
 
+/* FALSE for a caller that is not ANDROID_CALLERS, told once per uid in a row */
+static gboolean
+android_caller_allowed (GBinderRemoteRequest *req)
+{
+  static uid_t refused = (uid_t) -1;
+  uid_t uid = gbinder_remote_request_sender_euid (req);
+
+  if (ANDROID_CALLERS (uid))
+    return TRUE;
+  if (uid != refused)
+    g_warning ("Refused a %s call from uid %u", ANDROID_WHAT, (unsigned) uid);
+  refused = uid;
+  return FALSE;
+}
+
 static GBinderLocalReply *
 on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code, guint flags,
                  int *status, void *user_data)
@@ -628,6 +900,10 @@ on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
   gbinder_remote_request_init_reader (req, &reader);
   gbinder_local_reply_init_writer (reply, &w);
   *status = GBINDER_STATUS_OK;
+  if (!android_caller_allowed (req)) {
+    write_exception (&w, EX_SECURITY);
+    return reply;
+  }
   switch (code) {
   case TX_GET_INTERFACE_VERSION:
     write_exception (&w, EX_NONE);
@@ -645,6 +921,9 @@ on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
     break;
   case GNSS_START:
     android.started = TRUE;
+    /* No agent known (yet): look for one, Android waits for its positions meanwhile */
+    if (!agents_known ())
+      location_scan ();
     bridge_update ();
     break;
   case GNSS_STOP:
@@ -791,6 +1070,7 @@ main (int argc, char **argv)
     chmod (SOCKET_PATH, 0600);
 
   g_signal_connect (bridge.service, "incoming", G_CALLBACK (on_incoming), NULL);
+  location_watch (g_bus_get_sync (G_BUS_TYPE_SYSTEM, NULL, NULL));
   monitor = android_watch ();
   android_start ();
   g_main_loop_run (loop);
@@ -798,6 +1078,7 @@ main (int argc, char **argv)
   if (bridge.running)
     hal_stop ();
   hal_disconnect ();
+  g_clear_object (&host.bus);
   gbinder_servicemanager_unref (bridge.sm);
   unlink (SOCKET_PATH);
   return 0;

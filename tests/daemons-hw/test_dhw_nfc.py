@@ -156,6 +156,9 @@ int main(int argc, char **argv)
 			fake_gb_no_service = TRUE;
 		} else if (!strcmp(a[0], "txfails")) {
 			fake_gb_transact_fails = TRUE;
+		} else if (!strcmp(a[0], "uid")) {
+			/* uid|n: the effective uid of the next callers */
+			fake_gb_sender_euid = atoi(a[1]);
 		} else if (!strcmp(a[0], "acall")) {
 			/* acall|code|values: Android calls INfc */
 			int status = 99;
@@ -268,6 +271,27 @@ def test_version_and_hash(nfc):
 @pytest.mark.parametrize("code", [0, 11, 42])
 def test_unknown_methods(nfc, code):
     assert logs(nfc(f"acall|{code}").stdout, "acall ") == ["i32 -7;s16 Not supported;i32 0;"]
+
+
+@pytest.mark.parametrize("uid", [1000, 2000, 10123, 1001027, 32011, 65534])
+def test_only_androids_nfc_service_may_call(nfc, uid):
+    """Apps (and system_server, the shell, host users on the node) are refused before anything
+    happens: no session, no HAL call; root and AID_NFC pass."""
+    r = nfc("linux|0", f"uid|{uid}", f"acall|{OPEN}|o1", f"acall|{GET_VERSION}", f"acall|{GET_CONFIG}", "state",
+            "uid|1027", f"acall|{GET_VERSION}", "uid|0", f"acall|{GET_HASH}")
+    refused = "i32 -1;s16 Caller not allowed;i32 0;"
+    assert logs(r.stdout, "acall ") == [refused, refused, refused, "i32 0;i32 1;",
+                                        "i32 0;s16 37acf94ceb095ad537b66c3bd77c30a6ad5f5b0e;"]
+    assert states(r.stdout) == ["hal=none android=none callback=none linux_nfc=0 sm=none"]
+    # Told once for the run of refused calls of one uid
+    assert r.stderr.count(f"Refused an NFC call from uid {uid}") == 1
+
+
+def test_refusals_of_other_uids_are_told_again(nfc):
+    r = nfc("uid|10001", f"acall|{GET_VERSION}", "uid|10002", f"acall|{GET_VERSION}", "uid|10001",
+            f"acall|{GET_VERSION}")
+    assert r.stderr.count("Refused an NFC call from uid 10001") == 2
+    assert r.stderr.count("Refused an NFC call from uid 10002") == 1
 
 
 def wstates(out):

@@ -33,7 +33,12 @@
 // opens to users other than root only once the container has started; inotify tells). Android
 // gets the HAL's sensor list (without direct channels) and every event of the sensors it has
 // switched on, written into the event queue its SensorService hands over. A sensor runs while
-// D-Bus or Android wants it, at the fastest rate either asks for.
+// D-Bus or Android wants it, at the fastest rate either asks for. Only Android's system may call
+// (ANDROID_CALLERS): the container's apps reach its service manager too (Waydroid runs Android
+// without SELinux). The kernel names the caller's effective uid; the container has no user
+// namespace of its own, so that is the Android uid itself. The queues Android hands over are
+// mapped only where their memory holds them, aligned as the atomic counters and the futex word
+// need (peer_queue_read).
 #include <errno.h>
 #include <gbinder.h>
 #include <gio/gio.h>
@@ -45,7 +50,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -63,13 +70,20 @@ enum { HAL_ACTIVATE = 1, HAL_BATCH = 2, HAL_CONFIG_DIRECT_REPORT = 3, HAL_FLUSH 
 #define TX_GET_INTERFACE_VERSION 0x00ffffff
 #define TX_GET_INTERFACE_HASH 0x00fffffe
 /* AIDL exception codes in a reply */
-enum { EX_NONE = 0, EX_ILLEGAL_ARGUMENT = -3, EX_UNSUPPORTED_OPERATION = -7 };
+enum { EX_NONE = 0, EX_SECURITY = -1, EX_ILLEGAL_ARGUMENT = -3, EX_UNSUPPORTED_OPERATION = -7 };
+/* Who may call: Android's root (its own tools) and its system (SensorService in system_server) */
+#define AID_ROOT 0
+#define AID_SYSTEM 1000
+#define ANDROID_CALLERS(uid) ((uid) == AID_ROOT || (uid) == AID_SYSTEM)
 /* Event flag bits of the queues (ISensors.aidl) */
 enum { EVENT_QUEUE_READ_AND_PROCESS = 1, EVENT_QUEUE_EVENTS_READ = 2, WAKE_LOCK_QUEUE_DATA_WRITTEN = 1 };
 
 /* What Android in the Waydroid container gets: ISensors version 1, the version its framework
  * (Android 13 and later) is built against; the hash is that of the frozen version 1 */
 #define ANDROID_DEVICE "/dev/anbox-binder"
+/* Android's shared memory, if not a memfd: an ashmem region, whose size an ioctl tells */
+#define ASHMEM_DEVICE "/dev/ashmem"
+#define ASHMEM_GET_SIZE _IO(0x77, 4)
 #define ANDROID_VERSION 1
 #define ANDROID_HASH "c38c6b75e592ba5a6400b6348ad7f27db3064410"
 /* Direct report (bits 7-9) and direct channels (bits 10-11): not served */
@@ -724,13 +738,35 @@ static gboolean read_parcelable_header(GBinderReader *r)
 	return gbinder_reader_read_int32(r, &present) && present && gbinder_reader_read_int32(r, &size);
 }
 
+/* The bytes of a queue's memory: a memfd (what Android uses, sys.use_memfd) or an ashmem region;
+ * -1 for anything else, which is not mapped (a device's own mmap does not belong here) */
+static gint64 peer_memory_size(int fd)
+{
+	struct stat st, ashmem;
+	if (fstat(fd, &st) < 0)
+		return -1;
+	if (S_ISREG(st.st_mode))
+		return st.st_size;
+	if (S_ISCHR(st.st_mode) && stat(ASHMEM_DEVICE, &ashmem) == 0 && S_ISCHR(ashmem.st_mode) &&
+	    st.st_rdev == ashmem.st_rdev)
+		return ioctl(fd, ASHMEM_GET_SIZE, NULL);
+	return -1;
+}
+
 /* Maps a queue from its MQDescriptor (android.hardware.common.fmq): grantors read counter, write
- * counter, ring and, if configured, the event flag word, in the file descriptors of a NativeHandle */
+ * counter, ring and, if configured, the event flag word, in the file descriptors of a NativeHandle.
+ * Each grantor must lie within its memory (touching a page beyond its end is SIGBUS), the two
+ * counters 8-byte aligned (64-bit atomics) and the flag word 4-byte aligned (atomics, futex). */
 static struct peer_queue *peer_queue_read(GBinderReader *r, gsize quantum)
 {
+	/* Per grantor: the alignment and the least size it needs */
+	static const gint64 align[4] = {sizeof(guint64), sizeof(guint64), 1, sizeof(guint32)};
+	static const gint64 least[4] = {sizeof(guint64), sizeof(guint64), 1, sizeof(guint32)};
 	struct { gint32 fd_index, offset; gint64 extent; } grantors[4];
 	gint32 n_grantors = 0, n_fds = 0, n_ints = 0, item = 0, flavor = 0;
 	int fds[4] = {-1, -1, -1, -1};
+	gint64 sizes[4] = {-1, -1, -1, -1};
+	const long page = sysconf(_SC_PAGESIZE);
 	struct peer_queue *q = NULL;
 	gboolean ok = read_parcelable_header(r) && gbinder_reader_read_int32(r, &n_grantors) && n_grantors >= 3 &&
 		      n_grantors <= (gint32)G_N_ELEMENTS(grantors);
@@ -744,18 +780,20 @@ static struct peer_queue *peer_queue_read(GBinderReader *r, gsize quantum)
 		gint32 present = 0, has_comm = 0;
 		ok = gbinder_reader_read_int32(r, &present) && present && gbinder_reader_read_int32(r, &has_comm) &&
 		     (fds[i] = gbinder_reader_read_dup_fd(r)) >= 0;
+		if (ok)
+			sizes[i] = peer_memory_size(fds[i]);
 	}
 	ok = ok && gbinder_reader_read_int32(r, &n_ints) && n_ints == 0 && gbinder_reader_read_int32(r, &item) &&
 	     gbinder_reader_read_int32(r, &flavor) && item == (gint32)quantum;
+	for (gint32 i = 0; ok && i < n_grantors; i++)
+		ok = grantors[i].fd_index >= 0 && grantors[i].fd_index < n_fds && grantors[i].offset >= 0 &&
+		     grantors[i].extent >= least[i] && grantors[i].extent <= G_MAXINT32 &&
+		     grantors[i].offset % align[i] == 0 &&
+		     grantors[i].offset + grantors[i].extent <= sizes[grantors[i].fd_index];
 	if (ok) {
 		q = g_new0(struct peer_queue, 1);
 		for (gint32 i = 0; ok && i < n_grantors; i++) {
-			const long page = sysconf(_SC_PAGESIZE);
 			const gint64 start = grantors[i].offset & ~(page - 1);
-			ok = grantors[i].fd_index >= 0 && grantors[i].fd_index < n_fds && grantors[i].offset >= 0 &&
-			     grantors[i].extent > 0 && grantors[i].extent <= G_MAXINT32;
-			if (!ok)
-				break;
 			q->map_lengths[i] = grantors[i].offset - start + grantors[i].extent;
 			void *map = mmap(NULL, q->map_lengths[i], PROT_READ | PROT_WRITE, MAP_SHARED,
 					 fds[grantors[i].fd_index], start);
@@ -764,12 +802,11 @@ static struct peer_queue *peer_queue_read(GBinderReader *r, gsize quantum)
 				q->maps[i] = map;
 		}
 		if (ok) {
-			q->read_ptr = (guint64 *)((guint8 *)q->maps[0] + (grantors[0].offset & (sysconf(_SC_PAGESIZE) - 1)));
-			q->write_ptr = (guint64 *)((guint8 *)q->maps[1] + (grantors[1].offset & (sysconf(_SC_PAGESIZE) - 1)));
-			q->ring = (guint8 *)q->maps[2] + (grantors[2].offset & (sysconf(_SC_PAGESIZE) - 1));
+			q->read_ptr = (guint64 *)((guint8 *)q->maps[0] + (grantors[0].offset & (page - 1)));
+			q->write_ptr = (guint64 *)((guint8 *)q->maps[1] + (grantors[1].offset & (page - 1)));
+			q->ring = (guint8 *)q->maps[2] + (grantors[2].offset & (page - 1));
 			if (n_grantors > 3)
-				q->flag = (guint32 *)((guint8 *)q->maps[3] +
-						      (grantors[3].offset & (sysconf(_SC_PAGESIZE) - 1)));
+				q->flag = (guint32 *)((guint8 *)q->maps[3] + (grantors[3].offset & (page - 1)));
 			q->quantum = quantum;
 			q->size = grantors[2].extent - grantors[2].extent % quantum;
 			ok = q->size > 0;
@@ -1026,6 +1063,19 @@ static gint32 android_flush(const struct hal_sensor_info *info)
 	return ok ? EX_NONE : EX_ILLEGAL_ARGUMENT;
 }
 
+/* FALSE for a caller that is not ANDROID_CALLERS, told once per uid in a row */
+static gboolean android_caller_allowed(GBinderRemoteRequest *req)
+{
+	static uid_t refused = (uid_t)-1;
+	uid_t uid = gbinder_remote_request_sender_euid(req);
+	if (ANDROID_CALLERS(uid))
+		return TRUE;
+	if (uid != refused)
+		g_warning("Refused a sensors call from uid %u", (unsigned)uid);
+	refused = uid;
+	return FALSE;
+}
+
 static GBinderLocalReply *on_android_call(GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
 					  guint flags, int *status, void *user_data)
 {
@@ -1038,6 +1088,10 @@ static GBinderLocalReply *on_android_call(GBinderLocalObject *obj, GBinderRemote
 	gbinder_local_reply_init_writer(reply, &w);
 	*status = GBINDER_STATUS_OK;
 	const struct hal_sensor_info *info = NULL;
+	if (!android_caller_allowed(req)) {
+		write_exception(&w, EX_SECURITY, "Caller not allowed");
+		return reply;
+	}
 	switch (code) {
 	case TX_GET_INTERFACE_VERSION:
 		write_exception(&w, EX_NONE, NULL);

@@ -20,6 +20,11 @@
  * Transaction codes follow the frozen AIDL definition (android.hardware.nfc version 1): the n-th
  * method has code n.
  *
+ * Only Android's NFC service may call: the container's apps reach the container's service manager
+ * too (Waydroid runs Android without SELinux), and a session of theirs could take the controller
+ * over. The kernel names the caller's effective uid; the container has no user namespace of its
+ * own, so that is the Android uid itself (ANDROID_CALLERS).
+ *
  * SPDX-License-Identifier: MIT
  */
 
@@ -50,9 +55,16 @@
 #define TX_GET_INTERFACE_HASH    0x00fffffe
 /* AIDL exception codes */
 #define EX_NONE                  0
+#define EX_SECURITY              (-1)
 #define EX_ILLEGAL_ARGUMENT      (-3)
 #define EX_ILLEGAL_STATE         (-5)
 #define EX_UNSUPPORTED_OPERATION (-7)
+
+/* Who may call: Android's root (its own tools) and its NFC service (AID_NFC, the NFC app's
+ * shared uid, which loads the NFC stack) */
+#define AID_ROOT 0
+#define AID_NFC  1027
+#define ANDROID_CALLERS(uid) ((uid) == AID_ROOT || (uid) == AID_NFC)
 
 /* INfc */
 enum {
@@ -102,6 +114,7 @@ write_exception (GBinderWriter *w, gint32 code)
   gbinder_writer_append_int32 (w, code);
   if (code != EX_NONE) {
     gbinder_writer_append_string16 (w, code == EX_UNSUPPORTED_OPERATION ? "Not supported"
+                                       : code == EX_SECURITY ? "Caller not allowed"
                                        : code == EX_ILLEGAL_ARGUMENT ? "Bad argument"
                                        : self.linux_nfc ? "NFC is switched on for Linux"
                                        : "NFC HAL unavailable");
@@ -331,6 +344,21 @@ android_give (void)
   gbinder_local_request_unref (req);
 }
 
+/* FALSE for a caller that is not ANDROID_CALLERS, told once per uid in a row */
+static gboolean
+android_caller_allowed (GBinderRemoteRequest *req)
+{
+  static uid_t refused = (uid_t) -1;
+  uid_t uid = gbinder_remote_request_sender_euid (req);
+
+  if (ANDROID_CALLERS (uid))
+    return TRUE;
+  if (uid != refused)
+    g_warning ("Refused an NFC call from uid %u", (unsigned) uid);
+  refused = uid;
+  return FALSE;
+}
+
 static GBinderLocalReply *
 on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code, guint flags,
                  int *status, void *user_data)
@@ -344,6 +372,10 @@ on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
   gbinder_remote_request_init_reader (req, &reader);
   gbinder_local_reply_init_writer (reply, &w);
   *status = GBINDER_STATUS_OK;
+  if (!android_caller_allowed (req)) {
+    write_exception (&w, EX_SECURITY);
+    return reply;
+  }
   switch (code) {
   case TX_GET_INTERFACE_VERSION:
     write_exception (&w, EX_NONE);

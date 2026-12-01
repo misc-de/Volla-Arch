@@ -332,6 +332,9 @@ int main(int argc, char **argv)
 				dump_sysfs();
 			close(q[0]);
 			close(q[1]);
+		} else if (!strcmp(c, "auid")) {
+			/* auid:<n>: the effective uid of Android's next callers */
+			fake_gb_sender_euid = atoi(p[1]);
 		} else if (!strcmp(c, "acall")) {
 			/* acall:<code>:<values> */
 			android_call(atoi(p[1]), p[2]);
@@ -907,6 +910,18 @@ def test_android_bad_and_unsupported_calls(vib):
               acall(16), acall(24)).stdout
     assert [r for c, r in areplies(out)] == [BAD, BAD, UNSUPPORTED, BAD, BAD, BAD, BAD, BAD, BAD] + [UNSUPPORTED] * 4
     assert events(out) == ([], [])
+
+
+@pytest.mark.parametrize("uid", [1027, 2000, 10123, 1001000])
+def test_android_only_its_system_may_call(vib, uid):
+    """Apps reach the container's service manager too: an app's on() never vibrates."""
+    r = vib("kernel", f"auid:{uid}", acall(GET_VERSION), acall(ON, "i500"), acall(PERFORM, f"i{CLICK}", f"i{STRONG}"),
+            acall(OFF), "astate", "auid:1000", acall(GET_VERSION), "auid:0", acall(CAPS))
+    refused = "i32 -1;s16 Caller not allowed;i32 0;"
+    assert [rep for c, rep in areplies(r.stdout)] == [refused] * 4 + ["i32 0;i32 2;", "i32 0;i32 4;"]
+    assert events(r.stdout) == ([], [])
+    assert "astate sm=none amplitude=1.00 end=0 second=none" in r.stdout
+    assert r.stderr.count(f"Refused a vibrator call from uid {uid}") == 1
 
 
 def test_android_with_the_led_vibrator(built, vib):

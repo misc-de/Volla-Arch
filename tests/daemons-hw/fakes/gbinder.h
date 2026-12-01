@@ -194,6 +194,12 @@ static const char *gbinder_remote_request_interface(GBinderRemoteRequest *req)
 {
 	return fake_gb_request_iface;
 }
+/* The caller's effective uid as the kernel reports it: root unless a test sets another */
+static uid_t fake_gb_sender_euid;
+static uid_t gbinder_remote_request_sender_euid(GBinderRemoteRequest *req)
+{
+	return fake_gb_sender_euid;
+}
 static void gbinder_remote_reply_init_reader(GBinderRemoteReply *reply, GBinderReader *r)
 {
 	r->v = fake_gb_reply_vals;

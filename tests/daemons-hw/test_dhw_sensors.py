@@ -176,8 +176,8 @@ int main(int argc, char **argv)
 def built(tmp_path_factory):
     d = tmp_path_factory.mktemp("sensors")
     sandboxed_source(SRC, d, [("/var/lib/sensor-proxy-bridge/settings", d / "settings"),
-                              ("/dev/anbox-binder", d / "anbox-binder")],
-                     allow=("/dev/binder",))
+                              ("/dev/anbox-binder", d / "anbox-binder"), ("/dev/ashmem", "/dev/zero")],
+                     allow=("/dev/binder", "/dev/zero"))
     exe = build_harness(d, "sensors", HARNESS, pkgs=("gio-unix-2.0",))
     return d, functools.partial(run, exe)
 
@@ -547,6 +547,17 @@ static guint counted_idle_add(GSourceFunc fn, gpointer data)
 	return g_idle_add(counted_dispatch, c);
 }
 
+/* ashmem: /dev/zero stands for its device (the copy's ASHMEM_DEVICE), the size of a region is
+ * scripted (-1: the ioctl fails) */
+#include <sys/ioctl.h>
+static int ashmem_size = -1;
+static int fake_ioctl(int fd, unsigned long req, ...)
+{
+	printf("ioctl 0x%lx\n", req);
+	return ashmem_size;
+}
+#define ioctl fake_ioctl
+
 static void script_loop(GMainLoop *loop);
 #define g_main_loop_run script_loop
 #define g_idle_add counted_idle_add
@@ -648,6 +659,12 @@ static int parse_vals(const char *spec)
 		const char *arg = t[i] + 1;
 		if (v.kind == 'h' && *arg == '@') {
 			v.i = mem(arg + 1)->fd;
+		} else if (v.kind == 'h' && !strcmp(arg, "null")) {
+			/* A character device that is no ashmem */
+			v.i = open("/dev/null", O_RDWR);
+		} else if (v.kind == 'h' && !strcmp(arg, "ashmem")) {
+			/* The stand-in of an ashmem region */
+			v.i = open("/dev/zero", O_RDWR);
 		} else if (v.kind == 'h' && !strcmp(arg, "pipe")) {
 			int p[2];
 			if (pipe(p) < 0)
@@ -749,6 +766,9 @@ static void command(const char *a)
 		if (m->fd < 0 || ftruncate(m->fd, m->len) < 0)
 			abort();
 		m->map = mmap(NULL, m->len, PROT_READ | PROT_WRITE, MAP_SHARED, m->fd, 0);
+	} else if (!strcmp(w[0], "ashmem")) {
+		/* ashmem|bytes: what the ashmem ioctl reports (-1: fails) */
+		ashmem_size = atoi(w[1]);
 	} else if (!strcmp(w[0], "acall")) {
 		/* acall|code|values */
 		android_call(atoi(w[1]), w[2]);
@@ -764,6 +784,9 @@ static void command(const char *a)
 		/* atype|handle|type: the next event's SensorType */
 		next_type = atoi(w[2]);
 		next_type_handle = atoi(w[1]);
+	} else if (!strcmp(w[0], "auid")) {
+		/* auid|n: the effective uid of Android's next callers */
+		fake_gb_sender_euid = atoi(w[1]);
 	} else if (!strcmp(w[0], "adie")) {
 		android_death(NULL, NULL);
 	} else if (!strcmp(w[0], "apresence")) {
@@ -859,8 +882,8 @@ int main(int argc, char **argv)
 def service_built(tmp_path_factory):
     d = tmp_path_factory.mktemp("sensors-service")
     sandboxed_source(SRC, d, [("/var/lib/sensor-proxy-bridge/settings", d / "settings"),
-                              ("/dev/anbox-binder", d / "anbox-binder")],
-                     allow=("/dev/binder",))
+                              ("/dev/anbox-binder", d / "anbox-binder"), ("/dev/ashmem", "/dev/zero")],
+                     allow=("/dev/binder", "/dev/zero"))
     exe = build_harness(d, "sensors_service", SERVICE, pkgs=("gio-unix-2.0",))
     return d, exe
 
@@ -1140,11 +1163,12 @@ MEM = ("amem|ev|4096", "amem|wl|4096")
 EV, WL = "aqueue|ev|96|768", "aqueue|wl|4|64"
 
 
-def mq(mem, quantum, ring, grantors=4, fd=None, fd_index=0, n_fds=1, n_ints=0, item=None, header=1):
+def mq(mem, quantum, ring, grantors=4, fd=None, fd_index=0, n_fds=1, n_ints=0, item=None, header=1, layout=None):
     """An MQDescriptor as Android writes it: the grantors (read and write counter, ring, event
-    flag word) and the NativeHandle with the memory's file descriptor."""
+    flag word; layout gives their offsets and sizes instead) and the NativeHandle with the
+    memory's file descriptor."""
     vals = [f"i{header}", "i100", f"i{grantors}"]
-    for off, ext in [(0, 8), (8, 8), (64, ring), (16, 4), (24, 4)][:grantors]:
+    for off, ext in (layout or [(0, 8), (8, 8), (64, ring), (16, 4), (24, 4)])[:grantors]:
         vals += ["i1", "i24", f"i{fd_index}", f"i{off}", f"l{ext}"]
     vals += ["i1", "i100", f"i{n_fds}"]
     vals += ["i1", "i0", fd or f"h@{mem}"] * n_fds
@@ -1310,6 +1334,77 @@ def test_android_unusable_queues_are_refused(service, events):
     assert areplies(r.stdout)[0] == (INITIALIZE, "i32 -3;s16 Bad queues or callback;i32 0;")
     assert "Android handed over an unusable queue" in r.stderr
     assert "death-handler" not in r.stdout.split("acall 6")[1]
+
+
+RING = 768
+OK_LAYOUT = [(0, 8), (8, 8), (64, RING), (16, 4)]
+
+
+@pytest.mark.parametrize("memory,layout", [
+    (64 + RING - 1, OK_LAYOUT),                            # the ring one byte past the memory's end
+    (4096, [(4, 8), (16, 8), (64, RING), (24, 4)]),        # a counter off its 8-byte boundary
+    (4096, [(0, 8), (12, 8), (64, RING), (24, 4)]),        # the other one
+    (4096, [(0, 4), (8, 8), (64, RING), (16, 4)]),         # a counter smaller than 64 bits
+    (4096, [(0, 8), (8, 8), (64, RING), (18, 4)]),         # the flag word off its 4-byte boundary
+    (4096, [(0, 8), (8, 8), (64, RING), (16, 2)]),         # a flag word smaller than 32 bits
+    (4096, [(0, 8), (8, 8), (64, RING), (4096, 4)]),       # the flag word just past the end
+    (4096, [(0, 8), (8, 8), (2147483584, RING), (16, 4)]), # far beyond the memory
+    (4096, [(0, 8), (8, 8), (64, 2147483648), (16, 4)]),   # an extent beyond 31 bits
+], ids=["ring-past-end", "read-unaligned", "write-unaligned", "short-counter", "flag-unaligned",
+        "short-flag", "flag-past-end", "far", "huge"])
+def test_android_queue_outside_or_misaligned_is_refused(service, memory, layout):
+    """Touching a page beyond the memory's end is SIGBUS, unaligned atomics fault on arm64: such
+    queues are not mapped at all."""
+    d, binary = service
+    r = binary(*ALL, "android", "start", f"amem|ev|{memory}", "amem|wl|4096",
+               init(events=mq("ev", 96, RING, layout=layout)), acall(ACTIVATE, "i10", "i1"), "atype|10|1",
+               "event:10:1", "drain")
+    assert areplies(r.stdout)[0] == (INITIALIZE, "i32 -3;s16 Bad queues or callback;i32 0;")
+    assert "Android handed over an unusable queue" in r.stderr
+
+
+@pytest.mark.parametrize("layout", [OK_LAYOUT, [(0, 8), (8, 8), (61, RING), (16, 4)]], ids=["fits", "odd-ring"])
+def test_android_queue_that_just_fits(service, layout):
+    """The memory may end right after the ring; the ring itself needs no alignment."""
+    d, binary = service
+    memory = layout[2][0] + RING
+    out = binary(*ALL, "android", "start", f"amem|ev|{memory}", "amem|wl|4096",
+                 init(events=mq("ev", 96, RING, layout=layout)), acall(ACTIVATE, "i10", "i1"), "atype|10|1",
+                 "event:10:1", "drain", "aqueue|ev|96|768").stdout
+    assert areplies(out)[0] == (INITIALIZE, "i32 0;")
+    assert queue(out, "ev")[0].startswith("read=0 write=96 flag=1")
+
+
+@pytest.mark.parametrize("size,accepted", [(4096, True), (100, False), (-1, False)])
+def test_android_queue_in_ashmem_by_its_region_size(service, size, accepted):
+    """An ashmem region (not a memfd) is measured by its ioctl, not by fstat."""
+    d, binary = service
+    out = binary(*ANDROID, f"ashmem|{size}", init(events=mq("ev", 96, RING, fd="hashmem"))).stdout
+    assert "ioctl 0x7704" in out
+    expected = "i32 0;" if accepted else "i32 -3;s16 Bad queues or callback;i32 0;"
+    assert areplies(out)[0] == (INITIALIZE, expected)
+
+
+def test_android_queue_on_another_device_is_refused(service):
+    d, binary = service
+    out = binary(*ANDROID, "ashmem|4096", init(events=mq("ev", 96, RING, fd="hnull"))).stdout
+    # Neither a memfd nor the ashmem device: never asked, never mapped
+    assert "ioctl" not in out
+    assert areplies(out)[0] == (INITIALIZE, "i32 -3;s16 Bad queues or callback;i32 0;")
+
+
+@pytest.mark.parametrize("uid", [2000, 10123, 1001000, 32011])
+def test_android_only_its_system_may_call(service, uid):
+    """Apps reach the container's service manager too: their calls are refused before anything
+    happens (no sensor list, no queue taken, no sensor switched on)."""
+    d, binary = service
+    r = binary(*ANDROID, f"auid|{uid}", acall(GET_VERSION), acall(LIST), init(), acall(ACTIVATE, "i10", "i1"),
+               "running|10", "auid|1000", acall(GET_VERSION), "auid|0", acall(GET_VERSION))
+    refused = "i32 -1;s16 Caller not allowed;i32 0;"
+    assert [p for c, p in areplies(r.stdout)] == [refused] * 4 + ["i32 0;i32 1;"] * 2
+    assert running(r.stdout) == ["10=-1"]
+    assert "death-handler" not in r.stdout.split("acall 6")[1]
+    assert r.stderr.count(f"Refused a sensors call from uid {uid}") == 1
 
 
 @pytest.mark.parametrize("args", [{"wake_lock": mq("wl", 4, 64, item=96)}, {"callback": False}],

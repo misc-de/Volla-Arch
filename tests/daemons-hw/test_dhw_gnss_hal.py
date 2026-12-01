@@ -232,9 +232,16 @@ int main(int argc, char **argv)
 		flush_log();
 		return 0;
 	}
+	/* Location on: one agent at EXACT (test_dhw_gnss_location.py follows the switch itself) */
+	host.agents = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	g_hash_table_insert(host.agents, g_strdup(":agent"), GUINT_TO_POINTER(8));
+	host.allowed = TRUE;
 	for (int i = 1; i < argc; i++) {
 		g_auto(GStrv) a = g_strsplit(argv[i], "|", -1);
-		if (!strcmp(a[0], "client")) {
+		if (!strcmp(a[0], "uid")) {
+			/* uid|n: the effective uid of Android's next callers */
+			fake_gb_sender_euid = atoi(a[1]);
+		} else if (!strcmp(a[0], "client")) {
 			int sv[2];
 			if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) < 0)
 				abort();
@@ -686,6 +693,19 @@ def test_android_gets_version_and_hash(gnss):
     assert c[0] == (f"acall {GET_VERSION} status=0 reply=yes", ["i32 0", "i32 2"])
     assert c[1] == (f"acall {GET_HASH} status=0 reply=yes",
                     ["i32 0", "s16 fc957f1d3d261d065ff5e5415f2d21caa79c310f"])
+
+
+@pytest.mark.parametrize("uid", [1021, 2000, 10123, 1001000, 32011])
+def test_only_androids_system_may_call(gnss, uid):
+    """An app that fetches IGnss/default itself gets nothing: no callback kept, no receiver
+    started; root and AID_SYSTEM pass."""
+    r = gnss(f"uid|{uid}", f"acall|{GET_VERSION}", f"acall|{SET_CALLBACK}|o", f"acall|{START_}", "astate", "state",
+             "uid|1000", f"acall|{GET_VERSION}", "uid|0", f"acall|{GET_VERSION}")
+    refused = ["i32 -1", "s16 Caller not allowed", "i32 0"]
+    assert [c[1] for c in calls(r.stdout)] == [refused] * 3 + [["i32 0", "i32 2"]] * 2
+    assert astates(r.stdout) == ["sm=none callback=none started=0 sv=0 nmea=0"]
+    assert states(r.stdout) == ["running=0 clients=0 client=none retry=none"]
+    assert r.stderr.count(f"Refused a GNSS call from uid {uid}") == 1
 
 
 def test_set_callback_needs_an_object(gnss):

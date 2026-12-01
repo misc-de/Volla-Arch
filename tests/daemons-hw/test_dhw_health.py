@@ -141,6 +141,9 @@ int main(int argc, char **argv)
 			tx_status[atoi(a[1])] = atoi(a[2]);
 		} else if (!strcmp(a[0], "noservice")) {
 			fake_gb_no_service = TRUE;
+		} else if (!strcmp(a[0], "uid")) {
+			/* uid|n: the effective uid of Android's next callers */
+			fake_gb_sender_euid = atoi(a[1]);
 		} else if (!strcmp(a[0], "acall")) {
 			/* acall|code|values: Android calls IHealth */
 			int status = 99;
@@ -252,6 +255,17 @@ def test_queries_pass_unchanged(health, code):
     # Connected once, the request's arguments and the HAL's reply copied as they are
     assert log == (f"servicemanager /dev/binder;get-service android.hardware.health.IHealth/default;"
                    f"client android.hardware.health.IHealth;death-handler 8;request;bytes 4;tx {code};bytes 8;")
+
+
+@pytest.mark.parametrize("uid", [1027, 2000, 10123, 1001000, 32011])
+def test_only_androids_system_may_call(health, uid):
+    """Apps reach the container's service manager too: refused before the HAL is asked or a
+    callback is kept; root and AID_SYSTEM pass."""
+    r = health(f"uid|{uid}", f"acall|{GET_VERSION}", f"acall|{INFO}|i7", f"acall|{REGISTER}|o", "uid|1000",
+               f"acall|{GET_VERSION}", "uid|0", f"acall|{GET_VERSION}")
+    refused = "i32 -1;s16 Caller not allowed;i32 0;"
+    assert [log for line, log in calls(r.stdout)] == [refused] * 3 + ["i32 0;i32 1;"] * 2
+    assert r.stderr.count(f"Refused a health call from uid {uid}") == 1
 
 
 @pytest.mark.parametrize("code", [13, 14, 15, 0, 42])

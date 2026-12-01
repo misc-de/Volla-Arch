@@ -21,6 +21,10 @@
  * Transaction codes follow the frozen AIDL definitions (android.hardware.health version 1 and
  * its successors keep the order): the n-th method has code n.
  *
+ * Only Android's system may call (ANDROID_CALLERS): the container's apps reach its service
+ * manager too (Waydroid runs Android without SELinux). The kernel names the caller's effective
+ * uid; the container has no user namespace of its own, so that is the Android uid itself.
+ *
  * SPDX-License-Identifier: MIT
  */
 
@@ -50,9 +54,17 @@
 #define TX_GET_INTERFACE_HASH    0x00fffffe
 /* AIDL exception codes */
 #define EX_NONE                  0
+#define EX_SECURITY              (-1)
 #define EX_ILLEGAL_ARGUMENT      (-3)
 #define EX_UNSUPPORTED_OPERATION (-7)
 #define EX_ILLEGAL_STATE         (-5)
+
+/* Who may call: Android's root (storaged, its own tools) and its system (BatteryService in
+ * system_server) */
+#define AID_ROOT   0
+#define AID_SYSTEM 1000
+#define ANDROID_CALLERS(uid) ((uid) == AID_ROOT || (uid) == AID_SYSTEM)
+#define ANDROID_WHAT "health"
 
 /* IHealth */
 enum {
@@ -232,6 +244,7 @@ write_exception (GBinderWriter *w, gint32 code)
   gbinder_writer_append_int32 (w, code);
   if (code != EX_NONE) {
     gbinder_writer_append_string16 (w, code == EX_UNSUPPORTED_OPERATION ? "Not supported"
+                                       : code == EX_SECURITY ? "Caller not allowed"
                                        : code == EX_ILLEGAL_ARGUMENT ? "Bad argument"
                                        : "Health HAL unavailable");
     gbinder_writer_append_int32 (w, 0); /* no remote stack trace */
@@ -294,6 +307,21 @@ android_unregister_callback (GBinderReader *reader)
   return EX_NONE;
 }
 
+/* FALSE for a caller that is not ANDROID_CALLERS, told once per uid in a row */
+static gboolean
+android_caller_allowed (GBinderRemoteRequest *req)
+{
+  static uid_t refused = (uid_t) -1;
+  uid_t uid = gbinder_remote_request_sender_euid (req);
+
+  if (ANDROID_CALLERS (uid))
+    return TRUE;
+  if (uid != refused)
+    g_warning ("Refused a %s call from uid %u", ANDROID_WHAT, (unsigned) uid);
+  refused = uid;
+  return FALSE;
+}
+
 static GBinderLocalReply *
 on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code, guint flags,
                  int *status, void *user_data)
@@ -306,6 +334,10 @@ on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
   gbinder_remote_request_init_reader (req, &reader);
   gbinder_local_reply_init_writer (reply, &w);
   *status = GBINDER_STATUS_OK;
+  if (!android_caller_allowed (req)) {
+    write_exception (&w, EX_SECURITY);
+    return reply;
+  }
   switch (code) {
   case TX_GET_INTERFACE_VERSION:
     write_exception (&w, EX_NONE);
