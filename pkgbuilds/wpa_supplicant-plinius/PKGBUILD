@@ -4,7 +4,7 @@
 
 pkgname=wpa_supplicant-plinius
 pkgver=2.12
-pkgrel=6
+pkgrel=7
 epoch=2
 pkgdesc="wpa_supplicant with a hotspot that MediaTek WLAN drivers accept"
 arch=(aarch64)
@@ -33,6 +33,7 @@ source=(
 	0007-nl80211-add-extra-ies-only-if-allowed-by-driver.patch
 	0008-Revert-Mark-authorization-completed-on-driver-indica.patch
 	0009-AP-No-PSK-SHA256-without-PMF.patch
+	0010-Scan-failures-the-same-error-once-in-the-log.patch
 	10-plinius-sandbox.conf
 )
 sha256sums=('SKIP'
@@ -46,6 +47,7 @@ sha256sums=('SKIP'
             '5ae98b10db05a559b7b6137fd50d4263889b5f497fedbfca1ad473d41b3fdaa1'
             '798420ccf86f277ea5335d4c92b94202d2865c91dff0db2362c788924445bb27'
             'b30bf70df9cfd63c60465b0464bcf5fa26618db378e0ee28270e7921ad281832'
+            'da244dafdd8535de2c0915f08b3686c54aacc776db723bf4e8029c960f4e518b'
             '46f2acb59c9632d965849b0dbde8367973eb2e580fc483639bbf67b7b6cce826')
 
 prepare() {
