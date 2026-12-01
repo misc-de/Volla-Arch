@@ -250,6 +250,10 @@ def test_encryption(program, gcc_world, system, state, strength, subtitle, icon)
      "Tampering detected: Boot menu entry “plinius”, Boot menu card: /kernel-b, Boot Verification "
      "Data (vbmeta_system_a), Ramdisk (init_boot), /dev/disk/by-partlabel/userdata changed since "
      "the last accepted state.", BAD),
+    # The findings of plinius-bootcheck that are no paths
+    ("luks:token\nramdisk:prompt\n",
+     "Tampering detected: Check data of the password prompt, Password prompt changed since the "
+     "last accepted state.", BAD),
 ])
 def test_boot_chain(program, gcc_world, system, changed, subtitle, icon):
     system.remove("/run/plinius-bootcheck/done")

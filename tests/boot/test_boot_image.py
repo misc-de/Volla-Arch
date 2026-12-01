@@ -382,6 +382,78 @@ def test_contains_in_a_card_ramdisk_packed_as_one_zstd_archive(tmp_path):
     assert r.returncode != 0 and b"cut off" in r.stderr
 
 
+
+# --- limits for what comes from the card (an unencrypted partition) ------------------------------
+
+def zeros_packed(n, tool):
+    """N zero bytes packed by TOOL (zstd or lz4 legacy) through a pipe: a few kB for gigabytes."""
+    cmd = {"zstd": ["zstd", "-q", "-1", "-T1", "-c"], "lz4": ["lz4", "-q", "-1", "-l", "-c"]}[tool]
+    head = subprocess.Popen(["head", "-c", str(n), "/dev/zero"], stdout=subprocess.PIPE)
+    out = subprocess.run(cmd, stdin=head.stdout, capture_output=True, check=True).stdout
+    head.stdout.close()
+    assert head.wait() == 0
+    return out
+
+
+def test_limits_lie_above_the_real_ramdisks(bi):
+    # lk loads at most MAX_RAMDISK (halium-rebuild); a larger file is no ramdisk of a start
+    rebuild = (PKG / "plinius-crypt" / "halium-rebuild").read_text()
+    max_ramdisk = int(rebuild.split("\nMAX_RAMDISK=", 1)[1].split("\n", 1)[0])
+    assert max_ramdisk < bi["PACKED_MAX"]
+    # Unpacked a Plinius ramdisk came to some 67 MB (UT 04.11.2026 and the programs)
+    assert 3 * 67_000_000 < bi["UNPACKED_MAX"] <= 4 * bi["PACKED_MAX"]
+
+
+def test_unpacked_stops_at_the_limit(bi):
+    from compression import zstd
+    limit = 3 << 20
+    # Up to the limit, also in several pieces of the decoder, a frame unpacks as it is
+    assert bi["unpacked"](zstd.compress(b"A" * limit), limit) == b"A" * limit
+    with pytest.raises(SystemExit) as e:
+        bi["unpacked"](zstd.compress(b"A" * (limit + 1)), limit)
+    assert "unpacks to more than 3145728 bytes" in str(e.value)
+    # What the frames before an lz4 archive gave counts towards the limit
+    need("lz4")
+    head = zstd_pipe(b"P" * 1000)
+    data = head + lz4_legacy(b"B" * (limit - 1000))
+    assert bi["unpacked"](data, limit) == b"P" * 1000 + b"B" * (limit - 1000)
+    with pytest.raises(SystemExit) as e:
+        bi["unpacked"](head + lz4_legacy(b"B" * (limit - 999)), limit)
+    assert "an lz4 archive unpacks to more than 3144728 bytes" in str(e.value)
+
+
+def test_read_limited(bi, tmp_path):
+    f = write(tmp_path / "f", b"x" * 100)
+    assert bi["read_limited"](f, 100) == b"x" * 100
+    with pytest.raises(SystemExit) as e:
+        bi["read_limited"](f, 99)
+    assert "larger than 99 bytes" in str(e.value)
+
+
+@pytest.mark.parametrize("tool", ["zstd", "lz4"])
+def test_contains_refuses_a_card_ramdisk_that_unpacks_to_too_much(tmp_path, bi, tool):
+    # A file of some kB on the card that would unpack to more than any ramdisk: refused before the
+    # memory fills, and never taken for the UT build's
+    need("zstd", "lz4")
+    big = bi["UNPACKED_MAX"] + 1
+    data = zeros_packed(big, "zstd") if tool == "zstd" else zstd_pipe(b"P") + zeros_packed(big, "lz4")
+    assert len(data) < 2 << 20
+    card = write(tmp_path / "card", data)
+    r = run_boot_image("contains", card, write(tmp_path / "p", lz4_legacy(PLATFORM)))
+    refused(r, "unpacks to more than 268")
+
+
+def test_contains_refuses_a_file_larger_than_any_ramdisk(tmp_path, bi):
+    card = tmp_path / "card"
+    with open(card, "wb") as f:
+        f.write(b"\x28\xb5\x2f\xfd")
+        f.truncate(bi["PACKED_MAX"] + 1)
+    refused(run_boot_image("contains", card, write(tmp_path / "p", PLATFORM)),
+            f"is larger than {bi['PACKED_MAX']} bytes, no ramdisk")
+    # The part (UT's platform ramdisk) is held to the same size
+    refused(run_boot_image("contains", write(tmp_path / "f", PLATFORM), card), "no ramdisk")
+
+
 # --- cpio ----------------------------------------------------------------------------------------
 
 def make_tree(root, mtime):
@@ -559,6 +631,14 @@ def test_halium_script_needs_the_script_and_order(tmp_path):
     no_order = lz4_legacy(newc([("scripts/halium", 0o100755, UT_HALIUM.encode())]))
     r, _ = run_halium_script(tmp_path / "2", no_order)
     refused(r, "no scripts/init-top/ORDER")
+
+
+
+def test_halium_script_refuses_a_ramdisk_that_does_not_unpack(tmp_path):
+    need("lz4")
+    r, out = run_halium_script(tmp_path, b"\x02\x21\x4c\x18" + b"\xff" * 64)
+    refused(r, "does not unpack")
+    assert not (out / "scripts/halium").exists()
 
 
 # --- shrink-background ---------------------------------------------------------------------------

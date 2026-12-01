@@ -28,3 +28,11 @@ msgstr "Seit dem letzten Start wurden diese Teile des Startsystems verändert: %
 #: notify:51
 msgid "Show Details"
 msgstr "Details anzeigen"
+
+#: notify
+msgid "check data of the password prompt"
+msgstr "Prüfdaten der Passwortabfrage"
+
+#: notify
+msgid "password prompt"
+msgstr "Passwortabfrage"

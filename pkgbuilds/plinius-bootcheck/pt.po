@@ -28,3 +28,11 @@ msgstr "Desde o último arranque, estas partes do sistema de arranque foram alte
 #: notify:51
 msgid "Show Details"
 msgstr "Mostrar detalhes"
+
+#: notify
+msgid "check data of the password prompt"
+msgstr "dados de verificação do pedido da palavra-passe"
+
+#: notify
+msgid "password prompt"
+msgstr "pedido da palavra-passe"

@@ -216,3 +216,55 @@ msgstr "A iniciar o sistema…"
 #: plinius-encrypt:188
 msgid "This phone's boot ramdisk does not contain the programs for encryption."
 msgstr "O ramdisk de arranque deste telefone não contém os programas de encriptação."
+
+#: hook
+msgid "Boot menu entry “%s”"
+msgstr "Entrada do menu de arranque «%s»"
+
+#: hook
+msgid "Boot menu card: %s"
+msgstr "Cartão do menu de arranque: %s"
+
+#: hook
+msgid "Bootloader"
+msgstr "Bootloader"
+
+#: hook
+msgid "Kernel"
+msgstr "Kernel"
+
+#: hook
+msgid "Ramdisk"
+msgstr "Ramdisk"
+
+#: hook
+msgid "Vendor Ramdisk"
+msgstr "Ramdisk do fabricante"
+
+#: hook
+msgid "Device Tree"
+msgstr "Árvore de dispositivos"
+
+#: hook
+msgid "Boot Verification Data"
+msgstr "Dados de verificação do arranque"
+
+#: hook
+msgid "Warning: the start system was changed."
+msgstr "Atenção: o sistema de arranque foi alterado."
+
+#: hook
+msgid "Start system changed"
+msgstr "Sistema de arranque alterado"
+
+#: hook
+msgid "Since the last accepted state, these parts of the start system were changed: %s. If you did not change them yourself, someone may have tampered with the phone to capture this password. Only enter it if you know where the change comes from."
+msgstr "Desde o último estado aceite, estas partes do sistema de arranque foram alteradas: %s. Se não as alterou, alguém pode ter manipulado o telefone para capturar esta palavra-passe. Introduza-a apenas se souber de onde vem a alteração."
+
+#: hook
+msgid "Enter password anyway"
+msgstr "Introduzir a palavra-passe mesmo assim"
+
+#: hook
+msgid "Switch off"
+msgstr "Desligar"

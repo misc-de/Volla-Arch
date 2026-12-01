@@ -28,3 +28,11 @@ msgstr "С момента последнего запуска изменены �
 #: notify:51
 msgid "Show Details"
 msgstr "Показать подробности"
+
+#: notify
+msgid "check data of the password prompt"
+msgstr "контрольные данные запроса пароля"
+
+#: notify
+msgid "password prompt"
+msgstr "запрос пароля"

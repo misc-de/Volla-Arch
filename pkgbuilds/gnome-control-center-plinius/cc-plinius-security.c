@@ -411,6 +411,12 @@ boot_part_name (const char *path)
     g_autofree char *partition = NULL;
     gsize len;
 
+    /* The two findings of plinius-bootcheck that are no paths: the copy of its reference for the
+       password prompt was changed, or a start ran without the prompt's check */
+    if (g_str_equal (path, "luks:token"))
+        return g_strdup (P_("Check data of the password prompt"));
+    if (g_str_equal (path, "ramdisk:prompt"))
+        return g_strdup (P_("Password prompt"));
     if (g_str_has_prefix (path, entries) && g_str_has_suffix (path, ".conf")) {
         g_autofree char *entry = g_strndup (path + strlen (entries), strlen (path) - strlen (entries) - strlen (".conf"));
         return g_strdup_printf (P_("Boot menu entry “%s”"), entry);

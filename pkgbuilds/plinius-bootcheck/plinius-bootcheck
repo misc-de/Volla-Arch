@@ -29,12 +29,24 @@
 # package): one path per line (file or block device), shell globs allowed, "#" for comments.
 # "@slot" in a path is the active slot's suffix (_a or _b). A line "abm DEVICE" names the
 # partition of the boot menu (Android Boot Manager); its own entries count as "abm:/PATH".
+#
+# On an encrypted system the reference also goes into the LUKS2 header, as token TOKEN_ID: the
+# password prompt of plinius-crypt (hook, bootcheck_begin) compares the boot chain with it before
+# the password is typed and warns of a change. That copy can be forged without the password, so
+# "check" compares it with the encrypted reference here. Two findings of "check" are no paths of
+# the lists, they stay until accepted ("accept" with them, or without paths):
+#   luks:token      the copy in the LUKS2 header differs from the reference, or is gone
+#   ramdisk:prompt  this start ran without the prompt's check (PROMPT_MARK), after one had run
 set -euo pipefail
 
 LISTS=/usr/lib/plinius-bootcheck.d
 STATE=/var/lib/plinius-bootcheck
 REF=$STATE/reference
 RUN=/run/plinius-bootcheck
+# The token's place in the LUKS2 header (the prompt reads the same one)
+TOKEN_ID=31
+# The mark the prompt leaves at every start of the encrypted system, carried over in /run
+PROMPT_MARK=/run/plinius-crypt/prompt-check
 
 die() { echo "plinius-bootcheck: $*" >&2; exit 1; }
 
@@ -158,11 +170,135 @@ hashes() {
 	done
 }
 
-# Write the reference from stdin, sorted by path, atomically
+# --- the copy of the reference in the LUKS2 header (see the top) ---
+
+# The LUKS2 device of the encrypted system: the data partition on the phone (plinius-data), the
+# root file system in the VM (plinius-root). Fails on a system without encryption.
+luks_dev() {
+	local name dev
+	command -v cryptsetup > /dev/null || return 1
+	for name in plinius-data plinius-root; do
+		dev=$(cryptsetup status "$name" 2>/dev/null | awk '$1 == "device:" { print $2; exit }')
+		[[ -n $dev ]] && { echo "$dev"; return 0; }
+	done
+	return 1
+}
+
+# The token for the reference: what the prompt can read of it. Paths outside a plain set of
+# characters stay out (the prompt parses it without a JSON parser); "check" judges them after
+# the start as before.
+token_json() {
+	local c=$card
+	[[ $c =~ ^[A-Za-z0-9_./@+-]*$ ]] || c=
+	awk -v card="$c" '
+		BEGIN { printf "{\"type\":\"plinius-bootcheck\",\"keyslots\":[],\"card\":\"%s\",\"entries\":[", card }
+		NF == 2 && ($1 == "-" || $1 ~ /^[0-9a-f]{64}$/) && $2 ~ /^[A-Za-z0-9_.\/:@+-]+$/ {
+			printf "%s\"%s %s\"", (n++ ? "," : ""), $1, $2 }
+		END { print "]}" }' "$REF"
+}
+
+# A token on stdin as "card DEVICE" and its sorted entries, for comparing
+token_norm() {
+	local t
+	t=$(cat)
+	sed -n 's/.*"card": *"\([^"]*\)".*/card \1/p' <<< "$t"
+	sed -n 's/.*"entries": *\[\([^]]*\)\].*/\1/p' <<< "$t" | tr ',' '\n' |
+		sed -n 's/^ *"\(.*\)" *$/\1/p' | sort
+}
+
+# The token in the header of $1 on stdout; status 1 without one, 2 if another program's token is
+# in its place
+token_get() {
+	local t
+	t=$(cryptsetup token export --token-id "$TOKEN_ID" "$1" 2>/dev/null) || return 1
+	grep -q '"type": *"plinius-bootcheck"' <<< "$t" || return 2
+	printf '%s\n' "$t"
+}
+
+# Does the copy in the header of $1 match the reference? Also when it is missing and was never
+# written, or when its last write did not finish (token-pending): "check" writes it then.
+token_matches() {
+	local have rc=0
+	have=$(token_get "$1") || rc=$?
+	if ((rc == 2)); then
+		echo "plinius-bootcheck: token $TOKEN_ID of $1 belongs to another program, no copy of the reference" >&2
+		return 0
+	fi
+	if [[ -e $STATE/token-pending ]]; then
+		echo "plinius-bootcheck: the last write of the copy in the LUKS2 header did not finish, writing it anew"
+		return 0
+	fi
+	if ((rc == 1)); then
+		[[ -e $STATE/token-written ]] || return 0
+		echo "plinius-bootcheck: the copy of the reference in the LUKS2 header of $1 is gone" >&2
+		return 1
+	fi
+	[[ $(token_norm <<< "$have") == "$(token_json | token_norm)" ]] && return 0
+	echo "plinius-bootcheck: the copy of the reference in the LUKS2 header of $1 was changed" >&2
+	return 1
+}
+
+# Write the reference into the header of $1 unless it is there already
+token_sync() {
+	local want have rc=0
+	want=$(token_json)
+	have=$(token_get "$1") || rc=$?
+	((rc != 2)) || return 0
+	if ((rc == 0)) && [[ $(token_norm <<< "$have") == "$(token_norm <<< "$want")" ]]; then
+		rm -f "$STATE/token-pending"
+		touch "$STATE/token-written"
+		return 0
+	fi
+	if cryptsetup token import --token-id "$TOKEN_ID" --token-replace --json-file - "$1" <<< "$want"; then
+		rm -f "$STATE/token-pending"
+		touch "$STATE/token-written"
+		echo "plinius-bootcheck: reference copied into the LUKS2 header of $1 for the password prompt"
+	else
+		echo "plinius-bootcheck: could not copy the reference into the LUKS2 header of $1" >&2
+	fi
+}
+
+# The prompt of plinius-crypt leaves a mark at every start of the encrypted system. Once one was
+# seen, a start without it ran another prompt: a ramdisk loaded without writing any partition, or
+# one of an older plinius-crypt (the fallback entry of the boot menu card may still hold one).
+prompt_check() {
+	if [[ -e $PROMPT_MARK ]]; then
+		echo "plinius-bootcheck: password prompt: $(head -n 1 "$PROMPT_MARK")"
+		touch "$STATE/prompt-seen"
+	elif [[ -e $STATE/prompt-seen ]]; then
+		echo "plinius-bootcheck: this start ran without the boot chain check of the password prompt" >&2
+		alarm_add ramdisk:prompt
+	fi
+}
+
+# The findings that are no paths of the lists (see the top), kept until accepted
+is_alarm() { [[ $1 == luks:token || $1 == ramdisk:prompt ]]; }
+alarm_add() {
+	grep -qxF -- "$1" "$STATE/alarms" 2>/dev/null || echo "$1" >> "$STATE/alarms"
+}
+alarm_remove() {
+	[[ -s $STATE/alarms ]] || return 0
+	grep -vxF -f <(printf '%s\n' "$@") "$STATE/alarms" > "$STATE/alarms.new" || true
+	mv -f "$STATE/alarms.new" "$STATE/alarms"
+	[[ -s $STATE/alarms ]] || rm -f "$STATE/alarms"
+}
+
+# Take paths $@ out of what this start reported as changed
+unreport() {
+	[[ -s $RUN/changed ]] || return 0
+	grep -vxF -f <(printf '%s\n' "$@") "$RUN/changed" > "$RUN/changed.new" || true
+	mv -f "$RUN/changed.new" "$RUN/changed"
+	[[ -s $RUN/changed ]] || rm -f "$RUN/changed"
+}
+
+# Write the reference from stdin, sorted by path, atomically; on an encrypted system ("luks", the
+# device) its copy in the LUKS2 header too. token-pending covers the time in between.
 save_ref() {
 	install -d -m755 "$STATE"
+	[[ -z ${luks:-} ]] || touch "$STATE/token-pending"
 	sort -k2 > "$REF.new"
 	mv -f "$REF.new" "$REF"
+	[[ -z ${luks:-} ]] || token_sync "$luks"
 }
 
 cmd=${1:-}
@@ -175,12 +311,19 @@ check)
 	read_lists
 	mapfile -t list < <(all_paths)
 	[[ ${list[*]:-} ]] || { echo "plinius-bootcheck: no lists in $LISTS, nothing to check"; touch "$RUN/done"; exit 0; }
+	luks=$(luks_dev) || luks=
 	now=$(hashes "${list[@]}")
 	if [[ ! -s $REF ]]; then
 		save_ref <<< "$now"
+		[[ -z $luks ]] || prompt_check
 		echo "plinius-bootcheck: no reference yet, recorded the current state (${#list[@]} entries)"
 		touch "$RUN/done"
 		exit 0
+	fi
+	# Before the reference changes: its copy for the prompt, and whether the prompt ran
+	if [[ -n $luks ]]; then
+		token_matches "$luks" || alarm_add luks:token
+		prompt_check
 	fi
 	# Without the card its entries keep their reference (taking the card out is no change)
 	if ! card_ok; then
@@ -200,6 +343,10 @@ check)
 		!($2 in skip) { print $1 "  " $2 }' "$REF" - <<< "$now" | save_ref
 	[[ -z $changed || -z $added ]] || added=$(grep -vxF -f <(printf '%s\n' "$changed") <<< "$added" || true)
 	[[ -z $added ]] || echo "plinius-bootcheck: new entries recorded: $(tr '\n' ' ' <<< "$added")"
+	# The findings without a path of the lists, until accepted
+	if [[ -s $STATE/alarms ]]; then
+		changed=$(printf '%s\n' "$changed" | cat - "$STATE/alarms" | sed '/^$/d')
+	fi
 	if [[ -n $changed ]]; then
 		printf '%s\n' "$changed" > "$RUN/changed"
 		touch "$RUN/done"
@@ -214,12 +361,17 @@ accept)
 	written=
 	if [[ ${1:-} == --written ]]; then written=1; shift; fi
 	read_lists
+	luks=$(luks_dev) || luks=
 	mapfile -t list < <(all_paths)
 	if (($#)); then
 		all=$(printf '%s\n' "${list[@]}")
-		want=()
+		want=() findings=()
 		for p; do
-			if [[ $p == abm-entry:* ]]; then
+			if is_alarm "$p"; then
+				# Only the user takes these back, never a package that wrote its own paths
+				[[ -z $written ]] || die "$p is not a path a package writes"
+				findings+=("$p")
+			elif [[ $p == abm-entry:* ]]; then
 				card_ok || die "no boot menu card for $p"
 				conf=/db/entries/${p#abm-entry:}.conf
 				card_has "$conf" || die "no entry ${p#abm-entry:} on the card"
@@ -238,19 +390,26 @@ accept)
 			fi
 			set -- "$@" "$p"
 		done
+		if ((${#findings[@]})); then
+			alarm_remove "${findings[@]}"
+			unreport "${findings[@]}"
+			echo "plinius-bootcheck: accepted ${findings[*]}"
+		fi
 		(($#)) || exit 0
 		new=$(hashes "$@")
 	else
 		new=$(hashes "${list[@]}")
+		if [[ -s $STATE/alarms ]]; then
+			mapfile -t findings < "$STATE/alarms"
+			rm -f "$STATE/alarms"
+			unreport "${findings[@]}"
+		fi
 	fi
 	# Replace the accepted paths, keep the other entries
 	{ [[ ! -s $REF ]] || awk 'NR == FNR { skip[$2] = 1; next } !($2 in skip)' - "$REF" <<< "$new"
 	  printf '%s\n' "$new"; } | save_ref
-	if [[ -s $RUN/changed ]]; then
-		grep -vxF -f <(cut -d' ' -f3- <<< "$new") "$RUN/changed" > "$RUN/changed.new" || true
-		mv -f "$RUN/changed.new" "$RUN/changed"
-		[[ -s $RUN/changed ]] || rm -f "$RUN/changed"
-	fi
+	mapfile -t accepted < <(cut -d' ' -f3- <<< "$new")
+	unreport "${accepted[@]}"
 	echo "plinius-bootcheck: accepted $(wc -l <<< "$new") entries"
 	;;
 status)

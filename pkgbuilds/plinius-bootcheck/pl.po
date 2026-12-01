@@ -28,3 +28,11 @@ msgstr "Od ostatniego uruchomienia zmieniono te części systemu rozruchowego: %
 #: notify:51
 msgid "Show Details"
 msgstr "Pokaż szczegóły"
+
+#: notify
+msgid "check data of the password prompt"
+msgstr "dane kontrolne zapytania o hasło"
+
+#: notify
+msgid "password prompt"
+msgstr "zapytanie o hasło"

@@ -28,3 +28,11 @@ msgstr "Sinds de laatste start zijn deze delen van het opstartsysteem gewijzigd:
 #: notify:51
 msgid "Show Details"
 msgstr "Details tonen"
+
+#: notify
+msgid "check data of the password prompt"
+msgstr "controlegegevens van de wachtwoordvraag"
+
+#: notify
+msgid "password prompt"
+msgstr "wachtwoordvraag"

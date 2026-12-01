@@ -5273,3 +5273,11 @@ msgstr "Het wordt uit de lijst gehaald; de bestanden blijven waar ze zijn."
 #: cc-plinius-software.c
 msgid "The DOS Installer could not remove the game."
 msgstr "De DOS Installer kon het spel niet verwijderen."
+
+#: cc-plinius-security.c
+msgid "Password prompt"
+msgstr "Wachtwoordvraag"
+
+#: cc-plinius-security.c
+msgid "Check data of the password prompt"
+msgstr "Controlegegevens van de wachtwoordvraag"

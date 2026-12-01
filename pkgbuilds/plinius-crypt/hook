@@ -127,7 +127,7 @@ rate_password() {
 open_luks() {
     local dev=$1 hint="" pass
     while :; do
-        pass=$(ask_pass "Password to unlock" "$hint") || continue
+        pass=$(ask_pass "Password to unlock" "$hint" "$PLINIUS_BOOTCHECK_NOTE") || continue
         set_hint "Wrong password."
         printf '%s' "$pass" | cryptsetup open --test-passphrase --key-file - "$dev" || continue
         if cryptsetup luksDump "$dev" | grep -q reencrypt; then
@@ -299,6 +299,174 @@ encrypt_now() {
         10 ok
 }
 
+# --- Boot chain before the password (docs/PLAN-VERSCHLUESSELUNG.md, "Bootcheck in der Abfrage") ---
+# plinius-bootcheck keeps a copy of its reference in the LUKS2 header, as token
+# PLINIUS_BOOTCHECK_TOKEN: {"type":"plinius-bootcheck","keyslots":[],"card":DEVICE,
+# "entries":["HASH PATH",...]}, the partitions of the boot chain and the files "abm:/FILE" of the boot
+# menu card DEVICE with their SHA-256 ("-" for a missing one). Before the password is asked for, they
+# are compared with what is there now.
+# Only ever a warning, never an all-clear: the check runs in the very ramdisk it would have to judge,
+# and whoever swaps the ramdisk swaps the check with it. So nothing is shown while all is as accepted.
+# The token can be forged without the password; plinius-bootcheck compares it with its encrypted
+# reference after the start and also notices a start without the mark this check leaves.
+PLINIUS_BOOTCHECK_TOKEN=31
+PLINIUS_BOOTCHECK_DIR=/run/plinius-crypt/bootcheck
+PLINIUS_BOOTCHECK_MARK=/run/plinius-crypt/prompt-check
+PLINIUS_BOOTCHECK_CARD=$PLINIUS_CRYPT_MNT-card
+# The look of the prompt while a change is not accepted, for this start only: red accent and background
+PLINIUS_BOOTCHECK_ALERT=/etc/unl0kr.conf.d/90-plinius-alert.conf
+PLINIUS_BOOTCHECK_RED=/run/plinius-crypt/alert-background.bin
+# The warning waits this many seconds for an answer, then the (red) prompt comes
+PLINIUS_BOOTCHECK_WAIT=300
+# Shown below the password field after a warning (translated by bootcheck_warn)
+PLINIUS_BOOTCHECK_NOTE=
+
+# The entries of the token on stdin, one "HASH PATH" per line; only well-formed ones
+bootcheck_entries() {
+    sed -n 's/.*"entries": *\[\([^]]*\)\].*/\1/p' | tr ',' '\n' |
+        awk '{ gsub(/^ *"|" *$/, "") }
+            NF == 2 && ($1 == "-" || ($1 ~ /^[0-9a-f]+$/ && length($1) == 64)) &&
+            $2 ~ /^[A-Za-z0-9_.\/:@+-]+$/ && $2 !~ /\/\.\.(\/|$)/'
+}
+
+# Text $1 with its "%s" replaced by $2 (not printf: a translation may hold another "%")
+bootcheck_fill() {
+    awk -v t="$1" -v s="$2" 'BEGIN { i = index(t, "%s"); print (i ? substr(t, 1, i - 1) s substr(t, i + 2) : t) }'
+}
+
+# The name of checked part $1 for the user, as GNOME Settings shows it (cc-plinius-security.c)
+bootcheck_name() {
+    local label part
+    case $1 in
+        abm:/db/entries/*.conf)
+            label=${1#abm:/db/entries/}
+            bootcheck_fill "$(tr_msg "Boot menu entry “%s”")" "${label%.conf}"
+            return ;;
+        abm:*)
+            bootcheck_fill "$(tr_msg "Boot menu card: %s")" "${1#abm:}"
+            return ;;
+    esac
+    label=${1##*/}
+    case ${label%_[ab]} in
+        lk) part=$(tr_msg "Bootloader") ;;
+        boot) part=$(tr_msg "Kernel") ;;
+        init_boot) part=$(tr_msg "Ramdisk") ;;
+        vendor_boot) part=$(tr_msg "Vendor Ramdisk") ;;
+        dtbo) part=$(tr_msg "Device Tree") ;;
+        vbmeta | vbmeta_system | vbmeta_vendor) part=$(tr_msg "Boot Verification Data") ;;
+        *) printf '%s\n' "$1"; return ;;
+    esac
+    printf '%s (%s)\n' "$part" "$label"
+}
+
+# Hash what the token in PLINIUS_BOOTCHECK_DIR names; the paths that differ go to "changed" there,
+# partitions this ramdisk does not see to "unseen" (they are left to the system's check)
+bootcheck_hash() {
+    local d=$PLINIUS_BOOTCHECK_DIR card mnt="" want path f now
+    card=$(sed -n 's/.*"card": *"\([A-Za-z0-9_.\/@+-]*\)".*/\1/p' "$d/token")
+    bootcheck_entries < "$d/token" > "$d/entries"
+    : > "$d/changed.new"
+    if [ -n "$card" ] && [ -b "$card" ] && grep -q ' abm:/' "$d/entries"; then
+        mkdir -p "$PLINIUS_BOOTCHECK_CARD"
+        # noload: no journal replay, nothing is written to the card
+        mount -t ext4 -o ro,noload "$card" "$PLINIUS_BOOTCHECK_CARD" 2>/dev/null &&
+            mnt=$PLINIUS_BOOTCHECK_CARD
+    fi
+    while read -r want path; do
+        case $path in
+            abm:/*)
+                # Without the card its entries keep their reference, as in plinius-bootcheck
+                [ -n "$mnt" ] || continue
+                f=$mnt/${path#abm:/}
+                [ -f "$f" ] || f=
+                ;;
+            /dev/disk/by-partlabel/*)
+                if [ ! -e "$path" ]; then
+                    [ "$want" = - ] || echo "$path" >> "$d/unseen"
+                    continue
+                fi
+                f=$path
+                ;;
+            # Nothing else is read here (a forged token could name /dev/zero)
+            *) continue ;;
+        esac
+        now=-
+        [ -z "$f" ] || now=$(sha256sum < "$f" | cut -d' ' -f1)
+        [ "$now" = "$want" ] || echo "$path" >> "$d/changed.new"
+    done < "$d/entries"
+    [ -z "$mnt" ] || umount "$mnt"
+    mv "$d/changed.new" "$d/changed"
+}
+
+# Start the check of LUKS2 device $1 in the background, once: the display comes up meanwhile
+bootcheck_begin() {
+    local d=$PLINIUS_BOOTCHECK_DIR
+    [ -d "$d" ] && return 0
+    mkdir -p "$d"
+    if ! cryptsetup token export --token-id "$PLINIUS_BOOTCHECK_TOKEN" "$1" > "$d/token" 2>/dev/null ||
+        ! grep -q '"type": *"plinius-bootcheck"' "$d/token"; then
+        msg "boot chain: no reference in the LUKS2 header"
+        rm -f "$d/token"
+        return 0
+    fi
+    bootcheck_hash &
+    echo $! > "$d/pid"
+}
+
+# The mark for plinius-bootcheck in the system: this prompt ran, with result $1
+bootcheck_mark() {
+    printf '%s\n' "$1" > "$PLINIUS_BOOTCHECK_MARK"
+}
+
+# The red look for the rest of this start (the prompt, and the boot logo after it); only in RAM
+bootcheck_alert() {
+    # A 1x1 XRGB8888 LVGL image (glass-background.py) of #c01c28, which unl0kr scales up
+    printf '\031\021\000\000\001\000\001\000\004\000\000\000\050\034\300\377' > "$PLINIUS_BOOTCHECK_RED"
+    mkdir -p "${PLINIUS_BOOTCHECK_ALERT%/*}"
+    printf '[theme]\naccent=#c01c28\nbackground=%s\n' "$PLINIUS_BOOTCHECK_RED" > "$PLINIUS_BOOTCHECK_ALERT"
+}
+
+# Wait for the check of bootcheck_begin and warn full screen if the boot chain differs from the
+# reference: go on to the password, or switch off. Leaves the mark either way.
+bootcheck_warn() {
+    local d=$PLINIUS_BOOTCHECK_DIR names
+    if [ ! -s "$d/pid" ]; then
+        bootcheck_mark "no reference"
+        return 0
+    fi
+    wait "$(cat "$d/pid")" 2>/dev/null
+    rm -f "$d/pid"
+    [ ! -s "$d/unseen" ] || msg "boot chain: not found here, left to the system: $(tr '\n' ' ' < "$d/unseen")"
+    if [ ! -f "$d/changed" ]; then
+        err "boot chain: the check did not finish"
+        bootcheck_mark failed
+        return 0
+    fi
+    if [ ! -s "$d/changed" ]; then
+        msg "boot chain: unchanged"
+        bootcheck_mark unchanged
+        return 0
+    fi
+    msg "boot chain: CHANGED since the last accepted state: $(tr '\n' ' ' < "$d/changed")"
+    bootcheck_mark changed
+    bootcheck_alert
+    PLINIUS_BOOTCHECK_NOTE=$(tr_msg "Warning: the start system was changed.")
+    names=$(while read -r p; do bootcheck_name "$p"; done < "$d/changed" |
+        awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')
+    msg ":: plinius-crypt: Start system changed"
+    plinius-progress -i warning -t "$(tr_msg "Start system changed")" \
+        -m "$(bootcheck_fill "$(tr_msg "Since the last accepted state, these parts of the start system were changed: %s. If you did not change them yourself, someone may have tampered with the phone to capture this password. Only enter it if you know where the change comes from.")" "$names")" \
+        -b "$(tr_msg "Enter password anyway")" -B "$(tr_msg "Switch off")" \
+        -T "$PLINIUS_BOOTCHECK_WAIT" 2>/dev/null
+    if [ $? -eq 2 ]; then
+        msg ":: plinius-crypt: Switch off"
+        sync
+        poweroff -f
+        err "could not switch off"
+    fi
+    return 0
+}
+
 # Entry point called by the busybox init of mkinitcpio
 run_hook() {
     local dev
@@ -309,6 +477,8 @@ run_hook() {
     dev=$(resolve_device "$root") || return 0
 
     if cryptsetup isLuks "$dev"; then
+        bootcheck_begin "$dev"
+        bootcheck_warn
         open_luks "$dev"
     elif encrypt_requested "$dev"; then
         # On failure with the LUKS header already written, the encryption resumes on unlock

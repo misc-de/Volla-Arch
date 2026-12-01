@@ -5689,3 +5689,11 @@ msgstr ""
 #: cc-plinius-software.c
 msgid "The DOS Installer could not remove the game."
 msgstr ""
+
+#: cc-plinius-security.c
+msgid "Password prompt"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Check data of the password prompt"
+msgstr ""

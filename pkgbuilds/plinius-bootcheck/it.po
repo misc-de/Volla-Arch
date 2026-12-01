@@ -28,3 +28,11 @@ msgstr "Dall’ultimo avvio sono state modificate queste parti del sistema di av
 #: notify:51
 msgid "Show Details"
 msgstr "Mostra dettagli"
+
+#: notify
+msgid "check data of the password prompt"
+msgstr "dati di controllo della richiesta della password"
+
+#: notify
+msgid "password prompt"
+msgstr "richiesta della password"

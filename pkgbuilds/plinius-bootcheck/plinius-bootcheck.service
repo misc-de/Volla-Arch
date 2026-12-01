@@ -16,6 +16,9 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateNetwork=yes
 NoNewPrivileges=yes
+# cryptsetup's locks while it writes the copy of the reference into the LUKS2 header (the
+# ramdisk of plinius-crypt makes the directory on an encrypted system)
+ReadWritePaths=-/run/cryptsetup
 
 [Install]
 WantedBy=multi-user.target

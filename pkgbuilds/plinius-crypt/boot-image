@@ -45,6 +45,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 
 HEADER = "<8sIIIII"          # magic, version, page size, kernel address, ramdisk address, ramdisk size
 # Behind magic .. ramdisk size (28 bytes): command line (2048), tags address (4), name (16)
@@ -297,8 +298,7 @@ def cpio_files(data):
 def halium_script(ut_path, out_dir):
     image, size = init_layout(ut_path)
     # lz4 legacy, as UT packs it; through a pipe, the whole stream
-    cpio_data = subprocess.run(["lz4", "-q", "-dc"], input=image[4096:4096 + size],
-                               capture_output=True, check=True).stdout
+    cpio_data = unlz4(image[4096:4096 + size], f"the ramdisk of {ut_path}")
     found = [(mode, body) for name, mode, body in cpio_files(cpio_data)
              if name.lstrip("./") == "scripts/halium"]
     if not found:
@@ -398,33 +398,78 @@ def init_top(cpio_data, out_dir):
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 LZ4_LEGACY_MAGIC = b"\x02\x21\x4c\x18"
 
+# A boot entry's ramdisk comes from the memory card, an unencrypted partition: whoever had the card
+# in hand can have put anything there, also an archive that unpacks to gigabytes. It is read and
+# unpacked only up to sizes no real ramdisk comes near. lk loads at most some 22 MB of ramdisk
+# (halium-rebuild, MAX_RAMDISK); unpacked, a Plinius ramdisk is some 67 MB (UT 04.11.2026: platform
+# 29.1 MB, init 12.5 MB; the programs of plinius-crypt-ramdisk 0.1-6 25.3 MB).
+PACKED_MAX = 64 << 20
+UNPACKED_MAX = 256 << 20
 
-def unpacked(data):
+
+def read_limited(path, limit=PACKED_MAX):
+    """The bytes of PATH, which must not be larger than LIMIT (a ramdisk, packed)."""
+    with open(path, "rb") as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        fail(f"{path} is larger than {limit} bytes, no ramdisk")
+    return data
+
+
+def unlz4(data, what, limit=UNPACKED_MAX):
+    """lz4 -dc of DATA, the whole stream (lz4 takes everything behind an archive as more lz4, as
+    the kernel does), stopped as soon as it comes to more than LIMIT bytes."""
+    with tempfile.TemporaryFile() as f:
+        f.write(data)
+        f.seek(0)
+        p = subprocess.Popen(["lz4", "-q", "-dc"], stdin=f, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL)
+    chunks, size = [], 0
+    with p:
+        while chunk := p.stdout.read(1 << 20):
+            size += len(chunk)
+            if size > limit:
+                p.kill()
+                fail(f"{what} unpacks to more than {limit} bytes")
+            chunks.append(chunk)
+    if p.returncode != 0:
+        fail(f"{what} does not unpack")
+    return b"".join(chunks)
+
+
+def unpacked(data, limit=UNPACKED_MAX):
     """The cpio bytes the kernel reads from a ramdisk of zstd frames and lz4 legacy archives (as
-    card-initrd packs and unpacks it); what is neither stays as it is."""
+    card-initrd packs and unpacks it), at most LIMIT of them; what is neither stays as it is."""
     from compression import zstd
-    out, rest = b"", data
+    out, size, rest = [], 0, data
     while rest:
         rest = rest.lstrip(b"\0")
         if rest[:4] == ZSTD_MAGIC:
             d = zstd.ZstdDecompressor()
-            out += d.decompress(rest)
+            # In pieces: memory for what is unpacked, not for what the frame says it holds
+            chunk = d.decompress(rest, max_length=1 << 20)
+            while True:
+                out.append(chunk)
+                size += len(chunk)
+                if size > limit:
+                    fail(f"the ramdisk unpacks to more than {limit} bytes")
+                if d.eof or d.needs_input:
+                    break
+                chunk = d.decompress(b"", max_length=1 << 20)
             if not d.eof:
                 fail("a zstd frame is cut off")
             rest = d.unused_data
         elif rest[:4] == LZ4_LEGACY_MAGIC:
-            # lz4 takes everything behind an archive as more lz4, as the kernel does
-            r = subprocess.run(["lz4", "-q", "-dc"], input=rest, capture_output=True)
-            if r.returncode != 0:
-                fail("an lz4 archive does not unpack")
-            return out + r.stdout
+            out.append(unlz4(rest, "an lz4 archive", limit - size))
+            break
         else:
-            return out + rest
-    return out
+            out.append(rest)
+            break
+    return b"".join(out)
 
 
 def contains(path, part_path):
-    data, part = open(path, "rb").read(), open(part_path, "rb").read()
+    data, part = read_limited(path), read_limited(part_path)
     if part in data:
         sys.exit(0)
     # A card's ramdisk packed anew (card-initrd) holds the part only unpacked
@@ -443,8 +488,7 @@ def slim(in_path, out_path):
     """An lz4 legacy cpio archive (a part such as init.lz4) with the comment lines taken out of its
     shell scripts, for space (halium-rebuild, MAX_RAMDISK): only files that start with "#!" and hold
     no here-document are changed, everything else stays as it is, in the same order."""
-    data = subprocess.run(["lz4", "-q", "-dc"], input=open(in_path, "rb").read(),
-                          capture_output=True, check=True).stdout
+    data = unlz4(read_limited(in_path), in_path)
     out = bytearray()
 
     def add(name, mode, body, ino):

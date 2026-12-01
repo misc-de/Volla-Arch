@@ -5298,3 +5298,11 @@ msgstr "Она будет убрана из списка; её файлы ост
 #: cc-plinius-software.c
 msgid "The DOS Installer could not remove the game."
 msgstr "DOS Installer не смог удалить игру."
+
+#: cc-plinius-security.c
+msgid "Password prompt"
+msgstr "Запрос пароля"
+
+#: cc-plinius-security.c
+msgid "Check data of the password prompt"
+msgstr "Контрольные данные запроса пароля"

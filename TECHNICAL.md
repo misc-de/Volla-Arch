@@ -154,7 +154,11 @@ port for the kernel's base, the Halium ramdisk and firmware.
 On an internal installation, kernel (`plinius-kernel`) and Halium ramdisk (UT's, with the
 `plinius-crypt` step added) lie in the active slot of the internal storage. The ramdisk asks for the password, opens `userdata` (LUKS2) as
 `plinius-data` and, without `systempart=` on the command line, finds the system in `rootfs.img`
-there; it mounts it, the data partition and the Android image, then hands over to systemd. With an
+there; it mounts it, the data partition and the Android image, then hands over to systemd. Before
+the password it compares the boot chain with the copy of plinius-bootcheck's reference in the LUKS2
+header and warns full screen, with the prompt in red, if something changed. It never shows an
+all-clear, since a swapped ramdisk could show one too; the system compares that copy with its
+encrypted reference after the start. With an
 SD card in the phone, the bootloader shows its boot menu first; it also carries the previous kernel
 as a fallback, trial starts of a new ramdisk and a rescue system. An installation on the SD card
 starts from this menu: kernel and ramdisk come from the card. The system lies as `rootfs.img` on the card's data partition,

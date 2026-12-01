@@ -28,3 +28,11 @@ msgstr "Desde el último arranque se han modificado estas partes del sistema de 
 #: notify:51
 msgid "Show Details"
 msgstr "Mostrar detalles"
+
+#: notify
+msgid "check data of the password prompt"
+msgstr "datos de comprobación de la solicitud de contraseña"
+
+#: notify
+msgid "password prompt"
+msgstr "solicitud de contraseña"

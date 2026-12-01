@@ -5,6 +5,8 @@
 # /run/plinius-bootcheck and /proc/bootconfig below tmp_path; partitions are files, the boot menu
 # card is a directory read through a debugfs stand-in.
 
+import json
+import shutil
 import subprocess
 
 import pytest
@@ -425,6 +427,260 @@ def test_usage(check, args):
     assert "usage" in r.stderr
 
 
+# --- the copy of the reference in the LUKS2 header, for the password prompt ---------------------
+
+CRYPTSETUP = shutil.which("cryptsetup")
+
+
+class Luks:
+    """A real LUKS2 header in a file (cryptsetup needs no root for it); "cryptsetup status" of the
+    mapping names that file, everything else goes to the real cryptsetup."""
+
+    def __init__(self, check, name="plinius-data"):
+        if not CRYPTSETUP:
+            pytest.skip("cryptsetup is not installed")
+        self.check = check
+        self.dev = check.root.parent / "userdata.img"
+        with open(self.dev, "wb") as f:
+            f.truncate(20 << 20)
+        key = check.root.parent / "key"
+        key.write_text("pw")
+        subprocess.run([CRYPTSETUP, "luksFormat", "--type", "luks2", "--batch-mode", "--pbkdf",
+                        "pbkdf2", "--pbkdf-force-iterations", "1000", "--key-file", str(key),
+                        str(self.dev)], check=True, capture_output=True)
+        check.fake_bin.stub("cryptsetup", f"""
+if [[ $1 == status ]]; then
+	[[ $2 == {name} ]] || exit 4
+	echo "/dev/mapper/$2 is active."
+	echo "  type:    LUKS2"
+	echo "  device:  {self.dev}"
+	exit 0
+fi
+exec {CRYPTSETUP} "$@"
+""")
+
+    def cryptsetup(self, *args, input=None):
+        return subprocess.run([CRYPTSETUP, *args], input=input, capture_output=True, text=True)
+
+    def token(self):
+        r = self.cryptsetup("token", "export", "--token-id", "31", str(self.dev))
+        return json.loads(r.stdout) if r.returncode == 0 else None
+
+    def put(self, token):
+        r = self.cryptsetup("token", "import", "--token-id", "31", "--token-replace",
+                            "--json-file", "-", str(self.dev), input=json.dumps(token))
+        assert r.returncode == 0, r.stderr
+
+    def imports(self):
+        return [c for c in self.check.fake_bin.calls("cryptsetup") if c[:2] == ["token", "import"]]
+
+
+@pytest.fixture
+def luks(check):
+    check.boot_menu()
+    return Luks(check)
+
+
+def mark(check, text="unchanged"):
+    m = check.root / "run/plinius-crypt/prompt-check"
+    m.parent.mkdir(parents=True, exist_ok=True)
+    m.write_text(text + "\n")
+
+
+def test_reference_goes_into_the_luks_header(check, luks):
+    code(check.run("check"), 0)
+    token = luks.token()
+    assert token["type"] == "plinius-bootcheck" and token["keyslots"] == []
+    assert token["card"] == str(check.card_dev)
+    ref = check.reference()
+    assert sorted(token["entries"]) == sorted(f"{h} {p}" for p, h in ref.items())
+    assert (check.state / "token-written").exists() and not (check.state / "token-pending").exists()
+    # Unchanged: the header is not written again at every start
+    r = code(check.run("check"), 0)
+    assert len(luks.imports()) == 1 and "LUKS2" not in r.stdout
+
+
+def test_a_system_without_encryption_has_no_copy(check):
+    check.boot_menu()
+    check.fake_bin.stub("cryptsetup", "exit 4")
+    code(check.run("check"), 0)
+    code(check.run("check"), 0)
+    assert [c[0] for c in check.fake_bin.calls("cryptsetup")] == ["status"] * 4
+    assert not (check.state / "token-written").exists()
+
+
+def test_the_vm_maps_its_root(check):
+    check.boot_menu()
+    luks = Luks(check, name="plinius-root")
+    code(check.run("check"), 0)
+    assert luks.token()["type"] == "plinius-bootcheck"
+
+
+def test_accepted_change_updates_the_copy(check, luks):
+    code(check.run("check"), 0)
+    boot = f"{check.parts}/boot_b"
+    (check.parts / "boot_b").write_bytes(b"new kernel")
+    code(check.run("check"), 2)
+    # Until accepted the copy keeps the old value: the prompt warns at every start
+    assert f"{check.reference()[boot]} {boot}" in luks.token()["entries"]
+    code(check.run("accept", boot), 0)
+    assert f"{check.reference()[boot]} {boot}" in luks.token()["entries"]
+    code(check.run("check"), 0)
+
+
+def test_changed_copy_raises_the_alarm_until_accepted(check, luks):
+    code(check.run("check"), 0)
+    forged = luks.token()
+    forged["entries"] = [e for e in forged["entries"] if "boot_b" not in e]
+    luks.put(forged)
+    r = code(check.run("check"), 2)
+    assert "the copy of the reference in the LUKS2 header" in r.stderr
+    assert check.changed() == ["luks:token"]
+    # The copy is right again at once, the alarm stays until the user accepts it
+    assert len(luks.token()["entries"]) == len(check.reference())
+    code(check.run("check"), 2)
+    assert code(check.run("status"), 2).stdout.split()[-1] == "luks:token"
+    r = code(check.run("accept", "luks:token"), 0)
+    assert "accepted luks:token" in r.stdout
+    assert check.changed() == [] and not (check.state / "alarms").exists()
+    code(check.run("check"), 0)
+
+
+def test_copy_gone_after_it_was_written(check, luks):
+    code(check.run("check"), 0)
+    assert luks.cryptsetup("token", "remove", "--token-id", "31", str(luks.dev)).returncode == 0
+    r = code(check.run("check"), 2)
+    assert "is gone" in r.stderr and check.changed() == ["luks:token"]
+    assert luks.token() is not None
+    # Accepting everything ends it too
+    code(check.run("accept"), 0)
+    code(check.run("check"), 0)
+
+
+def test_copy_never_written_is_no_alarm(check):
+    check.boot_menu()
+    code(check.run("check"), 0)
+    # Encrypted after the reference was made: the copy comes with the next start
+    luks = Luks(check)
+    r = code(check.run("check"), 0)
+    assert "copied into the LUKS2 header" in r.stdout and luks.token() is not None
+
+
+def test_unfinished_write_is_no_alarm(check, luks):
+    code(check.run("check"), 0)
+    forged = luks.token()
+    forged["entries"] = []
+    luks.put(forged)
+    (check.state / "token-pending").touch()
+    r = code(check.run("check"), 0)
+    assert "did not finish" in r.stdout
+    assert len(luks.token()["entries"]) == len(check.reference())
+    assert not (check.state / "token-pending").exists()
+
+
+def test_failed_write_is_tried_again(check, luks):
+    real = check.fake_bin.path / "cryptsetup"
+    text = real.read_text()
+    real.write_text(text.replace('exec ', '[[ $1 == token && $2 == import ]] && exit 1\nexec ', 1))
+    r = code(check.run("check"), 0)
+    assert "could not copy the reference" in r.stderr
+    assert (check.state / "token-pending").exists() and luks.token() is None
+    real.write_text(text)
+    code(check.run("check"), 0)
+    assert luks.token() is not None and not (check.state / "token-pending").exists()
+
+
+def test_token_of_another_program_is_left_alone(check, luks):
+    other = {"type": "another-program", "keyslots": []}
+    luks.put(other)
+    code(check.run("check"), 0)
+    r = code(check.run("check"), 0)
+    assert "belongs to another program" in r.stderr
+    assert luks.token() == other and luks.imports() == []
+
+
+def test_copy_leaves_out_what_the_prompt_cannot_parse(check, luks):
+    odd = check.parts / 'bo"ot_b'
+    odd.write_bytes(b"x")
+    check.write_list([f"{check.parts}/boot@slot", str(odd), f"abm {check.card_dev}"])
+    code(check.run("check"), 0)
+    entries = luks.token()["entries"]
+    assert not any("bo" + '"' in e for e in entries) and any("boot_b" in e for e in entries)
+    assert str(odd) in check.reference()
+    # Not an alarm at the next start either
+    code(check.run("check"), 0)
+
+
+def test_card_device_outside_the_plain_characters(check, luks):
+    weird = check.root / "dev/mmc blk"
+    weird.write_text(str(check.card))
+    check.write_list([f"{check.parts}/boot@slot", f'abm {check.root}/dev/"mmc'])
+    code(check.run("check"), 0)
+    assert luks.token()["card"] == ""
+
+
+def test_prompt_mark(check, luks):
+    # Before a prompt of this version ever ran: no alarm (older ramdisks leave no mark)
+    code(check.run("check"), 0)
+    code(check.run("check"), 0)
+    mark(check)
+    r = code(check.run("check"), 0)
+    assert "password prompt: unchanged" in r.stdout and (check.state / "prompt-seen").exists()
+    # From now on a start without it ran another prompt
+    (check.root / "run/plinius-crypt/prompt-check").unlink()
+    r = code(check.run("check"), 2)
+    assert "without the boot chain check of the password prompt" in r.stderr
+    assert check.changed() == ["ramdisk:prompt"]
+    # The alarm stays, also at a start with the mark again, until accepted
+    mark(check, "changed")
+    code(check.run("check"), 2)
+    code(check.run("accept"), 0)
+    assert check.changed() == []
+    code(check.run("check"), 0)
+
+
+def test_prompt_mark_on_the_first_check(check, luks):
+    mark(check)
+    code(check.run("check"), 0)
+    assert (check.state / "prompt-seen").exists()
+
+
+def test_findings_come_with_changed_paths(check, luks):
+    code(check.run("check"), 0)
+    mark(check)
+    code(check.run("check"), 0)
+    (check.root / "run/plinius-crypt/prompt-check").unlink()
+    (check.parts / "boot_b").write_bytes(b"evil")
+    code(check.run("check"), 2)
+    boot = f"{check.parts}/boot_b"
+    assert check.changed() == [boot, "ramdisk:prompt"]
+    # Accepting one keeps the other
+    code(check.run("accept", "ramdisk:prompt"), 0)
+    assert check.changed() == [boot]
+    code(check.run("accept", boot, "ramdisk:prompt"), 0)
+    assert check.changed() == []
+
+
+def test_a_package_cannot_accept_a_finding(check, luks):
+    code(check.run("check"), 0)
+    r = code(check.run("accept", "--written", "luks:token"), 1)
+    assert "luks:token is not a path a package writes" in r.stderr
+
+
+def test_service_may_lock_for_cryptsetup():
+    unit = (PKG / "plinius-bootcheck" / "plinius-bootcheck.service").read_text()
+    assert "ProtectSystem=strict" in unit and "ReadWritePaths=-/run/cryptsetup" in unit
+
+
+def test_prompt_and_bootcheck_agree():
+    # The same token place and mark on both sides
+    hook = (PKG / "plinius-crypt" / "hook").read_text()
+    tool = SRC.read_text()
+    assert "PLINIUS_BOOTCHECK_TOKEN=31" in hook and "TOKEN_ID=31" in tool
+    assert "PLINIUS_BOOTCHECK_MARK=/run/plinius-crypt/prompt-check" in hook
+    assert "PROMPT_MARK=/run/plinius-crypt/prompt-check" in tool
+
+
 # --- notify: the session notification ----------------------------------------------------------
 
 class Notify:
@@ -491,6 +747,18 @@ def test_notify_tap_opens_the_boot_chain_page(tmp_path, fake_bin):
     assert "{'urgency': <byte 2>, 'desktop-entry': <'org.gnome.Settings'>}" in notify
     assert "org.freedesktop.Application.ActivateAction" in activate
     assert "[<('security', [<'plinius-boot-chain'>])>]" in activate
+
+
+def test_notify_names_the_findings_without_a_path(tmp_path, fake_bin):
+    n = Notify(tmp_path, fake_bin)
+    (n.run_dir / "done").touch()
+    (n.run_dir / "changed").write_text("/dev/disk/by-partlabel/boot_b\n\nluks:token\nramdisk:prompt\n")
+    n.stub_gdbus([SIG + "NotificationClosed (uint32 7, uint32 2)"])
+    r = n.run()
+    assert r.returncode == 0, r.stderr
+    notify = n.calls()[0]
+    body = notify[notify.index("dialog-warning-symbolic") + 2]
+    assert "changed: boot_b, check data of the password prompt, password prompt. If" in body
 
 
 def test_notify_closed_by_the_user_ends_quietly(tmp_path, fake_bin):

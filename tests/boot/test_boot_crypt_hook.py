@@ -4,6 +4,8 @@
 # They run as copies with every fixed path pointed into tmp_path; cryptsetup, mount, e2fsck,
 # resize2fs, blkdiscard, unl0kr and plinius-progress are stubs that act on files in tmp_path.
 
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -42,8 +44,12 @@ def hook_copy(t):
                      ("/etc/plinius-crypt.l10n", t / "l10n"),
                      ("/usr/lib/plinius-security/plinius-pwrate", t / "pwrate"),
                      ("/sys/class/block/", f"{t}/sys/class/block/"),
-                     ("/dev/console", t / "console")):
+                     ("/dev/console", t / "console"),
+                     ("/etc/unl0kr.conf.d/", f"{t}/unl0kr.conf.d/"),
+                     ("/dev/disk/by-partlabel/", f"{t}/parts/")):
         text = text.replace(old, str(new))
+    # The boot menu card is a file naming a directory here (the mount stub copies it)
+    text = text.replace('[ -b "$card" ]', '[ -e "$card" ]')
     check_paths(text, {"/dev/null", "/dev/mapper/$PLINIUS_CRYPT_NAME"})
     f = t / "hook"
     f.write_text(text)
@@ -64,6 +70,7 @@ case $1 in
   --version) echo "cryptsetup 2.7.5"; exit 0 ;;
   isLuks) [ -e "{s}/luks" ]; exit ;;
   luksDump) echo "LUKS header information"; [ -e "{s}/reencrypt" ] && echo "Requirements: online-reencrypt"; exit 0 ;;
+  token) [ "$2 $3 $4" = "export --token-id 31" ] && [ -e "{s}/token" ] || exit 1; cat "{s}/token"; exit 0 ;;
   open)
     key=$(cat)
     [ -e "{s}/luks" ] && [ "$key" = "$(cat "{s}/password")" ] || exit 2
@@ -96,7 +103,16 @@ if [ -e "{s}/resize-out" ]; then cat "{s}/resize-out"; else
   echo "Resizing the filesystem on $2 to 12345 (4k) blocks."
   echo "The filesystem on $2 is now 12345 (4k) blocks long."
 fi''')
-        for name in ("mount", "umount", "blkdiscard", "modprobe", "stty", "sleep"):
+        # The boot menu card (bootcheck_hash): its device file names the directory to show
+        fake_bin.stub("mount", r'''
+case "$*" in
+  *noload*)
+    for a; do dev=$dir; dir=$a; done
+    src=$(cat "$dev") || exit 32
+    cp -a "$src/." "$dir/" 2>/dev/null || exit 32 ;;
+esac
+exit 0''')
+        for name in ("umount", "blkdiscard", "modprobe", "stty", "sleep", "sync", "poweroff"):
             fake_bin.stub(name)
         self.mnt = t / "mnt"
         (t / "sys/class/block/fake-root").mkdir(parents=True)
@@ -296,6 +312,244 @@ def test_interrupted_encryption_asks_to_unlock_and_resumes(crypt):
     assert crypt.root == "/dev/mapper/plinius-root"
 
 
+# --- boot chain before the password (bootcheck_*) ------------------------------------------------
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Chain:
+    """Partitions (t/parts, by-partlabel on the phone) and a boot menu card (a directory, named by
+    the device file t/dev/mmcblk0p1), and the token plinius-bootcheck writes for them."""
+
+    CARD_FILES = ("db/entries/real.conf", "real/zImage")
+
+    def __init__(self, crypt):
+        self.crypt = crypt
+        t = crypt.t
+        self.parts = t / "parts"
+        self.parts.mkdir()
+        for name in ("lk_b", "boot_b", "vendor_boot_b"):
+            self.part(name, name.encode() * 3)
+        self.card = t / "card"
+        self.card_file("db/entries/real.conf", b"title Arch Linux\nlinux real/zImage\n")
+        self.card_file("real/zImage", b"kernel")
+        self.card_dev = t / "dev/mmcblk0p1"
+        self.card_dev.parent.mkdir(parents=True)
+        self.card_dev.write_text(str(self.card))
+
+    def part(self, name, data):
+        (self.parts / name).write_bytes(data)
+
+    def card_file(self, rel, data):
+        (self.card / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.card / rel).write_bytes(data)
+
+    def token(self, extra=(), spaced=False):
+        """The token as accepted now; cryptsetup prints it compact, a later one might not"""
+        entries = [f"{sha(p.read_bytes())} {p}" for p in sorted(self.parts.iterdir())]
+        entries += [f"{sha((self.card / f).read_bytes())} abm:/{f}" for f in self.CARD_FILES]
+        token = {"type": "plinius-bootcheck", "keyslots": [], "card": str(self.card_dev),
+                 "entries": entries + list(extra)}
+        (self.crypt.state / "token").write_text(
+            json.dumps(token, separators=(", ", ": ") if spaced else (",", ":")))
+
+
+@pytest.fixture
+def chain(crypt):
+    crypt.luks("pw")
+    crypt.answers("pw")
+    return Chain(crypt)
+
+
+def mark(crypt):
+    return (crypt.t / "run/plinius-crypt/prompt-check").read_text()
+
+
+def warnings(crypt):
+    return [c for c in crypt.calls("plinius-progress") if c[:2] == ["-i", "warning"]]
+
+
+def prompt_text(crypt, n=0):
+    c = crypt.calls("unl0kr")[n]
+    return c[c.index("-m") + 1]
+
+
+@pytest.mark.parametrize("spaced", [False, True])
+def test_boot_chain_unchanged_shows_nothing(crypt, chain, spaced):
+    chain.token(spaced=spaced)
+    crypt.run_hook()
+    assert crypt.root == "/dev/mapper/plinius-root"
+    # No all-clear: a swapped ramdisk could show one just as well
+    assert warnings(crypt) == []
+    assert "Warning" not in prompt_text(crypt)
+    assert not (crypt.t / "unl0kr.conf.d").exists()
+    assert mark(crypt) == "unchanged\n"
+    assert "MSG: boot chain: unchanged" in crypt.err
+    # The card was read without writing to it
+    (card_mount,) = [c for c in crypt.fb.calls("mount") if "ro,noload" in c]
+    assert card_mount[:4] == ["-t", "ext4", "-o", "ro,noload"]
+    assert [c[0] for c in crypt.fb.calls("umount")] == [str(crypt.t / "mnt-card")]
+
+
+def test_boot_chain_changed_warns_before_the_password(crypt, chain):
+    chain.token()
+    chain.part("boot_b", b"evil kernel")
+    chain.card_file("db/entries/real.conf", b"title Arch Linux\nlinux evil/zImage\n")
+    (crypt.t / "l10n").write_text("Kernel\tKern\nStart system changed\tStartsystem verändert\n"
+                                  "Boot menu entry “%s”\tBootmenü-Eintrag „%s“\n")
+    crypt.choices(0)
+    crypt.run_hook()
+    (warn,) = warnings(crypt)
+    assert warn[warn.index("-t") + 1] == "Startsystem verändert"
+    text = warn[warn.index("-m") + 1]
+    assert "were changed: Kern (boot_b), Bootmenü-Eintrag „real“. If you did not" in text
+    assert warn[warn.index("-b") + 1] == "Enter password anyway"
+    assert warn[warn.index("-B") + 1] == "Switch off"
+    # Without an answer the prompt comes after a while (it is red then)
+    assert warn[warn.index("-T") + 1] == "300"
+    assert mark(crypt) == "changed\n"
+    assert f"CHANGED since the last accepted state: {chain.parts}/boot_b abm:/db/entries/real.conf" in crypt.err
+    # Red for the rest of this start: the prompt and the boot logo read the same configuration
+    red = crypt.t / "run/plinius-crypt/alert-background.bin"
+    assert (crypt.t / "unl0kr.conf.d/90-plinius-alert.conf").read_text() == \
+        f"[theme]\naccent=#c01c28\nbackground={red}\n"
+    # glass-background.py's format: magic, XRGB8888, 1x1, stride 4; then B, G, R, X
+    assert red.read_bytes() == bytes([0x19, 0x11, 0, 0, 1, 0, 1, 0, 4, 0, 0, 0, 0x28, 0x1c, 0xc0, 0xff])
+    assert "Warning: the start system was changed." in prompt_text(crypt)
+    # The user chose to go on: the partition is opened as always
+    assert crypt.root == "/dev/mapper/plinius-root"
+    assert crypt.fb.calls("poweroff") == []
+
+
+def test_boot_chain_switch_off(crypt, chain):
+    chain.token()
+    chain.part("lk_b", b"other bootloader")
+    crypt.choices(2)
+    crypt.run_hook()
+    assert crypt.fb.calls("sync") == [[]]
+    assert crypt.fb.calls("poweroff") == [["-f"]]
+    # Should it not switch off, the prompt still comes
+    assert "ERR: could not switch off" in crypt.err
+    assert crypt.root == "/dev/mapper/plinius-root"
+
+
+def test_boot_chain_without_a_token(crypt, chain):
+    crypt.run_hook()
+    assert warnings(crypt) == []
+    assert mark(crypt) == "no reference\n"
+    assert "boot chain: no reference in the LUKS2 header" in crypt.err
+    assert crypt.root == "/dev/mapper/plinius-root"
+
+
+def test_boot_chain_token_of_another_program(crypt, chain):
+    (crypt.state / "token").write_text('{"type":"systemd-tpm2","keyslots":["0"]}')
+    crypt.run_hook()
+    assert warnings(crypt) == [] and mark(crypt) == "no reference\n"
+    assert not (crypt.t / "run/plinius-crypt/bootcheck/token").exists()
+
+
+def test_boot_chain_reads_only_partitions_and_the_card(crypt, chain):
+    zero = "0" * 64
+    # A forged token cannot make the prompt read anything else, nor hang it on /dev/zero; a
+    # partition this ramdisk does not see is left to the system's check
+    chain.token(extra=[f"{zero} /dev/zero", f"{zero} abm:/../../etc/shadow",
+                       f"{zero} abm:/real/../../x", "not an entry", f"{zero[:63]} {chain.parts}/short_b",
+                       f'{zero} {chain.parts}/we"ird_b', f"{zero} {chain.parts}/super_b",
+                       f"- {chain.parts}/dtbo_b"])
+    crypt.run_hook()
+    assert warnings(crypt) == [] and mark(crypt) == "unchanged\n"
+    assert f"not found here, left to the system: {chain.parts}/super_b \n" in crypt.err
+    # Well-formed entries are kept, but only partitions and card files are read
+    kept = [line.split(" ", 1)[1] for line in
+            (crypt.t / "run/plinius-crypt/bootcheck/entries").read_text().splitlines()]
+    assert kept[5:] == ["/dev/zero", f"{chain.parts}/super_b", f"{chain.parts}/dtbo_b"]
+
+
+def test_boot_chain_without_the_card(crypt, chain):
+    chain.token()
+    # Taken out: its entries keep their reference, as in plinius-bootcheck
+    chain.card_dev.unlink()
+    crypt.run_hook()
+    assert warnings(crypt) == [] and mark(crypt) == "unchanged\n"
+    assert not [c for c in crypt.fb.calls("mount") if "ro,noload" in c]
+
+
+def test_boot_chain_card_that_does_not_mount(crypt, chain):
+    chain.token()
+    chain.card_dev.write_text(str(crypt.t / "nothing-there"))
+    crypt.run_hook()
+    assert warnings(crypt) == [] and mark(crypt) == "unchanged\n"
+    assert crypt.fb.calls("umount") == []
+
+
+def test_boot_chain_missing_card_file_counts_as_changed(crypt, chain):
+    chain.token()
+    (chain.card / "real/zImage").unlink()
+    crypt.choices(0)
+    crypt.run_hook()
+    (warn,) = warnings(crypt)
+    assert "Boot menu card: /real/zImage" in warn[warn.index("-m") + 1]
+
+
+def test_boot_chain_check_that_does_not_finish(crypt, chain):
+    chain.token()
+    # sha256sum cannot run: the check ends without its result
+    crypt.fb.stub("mv", "exit 1")
+    crypt.run_hook()
+    assert warnings(crypt) == [] and mark(crypt) == "failed\n"
+    assert "ERR: boot chain: the check did not finish" in crypt.err
+
+
+@pytest.mark.parametrize("path, name", [
+    ("/dev/disk/by-partlabel/lk_a", "Bootloader (lk_a)"),
+    ("/dev/disk/by-partlabel/boot", "Kernel (boot)"),
+    ("/dev/disk/by-partlabel/init_boot_b", "Ramdisk (init_boot_b)"),
+    ("/dev/disk/by-partlabel/vendor_boot_b", "Vendor Ramdisk (vendor_boot_b)"),
+    ("/dev/disk/by-partlabel/dtbo_b", "Device Tree (dtbo_b)"),
+    ("/dev/disk/by-partlabel/vbmeta_system_b", "Boot Verification Data (vbmeta_system_b)"),
+    ("/dev/disk/by-partlabel/userdata", "/dev/disk/by-partlabel/userdata"),
+    ("abm:/db/entries/plinius-trial.conf", "Boot menu entry “plinius-trial”"),
+    ("abm:/plinius-trial/initrd.cpio.gz", "Boot menu card: /plinius-trial/initrd.cpio.gz"),
+])
+def test_boot_chain_names_as_settings_has_them(tmp_path, path, name):
+    code = bash_functions(HOOK, "tr_msg", "bootcheck_fill", "bootcheck_name") + (
+        f'PLINIUS_CRYPT_L10N={tmp_path}/none\nbootcheck_name "{path}"\n')
+    r = subprocess.run(["bash", "-c", code], capture_output=True, text=True)
+    assert r.stdout == name + "\n"
+    # The same names, so the same translations (cc-plinius-security.c)
+    gcc = (PKG / "gnome-control-center-plinius/cc-plinius-security.c").read_text()
+    english = re.sub(r" \(.*\)$", "", name.replace("“plinius-trial”", "“%s”"))
+    english = re.sub(r": /.*", ": %s", english)
+    if not english.startswith("/"):
+        assert f'"{english}"' in gcc
+
+
+def test_boot_chain_fill_keeps_other_percent_signs(tmp_path):
+    code = bash_functions(HOOK, "bootcheck_fill") + 'bootcheck_fill "100 % sicher: %s, %d" "boot_b"\n'
+    r = subprocess.run(["bash", "-c", code], capture_output=True, text=True)
+    assert r.stdout == "100 % sicher: boot_b, %d\n"
+
+
+def test_boot_chain_texts_are_translated():
+    # Every text of the check is in each language of the prompt
+    hook = HOOK.read_text()
+    texts = ["Start system changed", "Enter password anyway", "Switch off",
+             "Warning: the start system was changed.", "Bootloader", "Kernel", "Ramdisk",
+             "Vendor Ramdisk", "Device Tree", "Boot Verification Data", "Boot menu entry “%s”",
+             "Boot menu card: %s"]
+    long = re.search(r'tr_msg "(Since the last accepted state[^"]*)"', hook).group(1)
+    for lang in ("de", "es", "fr", "it", "nl", "pl", "pt", "ru"):
+        po = subprocess.run(["msgcat", "--no-wrap", str(PKG / "plinius-crypt" / f"{lang}.po")],
+                            capture_output=True, text=True, check=True).stdout
+        for text in texts + [long]:
+            assert f'tr_msg "{text}"' in hook
+            m = re.search(r'^msgid "' + re.escape(text) + r'"\nmsgstr "(.+)"$', po, re.M)
+            assert m, (lang, text)
+            if "%s" in text:
+                assert m.group(1).count("%s") == 1, (lang, text)
+
+
 def test_tr_msg_translates_from_the_table(tmp_path):
     table = tmp_path / "l10n"
     table.write_text("Password to unlock\tPasswort zum Entsperren\nYes\tJa\n")
@@ -485,6 +739,22 @@ def test_unlock_reports_missing_programs(crypt, unlock):
 
 
 # --- names shared between the scripts ------------------------------------------------------------
+
+def test_unlock_hashes_the_boot_chain_while_the_display_comes_up(crypt, unlock):
+    Chain(crypt).token()
+    crypt.luks("pw")
+    crypt.answers("pw")
+    begun = crypt.t / "run/plinius-crypt/bootcheck"
+    # The touch driver is loaded once the check is under way
+    crypt.fb.stub("insmod", f'[ -d "{begun}" ] && touch "{crypt.t}/begun-before-display"')
+    r = unlock()
+    assert r.returncode == 0, r.stderr
+    assert (crypt.t / "begun-before-display").exists()
+    # Started once; run_hook waits for that run instead of starting another
+    assert len(crypt.calls("cryptsetup", "token")) == 1
+    assert (crypt.t / "run/plinius-crypt/prompt-check").read_text() == "unchanged\n"
+    assert (crypt.t / "run/plinius-crypt/data-dev").read_text() == "/dev/mapper/plinius-data\n"
+
 
 def test_request_and_mapping_names_agree():
     encrypt = (PKG / "plinius-crypt/plinius-encrypt").read_text()

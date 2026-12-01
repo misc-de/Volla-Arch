@@ -18,7 +18,16 @@ for _ in $(seq 300); do
 done
 [[ -s $RUN/changed ]] || exit 0
 
-names=$(xargs -n1 basename < "$RUN/changed" | paste -sd, - | sed 's/,/, /g')
+# A name for each part: the partition or file, or what the two findings without a path stand for
+name() {
+	case $1 in
+	luks:token) gettext "check data of the password prompt" ;;
+	ramdisk:prompt) gettext "password prompt" ;;
+	*) basename "$1" ;;
+	esac
+}
+names=$(while read -r p; do [[ -z $p ]] || name "$p"; echo; done < "$RUN/changed" | sed '/^$/d' |
+	paste -sd, - | sed 's/,/, /g')
 title=$(gettext "Start system changed")
 # shellcheck disable=SC2059
 body=$(printf "$(gettext "Since the last start, these parts of the start system were changed: %s. If you did not update Volla OS or the start system yourself, someone may have tampered with the phone and may know your encryption password. Details and accepting the change: Settings → Security → Boot Chain")" "$names")

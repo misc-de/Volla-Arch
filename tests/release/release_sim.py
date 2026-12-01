@@ -303,6 +303,7 @@ BOOTCHECK_MAPPING = {
     "LISTS=/usr/lib/plinius-bootcheck.d": "LISTS=@ROOT@/usr/lib/plinius-bootcheck.d",
     "STATE=/var/lib/plinius-bootcheck": "STATE=@ROOT@/var/lib/plinius-bootcheck",
     "RUN=/run/plinius-bootcheck": "RUN=@ROOT@/run/plinius-bootcheck",
+    "PROMPT_MARK=/run/plinius-crypt/prompt-check": "PROMPT_MARK=@ROOT@/run/plinius-crypt/prompt-check",
     "/proc/bootconfig": "@ROOT@/proc/bootconfig",
     "/proc/cmdline": "@ROOT@/proc/cmdline",
     "[[ -n $card && -b $card ]]": "[[ -n $card && -e $card ]]",

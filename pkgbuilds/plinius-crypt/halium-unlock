@@ -163,7 +163,12 @@ if ! cryptsetup isLuks "$path" && ! encrypt_requested "$path"; then
     exit 0
 fi
 
-cryptsetup isLuks "$path" || take_language "$path"
+if cryptsetup isLuks "$path"; then
+    # The boot chain is hashed while the display comes up (run_hook waits for it)
+    bootcheck_begin "$path"
+else
+    take_language "$path"
+fi
 prepare_display
 root=$path
 run_hook

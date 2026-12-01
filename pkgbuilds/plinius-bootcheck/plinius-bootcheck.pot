@@ -27,3 +27,11 @@ msgstr ""
 #: notify:51
 msgid "Show Details"
 msgstr ""
+
+#: notify
+msgid "check data of the password prompt"
+msgstr ""
+
+#: notify
+msgid "password prompt"
+msgstr ""

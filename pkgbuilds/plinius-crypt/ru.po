@@ -216,3 +216,55 @@ msgstr "Запуск системы…"
 #: plinius-encrypt:188
 msgid "This phone's boot ramdisk does not contain the programs for encryption."
 msgstr "Загрузочный ramdisk этого телефона не содержит программ для шифрования."
+
+#: hook
+msgid "Boot menu entry “%s”"
+msgstr "Пункт меню загрузки «%s»"
+
+#: hook
+msgid "Boot menu card: %s"
+msgstr "Карта меню загрузки: %s"
+
+#: hook
+msgid "Bootloader"
+msgstr "Загрузчик"
+
+#: hook
+msgid "Kernel"
+msgstr "Ядро"
+
+#: hook
+msgid "Ramdisk"
+msgstr "Ramdisk"
+
+#: hook
+msgid "Vendor Ramdisk"
+msgstr "Ramdisk производителя"
+
+#: hook
+msgid "Device Tree"
+msgstr "Дерево устройств"
+
+#: hook
+msgid "Boot Verification Data"
+msgstr "Данные проверки загрузки"
+
+#: hook
+msgid "Warning: the start system was changed."
+msgstr "Внимание: система загрузки была изменена."
+
+#: hook
+msgid "Start system changed"
+msgstr "Система загрузки изменена"
+
+#: hook
+msgid "Since the last accepted state, these parts of the start system were changed: %s. If you did not change them yourself, someone may have tampered with the phone to capture this password. Only enter it if you know where the change comes from."
+msgstr "С последнего подтверждённого состояния изменены эти части системы загрузки: %s. Если вы не меняли их сами, возможно, кто-то вмешался в телефон, чтобы перехватить этот пароль. Вводите его, только если знаете, откуда это изменение."
+
+#: hook
+msgid "Enter password anyway"
+msgstr "Всё равно ввести пароль"
+
+#: hook
+msgid "Switch off"
+msgstr "Выключить"

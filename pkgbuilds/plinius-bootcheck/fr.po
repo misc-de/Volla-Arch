@@ -28,3 +28,11 @@ msgstr "Depuis le dernier démarrage, ces parties du système de démarrage ont 
 #: notify:51
 msgid "Show Details"
 msgstr "Afficher les détails"
+
+#: notify
+msgid "check data of the password prompt"
+msgstr "données de contrôle de la demande du mot de passe"
+
+#: notify
+msgid "password prompt"
+msgstr "demande du mot de passe"
