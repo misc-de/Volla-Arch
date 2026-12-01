@@ -823,8 +823,8 @@
     },
     "CVE-2025-68304": {
       "status": "affected",
-      "note": "A race in the Bluetooth receive path: data arriving on a connection while it is being torn down can use the freed connection. The fix (a rework of the receive path in five files) is not in this kernel. On the phone the teardown that can race with it only happens when Bluetooth is switched off or a device is disconnected or unpaired in the settings: plinius-kernel's plinius-btsuspend keeps the links at suspend. So an attacker has to be connected already and send data at the very moment the user drops the connection; no exploit is known.",
-      "date": "2026-11-18",
+      "note": "A race in the Bluetooth receive path: data arriving on a connection while it is being torn down can use the freed connection. The fix (a rework of the receive path in five files) is not in this kernel. On the phone the teardown that can race with it only happens when Bluetooth is switched off or a device is disconnected or unpaired in the settings: plinius-kernel's plinius-btsuspend keeps the links at suspend. So an attacker has to be connected already and send data at the very moment the user drops the connection; no exploit is known. Fixed in plinius-kernel 6.1.193-107 (the fix backported).",
+      "date": "2026-12-01",
       "sources": [
         "https://git.kernel.org/stable/c/ec74cdf77310c43b01b83ee898a9bd4b4b0b8e93",
         "https://git.kernel.org/stable/c/79a2d4678ba90bdba577dc3af88cc900d6dcd5ee",

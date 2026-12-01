@@ -13,7 +13,8 @@
 #              the commit ids of that kernel and the upstream ids its backports name, so the
 #              lists leave out what the tree has fixed ahead of its version (plinius-kernel).
 #              KERNEL_MISSING (a file of commit ids) uploads the merged commits whose changes the
-#              kernel did not take; their CVEs stay listed.
+#              kernel did not take; their CVEs stay listed. KERNEL_PATCHES (patch files, one per
+#              line) adds the upstream ids that patches applied on top of that commit name.
 #   package    the same for a built plinius-kernel package, right after the build, so a phone
 #              finds the list of its new kernel release from the first start (every pkgrel is a
 #              release of its own). PKGFILE defaults to the package of pkgbuilds/plinius-kernel's
@@ -21,7 +22,8 @@
 #              tree and the commit ids from the merge history in KERNEL_GIT (default
 #              build/kernel-trial): the commit of a plinius-* branch with the same tree as the
 #              PKGBUILD's source commit, or KERNEL_REV. KERNEL_MISSING defaults to
-#              pkgbuilds/plinius-kernel/not-taken.txt.
+#              pkgbuilds/plinius-kernel/not-taken.txt, KERNEL_PATCHES to the numbered patches
+#              of the PKGBUILD's sources (it applies them in prepare()).
 #
 # Usage: KCVE_TARGET=root@host [KCVE_SSH_PORT=22] [KCVE_SSH_OPTS="-o ..."]
 #        [KERNEL_TREE=build/kernel-src] [KERNEL_GIT=build/kernel-trial KERNEL_REV=plinius-6.1]
@@ -58,6 +60,14 @@ install_server() {
 	msg "Done; the first run needs a manifest (tools/publish-kernel-cves.sh manifest)"
 }
 
+# The upstream ids that commit messages on stdin name for their backports
+upstream_ids() {
+	perl -0777 -ne '
+		while (/commit\s+([0-9a-f]{40})\s+upstream|Upstream\s+commit\s+([0-9a-f]{40})|cherry\s+picked\s+from\s+commit\s+([0-9a-f]{40})|ported\s+from\s+linux-[0-9.]+y\s+commit\s+([0-9a-f]{40})/gi) {
+			print grep(defined, $1, $2, $3, $4), "\n";
+		}'
+}
+
 upload_manifest() {
 	local tree=${KERNEL_TREE:-$BUILD/kernel-src} release=${RELEASE:-} config=${CONFIG:-}
 	if [[ -z $release || -z $config ]]; then
@@ -92,10 +102,14 @@ upload_manifest() {
 			git -C "$KERNEL_GIT" rev-list "$rev"
 			# Over the whole log, since a reference may wrap ("ported from linux-6.12.y commit"
 			# at the end of one line, the id on the next); "ported from" names our own ports
-			git -C "$KERNEL_GIT" log --format=%B "$rev" | perl -0777 -ne '
-				while (/commit\s+([0-9a-f]{40})\s+upstream|Upstream\s+commit\s+([0-9a-f]{40})|cherry\s+picked\s+from\s+commit\s+([0-9a-f]{40})|ported\s+from\s+linux-[0-9.]+y\s+commit\s+([0-9a-f]{40})/gi) {
-					print grep(defined, $1, $2, $3, $4), "\n";
-				}'
+			git -C "$KERNEL_GIT" log --format=%B "$rev" | upstream_ids
+			# Patches applied on top of it: only their messages, up to the "---" before the diff
+			local patch
+			while IFS= read -r patch; do
+				[[ -n $patch ]] || continue
+				[[ -f $patch ]] || die "no patch $patch"
+				awk '/^---$/ { exit } { print }' "$patch"
+			done <<<"${KERNEL_PATCHES:-}" | upstream_ids
 		} | sort -u >"$tmp/$release.commits"
 		msg "$(wc -l <"$tmp/$release.commits") commit ids"
 		remote "umask 022 && f=/etc/plinius-kernel-cves/manifests/$release.commits &&
@@ -149,6 +163,12 @@ from_package() {
 	fi
 	msg "$RELEASE: $(git -C "$KERNEL_GIT" log -1 --format='%h %s' "$KERNEL_REV")"
 	KERNEL_MISSING=${KERNEL_MISSING-$kdir/not-taken.txt}
+	if [[ -z ${KERNEL_PATCHES+set} ]]; then
+		# The numbered patches among the PKGBUILD's sources (comments name them without ".patch")
+		KERNEL_PATCHES=$(sed -n '/^source=(/,/)/p' "$kdir/PKGBUILD" |
+			grep -oE '(^|[[:space:]("])[0-9]{4}-[A-Za-z0-9._-]+\.patch' |
+			sed -E 's/^[[:space:](\"]//; s|^|'"$kdir"'/|' || true)
+	fi
 	if [[ -z ${KERNEL_TREE:-} ]]; then
 		# On disk, not in /tmp: the tree is about 1.5 GB
 		tree_dir=$(mktemp -d -p "$BUILD" kcve-tree.XXXXXX)
