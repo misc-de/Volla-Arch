@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261201.0802
+pkgver=20261201.2133
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -62,7 +62,7 @@ conflicts_aarch64=(
 	"harfbuzz>15.2.0-1"  # linked by gtk3-plinius
 	"hunspell>1.7.6-1"  # linked by stevia-plinius
 	"jansson>2.15.1-1"  # linked by wayvnc-plinius
-	"json-glib>1.10.8-1"  # linked by gnome-control-center-plinius
+	"json-glib>1.10.8-1"  # linked by geoclue-plinius
 	"keyutils>1.6.3-4"  # linked by gnome-online-accounts-plinius
 	"krb5>1.22.2-2"  # linked by gnome-control-center-plinius
 	"lcms2>2.20-1"  # linked by phoc-plinius
@@ -101,7 +101,7 @@ conflicts_aarch64=(
 	"libnl>3.12.0-1"  # linked by wpa_supplicant-plinius
 	"libnm>1.58.1-3"  # linked by gnome-control-center-plinius
 	"libnma-gtk4>1.10.6-3"  # linked by gnome-control-center-plinius
-	"libnotify>0.8.9-1"  # linked by gnome-bluetooth-plinius
+	"libnotify>0.8.9-1"  # linked by geoclue-plinius
 	"libpaper>2.2.8-1"  # linked by cups-plinius
 	"libpeas-2>2.2.1-1"  # linked by gnome-calls-plinius
 	"libphonenumber>1:9.0.44-1"  # linked by chatty-plinius
@@ -111,7 +111,7 @@ conflicts_aarch64=(
 	"librest>0.10.2-2"  # linked by gnome-online-accounts-plinius
 	"libsecret>0.21.8.2-1"  # linked by gnome-calls-plinius
 	"libsndfile>1.2.2-4"  # linked by pipewire-audio-plinius
-	"libsoup3>3.8.1-1"  # linked by gnome-control-center-plinius
+	"libsoup3>3.8.1-1"  # linked by geoclue-plinius
 	"libspelling>0.4.11-1"  # linked by chatty-plinius
 	"libstdc++>16.1.1+r12+g301eb08fa2c5-1"  # linked by audio-hal-bridge
 	"libusb>1.0.30-1"  # linked by cups-plinius
@@ -135,7 +135,7 @@ conflicts_aarch64=(
 	"neatvnc>1.0.3-1"  # linked by wayvnc-plinius
 	"networkmanager>1.58.1-3"  # core list
 	"openssh>10.6p2-1"  # core list
-	"openssl>4.1.0-1"  # linked by wpa_supplicant-plinius
+	"openssl>4.1.1-1"  # linked by wpa_supplicant-plinius
 	"opus>1.6.1-1"  # linked by pipewire-audio-plinius
 	"pacman>7.1.0.r9.g54d9411-4"  # core list
 	"pam>1.7.3-1"  # linked by biomd-pam
