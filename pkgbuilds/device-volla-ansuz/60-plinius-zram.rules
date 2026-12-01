@@ -1,5 +1,6 @@
 # Android's init in the container switches its zram swap on as /dev/block/zram0, a path of its own
-# /dev, and the kernel names that path in /proc/swaps. The same name on the host lets systemd find
-# the device of the swap unit (else "activating (tentative)") and udisks stat it (else an error
-# each time it reads /proc/swaps). udisks keeps ignoring zram (80-udisks2.rules).
+# /dev, and the kernel names that path in /proc/swaps. The same name on the host lets udisks stat it
+# (else an error each time it reads /proc/swaps); udisks keeps ignoring zram (80-udisks2.rules).
+# systemd's unit dev-block-zram0.device stays "tentative" all the same: it takes no link below
+# /dev/block/ as a name of the device (that directory is its own MAJ:MIN links).
 ACTION!="remove", SUBSYSTEM=="block", KERNEL=="zram[0-9]*", SYMLINK+="block/%k"
