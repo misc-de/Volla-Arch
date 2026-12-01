@@ -1,0 +1,56 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=plinius-headset
+pkgver=0.1
+pkgrel=1
+pkgdesc="Settings of Bluetooth headphones: codec, an equalizer per device on the phone, and the headphones' own settings"
+arch=(any)
+license=(MIT)
+# The device page in Settings › Bluetooth (gnome-bluetooth-plinius) shows what this service
+# gives. Codec and battery from PipeWire and BlueZ, the equalizer is a PipeWire filter chain
+# per device, the headphones' own settings come from openscq30 (Soundcore).
+depends=(python python-gobject glib2 pipewire pipewire-pulse libpulse wireplumber bluez
+	openscq30-cli)
+makedepends=(gettext)
+_langs=(de es fr it nl pl pt ru)
+source=(plinius-headset.py
+	plinius-headset.service
+	org.plinius.Headset.service
+	plinius-eq.conf
+	plinius-eq.service
+	"${_langs[@]/%/.po}"
+	LICENSE)
+sha256sums=('f58324d61cf175d70e3965e8e2ef2321a8f359250c7d518efb3950cc84c7b2ee'
+	'519487234f94d5867a3e1d29a698de7ff90d7f1dc313574c14009bd655710ad3'
+	'7666fa2c81df4c29c03b576d83028a0bb466c627fe6d5df8ae80a7b43a31785f'
+	'bb1dbd0ce293670467bec13daa96727611d2515d41af4ec680dbfd278a67a565'
+	'76098df144d207ed64c7235c7bf8557bff6657a491af1fa5e6e9a30f4fd8a564'
+	'd79681a2b4ad675bc29afd772ea5111b47177416ecb3d775a81ad61c9f9dd9ef'
+	'bd9e94edabb9b1512b95fa10b2e2ab71db0f0206df0a6f36c42dfd024bdf2b76'
+	'685f6d5245acf03fe85552953eea3f960c064b14000211e3eec2365678562b14'
+	'e4852b292466fbe0f779712983a63fd5f417d6071083618be6c532ab4cc8683d'
+	'b9a44079b66e33d7c3d12c48425155f0573498a023675642d6127182377f0900'
+	'eb7e6ffaa01c8788f3c8fe17951ddd1485df8b3ce436536dd50dc5a4d1fecfa9'
+	'0a0b61457f7ccb347047481be912eb71f90277b7be63745d773b756d3c42f16b'
+	'f44eb81716086334e3abe0a38d0e6c1a6a94da225ad58f7699add4a7fcacc094'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+}
+
+package() {
+	install -Dm755 plinius-headset.py "$pkgdir/usr/bin/plinius-headset"
+	install -Dm644 -t "$pkgdir/usr/lib/systemd/user" plinius-headset.service plinius-eq.service
+	# Runs with PipeWire, but only while an equalizer is switched on (ConditionDirectoryNotEmpty)
+	install -d "$pkgdir/usr/lib/systemd/user/pipewire.service.wants"
+	ln -s ../plinius-eq.service "$pkgdir/usr/lib/systemd/user/pipewire.service.wants/"
+	install -Dm644 -t "$pkgdir/usr/share/dbus-1/services" org.plinius.Headset.service
+	install -Dm644 -t "$pkgdir/usr/share/pipewire" plinius-eq.conf
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-headset.mo"
+	done
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

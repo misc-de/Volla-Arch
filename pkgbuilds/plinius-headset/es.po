@@ -1,0 +1,91 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-headset\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Automatic ({codec})"
+msgstr "Automático ({codec})"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Codec"
+msgstr "Códec"
+
+msgid "Not while a call uses the headset"
+msgstr "No mientras una llamada usa los auriculares"
+
+msgid "Flat"
+msgstr "Plano"
+
+msgid "More Bass"
+msgstr "Más graves"
+
+msgid "More Treble"
+msgstr "Más agudos"
+
+msgid "Voice"
+msgstr "Voz"
+
+msgid "Loudness"
+msgstr "Loudness"
+
+msgid "Softer Highs"
+msgstr "Agudos más suaves"
+
+msgid "Custom"
+msgstr "Personalizado"
+
+msgid "Equalizer for {name}"
+msgstr "Ecualizador para {name}"
+
+msgid "Equalizer"
+msgstr "Ecualizador"
+
+msgid "Equalizer on the Phone"
+msgstr "Ecualizador en el teléfono"
+
+msgid "Shapes the sound before it is sent"
+msgstr "Ajusta el sonido antes de enviarlo"
+
+msgid "Preset"
+msgstr "Preajuste"
+
+msgid "Bands"
+msgstr "Bandas"
+
+msgid "The headphones could not be registered"
+msgstr "No se pudieron registrar los auriculares"
+
+msgid "The headphones do not answer"
+msgstr "Los auriculares no responden"
+
+msgid "Unknown setting"
+msgstr "Ajuste desconocido"
+
+msgid "The headphones did not take the setting"
+msgstr "Los auriculares no aceptaron el ajuste"
+
+msgid "Battery"
+msgstr "Batería"
+
+msgid "The codec could not be changed"
+msgstr "No se pudo cambiar el códec"
+
+msgid "The headphones are still busy"
+msgstr "Los auriculares aún están ocupados"
+
+msgid "Off"
+msgstr "Desactivado"
+
+msgid "Asking the headphones…"
+msgstr "Consultando los auriculares…"
+
+msgid "Try Again"
+msgstr "Intentar de nuevo"

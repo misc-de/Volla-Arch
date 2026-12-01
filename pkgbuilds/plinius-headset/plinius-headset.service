@@ -1,0 +1,13 @@
+[Unit]
+Description=Settings of Bluetooth headphones
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+# Started on demand over D-Bus by the Bluetooth device page, exits after five idle minutes
+Type=dbus
+BusName=org.plinius.Headset
+ExecStart=/usr/bin/plinius-headset
+Restart=no
+NoNewPrivileges=yes
+LockPersonality=yes

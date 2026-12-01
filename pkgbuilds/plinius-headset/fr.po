@@ -1,0 +1,91 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-headset\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Automatic ({codec})"
+msgstr "Automatique ({codec})"
+
+msgid "Automatic"
+msgstr "Automatique"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Codec"
+msgstr "Codec"
+
+msgid "Not while a call uses the headset"
+msgstr "Pas pendant un appel sur le casque"
+
+msgid "Flat"
+msgstr "Neutre"
+
+msgid "More Bass"
+msgstr "Plus de basses"
+
+msgid "More Treble"
+msgstr "Plus d'aigus"
+
+msgid "Voice"
+msgstr "Voix"
+
+msgid "Loudness"
+msgstr "Loudness"
+
+msgid "Softer Highs"
+msgstr "Aigus adoucis"
+
+msgid "Custom"
+msgstr "Personnalisé"
+
+msgid "Equalizer for {name}"
+msgstr "Égaliseur pour {name}"
+
+msgid "Equalizer"
+msgstr "Égaliseur"
+
+msgid "Equalizer on the Phone"
+msgstr "Égaliseur du téléphone"
+
+msgid "Shapes the sound before it is sent"
+msgstr "Façonne le son avant son envoi"
+
+msgid "Preset"
+msgstr "Préréglage"
+
+msgid "Bands"
+msgstr "Bandes"
+
+msgid "The headphones could not be registered"
+msgstr "Le casque n'a pas pu être enregistré"
+
+msgid "The headphones do not answer"
+msgstr "Le casque ne répond pas"
+
+msgid "Unknown setting"
+msgstr "Réglage inconnu"
+
+msgid "The headphones did not take the setting"
+msgstr "Le casque n'a pas pris en compte le réglage"
+
+msgid "Battery"
+msgstr "Batterie"
+
+msgid "The codec could not be changed"
+msgstr "Le codec n'a pas pu être changé"
+
+msgid "The headphones are still busy"
+msgstr "Le casque est encore occupé"
+
+msgid "Off"
+msgstr "Désactivé"
+
+msgid "Asking the headphones…"
+msgstr "Interrogation du casque…"
+
+msgid "Try Again"
+msgstr "Réessayer"

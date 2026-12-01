@@ -1,0 +1,104 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the plinius-headset package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-headset\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-01 07:16+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#, python-brace-format
+msgid "Automatic ({codec})"
+msgstr ""
+
+msgid "Automatic"
+msgstr ""
+
+msgid "Audio"
+msgstr ""
+
+msgid "Codec"
+msgstr ""
+
+msgid "Not while a call uses the headset"
+msgstr ""
+
+msgid "Flat"
+msgstr ""
+
+msgid "More Bass"
+msgstr ""
+
+msgid "More Treble"
+msgstr ""
+
+msgid "Voice"
+msgstr ""
+
+msgid "Loudness"
+msgstr ""
+
+msgid "Softer Highs"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+#, python-brace-format
+msgid "Equalizer for {name}"
+msgstr ""
+
+msgid "Equalizer"
+msgstr ""
+
+msgid "Equalizer on the Phone"
+msgstr ""
+
+msgid "Shapes the sound before it is sent"
+msgstr ""
+
+msgid "Preset"
+msgstr ""
+
+msgid "Bands"
+msgstr ""
+
+msgid "The headphones could not be registered"
+msgstr ""
+
+msgid "The headphones do not answer"
+msgstr ""
+
+msgid "Unknown setting"
+msgstr ""
+
+msgid "The headphones did not take the setting"
+msgstr ""
+
+msgid "Battery"
+msgstr ""
+
+msgid "The codec could not be changed"
+msgstr ""
+
+msgid "The headphones are still busy"
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
+msgid "Asking the headphones…"
+msgstr ""
+
+msgid "Try Again"
+msgstr ""

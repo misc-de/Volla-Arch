@@ -1,0 +1,91 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-headset\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Automatic ({codec})"
+msgstr "Automatico ({codec})"
+
+msgid "Automatic"
+msgstr "Automatico"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Codec"
+msgstr "Codec"
+
+msgid "Not while a call uses the headset"
+msgstr "Non durante una chiamata con le cuffie"
+
+msgid "Flat"
+msgstr "Neutro"
+
+msgid "More Bass"
+msgstr "Più bassi"
+
+msgid "More Treble"
+msgstr "Più alti"
+
+msgid "Voice"
+msgstr "Voce"
+
+msgid "Loudness"
+msgstr "Loudness"
+
+msgid "Softer Highs"
+msgstr "Alti più morbidi"
+
+msgid "Custom"
+msgstr "Personalizzato"
+
+msgid "Equalizer for {name}"
+msgstr "Equalizzatore per {name}"
+
+msgid "Equalizer"
+msgstr "Equalizzatore"
+
+msgid "Equalizer on the Phone"
+msgstr "Equalizzatore nel telefono"
+
+msgid "Shapes the sound before it is sent"
+msgstr "Modella il suono prima dell'invio"
+
+msgid "Preset"
+msgstr "Preimpostazione"
+
+msgid "Bands"
+msgstr "Bande"
+
+msgid "The headphones could not be registered"
+msgstr "Impossibile registrare le cuffie"
+
+msgid "The headphones do not answer"
+msgstr "Le cuffie non rispondono"
+
+msgid "Unknown setting"
+msgstr "Impostazione sconosciuta"
+
+msgid "The headphones did not take the setting"
+msgstr "Le cuffie non hanno accettato l'impostazione"
+
+msgid "Battery"
+msgstr "Batteria"
+
+msgid "The codec could not be changed"
+msgstr "Impossibile cambiare il codec"
+
+msgid "The headphones are still busy"
+msgstr "Le cuffie sono ancora occupate"
+
+msgid "Off"
+msgstr "Disattivato"
+
+msgid "Asking the headphones…"
+msgstr "Interrogazione delle cuffie…"
+
+msgid "Try Again"
+msgstr "Riprova"

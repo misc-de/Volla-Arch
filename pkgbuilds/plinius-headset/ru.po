@@ -1,0 +1,91 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-headset\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Automatic ({codec})"
+msgstr "Автоматически ({codec})"
+
+msgid "Automatic"
+msgstr "Автоматически"
+
+msgid "Audio"
+msgstr "Звук"
+
+msgid "Codec"
+msgstr "Кодек"
+
+msgid "Not while a call uses the headset"
+msgstr "Недоступно во время звонка через гарнитуру"
+
+msgid "Flat"
+msgstr "Ровный"
+
+msgid "More Bass"
+msgstr "Больше басов"
+
+msgid "More Treble"
+msgstr "Больше высоких"
+
+msgid "Voice"
+msgstr "Голос"
+
+msgid "Loudness"
+msgstr "Тонкомпенсация"
+
+msgid "Softer Highs"
+msgstr "Мягкие высокие"
+
+msgid "Custom"
+msgstr "Свой"
+
+msgid "Equalizer for {name}"
+msgstr "Эквалайзер для {name}"
+
+msgid "Equalizer"
+msgstr "Эквалайзер"
+
+msgid "Equalizer on the Phone"
+msgstr "Эквалайзер в телефоне"
+
+msgid "Shapes the sound before it is sent"
+msgstr "Настраивает звук перед отправкой"
+
+msgid "Preset"
+msgstr "Предустановка"
+
+msgid "Bands"
+msgstr "Полосы"
+
+msgid "The headphones could not be registered"
+msgstr "Не удалось зарегистрировать наушники"
+
+msgid "The headphones do not answer"
+msgstr "Наушники не отвечают"
+
+msgid "Unknown setting"
+msgstr "Неизвестный параметр"
+
+msgid "The headphones did not take the setting"
+msgstr "Наушники не приняли параметр"
+
+msgid "Battery"
+msgstr "Аккумулятор"
+
+msgid "The codec could not be changed"
+msgstr "Не удалось сменить кодек"
+
+msgid "The headphones are still busy"
+msgstr "Наушники ещё заняты"
+
+msgid "Off"
+msgstr "Выкл."
+
+msgid "Asking the headphones…"
+msgstr "Опрос наушников…"
+
+msgid "Try Again"
+msgstr "Повторить"

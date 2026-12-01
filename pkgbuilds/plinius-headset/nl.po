@@ -1,0 +1,91 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-headset\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Automatic ({codec})"
+msgstr "Automatisch ({codec})"
+
+msgid "Automatic"
+msgstr "Automatisch"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Codec"
+msgstr "Codec"
+
+msgid "Not while a call uses the headset"
+msgstr "Niet tijdens een gesprek via de headset"
+
+msgid "Flat"
+msgstr "Neutraal"
+
+msgid "More Bass"
+msgstr "Meer bas"
+
+msgid "More Treble"
+msgstr "Meer hoge tonen"
+
+msgid "Voice"
+msgstr "Spraak"
+
+msgid "Loudness"
+msgstr "Loudness"
+
+msgid "Softer Highs"
+msgstr "Zachtere hoge tonen"
+
+msgid "Custom"
+msgstr "Aangepast"
+
+msgid "Equalizer for {name}"
+msgstr "Equalizer voor {name}"
+
+msgid "Equalizer"
+msgstr "Equalizer"
+
+msgid "Equalizer on the Phone"
+msgstr "Equalizer op de telefoon"
+
+msgid "Shapes the sound before it is sent"
+msgstr "Vormt het geluid voordat het wordt verzonden"
+
+msgid "Preset"
+msgstr "Voorinstelling"
+
+msgid "Bands"
+msgstr "Banden"
+
+msgid "The headphones could not be registered"
+msgstr "De koptelefoon kon niet worden aangemeld"
+
+msgid "The headphones do not answer"
+msgstr "De koptelefoon reageert niet"
+
+msgid "Unknown setting"
+msgstr "Onbekende instelling"
+
+msgid "The headphones did not take the setting"
+msgstr "De koptelefoon heeft de instelling niet overgenomen"
+
+msgid "Battery"
+msgstr "Accu"
+
+msgid "The codec could not be changed"
+msgstr "De codec kon niet worden gewijzigd"
+
+msgid "The headphones are still busy"
+msgstr "De koptelefoon is nog bezig"
+
+msgid "Off"
+msgstr "Uit"
+
+msgid "Asking the headphones…"
+msgstr "Koptelefoon wordt bevraagd…"
+
+msgid "Try Again"
+msgstr "Opnieuw proberen"

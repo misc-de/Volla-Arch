@@ -1,0 +1,16 @@
+[Unit]
+Description=Equalizers of Bluetooth headphones
+After=pipewire.service
+BindsTo=pipewire.service
+# Only with at least one equalizer switched on (plinius-headset writes these)
+ConditionDirectoryNotEmpty=%h/.config/pipewire/plinius-eq.conf.d
+
+[Service]
+ExecStart=/usr/bin/pipewire -c plinius-eq.conf
+Restart=on-failure
+Slice=session.slice
+NoNewPrivileges=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=pipewire.service

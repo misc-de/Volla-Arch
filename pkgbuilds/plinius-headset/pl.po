@@ -1,0 +1,91 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-headset\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Automatic ({codec})"
+msgstr "Automatycznie ({codec})"
+
+msgid "Automatic"
+msgstr "Automatycznie"
+
+msgid "Audio"
+msgstr "Dźwięk"
+
+msgid "Codec"
+msgstr "Kodek"
+
+msgid "Not while a call uses the headset"
+msgstr "Nie podczas rozmowy przez zestaw słuchawkowy"
+
+msgid "Flat"
+msgstr "Płaski"
+
+msgid "More Bass"
+msgstr "Więcej basu"
+
+msgid "More Treble"
+msgstr "Więcej sopranów"
+
+msgid "Voice"
+msgstr "Głos"
+
+msgid "Loudness"
+msgstr "Loudness"
+
+msgid "Softer Highs"
+msgstr "Łagodniejsze soprany"
+
+msgid "Custom"
+msgstr "Własne"
+
+msgid "Equalizer for {name}"
+msgstr "Korektor dla {name}"
+
+msgid "Equalizer"
+msgstr "Korektor"
+
+msgid "Equalizer on the Phone"
+msgstr "Korektor w telefonie"
+
+msgid "Shapes the sound before it is sent"
+msgstr "Kształtuje dźwięk przed wysłaniem"
+
+msgid "Preset"
+msgstr "Ustawienie wstępne"
+
+msgid "Bands"
+msgstr "Pasma"
+
+msgid "The headphones could not be registered"
+msgstr "Nie udało się zarejestrować słuchawek"
+
+msgid "The headphones do not answer"
+msgstr "Słuchawki nie odpowiadają"
+
+msgid "Unknown setting"
+msgstr "Nieznane ustawienie"
+
+msgid "The headphones did not take the setting"
+msgstr "Słuchawki nie przyjęły ustawienia"
+
+msgid "Battery"
+msgstr "Bateria"
+
+msgid "The codec could not be changed"
+msgstr "Nie udało się zmienić kodeka"
+
+msgid "The headphones are still busy"
+msgstr "Słuchawki są jeszcze zajęte"
+
+msgid "Off"
+msgstr "Wyłączony"
+
+msgid "Asking the headphones…"
+msgstr "Odpytywanie słuchawek…"
+
+msgid "Try Again"
+msgstr "Spróbuj ponownie"
