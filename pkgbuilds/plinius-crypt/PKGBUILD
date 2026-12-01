@@ -3,7 +3,7 @@
 pkgname=plinius-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=20
+pkgrel=21
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -59,7 +59,7 @@ sha256sums=('92c35753d3b4f2c57a03e409458581a3fe7aaf1f54bdc7b28d06f78aaf009780'
             '189699c2073f8a08f6c5141e71b51cbb210b76da1b9589556f52db32f81b4636'
             '934a633c4add9e5dfa4453eb384d2812d1d9445be128435aa528221fdd382afb'
             '486a0e19da8bcfd40f5ec12da3ab8c190bdb3178256d61619011388f2b1b6a53'
-            '5836ff6b74923b8338b6468c0fa5bf0c8d022dd1a7ea8deca410d4be0d2a315c'
+            '31f8535fb298e2567a3059dc9d320a9a2701ebefcf724de073fa6d09d9c55851'
             'd54626b004b1820e8525aca730dd94c0ba4c43185732e9df8c2a83e4d9cbe497'
             '889c028f166b27266690d8f1759103179ee520090d5ba8e5745bc8414bd11999'
             'bb75bb725311434ca6582fce8338e7d7598642d9661041a46d84171da3898ee4'

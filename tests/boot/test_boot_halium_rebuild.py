@@ -720,3 +720,50 @@ def test_look_with_confirmed_parts_uses_them(rig):
     assert "./etc/unl0kr.conf.d/60-plinius-look.conf" in ramdisk_files(
         rig, rig.part("vendor_boot_b"), programs=kept)
     assert rig.part("vendor_boot_a") == rig.before["vendor_boot_a"]
+
+
+# --- the trial entry removed: plinius-bootcheck forgets it at once ---
+
+def function(name):
+    """The shell function NAME of halium-rebuild, as written there."""
+    m = re.search(rf"^{name}\(\) {{\n.*?^}}\n", SCRIPT.read_text(), re.M | re.S)
+    assert m, name
+    return m.group(0)
+
+
+def drop_trial(tmp_path, fake_bin, bootcheck="", **env):
+    card = tmp_path / "card"
+    (card / "db/entries").mkdir(parents=True)
+    (card / "db/entries/plinius-crypt-trial.conf").write_text("title trial\n")
+    (card / "plinius-crypt-trial").mkdir()
+    (card / "plinius-crypt-trial/zImage").write_bytes(b"kernel")
+    log = tmp_path / "order"
+    # Each step notes whether the trial entry was still there when it ran
+    note = f'echo "$0 $* $([[ -e {card}/db/entries/plinius-crypt-trial.conf ]] && echo there || echo gone)" >> {log}'
+    fake_bin.stub("sync", note)
+    fake_bin.stub("plinius-bootcheck", note + ("\n" + bootcheck if bootcheck else ""))
+    script = "\n".join([
+        "set -euo pipefail", "TRIAL=plinius-crypt-trial REAL=real",
+        "log() { echo \"log: $*\" >&2; }", "have_card() { :; }", f"card_mount() {{ echo {card}; }}",
+        "card_order() { :; }", "card_autostart() { :; }",
+        function("bootcheck_forget"), function("card_drop_trial"), "card_drop_trial"])
+    r = subprocess.run(["bash", "-c", script], env=fake_bin.env(isolated=True, **env),
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    steps = [line.split(" ", 1)[1] for line in log.read_text().splitlines()] if log.exists() else []
+    return card, steps, r
+
+
+def test_dropping_the_trial_entry_lets_bootcheck_forget_it(tmp_path, fake_bin):
+    card, steps, _ = drop_trial(tmp_path, fake_bin)
+    assert not (card / "db/entries/plinius-crypt-trial.conf").exists()
+    assert not (card / "plinius-crypt-trial").exists()
+    # The card written out first (bootcheck reads it past the mount), then forgotten
+    assert steps == [f"-f {card} gone", "forget gone"]
+
+
+def test_bootcheck_left_out_with_test_partitions_or_when_it_fails(tmp_path, fake_bin):
+    _, steps, _ = drop_trial(tmp_path / "a", fake_bin, PLINIUS_CRYPT_PARTITIONS=tmp_path)
+    assert all(not s.startswith("forget") for s in steps)
+    _, _, r = drop_trial(tmp_path / "b", fake_bin, bootcheck="exit 1")
+    assert "did not forget the removed entries" in r.stderr

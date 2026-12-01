@@ -470,6 +470,15 @@ bootcheck_accept() {
 	plinius-bootcheck accept --written "$@" >&2 || log "plinius-bootcheck did not take $*"
 }
 
+# bootcheck_forget: entries this script removed leave the reference of plinius-bootcheck and its
+# copy in the LUKS2 header at once; else the password prompt of the next start reports them as
+# changed (the trial entry, once its start was confirmed)
+bootcheck_forget() {
+	[[ -z ${PLINIUS_CRYPT_PARTITIONS:-} ]] || return 0
+	command -v plinius-bootcheck > /dev/null || return 0
+	plinius-bootcheck forget >&2 || log "plinius-bootcheck did not forget the removed entries"
+}
+
 # write_internal SLOT VENDOR_IMG INIT_IMG: both images into the partitions of SLOT, after the check
 write_internal() {
 	local s=$1 vpart ipart
@@ -654,6 +663,9 @@ card_drop_trial() {
 	rm -rf "${root:?}/$TRIAL"
 	card_order "$root"
 	card_autostart "$REAL"
+	# plinius-bootcheck reads the card through debugfs, past the mount: the removal first
+	sync -f "$root"
+	bootcheck_forget
 }
 
 # confirm_parts DIR: DIR's parts are known to start now; the base of the earlier way is not needed
