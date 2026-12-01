@@ -4545,8 +4545,24 @@ msgid "Expected Answer"
 msgstr "Verwacht antwoord"
 
 #: cc-plinius-connections.c
-msgid "The server must answer the address with the expected text, or with nothing when it is left empty."
-msgstr "De server moet het adres beantwoorden met de verwachte tekst, of zonder inhoud als het veld leeg blijft."
+msgid "The server must answer the address with the expected text, or with nothing when it is left empty. Only an http address finds Wi-Fi networks with a login page."
+msgstr "De server moet het adres beantwoorden met de verwachte tekst, of zonder inhoud als het veld leeg blijft. Alleen een http-adres herkent wifinetwerken met een inlogpagina."
+
+#: cc-plinius-connections.c
+msgid "Asking the server…"
+msgstr "Server wordt gevraagd…"
+
+#: cc-plinius-connections.c
+msgid "The server answers as expected."
+msgstr "De server antwoordt zoals verwacht."
+
+#: cc-plinius-connections.c
+msgid "The server does not give the expected answer, so the phone takes this network for one with a login page."
+msgstr "De server geeft niet het verwachte antwoord, dus houdt de telefoon dit netwerk voor een netwerk met een inlogpagina."
+
+#: cc-plinius-connections.c
+msgid "The server could not be reached."
+msgstr "De server is niet bereikbaar."
 
 #: cc-plinius-connections.c
 msgid "The address or the answer was not accepted."

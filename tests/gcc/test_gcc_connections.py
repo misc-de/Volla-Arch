@@ -5,7 +5,8 @@
 # - "Connection Check" and its server come from NetworkManager's 90-plinius-connectivity.conf in
 #   the program's root, written by "pkexec plinius-connectivity-set off | on URI RESPONSE"; the
 #   tool is a fake in the root that writes the file as the real one does. Without the file, Arch's
-#   default applies (on, ping.archlinux.org).
+#   default applies (on, ping.archlinux.org). After an own server is written, NetworkManager's
+#   verdict comes from "nmcli networking connectivity check", a fake that prints the test's.
 
 import shutil
 
@@ -25,7 +26,7 @@ UBUNTU = ("http://connectivity-check.ubuntu.com./", "")
 ITEMS = ["Arch Linux (ping.archlinux.org)", "GNOME (nmcheck.gnome.org)",
          "Ubuntu (connectivity-check.ubuntu.com)", "Own Server"]
 OWN_HINT = ("The server must answer the address with the expected text, or with nothing when it is "
-            "left empty.")
+            "left empty. Only an http address finds Wi-Fi networks with a login page.")
 REFUSED = "The address or the answer was not accepted."
 
 GLUE = r'''
@@ -75,6 +76,7 @@ class Phone:
         self.mask = world.home / ".config/systemd/user" / TIMER
         self.code = world.tmp / "code"
         self.systemctl_code = world.tmp / "systemctl-code"
+        self.verdict = world.tmp / "verdict"
         self.path(CONF).parent.mkdir(parents=True)
         self.timer(True)
         self.tool(True)
@@ -87,6 +89,16 @@ mask) mkdir -p "{self.mask.parent}"; ln -sf /dev/null "{self.mask}" ;;
 unmask) rm -f "{self.mask}" ;;
 esac""")
         world.fake_bin.stub("pkexec", 'exec "$@"')
+        # NetworkManager's verdict: "unknown" (as with the check off) unless a test gives one;
+        # "fail" exits 1, "slow" says "full" after a second, "binary" is not UTF-8
+        world.fake_bin.stub("nmcli", f"""
+v=$(cat "{self.verdict}" 2>/dev/null || echo unknown)
+case "$v" in
+fail) exit 1 ;;
+slow) sleep 1; echo full ;;
+binary) printf 'f\\377ll\\n' ;;
+*) echo "$v" ;;
+esac""")
 
     def path(self, p):
         return self.root / p.lstrip("/")
@@ -303,14 +315,17 @@ def test_own_server_is_written_once_its_address_is_applied(program, gcc_world, p
                                 set_text("http://192.0.2.7/check", type="AdwEntryRow", text="Server Address"),
                                 set_text("ok", type="AdwEntryRow", text="Expected Answer"),
                                 apply(type="AdwEntryRow", text="Server Address"), settle(300), dump("written")])
-    # Picking it alone writes nothing: the rows start with the address in use
+    # Picking it alone writes nothing: the rows start with the address in use and an empty answer
     e = entries(r.dump("own"))
-    assert (e["Server Address"]["value"], e["Expected Answer"]["value"]) == ARCH
+    assert (e["Server Address"]["value"], e["Expected Answer"]["value"]) == (ARCH[0], "")
     assert server(r.dump("own"))["subtitle"] == OWN_HINT
     assert phone.tool_calls() == [["on", "http://192.0.2.7/check", "ok"]]
     s = r.dump("written")
     assert server(s)["selected"] == 3
     assert entries(s)["Server Address"]["value"] == "http://192.0.2.7/check"
+    # Then NetworkManager is asked; without a verdict ("unknown") the hint stays
+    assert gcc_world.fake_bin.calls("nmcli") == [["networking", "connectivity", "check"]]
+    assert server(s)["subtitle"] == OWN_HINT
     assert not r.warnings()
 
 
@@ -350,3 +365,67 @@ def test_without_pkexec_the_check_goes_back(program, gcc_world, phone):
     assert check(r.dump("back"))["active"] is True
     msgs = [m["message"] for m in r.warnings()]
     assert len(msgs) == 1 and msgs[0].startswith(f"Cannot run pkexec {phone.path(TOOL)}: ")
+
+
+def own_server(answer=""):
+    """Pick the own server, type an address and the answer, apply the address."""
+    return [select(3, type="AdwComboRow", text="Check Server"), settle(),
+            set_text("http://192.0.2.7/generate_204", type="AdwEntryRow", text="Server Address"),
+            set_text(answer, type="AdwEntryRow", text="Expected Answer"),
+            apply(type="AdwEntryRow", text="Server Address")]
+
+
+@pytest.mark.parametrize("verdict, subtitle", [
+    ("full", "The server answers as expected."),
+    ("portal", "The server does not give the expected answer, so the phone takes this network for one "
+               "with a login page."),
+    ("limited", "The server could not be reached."),
+    ("none", "The server could not be reached."),
+    ("unknown", OWN_HINT),
+    ("fail", OWN_HINT),
+])
+def test_networkmanager_s_verdict_on_the_own_server(program, gcc_world, phone, verdict, subtitle):
+    phone.verdict.write_text(verdict)
+    r = gcc_world.run(program, own_server() + [settle(300), dump("checked")])
+    assert phone.tool_calls() == [["on", "http://192.0.2.7/generate_204", ""]]
+    assert server(r.dump("checked"))["subtitle"] == subtitle
+    assert not r.warnings()
+
+
+def test_the_question_shows_while_networkmanager_checks(program, gcc_world, phone):
+    phone.verdict.write_text("slow")
+    r = gcc_world.run(program, own_server() + [settle(300), dump("asking"), settle(1500), dump("checked")])
+    assert server(r.dump("asking"))["subtitle"] == "Asking the server…"
+    assert server(r.dump("checked"))["subtitle"] == "The server answers as expected."
+
+
+def test_a_verdict_on_an_older_server_is_not_shown(program, gcc_world, phone):
+    phone.verdict.write_text("slow")
+    r = gcc_world.run(program, own_server() + [settle(300),
+                                               select(1, type="AdwComboRow", text="Check Server"),
+                                               settle(1500), dump("known")])
+    assert phone.tool_calls() == [["on", "http://192.0.2.7/generate_204", ""], ["on", *GNOME]]
+    s = r.dump("known")
+    assert server(s)["selected"] == 1 and "subtitle" not in server(s)
+
+
+def test_a_known_server_is_not_checked(program, gcc_world, phone):
+    gcc_world.run(program, [select(2, type="AdwComboRow", text="Check Server"), settle(300)])
+    assert gcc_world.fake_bin.calls("nmcli") == []
+
+
+def test_unreadable_verdict_keeps_the_hint(program, gcc_world, phone):
+    phone.verdict.write_text("binary")
+    r = gcc_world.run(program, own_server() + [settle(300), dump("checked")])
+    assert server(r.dump("checked"))["subtitle"] == OWN_HINT
+    msgs = [m["message"] for m in r.warnings()]
+    assert len(msgs) == 1 and msgs[0].startswith("nmcli networking connectivity check failed: ")
+
+
+def test_without_nmcli_the_hint_stays(program, gcc_world, phone):
+    (gcc_world.fake_bin.path / "nmcli").unlink()
+    r = gcc_world.run(program, own_server() + [settle(300), dump("checked")])
+    assert phone.tool_calls() == [["on", "http://192.0.2.7/generate_204", ""]]
+    assert server(r.dump("checked"))["subtitle"] == OWN_HINT
+    msgs = [m["message"] for m in r.warnings()]
+    assert len(msgs) == 1 and msgs[0].startswith("Cannot run nmcli: ")

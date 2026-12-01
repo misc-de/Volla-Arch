@@ -17,7 +17,10 @@
  *   "pkexec /usr/lib/plinius/plinius-connectivity-set off | on URI RESPONSE" (device package,
  *   no password); without that file Arch's 20-connectivity.conf applies: on, ping.archlinux.org.
  *   The server is one of a few known ones or the owner's own (address and expected answer). An
- *   own server is only written once its address is applied. Without the tool the rows are hidden.
+ *   own server starts with an empty answer (HTTP 204, what Android in Waydroid can use as well)
+ *   and is only written once its address is applied; then NetworkManager is asked once ("nmcli
+ *   networking connectivity check") and its verdict shown: an answer that does not match makes
+ *   every network look like one with a login page. Without the tool the rows are hidden.
  *
  * Nothing shows when neither is there. Our own strings use the gettext domain
  * plinius-control-center (not GNOME's po/).
@@ -68,6 +71,8 @@ typedef struct {
     AdwEntryRow *uri_row;
     AdwEntryRow *response_row;
     gboolean check_syncing;
+    /* Counts the writes: NetworkManager's verdict on an older one is not shown */
+    guint check_serial;
 } PliniusConnections;
 
 /* ------------------------------------------------------------------ updates */
@@ -240,7 +245,8 @@ check_show (PliniusConnections *self)
     gtk_widget_set_visible (GTK_WIDGET (self->response_row), on && own);
     adw_action_row_set_subtitle (ADW_ACTION_ROW (self->server_row),
                                  own ? P_("The server must answer the address with the expected text, or with "
-                                          "nothing when it is left empty.")
+                                          "nothing when it is left empty. Only an http address finds Wi-Fi "
+                                          "networks with a login page.")
                                      : NULL);
 }
 
@@ -273,6 +279,55 @@ check_sync (PliniusConnections *self)
 }
 
 static void
+check_probe_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    g_autoptr(AdwSwitchRow) row = user_data;
+    PliniusConnections *self = g_object_get_data (G_OBJECT (row), "plinius-connections");
+    guint serial = GPOINTER_TO_UINT (g_object_get_data (source, "serial"));
+    g_autofree char *out = NULL;
+    g_autoptr(GError) error = NULL;
+    const char *verdict = NULL;
+
+    if (!g_subprocess_communicate_utf8_finish (G_SUBPROCESS (source), result, &out, NULL, &error))
+        g_warning ("nmcli networking connectivity check failed: %s", error->message);
+    /* Written again since (another server, the check off): the verdict is not on what is shown */
+    if (serial != self->check_serial)
+        return;
+    if (out != NULL && g_subprocess_get_successful (G_SUBPROCESS (source))) {
+        g_strstrip (out);
+        if (g_str_equal (out, "full"))
+            verdict = P_("The server answers as expected.");
+        else if (g_str_equal (out, "portal"))
+            verdict = P_("The server does not give the expected answer, so the phone takes this network for "
+                         "one with a login page.");
+        else if (g_str_equal (out, "limited") || g_str_equal (out, "none"))
+            verdict = P_("The server could not be reached.");
+    }
+    if (verdict != NULL)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->server_row), verdict);
+    else
+        check_show (self);
+}
+
+/* NetworkManager checks the connection with the server just written and says what it found */
+static void
+check_probe (PliniusConnections *self)
+{
+    g_autoptr(GSubprocess) process = NULL;
+    g_autoptr(GError) error = NULL;
+
+    process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
+                                "nmcli", "networking", "connectivity", "check", NULL);
+    if (process == NULL) {
+        g_warning ("Cannot run nmcli: %s", error->message);
+        return;
+    }
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->server_row), P_("Asking the server…"));
+    g_object_set_data (G_OBJECT (process), "serial", GUINT_TO_POINTER (self->check_serial));
+    g_subprocess_communicate_utf8_async (process, NULL, NULL, check_probe_cb, g_object_ref (self->check_row));
+}
+
+static void
 check_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
     g_autoptr(AdwSwitchRow) row = user_data;
@@ -282,6 +337,8 @@ check_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 
     if (g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error)) {
         check_sync (self);
+        if (own)
+            check_probe (self);
         return;
     }
     g_warning ("%s failed: %s", SET_TOOL, error->message);
@@ -313,6 +370,7 @@ check_write (PliniusConnections *self, gboolean on, const char *uri, const char 
     g_autoptr(GSubprocess) process = NULL;
     g_autoptr(GError) error = NULL;
 
+    self->check_serial++;
     if (on)
         process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
                                     "pkexec", SET_TOOL, "on", uri, response, NULL);
@@ -360,9 +418,12 @@ server_changed_cb (AdwComboRow *row, GParamSpec *pspec, PliniusConnections *self
     if (self->check_syncing)
         return;
     check_show (self);
-    /* The own server is written once its address is applied */
+    /* The own server is written once its address is applied; it starts with an empty answer
+     * (HTTP 204): the known servers' text is NetworkManager's, an own server rarely gives it */
     if (adw_combo_row_get_selected (row) != OWN_SERVER)
         check_write_shown (self);
+    else
+        gtk_editable_set_text (GTK_EDITABLE (self->response_row), "");
 }
 
 static void
