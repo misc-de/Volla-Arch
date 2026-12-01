@@ -1,0 +1,99 @@
+From cb930d9becba8e5dc4591228910af352a306ebf4 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 18:13:58 +0100
+Subject: [PATCH] container: Freeze two seconds after Android asks to suspend
+
+Frozen right as Android suspends, SurfaceFlinger may still draw its last
+frame: its GPU queue then waits on a signal from a frozen thread, and
+the GPU driver resets the whole GPU (Mali on the Volla Phone Plinius,
+one reset in 62 freezes, measured).
+
+The freeze Android asks for now waits two seconds. Any unfreeze in the
+meantime (an app starting, the phone unlocked, also through
+"waydroid container unfreeze" from another process) cancels it, so an
+app started in those seconds is not frozen along. An explicit freeze
+happens at once, as before.
+---
+ tools/actions/container_manager.py | 40 ++++++++++++++++++++++++++++++
+ tools/services/hardware_manager.py |  2 +-
+ 2 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/tools/actions/container_manager.py b/tools/actions/container_manager.py
+index 3ca1ed0..43a4146 100644
+--- a/tools/actions/container_manager.py
++++ b/tools/actions/container_manager.py
+@@ -3,6 +3,8 @@
+ 
+ import logging
+ import os
++import threading
++import time
+ import glob
+ import signal
+ import tools.config
+@@ -294,7 +296,44 @@ def restart(args):
+     else:
+         logging.error("WayDroid container is {}".format(status))
+ 
++# A freeze Android asked for (hardware_manager suspend) waits this long, so that SurfaceFlinger
++# finishes the frame it is drawing: frozen in the middle of it, its GPU queue waits on a signal
++# from a frozen thread, and the GPU driver resets the whole GPU (Mali on the Volla Phone Plinius).
++FREEZE_DELAY = 2
++# Token of the freeze that waits; any unfreeze (an app starting, the phone unlocked) removes it,
++# also from another process (waydroid container unfreeze)
++FREEZE_PENDING = "/run/waydroid-freeze-pending"
++
++def freeze_later(args):
++    token = "{}-{}".format(os.getpid(), time.monotonic_ns())
++    try:
++        with open(FREEZE_PENDING, "w") as f:
++            f.write(token)
++    except OSError as e:
++        logging.error("Cannot note the pending freeze ({}), freezing now".format(e))
++        freeze(args)
++        return
++
++    def later():
++        time.sleep(FREEZE_DELAY)
++        try:
++            with open(FREEZE_PENDING) as f:
++                if f.read() != token:
++                    return
++            os.remove(FREEZE_PENDING)
++        except OSError:
++            return
++        if helpers.lxc.status(args) == "RUNNING":
++            freeze(args)
++
++    threading.Thread(target=later, daemon=True).start()
++
++def cancel_freeze_later():
++    with suppress(OSError):
++        os.remove(FREEZE_PENDING)
++
+ def freeze(args):
++    cancel_freeze_later()
+     status = helpers.lxc.status(args)
+     if status == "RUNNING":
+         helpers.lxc.freeze(args)
+@@ -304,6 +343,7 @@ def freeze(args):
+         logging.error("WayDroid container is {}".format(status))
+ 
+ def unfreeze(args):
++    cancel_freeze_later()
+     status = helpers.lxc.status(args)
+     if status == "FROZEN":
+         helpers.lxc.unfreeze(args)
+diff --git a/tools/services/hardware_manager.py b/tools/services/hardware_manager.py
+index 072df41..e5e0d4c 100644
+--- a/tools/services/hardware_manager.py
++++ b/tools/services/hardware_manager.py
+@@ -24,7 +24,7 @@ def start(args):
+         if cfg["waydroid"]["suspend_action"] == "stop":
+             tools.actions.session_manager.stop(args)
+         else:
+-            tools.actions.container_manager.freeze(args)
++            tools.actions.container_manager.freeze_later(args)
+ 
+     def reboot():
+         helpers.lxc.stop(args)

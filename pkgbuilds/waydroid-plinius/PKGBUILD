@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=25
+pkgrel=26
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -49,6 +49,7 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	0009-user_manager-Android-apps-start-with-a-splash.patch
 	0010-app_manager-Full-ui-without-the-status-bar-hack.patch
 	0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch
+	0012-container-Freeze-two-seconds-after-Android-asks-to-s.patch
 	waydroid-plinius-setup
 	waydroid-plinius-screen
 	waydroid-plinius-screen.service
@@ -85,6 +86,7 @@ sha256sums=('SKIP'
 	'9d22c4f9f35f435721a0c778ddea7fd04f05de00d275fb43feb3551310500e5a'
 	'71497f528acbabc31d8c4903653feaf0310ef7d7cd7d64cc65c725e90836b101'
 	'2372c1443930ea2ea7a774f4cca3d5bfa8bc1550eeeea47afcfd6fcf88e88218'
+	'8a19c0ded5da991e89ddf21cfcbd4992620c34bb4160f37bebb1975fb2d476db'
 	'd5af6df28770d2d65e6bf2a6efa44088b9ba0b1f885c520d49f6f8eb75b41c01'
 	'71959757849da62bc3d7ee00567a7a1c8dc0f2286c7d39118d6fc79a4e68f396'
 	'a1b70adf318961fa72cd545476a317053faaa5b3ddcbebd2b9fd299c7094c6d6'
@@ -141,6 +143,10 @@ prepare() {
 	# by waydroid-plinius-setup --bind as root's own mounts, like /metadata and ~/Android; they
 	# go as the container stops
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch"
+	# The freeze Android asks for when it suspends waits two seconds, so that SurfaceFlinger finishes
+	# its last frame (frozen in the middle of it, the GPU driver reset the whole GPU); an unfreeze
+	# in the meantime cancels it
+	patch -d "$_pkgname" -Np1 -i "$srcdir/0012-container-Freeze-two-seconds-after-Android-asks-to-s.patch"
 }
 
 package() {
