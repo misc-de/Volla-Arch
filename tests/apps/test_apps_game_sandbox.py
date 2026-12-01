@@ -2,10 +2,13 @@
 # of a security context, made with a fake compositor that speaks the wire protocol; bubblewrap's
 # command line; the real bubblewrap around a probe that reports what it sees inside (home folder,
 # network, D-Bus, devices, the socket); the folders ScummVM's games may use: never from scummvm.ini,
-# which ScummVM may write inside its sandbox.
+# which ScummVM may write inside its sandbox; the game's own pulse server (pulse_server) instead of
+# the session's socket, with a fake server, and with the real pipewire and plinius-game-pulse.conf
+# when the session has a PipeWire: no modules, no recording.
 #
 # HOME and XDG_RUNTIME_DIR point into tmp_path; nothing reaches the desktop of the person running
-# the tests.
+# the tests. Only the test of the real pulse server connects to the session's PipeWire, as a client
+# that plays nothing and whose module loading and recording are refused.
 
 import array
 import importlib.util
@@ -14,10 +17,14 @@ import os
 import runpy
 import select
 import socket
+import shutil
+import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 import types
 from pathlib import Path
 
@@ -27,6 +34,8 @@ from conftest import PKG
 
 DOS = PKG / "plinius-dos-installer"
 SECURITY_CONTEXT = "wp_security_context_manager_v1"
+# The session's runtime folder, before the tests point XDG_RUNTIME_DIR elsewhere
+SESSION_RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 
 
 @pytest.fixture(scope="module")
@@ -50,6 +59,12 @@ def env(tmp_path, monkeypatch):
     for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "PLINIUS_DOS_GAMES"):
         monkeypatch.delenv(var, raising=False)
     return types.SimpleNamespace(home=h, run=run)
+
+
+@pytest.fixture(autouse=True)
+def no_pipewire(sb, monkeypatch):
+    """No test starts the real pipewire unless it says so."""
+    monkeypatch.setattr(sb, "PIPEWIRE", "plinius-test-no-pipewire")
 
 
 # ----- a compositor that knows the registry and security contexts -----
@@ -311,17 +326,21 @@ def test_allowed_with_a_loop_of_links(sb, env):
 # ----- bubblewrap's command line -----
 
 def test_bwrap_args(sb, env, tmp_path):
+    # The session's pulse socket is there, the game gets its own server's in its place
     (env.run / "pulse").mkdir()
     (env.run / "pulse/native").touch()
+    game_pulse = tmp_path / "sockets/native"
     args = sb.bwrap_args(["dosbox", "-conf", "x"], tmp_path / "w0",
-                         rw=[(Path("/r"), Path("/r"))], ro=[(Path("/r/f"), Path("/r/f"))])
+                         rw=[(Path("/r"), Path("/r"))], ro=[(Path("/r/f"), Path("/r/f"))],
+                         pulse=game_pulse)
     line = " ".join(args)
     words = set(args)
     assert args[0] == "bwrap" and args[-4:] == ["--", "dosbox", "-conf", "x"]
     assert "--unshare-all --die-with-parent --new-session" in line
     assert f"--tmpfs {env.home}" in line
     assert f"--bind {tmp_path / 'w0'} {env.run / 'wayland-0'}" in line
-    assert f"--ro-bind {env.run / 'pulse/native'} {env.run / 'pulse/native'}" in line
+    assert f"--ro-bind {game_pulse} {env.run / 'pulse/native'}" in line
+    assert args.count(str(env.run / "pulse/native")) == 1
     # The game's folder writable, a file in it read-only after it
     assert line.index("--bind /r /r") < line.index("--ro-bind-try /r/f /r/f")
     # Nothing of the session but these: no bus, no X11, no Android
@@ -332,6 +351,9 @@ def test_bwrap_args(sb, env, tmp_path):
 
 
 def test_bwrap_args_without_pulse_and_root_links(sb, env, tmp_path, monkeypatch):
+    # Without a server of its own no sound, never the session's socket
+    (env.run / "pulse").mkdir()
+    (env.run / "pulse/native").touch()
     args = sb.bwrap_args(["x"], tmp_path / "w0")
     assert not any(a.endswith("pulse/native") for a in args)
     root = Path("/")
@@ -367,6 +389,219 @@ def test_sandbox_env_from_the_process(sb, env, monkeypatch):
     assert sb.sandbox_env()["LANG"] == "fr_FR.UTF-8"
 
 
+# ----- the game's own pulse server -----
+
+# Stands in for "pipewire -c plinius-game-pulse.conf": notes how it was started, listens on
+# $PULSE_RUNTIME_PATH/native and greets each client with b"game-pulse" until SIGTERM, which it
+# notes too; its pid also in $FAKE_PULSE_PIDS when set. FAKE_PULSE_MODE: "exit" ends at once,
+# "mute" never listens, "stubborn" ignores SIGTERM.
+FAKE_PULSE = r"""
+import json, os, signal, socket, sys, time
+folder = os.environ["PULSE_RUNTIME_PATH"]
+mode = os.environ.get("FAKE_PULSE_MODE", "")
+with open(os.path.join(folder, "started.json"), "w") as f:
+    json.dump({"argv": sys.argv[1:], "env": dict(os.environ), "pid": os.getpid()}, f)
+if os.environ.get("FAKE_PULSE_PIDS"):
+    with open(os.environ["FAKE_PULSE_PIDS"], "a") as f:
+        f.write(f"{os.getpid()}\n")
+if mode == "exit":
+    sys.exit(1)
+
+def term(*_):
+    open(os.path.join(folder, "terminated"), "w").close()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, signal.SIG_IGN if mode == "stubborn" else term)
+if mode in ("mute", "stubborn"):
+    while True:
+        time.sleep(1)
+s = socket.socket(socket.AF_UNIX)
+s.bind(os.path.join(folder, "native"))
+s.listen(4)
+while True:
+    c, _ = s.accept()
+    try:
+        c.sendall(b"game-pulse")
+    except OSError:
+        pass
+    c.close()
+"""
+
+
+@pytest.fixture
+def fake_pulse(sb, tmp_path, monkeypatch):
+    """The fake pulse server as sb.PIPEWIRE; the folder of its notes per socket folder."""
+    program = tmp_path / "bin/fake-pipewire"
+    program.parent.mkdir()
+    program.write_text(f"#!{sys.executable}\n{FAKE_PULSE}")
+    program.chmod(0o755)
+    monkeypatch.setattr(sb, "PIPEWIRE", str(program))
+    return program
+
+
+def started(directory):
+    return json.loads((Path(directory) / "started.json").read_text())
+
+
+def gone(pid):
+    """Whether the process pid ended (a zombie counts as ended)."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except FileNotFoundError:
+        return True
+
+
+def test_pulse_server_starts_and_listens(sb, env, fake_pulse, tmp_path, monkeypatch):
+    for var, value in (("LISTEN_FDS", "1"), ("LISTEN_PID", "1"), ("NOTIFY_SOCKET", "/n"),
+                       ("PULSE_SERVER", "unix:/session"), ("LANG", "de_DE.UTF-8")):
+        monkeypatch.setenv(var, value)
+    directory = tmp_path / "sockets"
+    directory.mkdir()
+    process, path = sb.pulse_server(directory)
+    try:
+        assert path == directory / "native"
+        c = socket.socket(socket.AF_UNIX)
+        c.connect(str(path))
+        assert c.recv(16) == b"game-pulse"
+        c.close()
+        note = started(directory)
+        assert note["argv"] == ["-c", "plinius-game-pulse.conf"]
+        # Its runtime folder (socket, pid file) is the game's; nothing meant for the launcher
+        assert note["env"]["PULSE_RUNTIME_PATH"] == str(directory)
+        assert note["env"]["XDG_RUNTIME_DIR"] == str(env.run)
+        assert note["env"]["LANG"] == "de_DE.UTF-8"
+        for absent in ("LISTEN_FDS", "LISTEN_PID", "NOTIFY_SOCKET", "PULSE_SERVER"):
+            assert absent not in note["env"]
+        if shutil.which("setpriv"):
+            assert process.args[:4] == [shutil.which("setpriv"), "--pdeathsig", "TERM", "--"]
+        assert process.args[-3:] == [str(fake_pulse), "-c", "plinius-game-pulse.conf"]
+    finally:
+        sb.stop_pulse_server(process)
+    assert process.returncode is not None and (directory / "terminated").exists()
+
+
+def test_pulse_server_without_setpriv(sb, env, fake_pulse, tmp_path, monkeypatch):
+    monkeypatch.setattr(sb, "SETPRIV", "plinius-test-no-setpriv")
+    process, _path = sb.pulse_server(tmp_path)
+    sb.stop_pulse_server(process)
+    assert process.args == [str(fake_pulse), "-c", "plinius-game-pulse.conf"]
+
+
+@pytest.mark.skipif(not shutil.which("setpriv"), reason="no setpriv")
+def test_pulse_server_ends_with_its_parent(sb, env, fake_pulse, tmp_path):
+    """A launcher killed before it could clear up leaves no pulse server behind."""
+    script = (f"import importlib.util, os, sys\n"
+              f"spec = importlib.util.spec_from_file_location('sb', {str(DOS / 'sandbox.py')!r})\n"
+              f"sb = importlib.util.module_from_spec(spec); spec.loader.exec_module(sb)\n"
+              f"sb.PIPEWIRE = {str(fake_pulse)!r}\n"
+              f"process, path = sb.pulse_server({str(tmp_path)!r})\n"
+              f"print(process.pid, flush=True)\n"
+              f"os._exit(0)\n")
+    out = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True,
+                         timeout=30)
+    assert out.returncode == 0, out.stderr
+    pid = started(tmp_path)["pid"]
+    deadline = time.monotonic() + 10
+    while not gone(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert gone(pid)
+
+
+def test_pulse_server_without_pipewire(sb, env, tmp_path, capsys):
+    directory = tmp_path / "sockets"
+    directory.mkdir()
+    assert sb.pulse_server(directory) is None
+    assert "no pipewire, the game runs without sound" in capsys.readouterr().err
+    assert list(directory.iterdir()) == []
+
+
+def test_pulse_server_that_cannot_be_run(sb, env, fake_pulse, tmp_path, monkeypatch, capsys):
+    def refuse(*_a, **_kw):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(sb.subprocess, "Popen", refuse)
+    assert sb.pulse_server(tmp_path) is None
+    assert "pipewire: Permission denied, the game runs without sound" in capsys.readouterr().err
+
+
+def test_pulse_server_that_ends_at_once(sb, env, fake_pulse, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_PULSE_MODE", "exit")
+    assert sb.pulse_server(tmp_path) is None
+    assert "pulse server did not start" in capsys.readouterr().err
+
+
+def test_pulse_server_that_never_listens_is_stopped(sb, env, fake_pulse, tmp_path, monkeypatch,
+                                                    capsys):
+    monkeypatch.setenv("FAKE_PULSE_MODE", "mute")
+    monkeypatch.setattr(sb, "TIMEOUT", 0.5)
+    begin = time.monotonic()
+    assert sb.pulse_server(tmp_path) is None
+    assert time.monotonic() - begin < 5
+    assert "pulse server did not start" in capsys.readouterr().err
+    pid = started(tmp_path)["pid"]
+    assert gone(pid) and (tmp_path / "terminated").exists()
+
+
+def test_stop_pulse_server_kills_one_that_stays(sb, env, fake_pulse, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_PULSE_MODE", "stubborn")
+    monkeypatch.setattr(sb, "SETPRIV", "plinius-test-no-setpriv")
+    process = subprocess.Popen([str(fake_pulse)], env={**os.environ,
+                                                      "PULSE_RUNTIME_PATH": str(tmp_path)})
+    deadline = time.monotonic() + 10
+    while not (tmp_path / "started.json").exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.2)  # its SIGTERM handler set
+    monkeypatch.setattr(sb, "TIMEOUT", 0.3)
+    sb.stop_pulse_server(process)
+    assert process.returncode == -signal.SIGKILL
+
+
+def session_pipewire():
+    """Why the real pulse server cannot be tried here, or None."""
+    if not shutil.which("pipewire") or not shutil.which("pactl") or not shutil.which("parec"):
+        return "pipewire, pactl or parec missing"
+    if not Path("/usr/lib/pipewire-0.3/libpipewire-module-protocol-pulse.so").exists():
+        return "pipewire-pulse missing"
+    if not Path(SESSION_RUNTIME, "pipewire-0").is_socket():
+        return "no PipeWire in this session"
+    return None
+
+
+@pytest.mark.skipif(session_pipewire() is not None, reason=str(session_pipewire()))
+def test_real_pulse_server_loads_no_modules_and_records_nothing(sb, monkeypatch):
+    """pipewire with plinius-game-pulse.conf as a game gets it: the server answers, shows the
+    devices, but refuses module-native-protocol-tcp and every recording, also to a client that
+    gives itself other properties. Plays nothing."""
+    monkeypatch.setattr(sb, "PIPEWIRE", "pipewire")
+    monkeypatch.setattr(sb, "PULSE_CONF", str(DOS / "plinius-game-pulse.conf"))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", SESSION_RUNTIME)
+    # A short folder: a socket's path has at most 107 bytes
+    with tempfile.TemporaryDirectory(prefix="pgs-") as directory:
+        started_server = sb.pulse_server(directory)
+        assert started_server is not None
+        process, path = started_server
+        try:
+            env = {**os.environ, "PULSE_SERVER": f"unix:{path}"}
+            env.pop("PULSE_PROP", None)
+
+            def pulse(*argv, prop=None, timeout=10):
+                e = dict(env, PULSE_PROP=prop) if prop else env
+                return subprocess.run(argv, env=e, capture_output=True, text=True, timeout=timeout)
+            info = pulse("pactl", "info")
+            assert info.returncode == 0 and "PulseAudio (on PipeWire" in info.stdout
+            assert pulse("pactl", "list", "short", "sinks").returncode == 0
+            for prop in (None, "pipewire.client.access=unrestricted pulse.server.type=tcp"):
+                tcp = pulse("pactl", "load-module", "module-native-protocol-tcp",
+                            "auth-anonymous=1", "listen=127.0.0.1", prop=prop)
+                assert tcp.returncode != 0 and "Access denied" in tcp.stderr
+                assert pulse("pactl", "unload-module", "1", prop=prop).returncode != 0
+                for device in ("@DEFAULT_SOURCE@", "@DEFAULT_MONITOR@"):
+                    rec = pulse("parec", "--raw", "-d", device, prop=prop)
+                    assert rec.returncode != 0 and "Access denied" in rec.stderr
+        finally:
+            sb.stop_pulse_server(process)
+        assert process.returncode is not None
+
+
 # ----- the real bubblewrap -----
 
 PROBE = r'''
@@ -395,6 +630,10 @@ out["run"] = sorted(os.listdir(run))
 s = socket.socket(socket.AF_UNIX)
 s.connect(os.path.join(run, os.environ["WAYLAND_DISPLAY"]))
 out["wayland"] = s.recv(16).decode()
+out["pulse_server"] = os.environ.get("PULSE_SERVER")
+p = socket.socket(socket.AF_UNIX)
+p.connect(os.path.join(run, "pulse/native"))
+out["pulse"] = p.recv(16).decode()
 out["tmp"] = sorted(os.listdir("/tmp"))
 with open(os.path.join(game, "probe.json"), "w") as f:
     json.dump(out, f)
@@ -414,9 +653,29 @@ def bwrap_works():
 needs_bwrap = pytest.mark.skipif(not bwrap_works(), reason="bubblewrap cannot make a sandbox here")
 
 
+class SessionPulse:
+    """The session's pulse socket, $XDG_RUNTIME_DIR/pulse/native: greets with b"session"."""
+
+    def __init__(self, run):
+        (run / "pulse").mkdir()
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.bind(str(run / "pulse/native"))
+        self.sock.listen(4)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            c, _ = self.sock.accept()
+            c.sendall(b"session")
+            c.close()
+
+
 @needs_bwrap
-def test_a_game_in_the_sandbox(sb, env, tmp_path):
+def test_a_game_in_the_sandbox(sb, env, tmp_path, fake_pulse, monkeypatch):
     comp = Compositor(env.run)
+    SessionPulse(env.run)
+    pids = tmp_path / "pulse-pids"
+    monkeypatch.setenv("FAKE_PULSE_PIDS", str(pids))
     (env.home / "secret.txt").write_text("key")
     game = env.home / "Games/dos/Doom"
     game.mkdir(parents=True)
@@ -432,6 +691,7 @@ def test_a_game_in_the_sandbox(sb, env, tmp_path):
                        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/x", "DISPLAY": ":0"})
     assert code == 7
     out = json.loads((game / "probe.json").read_text())
+    pulse_pid, = (int(p) for p in pids.read_text().split())
     assert (game / "save.dat").read_text() == "saved"
     assert out["home"] == ["Games"] and not out["secret"]
     assert not out["json_writable"] and out["json"] == "{}"
@@ -441,11 +701,15 @@ def test_a_game_in_the_sandbox(sb, env, tmp_path):
     assert out["env"] == {"DBUS_SESSION_BUS_ADDRESS": None, "DISPLAY": None, "SDL_APP_ID": "dosbox",
                           "WAYLAND_DISPLAY": "wayland-0", "LIBGL_ALWAYS_SOFTWARE": "1"}
     # Of the runtime folder only the game's own Wayland socket, and it reaches the compositor
-    assert out["run"] == ["wayland-0"] and out["wayland"] == "hello"
+    assert out["run"] == ["pulse", "wayland-0"] and out["wayland"] == "hello"
     assert comp.strings[2] == "org.plinius.DOSGame.Doom"
-    # The compositor stops listening, the socket's folder is gone, the stale one too
+    # Sound reaches the game's own pulse server, at the path of the session's, never that one
+    assert out["pulse_server"] == f"unix:{env.run}/pulse/native" and out["pulse"] == "game-pulse"
+    # The compositor stops listening, the socket's folder is gone, the stale one too, and the
+    # pulse server has ended
     assert comp.closed.wait(5)
     assert list((env.run / "plinius-game-sandbox").iterdir()) == []
+    assert gone(pulse_pid)
 
 
 # A ScummVM taken over by its game: rewrites its settings, saves, and tries the user's files
@@ -525,20 +789,45 @@ def test_run_without_compositor_starts_nothing(sb, env, monkeypatch):
     assert list((env.run / "plinius-game-sandbox").iterdir()) == []
 
 
-def test_run_hands_over_pairs_and_closes_the_pipe(sb, env, monkeypatch, tmp_path):
+def test_run_hands_over_pairs_and_closes_the_pipe(sb, env, monkeypatch, tmp_path, fake_pulse):
     comp = Compositor(env.run)
-    monkeypatch.setattr(sb.shutil, "which", lambda _name: "/usr/bin/bwrap")
+    pids = tmp_path / "pulse-pids"
+    monkeypatch.setenv("FAKE_PULSE_PIDS", str(pids))
     seen = {}
+    inside_pulse = str(env.run / "pulse/native")
 
     def fake_run(args, env):
         seen["args"], seen["env"] = args, env
+        socket_path = args[args.index(inside_pulse) - 1]
+        seen["listening"] = sb._listening(Path(socket_path))
         return types.SimpleNamespace(returncode=3)
     monkeypatch.setattr(sb.subprocess, "run", fake_run)
+    which = shutil.which
+    monkeypatch.setattr(sb.shutil, "which", lambda name: "/usr/bin/bwrap" if name == "bwrap"
+                        else which(name))
     real, inside = tmp_path / "real", tmp_path / "inside"
     assert sb.run(["scummvm", "x"], "a", rw=[(real, inside)], ro=[real]) == 3
     line = " ".join(seen["args"])
     assert f"--bind {real} {inside}" in line and f"--ro-bind-try {real} {real}" in line
     assert seen["env"]["WAYLAND_DISPLAY"] == "wayland-0"
+    # The game's pulse server listened while the game ran, and ends with it
+    assert seen["listening"]
+    assert comp.closed.wait(5)
+    assert gone(int(pids.read_text()))
+
+
+def test_run_without_pulse_server_runs_without_sound(sb, env, monkeypatch, capsys):
+    comp = Compositor(env.run)
+    (env.run / "pulse").mkdir()
+    (env.run / "pulse/native").touch()
+    seen = {}
+    monkeypatch.setattr(sb.shutil, "which", lambda name: "/usr/bin/bwrap" if name == "bwrap"
+                        else None)
+    monkeypatch.setattr(sb.subprocess, "run", lambda args, env: seen.update(args=args)
+                        or types.SimpleNamespace(returncode=0))
+    assert sb.run(["dosbox"], "a") == 0
+    assert not any(a.endswith("pulse/native") for a in seen["args"])
+    assert "runs without sound" in capsys.readouterr().err
     assert comp.closed.wait(5)
 
 

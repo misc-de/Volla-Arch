@@ -14,7 +14,12 @@ formats would otherwise run with everything the user may do. In the sandbox a ga
   shell, foreign toplevels, data control ...), so a game cannot type into another app, read the
   screen or the clipboard of the others. Without a compositor that offers it the game does not
   start: the plain socket would give all of that back.
-- PulseAudio's socket (PipeWire's pulse server) for sound.
+- for sound the socket of a PulseAudio server of its own (pulse_server): a pipewire-pulse
+  started for this game with plinius-game-pulse.conf, which loads no modules for its clients
+  and refuses every recording (microphone or what others play); its clients reach PipeWire with
+  restricted access, as Flatpak apps do. The session's pulse socket stays outside: there every
+  client may load modules, module-native-protocol-tcp with auth-anonymous=1 for one, and so give
+  the microphone to the network. Without that server the game runs without sound.
 
 Drawing goes through Mesa in software (llvmpipe): the Mali GPU is only reached through libhybris
 and the Android binder, which stays outside. ScummVM's and DOSBox's pictures are small and only
@@ -34,6 +39,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 BWRAP = "bwrap"
@@ -47,8 +53,16 @@ KEEP_ENV = ("PATH", "LANG", "LANGUAGE", "TZ", "USER", "LOGNAME", "XDG_DATA_DIRS"
             "XDG_CONFIG_DIRS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
             "XDG_STATE_HOME", "GLIBC_TUNABLES", "XCURSOR_THEME", "XCURSOR_SIZE")
 SECURITY_CONTEXT = "wp_security_context_manager_v1"
-# How long the compositor may take to answer
+# How long the compositor may take to answer, and the game's pulse server to start or end
 TIMEOUT = 5
+# The game's own pulse server: pipewire with this configuration (/usr/share/pipewire), ended
+# with its parent through setpriv should that die without clearing up
+PIPEWIRE = "pipewire"
+PULSE_CONF = "plinius-game-pulse.conf"
+SETPRIV = "setpriv"
+# Of the environment not for the pulse server: sockets or a readiness notification meant for
+# the process that starts the game
+PULSE_DROP_ENV = ("LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAMES", "NOTIFY_SOCKET", "PULSE_SERVER")
 
 
 class SandboxError(Exception):
@@ -211,6 +225,62 @@ def security_context(directory, app_id, instance_id):
     return socket_path, write_end
 
 
+# ----- sound: a pulse server of the game's own -----
+
+def _listening(path):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+    try:
+        s.connect(str(path))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def stop_pulse_server(process):
+    process.terminate()
+    try:
+        process.wait(TIMEOUT)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def pulse_server(directory):
+    """Starts the game's PulseAudio server (plinius-game-pulse.conf) with its socket "native"
+    and its pid file in directory, the game's socket folder. Returns the process and the socket
+    once it listens; None when there is no such server (no pipewire, or it did not start in
+    time), named on stderr: the game then runs without sound, never with the session's socket."""
+    program = shutil.which(PIPEWIRE)
+    if program is None:
+        print("plinius-game-sandbox: no pipewire, the game runs without sound", file=sys.stderr)
+        return None
+    path = Path(directory) / "native"
+    env = {k: v for k, v in os.environ.items() if k not in PULSE_DROP_ENV}
+    env["PULSE_RUNTIME_PATH"] = str(directory)
+    argv = [program, "-c", PULSE_CONF]
+    setpriv = shutil.which(SETPRIV)
+    if setpriv:
+        argv = [setpriv, "--pdeathsig", "TERM", "--", *argv]
+    try:
+        process = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL)
+    except OSError as e:
+        print(f"plinius-game-sandbox: pipewire: {e.strerror or e}, the game runs without sound",
+              file=sys.stderr)
+        return None
+    deadline = time.monotonic() + TIMEOUT
+    while process.poll() is None and time.monotonic() < deadline:
+        if _listening(path):
+            return process, path
+        time.sleep(0.02)
+    print("plinius-game-sandbox: the game's pulse server did not start, the game runs without "
+          "sound", file=sys.stderr)
+    if process.poll() is None:
+        stop_pulse_server(process)
+    return None
+
+
 # ----- bubblewrap -----
 
 def _root_links():
@@ -225,10 +295,11 @@ def _root_links():
     return args
 
 
-def bwrap_args(argv, wayland, rw=(), ro=()):
+def bwrap_args(argv, wayland, rw=(), ro=(), pulse=None):
     """bubblewrap's command line for argv. rw and ro are (real path, path in the sandbox) pairs,
     rw first, so a file of ro can lie read-only in a folder of rw; a path in ro that does not
-    exist is left out."""
+    exist is left out. pulse: the socket of the game's pulse server, where PulseAudio's clients
+    look for it ($XDG_RUNTIME_DIR/pulse/native); None for no sound."""
     run = runtime_dir()
     args = [BWRAP, "--unshare-all", "--die-with-parent", "--new-session",
             "--ro-bind", "/usr", "/usr", *_root_links(),
@@ -240,9 +311,8 @@ def bwrap_args(argv, wayland, rw=(), ro=()):
             "--tmpfs", "/tmp", "--tmpfs", str(home()),
             "--perms", "0700", "--dir", str(run),
             "--bind", str(wayland), str(run / "wayland-0")]
-    pulse = run / "pulse/native"
-    if pulse.exists():
-        args += ["--ro-bind", str(pulse), str(pulse)]
+    if pulse is not None:
+        args += ["--ro-bind", str(pulse), str(run / "pulse/native")]
     for real, inside in rw:
         args += ["--bind", str(real), str(inside)]
     for real, inside in ro:
@@ -289,11 +359,15 @@ def run(argv, app_id, rw=(), ro=(), env=None):
         raise SandboxError("bubblewrap (bwrap) is missing")
     directory = _sockets_dir()
     write_end = None
+    pulse = None
     try:
         wayland, write_end = security_context(directory, app_id, str(os.getpid()))
-        args = bwrap_args(argv, wayland, _pairs(rw), _pairs(ro))
+        pulse = pulse_server(directory)
+        args = bwrap_args(argv, wayland, _pairs(rw), _pairs(ro), pulse and pulse[1])
         return subprocess.run(args, env=sandbox_env(env)).returncode
     finally:
+        if pulse is not None:
+            stop_pulse_server(pulse[0])
         if write_end is not None:
             os.close(write_end)
         shutil.rmtree(directory, ignore_errors=True)
