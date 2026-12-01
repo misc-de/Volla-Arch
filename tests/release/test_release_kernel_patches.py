@@ -8,6 +8,8 @@
 # CVE-2025-68304 (0001): the Bluetooth receive path must look up hci_conn and take what it needs
 # from it in one hdev->lock section, never with the lock dropped in between.
 # 0002: l2cap_recv_acldata() must put the l2cap_conn reference it holds on every way out.
+# 0003: a PCM without a buffer (MediaTek's hostless PCMs, whose driver copies into it all the same)
+# must refuse every read and write and get no silence filled in.
 
 import re
 import shutil
@@ -198,3 +200,27 @@ def test_l2cap_rx_puts_its_conn_reference_on_every_exit(trees):
     for label in set(re.findall(r"\bgoto (\w+);", tail)):
         m = re.search(rf"^{label}:$", tail, re.M)
         assert m and m.start() < put, f"goto {label} skips l2cap_conn_put()"
+
+
+def test_pcm_without_a_buffer_refuses_every_transfer(trees):
+    # Whatever copy ops the driver has: MediaTek's copy_user writes to the NULL dma_area of a
+    # hostless PCM, and hardened usercopy restarts the phone
+    _, new, _ = trees
+    src = (new / "sound/core/pcm_lib.c").read_text()
+    body = function(src, "pcm_sanity_check")
+    assert re.search(r"\tif \(!runtime->dma_area\)\n\t\treturn -EINVAL;", body), body
+    assert "copy_user" not in body, "the check still depends on the driver's copy ops"
+    # Every transfer of __snd_pcm_lib_xfer comes after the check
+    xfer = function(src, "__snd_pcm_lib_xfer")
+    check = xfer.index("err = pcm_sanity_check(substream);")
+    assert check < xfer.index("transfer =") and check < xfer.index("writer(")
+
+
+def test_pcm_without_a_buffer_gets_no_silence(trees):
+    # sw_params silence_size makes snd_pcm_playback_silence() fill the same missing dma_area
+    _, new, _ = trees
+    body = function((new / "sound/core/pcm_lib.c").read_text(), "snd_pcm_playback_silence")
+    guard = re.search(r"\tif \(!runtime->dma_area\)\n\t\treturn;", body)
+    assert guard, "no early return without a buffer"
+    assert guard.start() < body.index("fill_silence_frames(")
+    assert guard.start() < body.index("runtime->silence_size")
