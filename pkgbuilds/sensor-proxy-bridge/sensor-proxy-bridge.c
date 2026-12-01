@@ -33,12 +33,13 @@
 // opens to users other than root only once the container has started; inotify tells). Android
 // gets the HAL's sensor list (without direct channels) and every event of the sensors it has
 // switched on, written into the event queue its SensorService hands over. A sensor runs while
-// D-Bus or Android wants it, at the fastest rate either asks for. Only Android's system may call
-// (ANDROID_CALLERS): the container's apps reach its service manager too (Waydroid runs Android
-// without SELinux). The kernel names the caller's effective uid; the container has no user
-// namespace of its own, so that is the Android uid itself. The queues Android hands over are
-// mapped only where their memory holds them, aligned as the atomic counters and the futex word
-// need (peer_queue_read).
+// D-Bus or Android wants it, at the fastest rate either asks for; while Android does not read its
+// queue (Waydroid freezes the container), its sensors pause until it reads again. Only Android's
+// system may call (ANDROID_CALLERS): the container's apps reach its service manager too (Waydroid
+// runs Android without SELinux). The kernel names the caller's effective uid; the container has
+// no user namespace of its own, so that is the Android uid itself. The queues Android hands over
+// are mapped only where their memory holds them, aligned as the atomic counters and the futex
+// word need (peer_queue_read).
 #include <errno.h>
 #include <gbinder.h>
 #include <gio/gio.h>
@@ -165,7 +166,13 @@ static struct {
 	struct peer_queue *events;
 	struct peer_queue *wake_lock;
 	GHashTable *active; /* HAL handle -> gint64 * sampling period in ns */
+	/* Android stopped reading its event queue (Waydroid froze the container): its sensors pause
+	 * until its read counter moves on from stalled_read; dropped counts the events lost meanwhile */
+	gboolean stalled;
+	guint64 stalled_read;
+	gsize dropped;
 	/* Main loop only */
+	guint resume_id; /* the check whether Android reads again, while its sensors pause */
 	GBinderRemoteObject *callback;
 	gulong death_id;
 	char *node; /* name of the device node in its directory */
@@ -308,8 +315,8 @@ static const struct hal_sensor_info *hal_info(gint32 handle)
 	return NULL;
 }
 
-/* The period a HAL sensor should run at: the shortest any D-Bus claim or Android asks for; -1 if
- * nobody wants it */
+/* The period a HAL sensor should run at: the shortest any D-Bus claim or Android asks for (not
+ * while Android does not read its queue); -1 if nobody wants it */
 static gint64 wanted_period(gint32 handle)
 {
 	gint64 period = -1;
@@ -319,8 +326,9 @@ static gint64 wanted_period(gint32 handle)
 			period = period < 0 ? s->period_ns : MIN(period, s->period_ns);
 	}
 	g_mutex_lock(&android.lock);
-	const gint64 *android_period = android.active ? g_hash_table_lookup(android.active, GINT_TO_POINTER(handle))
-						      : NULL;
+	const gint64 *android_period = android.active && !android.stalled
+					       ? g_hash_table_lookup(android.active, GINT_TO_POINTER(handle))
+					       : NULL;
 	if (android_period)
 		period = period < 0 ? *android_period : MIN(period, *android_period);
 	g_mutex_unlock(&android.lock);
@@ -682,6 +690,8 @@ static void on_orientation(const char *signal, const float *q)
 				      g_variant_new("(dddd)", x, y, z, w), NULL);
 }
 
+static void android_pause_if_stalled(void);
+
 static gboolean dispatch_events(gpointer data)
 {
 	GArray *batch = data;
@@ -716,6 +726,7 @@ static gboolean dispatch_events(gpointer data)
 		}
 	}
 	g_array_unref(batch);
+	android_pause_if_stalled();
 	return G_SOURCE_REMOVE;
 }
 
@@ -865,8 +876,14 @@ static void android_forward(const struct hal_event *events, gsize n)
 				out[count++] = events[i];
 		if (count) {
 			gsize written = peer_queue_write(android.events, out, count);
-			if (written < count)
-				g_warning("Android's sensor queue is full: %zu events dropped", count - written);
+			/* Full: Android does not read (its container is frozen); the main loop pauses its
+			 * sensors (android_pause_if_stalled) */
+			if (written < count && !android.stalled) {
+				android.stalled = TRUE;
+				android.stalled_read = __atomic_load_n(android.events->read_ptr, __ATOMIC_ACQUIRE);
+			}
+			if (android.stalled)
+				android.dropped += count - written;
 			if (written)
 				peer_queue_wake(android.events, EVENT_QUEUE_READ_AND_PROCESS);
 		}
@@ -922,10 +939,61 @@ static GHashTable *android_periods;
 /* SENSOR_DELAY_NORMAL, for a sensor Android switches on without a batch() */
 #define ANDROID_DEFAULT_PERIOD_NS 200000000
 
+/* Every sensor Android has on to the rate it should run at now */
+static void android_apply_all(void)
+{
+	g_mutex_lock(&android.lock);
+	GList *handles = android.active ? g_hash_table_get_keys(android.active) : NULL;
+	g_mutex_unlock(&android.lock);
+	for (GList *l = handles; l; l = l->next)
+		hal_apply(GPOINTER_TO_INT(l->data));
+	g_list_free(handles);
+}
+
+/* Once a second while Android's sensors pause: has it read from its queue again? */
+static gboolean android_check_reading(gpointer data)
+{
+	g_mutex_lock(&android.lock);
+	gboolean reading = android.events &&
+			   __atomic_load_n(android.events->read_ptr, __ATOMIC_ACQUIRE) != android.stalled_read;
+	gsize dropped = android.dropped;
+	if (reading) {
+		android.stalled = FALSE;
+		android.dropped = 0;
+	}
+	g_mutex_unlock(&android.lock);
+	if (!reading)
+		return G_SOURCE_CONTINUE;
+	g_message("Android reads its sensor queue again (%zu events dropped meanwhile)", dropped);
+	android.resume_id = 0;
+	android_apply_all();
+	return G_SOURCE_REMOVE;
+}
+
+/* Android stopped reading its queue (reader thread, android_forward): one message, its sensors
+ * pause (they would only drop events and keep the sensor hub busy) until it reads again */
+static void android_pause_if_stalled(void)
+{
+	g_mutex_lock(&android.lock);
+	gboolean pause = android.stalled && !android.resume_id;
+	g_mutex_unlock(&android.lock);
+	if (!pause)
+		return;
+	g_message("Android does not read its sensor queue (container frozen?): its sensors pause until it does");
+	android.resume_id = g_timeout_add_seconds(1, android_check_reading, NULL);
+	android_apply_all();
+}
+
 /* Android's SensorService is gone or starts over: its sensors are off, its queues closed */
 static void android_reset(void)
 {
+	if (android.resume_id) {
+		g_source_remove(android.resume_id);
+		android.resume_id = 0;
+	}
 	g_mutex_lock(&android.lock);
+	android.stalled = FALSE;
+	android.dropped = 0;
 	/* The keys are handles, not pointers: the list stays valid after the removal */
 	GList *handles = android.active ? g_hash_table_get_keys(android.active) : NULL;
 	if (android.active)

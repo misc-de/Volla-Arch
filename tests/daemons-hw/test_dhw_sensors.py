@@ -1288,17 +1288,50 @@ def test_android_gets_events_of_its_sensors_and_flush_completes(service):
     assert queue(out, "wl") == ["read=8 write=8 flag=0 items="]
 
 
-def test_android_queue_full_drops_and_warns(service):
+def test_android_queue_full_pauses_its_sensors(service):
     d, binary = service
-    r = binary(*ANDROID, init(), acall(ACTIVATE, "i10", "i1"), "aset|ev|0|768", "atype|10|1", "event:10:1",
-               "drain", EV, "aset|ev|0|672", "atype|10|1", "event:10:1", "drain", EV, "aset|ev|0|900",
-               "atype|10|1", "event:10:1", "drain", EV)
-    q = queue(r.stdout, "ev")
+    r = binary(*ANDROID, init(), acall(ACTIVATE, "i10", "i1"), "running|10", "hal", "aset|ev|0|768", "atype|10|1",
+               "event:10:1", "drain", EV, "running|10", "hal", "aset|ev|0|672", "atype|10|1", "event:10:1", "drain",
+               EV, "aset|ev|0|900", "atype|10|1", "event:10:1", "drain", EV, "run|1500", "running|10")
+    out = r.stdout
+    q = queue(out, "ev")
     # Full: nothing written, no wake-up; one item free: written; counters broken: nothing
     assert q[0] == "read=0 write=768 flag=0 items=" + "0/0," * 8
     assert q[1].startswith("read=0 write=768 flag=1 ")
     assert q[2].startswith("read=0 write=900 flag=1 ")
-    assert r.stderr.count("Android's sensor queue is full: 1 events dropped") == 2
+    # Android does not read (its container is frozen): one message, the sensor only it uses goes
+    # off and stays off while its read counter stands still
+    assert running(out) == ["10=200000000", "10=-1", "10=-1"]
+    assert "request;i32 10;i32 0;tx 1;" in hal_lines(out)
+    assert r.stderr.count("Android does not read its sensor queue") == 1
+    assert "events dropped" not in r.stderr
+
+
+def test_android_paused_keeps_the_dbus_rate_and_resumes(service):
+    d, binary = service
+    r = binary(*ANDROID, init(), f"call|{P}|{IF}|:1.5|ClaimAccelerometer", acall(BATCH, "i10", "l50000000"),
+               acall(ACTIVATE, "i10", "i1"), "running|10", "aset|ev|0|768", "atype|10|1", "event:10:1", "drain",
+               "running|10", "atype|10|1", "event:10:1", "drain", "aset|ev|96|768", "hal", "run|2500",
+               "running|10", "hal", "aset|ev|96|864", "atype|10|1", "event:10:1", "drain", "running|10")
+    out = r.stdout
+    # Paused, the accelerometer runs on at the rate of the D-Bus claim (10 Hz instead of Android's
+    # 20 Hz), and the check waits while Android has not read; once it has, at its rate again
+    assert running(out) == ["10=50000000", "10=100000000", "10=50000000", "10=100000000"]
+    assert "request;i32 10;i64 50000000;i64 0;tx 2;" in hal_lines(out)
+    assert "Android reads its sensor queue again (2 events dropped meanwhile)" in r.stderr
+    # Full again later: a new pause, a new message
+    assert r.stderr.count("Android does not read its sensor queue") == 2
+
+
+def test_android_restarting_while_paused(service):
+    d, binary = service
+    r = binary(*ANDROID, init(), acall(ACTIVATE, "i10", "i1"), "aset|ev|0|768", "atype|10|1", "event:10:1",
+               "drain", "running|10", "adie", init(), acall(ACTIVATE, "i10", "i1"), "running|10", "aset|ev|0|0",
+               "run|1500", "running|10")
+    out = r.stdout
+    # The new SensorService reads: its sensor runs, no longer paused, no stale check left behind
+    assert running(out) == ["10=-1", "10=200000000", "10=200000000"]
+    assert "reads its sensor queue again" not in r.stderr
 
 
 def test_android_one_shot_sensor_is_off_after_firing(service):

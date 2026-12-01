@@ -2,7 +2,7 @@
 
 pkgname=sensor-proxy-bridge
 pkgver=0.10
-pkgrel=4
+pkgrel=5
 pkgdesc="Android sensors HAL (AIDL ISensors over binder) as the iio-sensor-proxy D-Bus service, and to Android apps in the Waydroid container"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -13,7 +13,7 @@ source=(sensor-proxy-bridge.c
 	sensor-proxy-bridge.service
 	org.plinius.SensorProxyBridge.conf
 	LICENSE)
-sha256sums=('56ee9bcd34763de416c7b8a79b2a3c7e5f21f919fd3fb69a2ac426a6819583a3'
+sha256sums=('cd4d79e5339456934133fd6ac6e9dde4089f2c76bc718329d60261b02abf3547'
             'cd279f28bbd6982f1dcbb56c5554063cda5fe739fa7b9e2b98aacd571429498f'
             '28f1a00873f26ff143036454ab66ce96f311d1de1f591a7f0ee7da0a3926d7b2'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
