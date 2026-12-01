@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=102
+pkgrel=103
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -68,6 +68,7 @@ source=(
 	nfcd-plinius.conf
 	gnss-nmea-bridge-plinius.conf
 	audio-hal-bridge-plinius.conf
+	gsd-usb-protection-plinius.conf
 	50-plinius-audio.conf
 	55-plinius-media-roles.conf
 	sensor-proxy-bridge-plinius.conf
@@ -80,6 +81,7 @@ source=(
 	device.conf
 	display-panel.json
 	61-plinius-pen.rules
+	60-plinius-zram.rules
 	61-plinius-touch-log.rules
 	50-plinius-pin.conf
 	plinius-polkit-helper
@@ -174,6 +176,7 @@ sha256sums=(
 	'690fbf0f64791b3ad0b85718aa083f58d3a202f051db9557e12665f9c500a47d'
 	'9126be8ef857d0136f8fdf35feb87eafd90a40ba8de81a06e515844488a6d9b6'
 	'445e4f93d6a998f28d79a6819bbf134aeb970e8d74255d585d56c0b5c92a3bdc'
+	'c3bcaed728683ce9c2a7cd1e6fe01551bb5ed833f64f1c4214d1a83654581c8c'
 	'f4c059c7973ccdf755cad5d32f877a7271fdc45ca80b2419c838991b026abf4a'
 	'b0612bf1b540426f54209ae3a3e123dc1dc31e71de5251a42c78b4b9b505e6fc'
 	'1d844b576b6891040cdd6b3ae98e4a9e392f8c0446d703361bac42a45448c2bf'
@@ -186,6 +189,7 @@ sha256sums=(
 	'ca6b62080b2fce77ff7970f62261e3770996ce2cc614e5dfdcde42f729ea8609'
 	'2bf55fa48bbe58b14e2c378b0d85d2bfc891085d9258b697c82b522986b18f99'
 	'a592262afcdfbb0f14d2004fa208232da7b360a3f61f16ed87f5aec49a05586a'
+	'9145d6f64e7f9da17284ee1853e51ae348257187bf9298139da869206a476b0d'
 	'bb5e9b26f37142a6b336010fc31ee7ee24e76881ec6ecedefb978af8a7de6c7f'
 	'14c2f9b462f82af2006d0d4e2f53eef2815f7b7664ff4518af7cc37b96772826'
 	'dbd6a07020195a9142df38111f4f35bbbab9c759468e3b9090608fed54c4ac96'
@@ -312,6 +316,8 @@ package() {
 	install -Dm644 70-plinius-android.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	# The touch controller's pen input as no tablet: no pen works on it (Graphics Tablets hidden)
 	install -Dm644 61-plinius-pen.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# /dev/block/zram0, the name Android gives its zram swap in /proc/swaps, on the host as well
+	install -Dm644 60-plinius-zram.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	# No log of the touches with their coordinates (PIN, typed text)
 	install -Dm644 61-plinius-touch-log.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	# The hardware video encoder for the session (v4l2h264enc), after 70-plinius-android.rules
@@ -385,6 +391,9 @@ package() {
 	# Audio: audio-hal-bridge with the HAL in the vendor namespace, raw ALSA card hidden
 	install -Dm644 audio-hal-bridge-plinius.conf \
 		"$pkgdir/usr/lib/systemd/user/audio-hal-bridge.service.d/plinius.conf"
+	# GNOME's USB protection only with USBGuard (else a failed attempt at every lock and unlock)
+	install -Dm644 gsd-usb-protection-plinius.conf \
+		"$pkgdir/usr/lib/systemd/user/org.gnome.SettingsDaemon.UsbProtection.service.d/plinius.conf"
 	install -Dm644 50-plinius-audio.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"
 	# Role based volumes (media, notifications, calls, alarms, ringtones, alerts), each a share
 	# of the output; Arch builds feedbackd without its media-roles option
