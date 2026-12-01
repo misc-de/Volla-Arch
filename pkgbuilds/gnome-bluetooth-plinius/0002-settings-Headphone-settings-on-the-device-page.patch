@@ -1,0 +1,157 @@
+From 8027a385120aa6384bda854c870623b4acfbf655 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 07:16:12 +0100
+Subject: [PATCH] settings: Headphone settings on the device page
+
+The device page of headphones gets two groups below the connection
+switch, filled from plinius-headset (org.plinius.Headset on the session
+bus) by bluetooth-plinius-headset.c:
+
+- Audio: the codec (PipeWire's A2DP profiles), the battery and the
+  phone's own equalizer for this device;
+- the headphones' own settings (noise canceling, their equalizer, LDAC,
+  buttons ...), in a group named after the maker, one row per category.
+
+Categories open a page of their own, so the dialog's content is now a
+navigation view whose first page is the device page. The groups are
+filled when the page opens, not on later changes of the device, so a
+battery update does not throw away the page the user is on. Without
+the service both groups stay hidden.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lib/bluetooth-settings-widget.c | 39 +++++++++++++++++++++++++++++++++
+ lib/meson.build                 |  1 +
+ lib/settings.ui                 | 19 ++++++++++++++++
+ 3 files changed, 59 insertions(+)
+
+diff --git a/lib/bluetooth-settings-widget.c b/lib/bluetooth-settings-widget.c
+index 036b1a0..9729c86 100644
+--- a/lib/bluetooth-settings-widget.c
++++ b/lib/bluetooth-settings-widget.c
+@@ -37,6 +37,7 @@
+ #include "bluetooth-settings-row.h"
+ #include "bluetooth-serial-device.h"
+ #include "bluetooth-settings-obexpush.h"
++#include "bluetooth-plinius-headset.h"
+ #include "bluetooth-pairing-dialog.h"
+ #include "pin.h"
+ 
+@@ -1220,6 +1221,40 @@ update_properties (BluetoothSettingsWidget *self,
+ 	self->selected_bdaddr = bdaddr;
+ }
+ 
++/* Headphones: codec, battery, the phone's equalizer and their own settings (plinius-headset).
++ * Only when the page opens: later changes of the device (battery, connection) must not throw
++ * away the page of a category the user is on. */
++static void
++update_headset (BluetoothSettingsWidget *self,
++		BluetoothDevice         *device)
++{
++	AdwPreferencesGroup *audio = ADW_PREFERENCES_GROUP (WID ("headset_audio_group"));
++	AdwPreferencesGroup *vendor = ADW_PREFERENCES_GROUP (WID ("headset_vendor_group"));
++	AdwNavigationView *nav = ADW_NAVIGATION_VIEW (WID ("properties_nav"));
++	BluetoothType type;
++	g_autofree char *address = NULL;
++	g_autofree char *alias = NULL;
++
++	g_object_get (device, "type", &type, "address", &address, "alias", &alias, NULL);
++	adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (WID ("properties_root")), alias);
++	adw_navigation_view_pop_to_tag (nav, "device");
++	switch (type) {
++	case BLUETOOTH_TYPE_HEADSET:
++	case BLUETOOTH_TYPE_HEADPHONES:
++	case BLUETOOTH_TYPE_OTHER_AUDIO:
++		bluetooth_plinius_headset_show (audio, vendor, nav, address);
++		break;
++	default:
++		bluetooth_plinius_headset_show (audio, vendor, nav, NULL);
++	}
++}
++
++static void
++properties_closed (BluetoothSettingsWidget *self)
++{
++	bluetooth_plinius_headset_clear (ADW_PREFERENCES_GROUP (WID ("headset_audio_group")));
++}
++
+ static void
+ switch_panel (BluetoothSettingsWidget *self,
+ 	      const char       *panel)
+@@ -1479,6 +1514,7 @@ activate_row (BluetoothSettingsWidget *self,
+ 		GtkWidget *page;
+ 
+ 		update_properties (self, device);
++		update_headset (self, device);
+ 
+ 		page = WID ("preferences_page");
+ 		adw_preferences_page_scroll_to_top (ADW_PREFERENCES_PAGE (page));
+@@ -1637,6 +1673,9 @@ static void
+ setup_properties_dialog (BluetoothSettingsWidget *self)
+ {
+ 	self->properties_dialog = ADW_DIALOG (WID ("properties_dialog"));
++	adw_navigation_page_set_tag (ADW_NAVIGATION_PAGE (WID ("properties_root")), "device");
++	g_signal_connect_swapped (self->properties_dialog, "closed",
++				  G_CALLBACK (properties_closed), self);
+ 
+ 	g_signal_connect (G_OBJECT (WID ("delete_button_row")), "activated",
+ 			  G_CALLBACK (delete_callback), self);
+diff --git a/lib/meson.build b/lib/meson.build
+index bd37580..825aa2f 100644
+--- a/lib/meson.build
++++ b/lib/meson.build
+@@ -26,6 +26,7 @@ sources = files(
+ 
+ ui_sources = sources + files(
+   'bluetooth-pairing-dialog.c',
++  'bluetooth-plinius-headset.c',
+   'bluetooth-settings-obexpush.c',
+   'bluetooth-settings-row.c',
+   'bluetooth-settings-widget.c',
+diff --git a/lib/settings.ui b/lib/settings.ui
+index 758e806..8e7877c 100644
+--- a/lib/settings.ui
++++ b/lib/settings.ui
+@@ -4,6 +4,11 @@
+     <property name="content-width">400</property>
+     <property name="default-widget">switch_connection</property>
+     <property name="child">
++      <object class="AdwNavigationView" id="properties_nav">
++        <child>
++          <object class="AdwNavigationPage" id="properties_root">
++            <property name="title">Device</property>
++            <property name="child">
+       <object class="AdwToolbarView">
+         <child type="top">
+           <object class="AdwHeaderBar" id="headerbar">
+@@ -63,6 +68,16 @@
+                 </child>
+               </object>
+             </child>
++            <child>
++              <object class="AdwPreferencesGroup" id="headset_audio_group">
++                <property name="visible">False</property>
++              </object>
++            </child>
++            <child>
++              <object class="AdwPreferencesGroup" id="headset_vendor_group">
++                <property name="visible">False</property>
++              </object>
++            </child>
+             <child>
+               <object class="AdwPreferencesGroup">
+                 <child>
+@@ -137,6 +152,10 @@
+             </child>
+           </object>
+         </property>
++      </object>
++            </property>
++          </object>
++        </child>
+       </object>
+     </property>
+   </object>
+-- 
+2.56.1
+

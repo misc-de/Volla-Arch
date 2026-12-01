@@ -1,0 +1,66 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on Arch's gnome-bluetooth-3.0 by Jan Alexander Steffens (heftig) and Fabian Bornschein
+
+pkgname=gnome-bluetooth-plinius
+pkgver=47.2
+pkgrel=1
+pkgdesc="GNOME Bluetooth Subsystem, with the settings of headphones on the device page and serial-only devices as ready"
+url="https://gitlab.gnome.org/GNOME/gnome-bluetooth"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+license=(LGPL-2.1-or-later)
+# As Arch's gnome-bluetooth-3.0, plus plinius-headset, which gives the settings
+depends=(
+	bluez
+	bluez-obex
+	glib2
+	glibc
+	gsound
+	gtk4
+	libgcc
+	libadwaita
+	libnotify
+	systemd-libs
+	upower
+	plinius-headset
+)
+makedepends=(git glib2-devel gobject-introspection meson python systemd)
+provides=("gnome-bluetooth-3.0=$pkgver" libgnome-bluetooth{,-ui}-3.0.so)
+conflicts=(gnome-bluetooth-3.0)
+replaces=(gnome-bluetooth-3.0)
+# The commit of tag $pkgver: a tag can move, a commit hash does not
+_commit=e8e98cef3feca8d5d74658e703bcf2f62695d4be
+source=(
+	"git+https://gitlab.gnome.org/GNOME/gnome-bluetooth.git#commit=$_commit"
+	bluetooth-plinius-headset.c
+	bluetooth-plinius-headset.h
+	0001-settings-Serial-only-devices-are-Ready-apps-connect-them.patch
+	0002-settings-Headphone-settings-on-the-device-page.patch
+)
+sha256sums=('SKIP'
+	'131ea8c1f6eb3fc770ad5e28192ac14e2b255b5881567bb0e17e50f66c5cd8ea'
+	'69265976d37174016fcb3e70c469f53ac5ba798685ab909dc2b62cfd7a947261'
+	'a99244d865ec45ef38f396e174dbb262725365db5f366fbbf30d1aa31ee8b80e'
+	'8782510002ca75d2396c926fe6d0979804ef265ac72544da6da161a1cf26c731')
+
+prepare() {
+	cd gnome-bluetooth
+	# Paired devices with only a serial port (OBD dongles, GPS receivers): "Ready" instead of
+	# "Disconnected", no Connect() after pairing, no connection switch that cannot work; the
+	# app that opens the port connects them
+	patch -Np1 -i ../0001-settings-Serial-only-devices-are-Ready-apps-connect-them.patch
+	# The device page of headphones: codec, battery, the phone's equalizer and the headphones'
+	# own settings from plinius-headset, categories as pages of their own. The groups' code is
+	# a file of its own (tested in tests/gcc), the patch puts the groups into the page.
+	cp ../bluetooth-plinius-headset.[ch] lib/
+	patch -Np1 -i ../0002-settings-Headphone-settings-on-the-device-page.patch
+}
+
+build() {
+	# Without the API documentation (Arch builds it)
+	arch-meson gnome-bluetooth build -D gtk_doc=false
+	meson compile -C build
+}
+
+package() {
+	meson install -C build --destdir "$pkgdir"
+}

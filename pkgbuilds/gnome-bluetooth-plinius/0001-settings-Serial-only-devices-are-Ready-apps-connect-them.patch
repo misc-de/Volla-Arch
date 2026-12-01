@@ -1,0 +1,455 @@
+From 207b3da2670a4f28f4347cab9ba4e7ef912113c9 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 10 Nov 2026 16:57:15 +0100
+Subject: [PATCH] settings: Serial-only devices are Ready, apps connect them
+
+A paired device whose only known service is the serial port (an
+OBD-II dongle, a GPS receiver) has no BlueZ profile: Connect() brings
+the link up and drops it at once. The app that opens RFCOMM connects
+it. GNOME Bluetooth treated it like a headset:
+
+- after pairing it called Connect() again and again for three
+  seconds, so the device showed Connected and then Disconnected, which
+  looks like a failed setup;
+- the list said Disconnected whenever no app used it;
+- the device page had a Connection switch that could not work.
+
+For these devices: no Connect() after pairing, "Ready" in the list
+instead of "Disconnected" ("Connected" while an app uses it), and on
+the device page the line "Apps connect when they need it" or "In use
+by an app" instead of the switch.
+
+The name only speeds this up: an OBD-like name (OBD, ELM327, vLink,
+Vgate, Viecar, Konnwei, at the start of a word) counts before the
+services are known, right after pairing, and for clones whose service
+list lacks the serial port. It never overrides a service: a device
+with an audio, input or MIDI profile is never serial-only, whatever
+its name.
+
+Translations for de fr es it pt nl pl ru.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lib/bluetooth-serial-device.h   | 83 +++++++++++++++++++++++++++++++++
+ lib/bluetooth-settings-row.c    | 13 ++++++
+ lib/bluetooth-settings-widget.c | 49 +++++++++++++++++++
+ lib/settings.ui                 |  2 +-
+ po/de.po                        | 15 ++++++
+ po/es.po                        | 15 ++++++
+ po/fr.po                        | 15 ++++++
+ po/it.po                        | 15 ++++++
+ po/nl.po                        | 15 ++++++
+ po/pl.po                        | 15 ++++++
+ po/pt.po                        | 15 ++++++
+ po/ru.po                        | 15 ++++++
+ 12 files changed, 266 insertions(+), 1 deletion(-)
+ create mode 100644 lib/bluetooth-serial-device.h
+
+diff --git a/lib/bluetooth-serial-device.h b/lib/bluetooth-serial-device.h
+new file mode 100644
+index 0000000..b3ece94
+--- /dev/null
++++ b/lib/bluetooth-serial-device.h
+@@ -0,0 +1,83 @@
++/*
++ *  Copyright (C) 2026  Plinius
++ *
++ *  This library is free software; you can redistribute it and/or
++ *  modify it under the terms of the GNU Lesser General Public
++ *  License as published by the Free Software Foundation; either
++ *  version 2.1 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include "bluetooth-device.h"
++
++/* Names that OBD-II dongles report, lower case. Only a hint, see below. */
++static const char * const bluetooth_serial_name_hints[] = {
++	"obd",		/* OBDII, OBD2, OBDLink, V-OBD ... */
++	"elm327",
++	"elm 327",
++	"elm-327",
++	"vlink",	/* vLinker, Android-Vlink */
++	"vgate",
++	"viecar",
++	"konnwei",
++};
++
++static inline gboolean
++bluetooth_device_name_looks_serial (const char *name)
++{
++	g_autofree char *lower = NULL;
++	guint i;
++
++	if (name == NULL || *name == '\0')
++		return FALSE;
++	lower = g_ascii_strdown (name, -1);
++	for (i = 0; i < G_N_ELEMENTS (bluetooth_serial_name_hints); i++) {
++		const char *hint = bluetooth_serial_name_hints[i];
++		const char *p = lower;
++
++		/* At the start of a word only: "Robdog" is no OBD dongle */
++		while ((p = g_strstr_len (p, -1, hint)) != NULL) {
++			if (p == lower || !g_ascii_isalpha (p[-1]))
++				return TRUE;
++			p++;
++		}
++	}
++	return FALSE;
++}
++
++/* A device whose only known service is the serial port (an OBD-II
++ * dongle, a GPS receiver, a serial adapter). BlueZ has no profile for
++ * it: Connect() brings the link up and drops it right away, and it is
++ * the app that opens RFCOMM that connects it. So there is nothing for
++ * the connection switch to do, and "Disconnected" only means that no
++ * app is using it at the moment.
++ *
++ * The name only speeds this up: an OBD-like name counts before the
++ * services are known (right after pairing) and for clones whose
++ * service list lacks the serial port. It never overrides a service:
++ * a device with an audio, input or MIDI profile ("connectable") is
++ * never serial-only, whatever its name. */
++static inline gboolean
++bluetooth_device_is_serial_only (BluetoothDevice *device)
++{
++	g_auto(GStrv) uuids = NULL;
++	g_autofree char *name = NULL;
++	g_autofree char *alias = NULL;
++	gboolean connectable = FALSE;
++
++	if (device == NULL)
++		return FALSE;
++	g_object_get (G_OBJECT (device),
++		      "uuids", &uuids,
++		      "connectable", &connectable,
++		      "name", &name,
++		      "alias", &alias,
++		      NULL);
++	if (connectable)
++		return FALSE;
++	if (uuids != NULL &&
++	    g_strv_contains ((const char * const *) uuids, "SerialPort"))
++		return TRUE;
++	return bluetooth_device_name_looks_serial (name ? name : alias);
++}
+diff --git a/lib/bluetooth-settings-row.c b/lib/bluetooth-settings-row.c
+index 86ddc45..6ab6b87 100644
+--- a/lib/bluetooth-settings-row.c
++++ b/lib/bluetooth-settings-row.c
+@@ -29,6 +29,7 @@
+ #include "bluetooth-enums.h"
+ #include "bluetooth-utils.h"
+ #include "gnome-bluetooth-enum-types.h"
++#include "bluetooth-serial-device.h"
+ 
+ struct _BluetoothSettingsRow {
+ 	AdwActionRow parent_instance;
+@@ -78,6 +79,10 @@ label_might_change (BluetoothSettingsRow *self)
+ 		gtk_label_set_text (GTK_LABEL (self->status), _("Not Set Up"));
+ 	else if (self->connected)
+ 		gtk_label_set_text (GTK_LABEL (self->status), _("Connected"));
++	/* Translators: a paired device that an app connects when it needs
++	 * it, like an OBD-II dongle (see bluetooth-serial-device.h) */
++	else if (bluetooth_device_is_serial_only (self->device))
++		gtk_label_set_text (GTK_LABEL (self->status), C_("Bluetooth device status", "Ready"));
+ 	else
+ 		gtk_label_set_text (GTK_LABEL (self->status), _("Disconnected"));
+ 
+@@ -199,6 +204,14 @@ bluetooth_settings_row_set_property (GObject        *object,
+ 	case PROP_DEVICE:
+ 		g_assert (!self->device);
+ 		self->device = g_value_dup_object (value);
++		if (self->device) {
++			g_signal_connect_object (self->device, "notify::uuids",
++						 G_CALLBACK (label_might_change), self,
++						 G_CONNECT_SWAPPED);
++			g_signal_connect_object (self->device, "notify::name",
++						 G_CALLBACK (label_might_change), self,
++						 G_CONNECT_SWAPPED);
++		}
+ 		break;
+ 	case PROP_PAIRED:
+ 		self->paired = g_value_get_boolean (value);
+diff --git a/lib/bluetooth-settings-widget.c b/lib/bluetooth-settings-widget.c
+index 3326ff1..036b1a0 100644
+--- a/lib/bluetooth-settings-widget.c
++++ b/lib/bluetooth-settings-widget.c
+@@ -35,6 +35,7 @@
+ #include "bluetooth-settings-widget.h"
+ #include "bluetooth-settings-resources.h"
+ #include "bluetooth-settings-row.h"
++#include "bluetooth-serial-device.h"
+ #include "bluetooth-settings-obexpush.h"
+ #include "bluetooth-pairing-dialog.h"
+ #include "pin.h"
+@@ -899,6 +900,25 @@ bail:
+ 	g_free (data);
+ }
+ 
++static BluetoothDevice *
++get_device_for_object_path (BluetoothSettingsWidget *self,
++			    const char              *path)
++{
++	g_autoptr(GListStore) model = NULL;
++	guint i, n;
++
++	model = bluetooth_client_get_devices (self->client);
++	n = g_list_model_get_n_items (G_LIST_MODEL (model));
++	for (i = 0; i < n; i++) {
++		g_autoptr(BluetoothDevice) device = NULL;
++
++		device = g_list_model_get_item (G_LIST_MODEL (model), i);
++		if (g_strcmp0 (bluetooth_device_get_object_path (device), path) == 0)
++			return g_steal_pointer (&device);
++	}
++	return NULL;
++}
++
+ static void
+ create_callback (GObject      *source_object,
+ 		 GAsyncResult *res,
+@@ -956,6 +976,21 @@ create_callback (GObject      *source_object,
+ 
+ 	bluetooth_client_set_trusted (BLUETOOTH_CLIENT (source_object), path, TRUE);
+ 
++	/* Don't connect a serial-only device after pairing: BlueZ would
++	 * bring the link up and drop it again, for CONNECT_TIMEOUT seconds,
++	 * which looks like a failed setup. The app that uses it connects. */
++	{
++		g_autoptr(BluetoothDevice) device = get_device_for_object_path (self, path);
++
++		if (bluetooth_device_is_serial_only (device)) {
++			turn_off_pairing (self, path);
++			g_object_set (G_OBJECT (self->client),
++				      "default-adapter-setup-mode", has_default_adapter (self),
++				      NULL);
++			return;
++		}
++	}
++
+ 	data = g_new0 (SetupConnectData, 1);
+ 	data->self = user_data;
+ 	data->device = g_steal_pointer (&path);
+@@ -1130,6 +1165,20 @@ update_properties (BluetoothSettingsWidget *self,
+ 
+ 	gtk_switch_set_state (button, connected);
+ 	gtk_switch_set_active (button, connected);
++
++	/* Serial-only devices are connected by the app that uses them,
++	 * the switch would only bring the link up and drop it again. */
++	if (bluetooth_device_is_serial_only (device)) {
++		gtk_widget_set_visible (GTK_WIDGET (button), FALSE);
++		adw_action_row_set_subtitle (ADW_ACTION_ROW (WID ("connection_row")),
++					     connected ?
++					     _("In use by an app") :
++					     _("Apps connect when they need it"));
++	} else {
++		gtk_widget_set_visible (GTK_WIDGET (button), TRUE);
++		adw_action_row_set_subtitle (ADW_ACTION_ROW (WID ("connection_row")), NULL);
++	}
++
+ 	if (is_connecting (self, bdaddr)) {
+ 		set_connecting_state (self, CONNECTING_STATE_LOADING);
+ 	} else {
+diff --git a/lib/settings.ui b/lib/settings.ui
+index 16d33ec..758e806 100644
+--- a/lib/settings.ui
++++ b/lib/settings.ui
+@@ -45,7 +45,7 @@
+             <child>
+               <object class="AdwPreferencesGroup">
+                 <child>
+-                  <object class="AdwActionRow">
++                  <object class="AdwActionRow" id="connection_row">
+                     <property name="title" translatable="yes">_Connection</property>
+                     <property name="activatable-widget">switch_connection</property>
+                     <property name="use-underline">True</property>
+diff --git a/po/de.po b/po/de.po
+index e905823..cbdd23b 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -536,3 +536,18 @@ msgstr "NAME"
+ 
+ #~ msgid "bluetooth"
+ #~ msgstr "bluetooth"
++
++#. Translators: a paired device that an app connects when it needs
++#. it, like an OBD-II dongle (see bluetooth-serial-device.h)
++#: lib/bluetooth-settings-row.c:85
++msgctxt "Bluetooth device status"
++msgid "Ready"
++msgstr "Bereit"
++
++#: lib/bluetooth-settings-widget.c:1175
++msgid "In use by an app"
++msgstr "Wird von einer App genutzt"
++
++#: lib/bluetooth-settings-widget.c:1176
++msgid "Apps connect when they need it"
++msgstr "Apps verbinden sich bei Bedarf"
+diff --git a/po/es.po b/po/es.po
+index 5eb11d9..0dc1d70 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1142,3 +1142,18 @@ msgstr "NOMBRE"
+ 
+ #~ msgid "Unnamed Adapter"
+ #~ msgstr "Adaptador sin nombre"
++
++#. Translators: a paired device that an app connects when it needs
++#. it, like an OBD-II dongle (see bluetooth-serial-device.h)
++#: lib/bluetooth-settings-row.c:85
++msgctxt "Bluetooth device status"
++msgid "Ready"
++msgstr "Listo"
++
++#: lib/bluetooth-settings-widget.c:1175
++msgid "In use by an app"
++msgstr "En uso por una aplicación"
++
++#: lib/bluetooth-settings-widget.c:1176
++msgid "Apps connect when they need it"
++msgstr "Las aplicaciones se conectan cuando lo necesitan"
+diff --git a/po/fr.po b/po/fr.po
+index 9357adf..f66b354 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -534,3 +534,18 @@ msgstr "NOM"
+ 
+ #~ msgid "Reveal File"
+ #~ msgstr "Révéler le fichier"
++
++#. Translators: a paired device that an app connects when it needs
++#. it, like an OBD-II dongle (see bluetooth-serial-device.h)
++#: lib/bluetooth-settings-row.c:85
++msgctxt "Bluetooth device status"
++msgid "Ready"
++msgstr "Prêt"
++
++#: lib/bluetooth-settings-widget.c:1175
++msgid "In use by an app"
++msgstr "Utilisé par une application"
++
++#: lib/bluetooth-settings-widget.c:1176
++msgid "Apps connect when they need it"
++msgstr "Les applications se connectent quand elles en ont besoin"
+diff --git a/po/it.po b/po/it.po
+index 1758e58..806fb08 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -472,3 +472,18 @@ msgstr "Nome del dispositivo remoto"
+ #: sendto/main.c:738
+ msgid "NAME"
+ msgstr "NOME"
++
++#. Translators: a paired device that an app connects when it needs
++#. it, like an OBD-II dongle (see bluetooth-serial-device.h)
++#: lib/bluetooth-settings-row.c:85
++msgctxt "Bluetooth device status"
++msgid "Ready"
++msgstr "Pronto"
++
++#: lib/bluetooth-settings-widget.c:1175
++msgid "In use by an app"
++msgstr "In uso da un'app"
++
++#: lib/bluetooth-settings-widget.c:1176
++msgid "Apps connect when they need it"
++msgstr "Le app si connettono quando serve"
+diff --git a/po/nl.po b/po/nl.po
+index e0c07ec..537e497 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -534,3 +534,18 @@ msgstr "NAAM"
+ 
+ #~ msgid "Done"
+ #~ msgstr "Gereed"
++
++#. Translators: a paired device that an app connects when it needs
++#. it, like an OBD-II dongle (see bluetooth-serial-device.h)
++#: lib/bluetooth-settings-row.c:85
++msgctxt "Bluetooth device status"
++msgid "Ready"
++msgstr "Gereed"
++
++#: lib/bluetooth-settings-widget.c:1175
++msgid "In use by an app"
++msgstr "In gebruik door een app"
++
++#: lib/bluetooth-settings-widget.c:1176
++msgid "Apps connect when they need it"
++msgstr "Apps maken verbinding wanneer ze die nodig hebben"
+diff --git a/po/pl.po b/po/pl.po
+index a7c284a..16e1885 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -460,3 +460,18 @@ msgstr "Nazwa zdalnego urządzenia"
+ #: sendto/main.c:738
+ msgid "NAME"
+ msgstr "NAZWA"
++
++#. Translators: a paired device that an app connects when it needs
++#. it, like an OBD-II dongle (see bluetooth-serial-device.h)
++#: lib/bluetooth-settings-row.c:85
++msgctxt "Bluetooth device status"
++msgid "Ready"
++msgstr "Gotowe"
++
++#: lib/bluetooth-settings-widget.c:1175
++msgid "In use by an app"
++msgstr "Używane przez aplikację"
++
++#: lib/bluetooth-settings-widget.c:1176
++msgid "Apps connect when they need it"
++msgstr "Aplikacje łączą się, gdy tego potrzebują"
+diff --git a/po/pt.po b/po/pt.po
+index 7e14630..1e57966 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1012,3 +1012,18 @@ msgstr "NOME"
+ 
+ #~ msgid "GNOME Bluetooth home page"
+ #~ msgstr "Página web do GNOME Bluetooth"
++
++#. Translators: a paired device that an app connects when it needs
++#. it, like an OBD-II dongle (see bluetooth-serial-device.h)
++#: lib/bluetooth-settings-row.c:85
++msgctxt "Bluetooth device status"
++msgid "Ready"
++msgstr "Pronto"
++
++#: lib/bluetooth-settings-widget.c:1175
++msgid "In use by an app"
++msgstr "Em uso por uma aplicação"
++
++#: lib/bluetooth-settings-widget.c:1176
++msgid "Apps connect when they need it"
++msgstr "As aplicações ligam-se quando precisam"
+diff --git a/po/ru.po b/po/ru.po
+index dce03f3..3fd62e3 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -537,3 +537,18 @@ msgstr "ИМЯ"
+ 
+ #~ msgid "page 2"
+ #~ msgstr "страница 2"
++
++#. Translators: a paired device that an app connects when it needs
++#. it, like an OBD-II dongle (see bluetooth-serial-device.h)
++#: lib/bluetooth-settings-row.c:85
++msgctxt "Bluetooth device status"
++msgid "Ready"
++msgstr "Готово"
++
++#: lib/bluetooth-settings-widget.c:1175
++msgid "In use by an app"
++msgstr "Используется приложением"
++
++#: lib/bluetooth-settings-widget.c:1176
++msgid "Apps connect when they need it"
++msgstr "Приложения подключаются, когда нужно"
+-- 
+2.56.0
+

@@ -327,6 +327,10 @@ check_host
 #   Public folder over WebDAV for computers on the networks chosen there (gsd-sharing starts it
 #   only on those), off until switched on, only with a password (device-volla-ansuz) and only from
 #   local addresses; Apache with mod_dnssd, about 13 MB.
+# plinius-headset, gnome-bluetooth-plinius, openscq30-cli: the settings of Bluetooth headphones on
+#   their device page in Settings (codec, an equalizer per device on the phone, the headphones' own
+#   settings such as noise canceling and LDAC for Soundcore); gnome-bluetooth-plinius is named
+#   here, else pacman takes ALARM's gnome-bluetooth-3.0.
 # exfatprogs, dosfstools: checking and formatting SD cards and USB sticks (the kernel reads both).
 # less: the pager of journalctl, git and man; without it they print everything at once.
 # All of them enable their services themselves.
@@ -347,7 +351,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	hybris-vulkan vkmark-plinius
 	plinius-dictate-models plinius-kernel furios-audio-bt-reconnect biomd-pam libgbinder-tools
 	android-headers mce-dev python-evdev plinius-greeter plinius-appaccess plinius-epo
-	plinius-speech plinius-speech-voice-en-us-joe
+	plinius-speech plinius-speech-voice-en-us-joe plinius-headset gnome-bluetooth-plinius openscq30-cli
 	noto-fonts-cjk gvfs-mtp gvfs-smb gnome-user-share-plinius exfatprogs dosfstools less)
 # App selection as in the preview (image/mkpreview.sh): plinius-apps (calls, SMS, contacts; fixed)
 # and recommended.list (removable in Software). snapshot, phosh-tour and gnome-usage come as

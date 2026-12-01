@@ -215,6 +215,11 @@ gcc_test_add (GccTest *t, GtkWidget *widget)
 /* ----- Log messages ----- */
 
 static JsonBuilder *message_log;
+/* Set once the messages are written out: what comes later (while the window goes away) can no
+ * longer go into the result. A late warning only goes to stderr (GDK's broadway backend warns
+ * about frame timings when a page is still on the navigation stack); a late critical still
+ * stops the program, so a bug while freeing does not go unnoticed. */
+static gboolean messages_written;
 
 /* Since GTK 4.20, widgets that show the same symbolic icon share its render node, and GSK's
  * broadway renderer then names that node several times in one frame; gtk4-broadwayd (4.24) aborts
@@ -243,6 +248,13 @@ log_writer (GLogLevelFlags level, const GLogField *fields, gsize n_fields, gpoin
         name = "critical";
     else if (level & G_LOG_LEVEL_WARNING)
         name = "warning";
+    if (name && messages_written) {
+        if (level & (G_LOG_LEVEL_ERROR | G_LOG_LEVEL_CRITICAL)) {
+            g_log_writer_standard_streams (level, fields, n_fields, user_data);
+            abort ();
+        }
+        name = NULL;
+    }
     if (name) {
         for (gsize i = 0; i < n_fields; i++) {
             if (g_str_equal (fields[i].key, "GLIB_DOMAIN"))
@@ -1471,6 +1483,7 @@ write_out (const char *path)
     json_builder_set_member_name (out, "messages");
     json_builder_end_array (message_log);
     json_builder_add_value (out, json_builder_get_root (message_log));
+    messages_written = TRUE;
     json_builder_set_member_name (out, "failure");
     if (failure)
         json_builder_add_string_value (out, failure);

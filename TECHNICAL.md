@@ -57,7 +57,9 @@ image to download yet.
 - **Mobile network:** mobile data
 - **Connections:** Wi-Fi; hotspot, also sharing mobile data; NFC tags and cards; USB file sharing
   and network; printing
-- **Audio:** speaker, headphones and microphone
+- **Audio:** speaker, headphones and microphone; Bluetooth headphones with their codec (SBC, AAC, aptX,
+  aptX HD, LDAC, Opus, LC3) chosen on their device page, an equalizer per device on the phone and, for
+  Soundcore headphones, their own settings (noise canceling, equalizer, LDAC, buttons) on the same page
 - **Camera:** all four cameras in Snapshot with noise reduction: 64 MP main camera, 8 MP, 2 MP macro and 32 MP front camera; flashlight
 - **Unlocking:** fingerprint under the display; PIN or pattern; biometrics only after the first PIN
 - **Security and privacy:** encryption of the data partition with a password at boot; a DNS filter
@@ -330,6 +332,8 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | `chatty-plinius` | [World/Chatty](https://gitlab.gnome.org/World/Chatty) | GPL-3.0-or-later | patches: upstream's vCard fix for evolution-data-server 3.60, follows address books that appear later |
 | `gnome-online-accounts-plinius` | [GNOME/gnome-online-accounts](https://gitlab.gnome.org/GNOME/gnome-online-accounts) | LGPL-2.0-or-later | patch: Refresh button; own helper so that apps get an account's data after a start |
 | `libhandy-plinius` | [GNOME/libhandy](https://gitlab.gnome.org/GNOME/libhandy) | LGPL-2.1-or-later | patch: a slow swipe no longer makes the page jump |
+| `gnome-bluetooth-plinius` | [GNOME/gnome-bluetooth](https://gitlab.gnome.org/GNOME/gnome-bluetooth) (in place of Arch's `gnome-bluetooth-3.0`), PKGBUILD based on Arch's | LGPL-2.1-or-later | patch: headphone settings on the device page (codec, battery, the phone's equalizer, the headphones' own settings from `plinius-headset`), categories as pages of their own |
+| `openscq30-cli` | [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), only the command line program | GPL-3.0-or-later | none; its translations of the settings' names installed for `plinius-headset` |
 | `pipewire-audio-plinius` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-audio`), PKGBUILD based on Arch's | MIT | patches: calls numbered from 1 for car kits, AT commands answered when their call goes away, in-band ringing for headsets and headphones |
 | `wayvnc-plinius` | [any1/wayvnc](https://github.com/any1/wayvnc) | ISC | patch: a resize keeps the output where it is; own PAM service |
 | `lpac` | [estkme-group/lpac](https://github.com/estkme-group/lpac) | AGPL-3.0-only, LGPL-2.1-only | patch: APDU backend for oFono |
