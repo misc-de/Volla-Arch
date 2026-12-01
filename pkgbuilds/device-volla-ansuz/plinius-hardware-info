@@ -86,8 +86,13 @@ if [ -n "$disk" ]; then
 		"Firmware=$(cat $d/rev 2>/dev/null)"
 fi
 
-# The connectivity chip (A-die) that the FM driver reads at boot: MT6631 or MT6637
-adie=$(journalctl -b -t kernel -o cat -g 'adie=0x' 2>/dev/null | first 'adie=0x[0-9a-fA-F]+' | sed 's/adie=0x//')
+# The connectivity chip (A-die) that the FM driver reads at boot: MT6631 or MT6637. The kernel's
+# lines reach the journal through plinius-kmsg (journald does not read the kernel log itself,
+# 50-plinius-journald.conf), as SYSLOG_IDENTIFIER=kernel; any user can log under that name too
+# (logger -t kernel), so only lines whose sender journald itself vouches for count: the unit and
+# uid it records, which no sender can set.
+adie=$(journalctl -b -t kernel _SYSTEMD_UNIT=plinius-kmsg.service _UID=0 -o cat -g 'adie=0x' 2>/dev/null |
+	first 'adie=0x[0-9a-fA-F]+' | sed 's/adie=0x//')
 group connectivity "Name=${adie:+MediaTek MT$adie}"
 
 for f in /sys/bus/spi/devices/*/fts_fw_version; do

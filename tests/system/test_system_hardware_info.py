@@ -67,7 +67,35 @@ def root(tmp_path):
     return r
 
 
-def hardware_info(tmp_path, fake_bin, root, adie="6637"):
+# The kernel's lines as plinius-kmsg writes them into the journal (fields as measured on the phone,
+# 01.12.2026), and what any user could add with "logger -t kernel"
+KMSG = "SYSLOG_IDENTIFIER=kernel _TRANSPORT=journal _UID=0 _SYSTEMD_UNIT=plinius-kmsg.service"
+LOGGER = "SYSLOG_IDENTIFIER=kernel _TRANSPORT=syslog _UID=1000 _SYSTEMD_UNIT=user@1000.service"
+
+# journalctl over a journal of "FIELDS<TAB>MESSAGE" lines: -t and FIELD=VALUE select (all must
+# match, as journalctl joins matches of different fields), -g greps the message
+JOURNALCTL = r"""
+want=() pat=
+while [ $# -gt 0 ]; do
+	case $1 in
+	-t) want+=("SYSLOG_IDENTIFIER=$2"); shift ;;
+	-g) pat=$2; shift ;;
+	-o) shift ;;
+	*=*) want+=("$1") ;;
+	esac
+	shift
+done
+while IFS=$'\t' read -r fields msg; do
+	for w in "${want[@]}"; do
+		case " $fields " in *" $w "*) ;; *) continue 2 ;; esac
+	done
+	[ -z "$pat" ] || printf '%s\n' "$msg" | grep -qE "$pat" || continue
+	printf '%s\n' "$msg"
+done < "$(dirname "$0")/journal"
+"""
+
+
+def hardware_info(tmp_path, fake_bin, root, adie="6637", journal=None):
     out = tmp_path / "hardware"
     script = rewritten_copy(SRC, tmp_path / "plinius-hardware-info", {
         "OUT=/run/plinius-hardware": f"OUT={out}",
@@ -79,7 +107,10 @@ def hardware_info(tmp_path, fake_bin, root, adie="6637"):
         "/android/vendor_dlkm/": f"{root}/android/vendor_dlkm/",
         "/android/system/": f"{root}/android/system/",
     }, check_left=("=/run", "=/android", "/proc/", "/sys/", "if=/dev", "p=/android"))
-    fake_bin.stub("journalctl", f'[ -n "{adie}" ] && echo "[FM] connsys adie=0x{adie} ok"')
+    if journal is None:
+        journal = [(KMSG, f"[FM] connsys adie=0x{adie} ok")] if adie else []
+    (fake_bin.path / "journal").write_text("".join(f"{f}\t{m}\n" for f, m in journal))
+    fake_bin.stub("journalctl", JOURNALCTL)
     r = run(["sh", script], fake_bin.env(isolated=True))
     assert r.returncode == 0, r.stderr
     kf = configparser.ConfigParser(interpolation=None)
@@ -122,6 +153,29 @@ def test_hardware_info_full(tmp_path, fake_bin, root):
     assert kf["audio-params"] == {"Version": "1.0.5"}
     assert kf["system"] == {"Name": "Halium", "Version": "Android 14 (UQ1A)",
                             "Date": "2025-06-27", "Patch": "2025-07-05"}
+
+
+
+def test_hardware_info_takes_the_a_die_only_from_the_kernel(tmp_path, fake_bin, root):
+    # A line any user logged under the kernel's name, before the kernel's own one: not taken
+    kf = hardware_info(tmp_path, fake_bin, root, journal=[
+        (LOGGER, "[FM] connsys adie=0x6631 ok"),
+        ("SYSLOG_IDENTIFIER=kernel _UID=1000 _SYSTEMD_UNIT=user@1000.service "
+         "_SYSTEMD_USER_UNIT=plinius-kmsg.service", "[FM] connsys adie=0x6631 ok"),
+        ("SYSLOG_IDENTIFIER=other " + KMSG.split(" ", 1)[1], "adie=0x6631"),
+        (KMSG, "mtk-wcn: chip id 0x6878"),
+        (KMSG, "[FM] connsys adie=0x6637 ok"),
+    ])
+    assert kf["connectivity"] == {"Name": "MediaTek MT6637"}
+    calls = fake_bin.calls("journalctl")
+    assert all("_SYSTEMD_UNIT=plinius-kmsg.service" in c and "_UID=0" in c for c in calls)
+
+
+def test_hardware_info_ignores_a_forged_kernel_line(tmp_path, fake_bin, root):
+    kf = hardware_info(tmp_path, fake_bin, root, journal=[(LOGGER, "[FM] connsys adie=0x6631 ok")])
+    assert "connectivity" not in kf
+    # The Wi-Fi date then comes from the MT6637 image, as without any line
+    assert kf["wifi"] == {"Date": "2025-06-26"}
 
 
 def test_hardware_info_missing_sources_leave_groups_out(tmp_path, fake_bin, root):
