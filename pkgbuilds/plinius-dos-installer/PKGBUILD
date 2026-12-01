@@ -2,7 +2,7 @@
 
 pkgname=plinius-dos-installer
 pkgver=0.1
-pkgrel=16
+pkgrel=17
 pkgdesc="Installs MS-DOS games from floppy disk images, CDs, archives or GOG installers, each with a launcher and the game's icon"
 arch=(any)
 license=(MIT)
@@ -41,7 +41,15 @@ license=(MIT)
 #   DOSBox 0.74 can only swap CD images, so the files that differ between the disks are swapped
 #   once DOSBox read the current disk's own files (/proc/<pid>/fdinfo).
 # - Icons: ScummVM's icon for the game, fetched once from github.com/scummvm/scummvm-icons
-#   (GPL-2.0, the full packs are several hundred MB); DOS games get ScummVM's PC icon.
+#   (GPL-2.0, the full packs are several hundred MB). DOS games get their own picture from
+#   their files where there is one (gameicon.py, 0.1-17): GOG's goggame-<id>.ico, else for the
+#   Doom engine the middle square of the title picture in the WAD (its menu logo without one),
+#   for Wolfenstein 3D and Spear of Destiny BJ's face from the status bar (the palette from the
+#   program, unpacked from LZEXE); ScummVM's PC icon otherwise. Tried with Freedoom and
+#   Wolfenstein 3D's shareware 1.4. The files are untrusted (the game writes its folder):
+#   regular files inside it only, decoded here and written as a PNG of our own, nothing handed
+#   on as it is. The icon's file name holds its hash, so Phosh loads a new one; launchers of
+#   earlier versions get theirs when the app starts.
 # - plinius-scummvm-launchers writes a launcher for every ScummVM game, also those added in
 #   ScummVM itself; a user path unit runs it whenever ScummVM's game list changes. Its icons
 #   come only from ScummVM's own pack in /usr/share and the icons fetched here, not from
@@ -90,8 +98,8 @@ depends=(python python-gobject gtk4 libadwaita dosbox scummvm 7zip innoextract
 makedepends=(gettext python)
 install=plinius-dos-installer.install
 _langs=(de es fr it nl pl pt ru)
-_modules=(__init__.py __main__.py app.py dosbox.py dosgames.py fat.py finish.py floppies.py install.py
-	keyboard.py library.py presets.py sandbox.py scummvm.py sources.py)
+_modules=(__init__.py __main__.py app.py dosbox.py dosgames.py fat.py finish.py floppies.py gameicon.py
+	install.py keyboard.py library.py presets.py sandbox.py scummvm.py sources.py)
 source=(plinius-dos-installer
 	plinius-game-sandbox
 	plinius-game-pulse.conf
@@ -111,12 +119,13 @@ sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
 	'fa05e5da7fd6c0575baadf2f82a4883061c79aa7181f81c1a8c16efd6208b858'
 	'a9d41717ac6d8ac4bcf6bb38300350453720199add4d7afa6b8dbde326ceebe2'
 	'fe723610d30ad277d4c78829f194481b4ccd598d5fd9ecfff3491c21769de6fd'
-	'e028ed10217a1fab396807df33d134325f73ce8f255aacec99cd74eb058bcd44'
+	'cd30265b61c93e4a48cedc9b4d4aa5f65c096b5adf5d2047ff3e24a90695b122'
 	'378fd8c13440126b78a275fe72537cc8357f7b02e9d996a3221c853f0fbf95d0'
-	'407dc0fdb3322af288ecff81af37c98760209307fa099d0682c7a5cd0828542c'
+	'9082a8c74c85fac329845b2f7da003de4808482f0fcfdc1386c412219d71b588'
 	'fa7193b8e7d2dd0d4dacb143dee318014936b0ddc5207351e9f493a60e784061'
 	'7edfbdd60453edbcdc345ff848b26b10ee4ef72b41d8a48507579de61545fd32'
 	'0c94470cbe1ab1e2030122d89a381cb660cd7dae5acbf6fc270030feb362a252'
+	'ab03ec80a2a46494c7b8b7df5e963013f767c2f22209d37329b69a9a012bf05d'
 	'fba02c864f6ffaef5d1df5aa00d85c2061b4128c465e4d4adb55f51eb3fcac1f'
 	'7a0dd02e01fd7d3a14813aff47921060df8ec4351ec21429f9709cf5dada1499'
 	'9539c5955843d40560530d80e74069d58189a53a3481a2b1ac9af44f3e291004'

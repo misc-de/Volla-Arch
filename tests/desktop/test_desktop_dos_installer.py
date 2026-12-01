@@ -7,6 +7,7 @@
 import importlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -210,9 +211,20 @@ def test_game_icon(m, env):
     assert app.game_icon(scumm) == str(icon)
     game = own_game(m, "Keen")
     assert app.game_icon(game) == "dosbox"
-    file = touch(m.dosgames.ICONS / f"{m.dosgames._app_id(game)}.png")
+    file = touch(m.dosgames.ICONS / f"{m.dosgames._app_id(game)}.png")      # up to 0.1-16
+    assert app.game_icon(game) == str(file)
+    os.unlink(file)
+    file = touch(m.dosgames.ICONS / f"{m.dosgames._app_id(game)}-0123456789ab.png")
     assert app.game_icon(game) == str(file)
     assert app.game_icon(m.library.Game("x", "dosbox")) == "dosbox"
+
+
+def test_window_gives_old_launchers_their_icons(m, env):
+    game = own_game(m, "Keen")
+    launcher = touch(m.dosgames.APPS / f"{m.dosgames._app_id(game)}.desktop",
+                     b"[Desktop Entry]\nIcon=dosbox\n")
+    new_window(m)
+    assert f"\n{m.dosgames.ICON_KEY}={m.dosgames.ICON_VERSION}\n" in launcher.read_text()
 
 
 def test_game_icon_with_an_unreadable_icon_folder(m, env, monkeypatch):

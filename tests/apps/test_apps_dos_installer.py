@@ -10,6 +10,7 @@
 
 import base64
 import contextlib
+import hashlib
 import importlib
 import importlib.util
 import io
@@ -24,6 +25,7 @@ import time
 import types
 import urllib.error
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -50,12 +52,13 @@ def dosinstall(tmp_root):
             sys.modules["dosinstall"] = pkg
             spec.loader.exec_module(pkg)
             for name in ("sources", "fat", "floppies", "keyboard", "presets", "dosbox",
-                         "scummvm", "sandbox", "library", "dosgames", "finish", "install",
-                         "__main__"):
+                         "scummvm", "sandbox", "library", "gameicon", "dosgames", "finish",
+                         "install", "__main__"):
                 importlib.import_module(f"dosinstall.{name}")
     return types.SimpleNamespace(**{n: sys.modules[f"dosinstall.{n}"] for n in (
         "sources", "fat", "floppies", "keyboard", "presets", "dosbox", "scummvm", "sandbox",
-        "library", "dosgames", "finish", "install")}, main=sys.modules["dosinstall.__main__"])
+        "library", "gameicon", "dosgames", "finish", "install")},
+        main=sys.modules["dosinstall.__main__"])
 
 
 @pytest.fixture(scope="module")
@@ -1842,18 +1845,593 @@ def test_launcher_icon_from_scummvm_pack(m, home):
     dg.SCUMMVM_PACK.parent.mkdir(parents=True)
     with zipfile.ZipFile(dg.SCUMMVM_PACK, "w") as z:
         z.writestr("icons/platforms/pc.png", png())
-    folder = home.games / "Doom"
+    folder = home.games / "Keen"
     folder.mkdir(parents=True)
-    game = m.library.Game("Doom", "dosbox", folder)
+    game = m.library.Game("Keen", "dosbox", folder)
     path = dg.write_launcher(game)
-    icon = dg.ICONS / f"{dg._app_id(game)}.png"
+    [icon] = dg.icon_files(game)
+    assert icon.name == f"{dg._app_id(game)}-{hashlib.sha256(png()).hexdigest()[:12]}.png"
     assert f"Icon={icon}\n" in path.read_text() and icon.read_bytes() == png()
+    assert path.read_text().endswith(f"\n{dg.ICON_KEY}={dg.ICON_VERSION}\n")
     dg.remove_launcher(game)
     dg.remove_launcher(game)
     assert not path.exists() and not icon.exists()
     dg.remove_launcher(m.library.Game("x", "scummvm", targets=["t"]))
     dg.SCUMMVM_PACK.write_bytes(b"not a zip")
-    assert dg._icon("x") == "dosbox"
+    assert dg._icon(game) == "dosbox" and dg.icon_files(game) == []
+
+
+# ----- the games' own icons (gameicon) -----
+
+def palette():
+    """Index i is the colour (i, 255 - i, 7)."""
+    return b"".join(bytes((i, 255 - i, 7)) for i in range(256))
+
+
+def rgb(i):
+    return (i, 255 - i, 7, 255)
+
+
+def wad(lumps, ident=b"IWAD"):
+    """A WAD of (name, data) lumps, the directory at its end."""
+    body, entries = b"", b""
+    for name, data in lumps:
+        entries += struct.pack("<II8s", 12 + len(body), len(data), name)
+        body += data
+    return struct.pack("<4sII", ident, len(lumps), 12 + len(body)) + body + entries
+
+
+def patch(width, height, columns):
+    """The Doom engine's column format; columns: per column a list of (top, [indices])."""
+    head = struct.pack("<HHhh", width, height, 0, 0)
+    offsets, data = [], b""
+    start = len(head) + 4 * width
+    for runs in columns:
+        offsets.append(start + len(data))
+        for top, pixels in runs:
+            data += bytes((top, len(pixels), 0, *pixels, 0))
+        data += b"\xff"
+    return head + struct.pack(f"<{width}I", *offsets) + data
+
+
+def decoded(data):
+    """An icon PNG as GdkPixbuf reads it: (width, height, pixel(x, y))."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+    loader.write(data)
+    loader.close()
+    pb = loader.get_pixbuf()
+    assert pb.get_has_alpha()
+    px, stride = pb.get_pixels(), pb.get_rowstride()
+    return pb.get_width(), pb.get_height(), \
+        lambda x, y: tuple(px[y * stride + 4 * x:y * stride + 4 * x + 4])
+
+
+def test_gameicon_doom_title_picture(m, tmp_path):
+    g = m.gameicon
+    # 4 x 2: the middle square is columns 1 and 2, enlarged 128 times to 256
+    title = patch(4, 2, [[(0, [1, 1])], [(0, [10, 11])], [(0, [20, 21])], [(0, [3, 3])]])
+    touch(tmp_path / "c/DOOM/doom.wad", wad([(b"PLAYPAL", palette()), (b"M_DOOM", b"x" * 9),
+                                            (b"TITLEPIC", title)]))
+    w, h, pixel = decoded(g.find(tmp_path / "c", "DOOM", within=tmp_path))
+    assert (w, h) == (256, 256)
+    assert pixel(0, 0) == rgb(10) and pixel(0, 255) == rgb(11)
+    assert pixel(255, 0) == rgb(20) and pixel(255, 255) == rgb(21)
+
+
+def test_gameicon_heretic_raw_title_and_the_logo(m, tmp_path):
+    g = m.gameicon
+    raw = bytearray(320 * 200)
+    raw[60] = 5        # x 60: the first column of the middle square
+    raw[259] = 6       # x 259: its last
+    raw[1 * 320 + 100] = 250
+    touch(tmp_path / "game/HERETIC.WAD", wad([(b"PLAYPAL", palette()), (b"TITLE", bytes(raw))]))
+    w, h, pixel = decoded(g.find(tmp_path / "game"))
+    assert (w, h) == (200, 200)
+    assert pixel(0, 0) == rgb(5) and pixel(199, 0) == rgb(6) and pixel(40, 1) == rgb(250)
+    # Without a title picture the logo, as it is: transparent between its runs, runs below the
+    # picture left out; a higher than wide one lies in the middle of its square
+    logo = patch(2, 4, [[(0, [7]), (2, [8, 9, 9])], [(3, [12])]])
+    touch(tmp_path / "logo/DOOM2.WAD", wad([(b"PLAYPAL", palette()), (b"M_DOOM", logo)]))
+    w, h, pixel = decoded(g.find(tmp_path / "logo"))
+    assert (w, h) == (256, 256)    # 4 x 4, enlarged 64 times; the logo from x 64 to 191
+    assert pixel(0, 0)[3] == 0 and pixel(64, 0) == rgb(7) and pixel(64, 64)[3] == 0
+    assert pixel(64, 128) == rgb(8) and pixel(64, 255) == rgb(9)
+    assert pixel(128, 0)[3] == 0 and pixel(128, 192) == rgb(12) and pixel(192, 192)[3] == 0
+    # A picture wider than SIZE stays as it is
+    assert g.middle(3, 4, b"p" * 48) == (3, 4, b"p" * 48)
+    assert g.square(300, 1, b"q" * 1200)[:2] == (300, 300)
+
+
+def test_gameicon_broken_wads(m, tmp_path):
+    g = m.gameicon
+    pal = (b"PLAYPAL", palette())
+    good = patch(1, 1, [[(0, [3])]])
+
+    def icon(data, name="DOOM.WAD"):
+        folder = tmp_path / f"w{len(list(tmp_path.iterdir()))}"
+        touch(folder / name, data)
+        return g.find(folder)
+    assert icon(wad([pal, (b"TITLEPIC", good)], ident=b"ZWAD")) is None
+    assert icon(b"IWAD") is None
+    assert icon(struct.pack("<4sII", b"IWAD", g.WAD_LUMPS_MAX + 1, 12)) is None
+    assert icon(struct.pack("<4sII", b"IWAD", 2, 12) + b"x" * 16) is None   # short directory
+    assert icon(wad([(b"TITLEPIC", good)])) is None                        # no palette
+    assert icon(wad([(b"PLAYPAL", b"\0" * 767), (b"TITLEPIC", good)])) is None
+    # A lump beyond the end of the file, or larger than FILE_MAX
+    data = bytearray(wad([pal, (b"TITLEPIC", good)]))
+    struct.pack_into("<I", data, len(data) - 12, 10 ** 6)
+    assert icon(bytes(data)) is None
+    data = bytearray(wad([pal, (b"TITLEPIC", good)]))
+    struct.pack_into("<I", data, len(data) - 12, g.FILE_MAX + 1)
+    assert icon(bytes(data)) is None
+    # Broken pictures: the next one is taken
+    for broken in (struct.pack("<HHhh", 0, 1, 0, 0),                  # no width
+                   struct.pack("<HHhh", 2, 1, 0, 0) + b"\0" * 4,       # offsets cut off
+                   struct.pack("<HHhhI", 1, 1, 0, 0, 99),              # column beyond the end
+                   patch(1, 1, [[(0, [3])]])[:-3],                     # run cut off
+                   patch(1, 1, [[]]),                                  # nothing drawn
+                   b"\x01"):                                           # header cut off
+        w, h, pixel = decoded(icon(wad([pal, (b"TITLEPIC", broken), (b"M_DOOM", good)])))
+        assert pixel(0, 0) == rgb(3), broken
+    # The last lump of a name counts, as in the engine
+    assert decoded(icon(wad([pal, (b"M_DOOM", b"x"), (b"M_DOOM", good)], ident=b"PWAD")))[0] \
+        == 256
+
+
+def bmp_entry(width, height, bpp, rows, colours=(), mask=None, header=40):
+    """An icon's bitmap: rows top down as bytes (padded here), colours as (r, g, b)."""
+    stride = (width * bpp + 31) // 32 * 4
+    mask_stride = (width + 31) // 32 * 4
+    head = struct.pack("<IiiHHIIiiII", header, width, 2 * height, 1, bpp, 0, 0, 0, 0,
+                       len(colours), 0) + b"\0" * (header - 40)
+    pal = b"".join(bytes((b, g, r, 0)) for r, g, b in colours)
+    body = b"".join(r.ljust(stride, b"\0") for r in reversed(rows))
+    masks = b"".join(r.ljust(mask_stride, b"\0") for r in reversed(mask or [b""] * height))
+    return head + pal + body + masks
+
+
+def ico_file(entries):
+    """A .ico of (width, height, bpp, body) entries."""
+    out = struct.pack("<HHH", 0, 1, len(entries))
+    at = 6 + 16 * len(entries)
+    data = b""
+    for w, h, bpp, body in entries:
+        out += struct.pack("<BBBBHHII", w % 256, h % 256, 0, 0, 1, bpp, len(body), at + len(data))
+        data += body
+    return out + data
+
+
+def png_raw(width, height, kind, rows, plte=b"", trns=b"", depth=8, interlace=0):
+    """A PNG from filtered rows as they are (each with its filter byte)."""
+    def chunk(k, d):
+        return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth,
+                                                           kind, 0, 0, interlace))
+    if plte:
+        out += chunk(b"PLTE", plte)
+    if trns:
+        out += chunk(b"tRNS", trns)
+    return out + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b"") \
+        + chunk(b"tEXt", b"after the end")
+
+
+def test_gameicon_bitmaps(m):
+    g = m.gameicon
+    red, green, blue = (255, 0, 0), (0, 255, 0), (0, 0, 255)
+    # 4 bits per pixel with its mask: the second pixel transparent; index 5 has no colour
+    four = bmp_entry(4, 1, 4, [b"\x15\x20"], [red, green, blue], mask=[b"\x40"])
+    assert g.dib(four) == (4, 1, bytes((0, 255, 0, 255, 0, 0, 0, 0,
+                                        0, 0, 255, 255, 255, 0, 0, 255)))
+    # 1 bit, the mask cut off: no transparency
+    one = bmp_entry(2, 1, 1, [b"\x40"], [red, blue])[:-4]
+    assert g.dib(one) == (2, 1, bytes((255, 0, 0, 255, 0, 0, 255, 255)))
+    # 32 bits with alpha: the mask does not count; without alpha it does
+    alpha = bmp_entry(2, 1, 32, [b"\x01\x02\x03\x80\x04\x05\x06\x00"], mask=[b"\xc0"])
+    assert g.dib(alpha) == (2, 1, bytes((3, 2, 1, 128, 6, 5, 4, 0)))
+    solid = bmp_entry(2, 1, 32, [b"\x01\x02\x03\x00\x04\x05\x06\x00"], mask=[b"\x40"])
+    assert g.dib(solid) == (2, 1, bytes((3, 2, 1, 255, 6, 5, 4, 0)))
+    assert g.dib(bmp_entry(1, 2, 24, [b"\x01\x02\x03", b"\x04\x05\x06"])) == \
+        (1, 2, bytes((3, 2, 1, 255, 6, 5, 4, 255)))
+    # What is not read
+    assert g.dib(bmp_entry(1, 1, 16, [b"\0\0"])) is None
+    assert g.dib(bmp_entry(1, 1, 8, [b"\0"], header=12)) is None
+    assert g.dib(bmp_entry(g.SIZE + 1, 1, 24, [b"\0" * 800])) is None
+    assert g.dib(bmp_entry(1, 1, 1, [b"\0"], [red] * 3)) is None            # too many colours
+    assert g.dib(bmp_entry(1, 1, 8, [b"\0"], [red] * 3)[:50]) is None      # colours cut off
+    assert g.dib(bmp_entry(1, 1, 24, [b"\0"])[:42]) is None                # pixels cut off
+    packed = bytearray(bmp_entry(1, 1, 24, [b"\0"]))
+    packed[16] = 1                                                         # compressed
+    assert g.dib(bytes(packed)) is None
+
+
+def test_gameicon_pngs(m):
+    g = m.gameicon
+    # Every filter: Sub, Up, Average, Paeth, on RGBA
+    rows = [b"\x01" + bytes((10, 20, 30, 255, 1, 1, 1, 0)),
+            b"\x02" + bytes((1, 1, 1, 0, 2, 2, 2, 0)),
+            b"\x03" + bytes((2, 2, 2, 0, 4, 4, 4, 0)),
+            b"\x04" + bytes((1, 1, 1, 0, 1, 1, 1, 0))]
+    w, h, px = g.png(png_raw(2, 4, 6, rows))
+    assert (w, h) == (2, 4)
+    assert px[:8] == bytes((10, 20, 30, 255, 11, 21, 31, 255))
+    assert px[8:16] == bytes((11, 21, 31, 255, 13, 23, 33, 255))
+    assert px[16:24] == bytes((7, 12, 17, 127, 14, 21, 29, 191))
+    assert px[24:32] == bytes((8, 13, 18, 127, 15, 22, 30, 191))
+    assert g.png(png_raw(1, 1, 2, [b"\0\x01\x02\x03"]))[2] == bytes((1, 2, 3, 255))
+    assert g.png(png_raw(1, 1, 0, [b"\0\x09"]))[2] == bytes((9, 9, 9, 255))
+    assert g.png(png_raw(1, 1, 4, [b"\0\x09\x80"]))[2] == bytes((9, 9, 9, 128))
+    assert g.png(png_raw(2, 1, 3, [b"\0\x00\x01"], plte=b"\1\2\3\4\5\6", trns=b"\x10"))[2] \
+        == bytes((1, 2, 3, 16, 4, 5, 6, 255))
+    # What is not read
+    assert g.png(png_raw(1, 1, 3, [b"\0\x02"], plte=b"\1\2\3")) is None    # no such colour
+    assert g.png(png_raw(1, 1, 6, [b"\x05" + b"\0" * 4])) is None          # no such filter
+    assert g.png(png_raw(1, 1, 6, [b"\0" * 9], depth=16)) is None
+    assert g.png(png_raw(1, 1, 6, [b"\0" * 5], interlace=1)) is None
+    assert g.png(png_raw(1, 1, 5, [b"\0" * 5])) is None
+    assert g.png(png_raw(g.SIZE + 1, 1, 0, [b"\0" * 258])) is None
+    assert g.png(png_raw(2, 1, 6, [b"\0" * 5])) is None                    # pixels missing
+    assert g.png(b"\x89PNG\r\n\x1a\n") is None                             # no header
+    assert g.png(png_raw(1, 1, 6, [b"\0" * 5])[:30]) is None               # chunk cut off
+
+
+def test_gameicon_ico_takes_the_largest_picture_it_can_read(m):
+    g = m.gameicon
+    small = bmp_entry(1, 1, 24, [b"\x01\x02\x03"])
+    big = g.encode(2, 2, bytes((9, 8, 7, 255)) * 4)
+    assert g.ico(ico_file([(1, 1, 24, small), (2, 2, 32, big)]))[:2] == (2, 2)
+    # A broken PNG and a bitmap that cannot be read: the small one; 0 is 256
+    broken = big[:-20]
+    assert g.ico(ico_file([(256, 256, 32, broken), (2, 2, 16, b"\0" * 8),
+                           (1, 1, 24, small)])) == (1, 1, bytes((3, 2, 1, 255)))
+    # An entry beyond the end, a directory cut off, not an icon
+    data = ico_file([(1, 1, 24, small)])
+    assert g.ico(data[:-1]) is None
+    assert g.ico(data[:6 + 8]) is None
+    assert g.ico(struct.pack("<HHH", 0, 2, 1) + data[6:]) is None
+    assert g.ico(struct.pack("<HHH", 1, 1, 1) + data[6:]) is None
+    assert g.ico(b"\0\0") is None
+
+
+def test_gameicon_find_order_and_untrusted_files(m, tmp_path):
+    g = m.gameicon
+    folder = tmp_path / "Game"
+    c = folder / "c"
+    red = ico_file([(1, 1, 24, bmp_entry(1, 1, 24, [b"\0\0\xff"]))])
+    blue = ico_file([(1, 1, 24, bmp_entry(1, 1, 24, [b"\xff\0\0"]))])
+    green = ico_file([(1, 1, 24, bmp_entry(1, 1, 24, [b"\0\xff\0"]))])
+
+    def colour(**kw):
+        data = g.find(c, **kw)
+        return data and decoded(data)[2](0, 0)
+    assert colour() is None
+    touch(c / "DATA/DOOM.WAD", wad([(b"PLAYPAL", palette()),
+                                    (b"TITLEPIC", patch(1, 1, [[(0, [4])]]))]))
+    touch(c / "OTHER/DOOM2.WAD", wad([(b"PLAYPAL", palette()),
+                                      (b"TITLEPIC", patch(1, 1, [[(0, [5])]]))]))
+    assert colour() == rgb(4)                       # DOOM.WAD before DOOM2.WAD
+    assert colour(dos_dir="OTHER") == rgb(5)        # the start folder first
+    touch(c / "OTHER/gfw_high.ico", green)
+    assert colour() == (0, 255, 0, 255)             # GOG's icon before the WADs
+    touch(c / "goggame-1207658930.ico", red)
+    assert colour(dos_dir="OTHER") == (0, 255, 0, 255)
+    assert colour() == (255, 0, 0, 255)             # goggame before gfw_high
+    # Too deep, too large, a link, not a regular file: left out
+    touch(c / "A/B/C/goggame-1.ico", blue)
+    (c / "goggame-1207658930.ico").write_bytes(red + b"\0" * g.FILE_MAX)
+    assert colour() == (0, 255, 0, 255)
+    (c / "goggame-1207658930.ico").unlink()
+    secret = touch(tmp_path / "secret.ico", blue)
+    (c / "goggame-2.ico").symlink_to(secret)                    # out of the folder
+    (c / "goggame-3.ico").symlink_to(c / "OTHER/gfw_high.ico")  # a link inside it
+    os.mkfifo(c / "goggame-4.ico")
+    assert colour() == (0, 255, 0, 255)
+    (c / "DOOM1.WAD").symlink_to(secret)
+    assert g.read_wad(str(c / "DOOM1.WAD"), str(c)) is None
+    # A drive C: that leads out of the game's folder is not looked at
+    (folder / "d").symlink_to(tmp_path / "w", target_is_directory=True)
+    touch(tmp_path / "w/goggame-5.ico", blue)
+    assert g.find(folder / "d", within=folder) is None
+    assert g.find(c, within=folder) is not None
+
+
+def huffman_identity():
+    """A VGADICT whose codes are the bytes themselves (read from the lowest bit): packed data
+    are the data as they are."""
+    nodes = []
+
+    def build(depth, prefix):
+        if depth == 8:
+            return prefix
+        left, right = build(depth + 1, prefix), build(depth + 1, prefix | 1 << depth)
+        nodes.append((left, right))
+        return len(nodes) - 1 + 256
+    assert build(0, 0) == 254 + 256
+    return b"".join(struct.pack("<HH", *n) for n in nodes) + b"\0\0"
+
+
+def vgagraph(sizes, pictures, start=3, fonts=(b"f1", b"f2")):
+    """VGAHEAD and VGAGRAPH: chunk 0 the sizes, then the fonts, from start on the pictures."""
+    table = b"".join(struct.pack("<hh", w, h) for w, h in sizes)
+    chunks = [table, *fonts[:start - 1], *pictures]
+    data, offsets = b"", []
+    for c in chunks:
+        offsets.append(len(data))
+        data += struct.pack("<i", len(c)) + c
+    offsets.append(len(data))
+    return b"".join(o.to_bytes(3, "little") for o in offsets), data
+
+
+def planar(width, height, rows):
+    """Palette indices row by row -> the VGA's planes, as Wolfenstein stores a picture."""
+    return bytes(rows[y][x] for p in range(4) for y in range(height)
+                 for x in range(p, width, 4))
+
+
+def wolf_palette():
+    """The EGA colours, then index i at (i % 64, 63 - i % 64, 1) in 6 bits."""
+    return m_ega() + b"".join(bytes((i % 64, 63 - i % 64, 1)) for i in range(16, 256))
+
+
+def m_ega():
+    return bytes((0, 0, 0, 0, 0, 42, 0, 42, 0, 0, 42, 42, 42, 0, 0, 42, 0, 42, 42, 21, 0, 42,
+                  42, 42, 21, 21, 21, 21, 21, 63, 21, 63, 21, 21, 63, 63, 63, 21, 21, 63, 21,
+                  63, 63, 63, 21, 63, 63, 63))
+
+
+def wcolour(i):
+    return (i % 64 * 255 // 63, (63 - i % 64) * 255 // 63, 255 // 63, 255)
+
+
+def plain_exe(image):
+    return b"MZ" + b"\0" * 6 + struct.pack("<H", 2) + b"\0" * 20 + image
+
+
+class Lzexe:
+    """Packs tokens as LZEXE 0.91 does: 16 bits at a time, each word in the stream where the
+    unpacker reads it, the bytes of the tokens between."""
+
+    def __init__(self):
+        self.out, self.slot, self.word, self.count = bytearray(b"\0\0"), 0, 0, 0
+
+    def bits(self, *bits):
+        for b in bits:
+            self.word |= b << self.count
+            self.count += 1
+            if self.count == 16:
+                struct.pack_into("<H", self.out, self.slot, self.word)
+                self.slot, self.word, self.count = len(self.out), 0, 0
+                self.out += b"\0\0"
+
+    def literal(self, data):
+        for byte in data:
+            self.bits(1)
+            self.out.append(byte)
+
+    def short(self, back, length):          # 2 to 5 bytes from up to 256 back
+        self.bits(0, 0, (length - 2) >> 1, (length - 2) & 1)
+        self.out.append(256 - back)
+
+    def long(self, back, length, raw=None):  # up to 8 KiB back
+        span = 0x10000 - back
+        self.bits(0, 1)
+        if raw is None and 3 <= length <= 9:
+            self.out += bytes((span & 0xFF, (span >> 5) & 0xF8 | (length - 2)))
+        else:
+            self.out += bytes((span & 0xFF, (span >> 5) & 0xF8, length - 1 if raw is None else raw))
+
+    def end(self):
+        self.long(1, 0, raw=0)
+        struct.pack_into("<H", self.out, self.slot, self.word)
+        return bytes(self.out)
+
+
+def lzexe_exe(packed, magic=b"LZ91"):
+    """A program as LZEXE leaves it: header of 2 paragraphs, the packed data, then the
+    unpacker's segment, whose header names the packed data's paragraphs."""
+    paras = (len(packed) + 15) // 16
+    header = bytearray(32)
+    header[:2] = b"MZ"
+    struct.pack_into("<H", header, 8, 2)
+    struct.pack_into("<H", header, 0x16, paras)
+    header[0x1C:0x20] = magic
+    return bytes(header) + packed.ljust(paras * 16, b"\0") + struct.pack("<8H", 0, 0, 0, 0, paras,
+                                                                         0, 0, 0)
+
+
+def wolf_game(folder, sizes, pictures, exe=None, ext="WL6", start=3):
+    head, graph = vgagraph(sizes, pictures, start=start)
+    touch(folder / f"vgahead.{ext.lower()}", head)
+    touch(folder / f"VGADICT.{ext}", huffman_identity())
+    touch(folder / f"VGAGRAPH.{ext}", graph)
+    program = "SPEAR.EXE" if ext in ("SOD", "SDM") else "WOLF3D.EXE"
+    touch(folder / program, exe if exe is not None else plain_exe(b"code" + wolf_palette()))
+
+
+def face_rows(base):
+    return [[base + (x + y) % 3 for x in range(24)] for y in range(32)]
+
+
+def test_gameicon_wolf3d_face(m, tmp_path):
+    g = m.gameicon
+    # A short row of faces (help screens) and the long one of the status bar
+    sizes = [(8, 8), (24, 32), (16, 16), (24, 32), (24, 32), (24, 32), (320, 40)]
+    rows = {i: face_rows(16 + 3 * i) for i in (1, 3, 4, 5)}
+    pictures = [bytes(64), planar(24, 32, rows[1]), bytes(256), planar(24, 32, rows[3]),
+                planar(24, 32, rows[4]), planar(24, 32, rows[5]), bytes(320 * 40)]
+    packer = Lzexe()
+    image = b"code " * 10 + wolf_palette()
+    packer.literal(image[:300])
+    packer.short(5, 5)              # "code code" repeats 5 back
+    packer.long(300, 9)
+    packer.long(300, 40)            # its length in a byte of its own
+    packer.long(1, 1, raw=1)        # the next segment
+    packer.literal(b"\0")
+    exe = lzexe_exe(packer.end())
+    unpacked = g.unlzexe(exe)
+    assert unpacked[:300] == image[:300] and unpacked[300:305] == image[295:300]
+    assert unpacked[305:314] == unpacked[5:14] and len(unpacked) == 300 + 5 + 9 + 40 + 1
+    # The packed program has only part of the palette: an unpacked one beside it for the test
+    wolf_game(tmp_path / "c/WOLF3D", sizes, pictures, exe=plain_exe(image))
+    w, h, pixel = decoded(g.find(tmp_path / "c", "WOLF3D", within=tmp_path))
+    assert (w, h) == (256, 256)     # 24 x 32 enlarged 8 times, in the middle
+    assert pixel(0, 0)[3] == 0 and pixel(32, 0) == wcolour(25) and pixel(40, 0) == wcolour(26)
+    assert pixel(32 + 23 * 8, 31 * 8) == wcolour(25 + (23 + 31) % 3)
+    assert pixel(224, 0)[3] == 0
+    # Spear of Destiny, an older LZEXE, a palette program packed as a whole
+    packer = Lzexe()
+    packer.literal(b"x" + wolf_palette())
+    wolf_game(tmp_path / "sod", sizes, pictures, exe=lzexe_exe(packer.end(), b"LZ09"), ext="SOD")
+    assert decoded(g.find(tmp_path / "sod"))[2](32, 0) == wcolour(25)
+
+
+def test_gameicon_wolf3d_title_without_faces(m, tmp_path):
+    g = m.gameicon
+    rows = [[16 + (x >= 60) + (x >= 260) for x in range(320)] for _y in range(200)]
+    # No fonts in front of the pictures: the start is found by the chunks' lengths
+    wolf_game(tmp_path / "w", [(16, 4), (320, 200)], [bytes(64), planar(320, 200, rows)],
+              ext="WL1", start=1)
+    w, h, pixel = decoded(g.find(tmp_path / "w"))
+    assert (w, h) == (200, 200) and pixel(0, 0) == pixel(199, 199) == wcolour(17)
+
+
+def test_gameicon_wolf3d_broken(m, tmp_path, monkeypatch):
+    g = m.gameicon
+    sizes = [(24, 32)]
+    good = [planar(24, 32, face_rows(16))]
+
+    def icon(**kw):
+        folder = tmp_path / f"w{len(list(tmp_path.iterdir()))}"
+        wolf_game(folder, kw.pop("sizes", sizes), kw.pop("pictures", good), **kw)
+        return folder
+    assert g.find(icon()) is not None
+    # A file missing, a dictionary cut off, a file too large
+    for name in ("WOLF3D.EXE", "VGADICT.WL6"):
+        folder = icon()
+        (folder / name).unlink()
+        assert g.find(folder) is None
+    folder = icon()
+    (folder / "VGADICT.WL6").write_bytes(huffman_identity()[:1019])
+    assert g.find(folder) is None
+    folder = icon(exe=b"MZ" + b"\0" * g.EXE_MAX)
+    assert g.find(folder) is None
+    # No palette, one with values beyond 6 bits
+    assert g.find(icon(exe=plain_exe(b"nothing"))) is None
+    assert g.find(icon(exe=plain_exe(m_ega() + b"\x40" * 720))) is None
+    # Pictures that cannot be read: width not by 4, too large, wrong length, no start
+    assert g.find(icon(sizes=[(22, 32)], pictures=[bytes(22 * 32)])) is None
+    assert g.find(icon(sizes=[(2048, 1)], pictures=[bytes(2048)])) is None
+    assert g.find(icon(pictures=[bytes(10)])) is None
+    assert g.find(icon(sizes=[(24, 32), (8, 8)], pictures=[good[0], bytes(3)])) is None
+    assert g.find(icon(sizes=[], pictures=[])) is None
+    # The face broken (its chunk of the wrong length), the title fine
+    rows = [[20] * 320 for _y in range(200)]
+    folder = icon(sizes=[(8, 8), (24, 32), (320, 200)],
+                  pictures=[bytes(64), bytes(10), planar(320, 200, rows)])
+    assert decoded(g.find(folder))[2](0, 0) == wcolour(20)
+    # A file beside VGAGRAPH that is a link, inside the folder or out of it
+    folder = icon()
+    (folder / "VGADICT.WL6").rename(tmp_path / "dict")
+    (folder / "VGADICT.WL6").symlink_to(tmp_path / "dict")
+    assert g.find(folder) is None
+    (folder / "VGADICT.WL6").unlink()
+    (tmp_path / "dict").rename(folder / "dict")
+    (folder / "VGADICT.WL6").symlink_to(folder / "dict")
+    assert g.find(folder) is None
+
+
+def test_gameicon_vgagraph_chunks(m):
+    g = m.gameicon
+    head, graph = vgagraph([(8, 1)], [bytes(range(8))])
+    pics = g.Vgagraph(head, huffman_identity(), graph)
+    assert pics.start == 3 and pics.picture(0) == bytes((0, 2, 4, 6, 1, 3, 5, 7))
+    assert pics.chunk(4) is None                         # beyond the last
+    sparse = head[:3] + b"\xff\xff\xff" + head[6:]
+    assert g.Vgagraph(sparse, huffman_identity(), graph).chunk(1) is None
+    assert g.Vgagraph(head[:9] + b"\xff\xff\xff" * 3, huffman_identity(), graph).chunk(2) is None
+    assert g.Vgagraph(head, huffman_identity(), graph[:-1]).chunk(3) is None   # end beyond
+    broken = bytearray(graph)
+    struct.pack_into("<i", broken, len(graph) - 12, 0)  # chunk 3 says 0 bytes
+    assert g.Vgagraph(head, huffman_identity(), bytes(broken)).chunk(3) is None
+    struct.pack_into("<i", broken, len(graph) - 12, 9)  # says more than it holds
+    assert g.Vgagraph(head, huffman_identity(), bytes(broken)).chunk(3) is None
+    # A node pointing beyond the dictionary
+    bad = bytearray(huffman_identity())
+    struct.pack_into("<H", bad, 4 * 254, 256 + 255)
+    assert g.Vgagraph(head, bytes(bad), graph).chunk(3) is None
+    assert g.Vgagraph(b"", huffman_identity(), b"").start is None
+
+
+def test_gameicon_unlzexe_broken(m, monkeypatch):
+    g = m.gameicon
+    packer = Lzexe()
+    packer.literal(b"ab")
+    packer.short(3, 2)              # before the start
+    with pytest.raises(ValueError):
+        g.unlzexe(lzexe_exe(packer.end()))
+    exe = bytearray(lzexe_exe(Lzexe().end()))
+    struct.pack_into("<H", exe, len(exe) - 8, 40)       # more paragraphs than lie in front
+    with pytest.raises(ValueError):
+        g.unlzexe(bytes(exe))
+    with pytest.raises((IndexError, ValueError)):
+        g.unlzexe(lzexe_exe(b"\xff\xff"))               # no end mark
+    packer = Lzexe()
+    packer.literal(b"abcdef")
+    packer.long(6, 9)
+    monkeypatch.setattr(g, "EXE_MAX", 10)
+    with pytest.raises(ValueError):
+        g.unlzexe(lzexe_exe(packer.end()))
+    packer = Lzexe()
+    packer.literal(b"x" * 11)
+    with pytest.raises(ValueError):
+        g.unlzexe(lzexe_exe(packer.end()))
+
+
+def test_write_launcher_with_the_games_own_icon(m, home, monkeypatch):
+    dg = m.dosgames
+    folder = home.games / "Doom"
+    game = m.library.Game("Doom", "dosbox", folder, [], "DOOM", "DOOM.EXE")
+    title = folder / "c/DOOM/DOOM.WAD"
+    touch(title, wad([(b"PLAYPAL", palette()), (b"TITLEPIC", patch(1, 1, [[(0, [4])]]))]))
+    legacy = touch(dg.ICONS / f"{dg._app_id(game)}.png")        # from 0.1-16
+    path = dg.write_launcher(game)
+    [icon] = dg.icon_files(game)
+    assert not os.path.exists(legacy) and f"Icon={icon}\n" in path.read_text()
+    assert decoded(icon.read_bytes())[2](0, 0) == rgb(4)
+    # Written again only when it changed
+    writes = []
+    real_replace = os.replace
+    monkeypatch.setattr(dg.os, "replace", lambda a, b: (writes.append(b), real_replace(a, b)))
+    assert dg.write_launcher(game) == path and writes == []
+    title.write_bytes(wad([(b"PLAYPAL", palette()), (b"TITLEPIC", patch(1, 1, [[(0, [6])]]))]))
+    dg.write_launcher(game)
+    [new] = dg.icon_files(game)
+    assert new != icon and not icon.exists() and writes == [new, path]
+    assert f"Icon={new}\n" in path.read_text()
+    # An icons folder that cannot be listed: no icon files
+    monkeypatch.setattr(dg, "ICONS", Path(touch(home.data / "not-a-folder")))
+    assert dg.icon_files(game) == []
+
+
+def test_update_icons(m, home):
+    dg = m.dosgames
+    doom = m.library.Game("Doom", "dosbox", home.games / "Doom", [], "", "DOOM.EXE")
+    touch(doom.folder / "game/DOOM.WAD", wad([(b"PLAYPAL", palette()),
+                                              (b"TITLEPIC", patch(1, 1, [[(0, [4])]]))]))
+    keen = m.library.Game("Keen", "dosbox", home.games / "Keen", [], "", "KEEN.EXE")
+    keen.folder.mkdir(parents=True)
+    old = dg.APPS / f"{dg._app_id(doom)}.desktop"
+    touch(old, b"[Desktop Entry]\nIcon=dosbox\n")
+    touch(dg.APPS / f"{dg._app_id(keen)}.desktop", b"\xff\xfe")
+    dg.write_launcher(keen)
+    others = [m.library.Game("x", "scummvm", targets=["t"]), m.library.Game("y", "dosbox"),
+              m.library.Game("z", "dosbox", home.games / "No launcher")]
+    assert dg.update_icons([doom, keen, *others]) == 1
+    assert f"{dg.ICON_KEY}={dg.ICON_VERSION}\n" in old.read_text() and dg.icon_files(doom)
+    assert dg.update_icons([doom, keen, *others]) == 0
+    assert not (dg.APPS / f"{dg._app_id(others[2])}.desktop").exists()
 
 
 def test_play(m, home, monkeypatch):

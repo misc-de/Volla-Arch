@@ -53,8 +53,7 @@ def game_icon(game):
                 pass
         return "org.scummvm.scummvm"
     if game.folder:
-        icon = dosgames.ICONS / f"{dosgames._app_id(game)}.png"
-        if icon.exists():
+        for icon in dosgames.icon_files(game):
             return str(icon)
     return "dosbox"
 
@@ -138,6 +137,8 @@ class Window(Adw.ApplicationWindow):
         self.set_content(self.toasts)
         self.busy = False
         library.remove_leftovers()
+        # Launchers from before the games' own icons get theirs
+        dosgames.update_icons(library.games())
         self.nav.add(self._library_page())
         self.refresh()
 

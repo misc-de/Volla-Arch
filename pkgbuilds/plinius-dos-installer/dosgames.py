@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import keyboard, library, presets, sandbox
+from . import gameicon, keyboard, library, presets, sandbox
 from .dosbox import ENV, PHONE_CONFIG, _quote
 from .scummvm import DATA
 
@@ -18,6 +18,9 @@ APPS = DATA / "applications"
 ICONS = DATA / "plinius-dos-installer/icons"
 PREFIX = "org.plinius.DOSGame."
 MARKER = "X-Plinius-DOS-Game"
+# Which way the launcher's icon was chosen: launchers without it (from 0.1-16 and older, the PC
+# icon for every game) get theirs anew when the app starts (update_icons)
+ICON_KEY, ICON_VERSION = "X-Plinius-DOS-Icon", "2"
 SCUMMVM_PACK = Path("/usr/share/scummvm/gui-icons.dat")
 
 PROGRAM_EXTS = (".EXE", ".COM", ".BAT")
@@ -59,17 +62,42 @@ def _app_id(game):
     return f"{PREFIX}{base}_{digest}"
 
 
-def _icon(app_id):
-    """ScummVM's PC icon for DOS games, as a file of their own; the DOSBox icon without it."""
+def _pc_icon():
     try:
         with zipfile.ZipFile(SCUMMVM_PACK) as z:
-            data = z.read("icons/platforms/pc.png")
+            return z.read("icons/platforms/pc.png")
     except (OSError, KeyError, zipfile.BadZipFile):
-        return "dosbox"
-    ICONS.mkdir(parents=True, exist_ok=True)
-    path = ICONS / f"{app_id}.png"
-    path.write_bytes(data)
-    return str(path)
+        return None
+
+
+def icon_files(game):
+    """The icon files of the game's launcher: <app id>-<hash>.png, <app id>.png up to 0.1-16."""
+    app_id = _app_id(game)
+    try:
+        return sorted(p for p in ICONS.iterdir()
+                      if p.name == f"{app_id}.png" or p.name.startswith(f"{app_id}-"))
+    except OSError:
+        return []
+
+
+def _icon(game):
+    """The game's own picture (gameicon), else ScummVM's PC icon, as a file of the game's own;
+    the DOSBox icon without either. The content's hash is in the file name: a new picture
+    changes the launcher too, so Phosh loads it instead of keeping the old one for the path."""
+    data = gameicon.find(drive(game.folder), game.dir, within=game.folder) or _pc_icon()
+    old = icon_files(game)
+    path = None
+    if data:
+        path = ICONS / f"{_app_id(game)}-{hashlib.sha256(data).hexdigest()[:12]}.png"
+        if path not in old:
+            ICONS.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name("." + path.name + ".tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+    for p in old:
+        if p != path:
+            p.unlink(missing_ok=True)
+    return str(path) if path else "dosbox"
 
 
 def _escape(text):
@@ -77,9 +105,9 @@ def _escape(text):
 
 
 def write_launcher(game):
+    """Writes the game's launcher, only when it changed; returns its path."""
     app_id = _app_id(game)
-    icon = _icon(app_id)
-    APPS.mkdir(parents=True, exist_ok=True)
+    icon = _icon(game)
     # Exec goes through the DOS Installer: the folder name may hold spaces and quotes
     content = (
         "[Desktop Entry]\n"
@@ -94,19 +122,42 @@ def write_launcher(game):
         "Categories=Game;\n"
         "X-Purism-FormFactor=Workstation;Mobile;\n"
         f"{MARKER}={game.folder.name}\n"
+        f"{ICON_KEY}={ICON_VERSION}\n"
     )
     path = APPS / f"{app_id}.desktop"
+    try:
+        if path.read_text(encoding="utf-8") == content:
+            return path
+    except (OSError, UnicodeError):
+        pass
+    APPS.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name("." + path.name + ".tmp")
     tmp.write_text(content, encoding="utf-8")
     os.replace(tmp, path)
     return path
 
 
+def update_icons(games):
+    """The launchers written before the games' own icons get theirs; returns how many."""
+    done = 0
+    for game in games:
+        if game.kind != "dosbox" or not game.folder:
+            continue
+        path = APPS / f"{_app_id(game)}.desktop"
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        if f"\n{ICON_KEY}={ICON_VERSION}\n" not in text:
+            write_launcher(game)
+            done += 1
+    return done
+
+
 def remove_launcher(game):
     if not game.folder:
         return
-    app_id = _app_id(game)
-    for p in (APPS / f"{app_id}.desktop", ICONS / f"{app_id}.png"):
+    for p in (APPS / f"{_app_id(game)}.desktop", *icon_files(game)):
         try:
             p.unlink()
         except FileNotFoundError:
