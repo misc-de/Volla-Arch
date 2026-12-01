@@ -23,7 +23,8 @@
 
 <p align="center">
   <code>Arch Linux ARM, rolling</code> <code>Phosh 0.59</code> <code>Kernel 6.1 LTS</code>
-  <code>Fully encrypted Linux installation</code> <code>Open source</code>
+  <code>Fully encrypted Linux installation</code> <code>Android apps</code> <code>Desktop mode</code>
+  <code>Open source</code>
 </p>
 
 <sub><b>WHY PLINIUS</b></sub>
