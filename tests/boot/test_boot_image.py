@@ -323,6 +323,62 @@ def test_build_init_round_trip(tmp_path):
     assert (tmp_path / "rd").read_bytes().startswith(rd)
 
 
+def test_set_ramdisk_puts_one_archive_into_the_entry(tmp_path):
+    need("zstd")
+    ut = write(tmp_path / "ut", ut_vendor(dtb=b"DTB!" * 999, bootconfig=b"androidboot.x=1\n" * 7))
+    built = tmp_path / "built.img"
+    ok(run_boot_image("build-vendor", ut, built, write(tmp_path / "p.zst", zstd_pipe(b"p" * 99))))
+    packed = zstd_pipe(b"the whole ramdisk " * 4000)
+    assert len(packed) % 4, "want a length that needs the zero padding"
+    out = tmp_path / "packed.img"
+    size = int(ok(run_boot_image("set-ramdisk", built, write(tmp_path / "rd.zst", packed), out)))
+    assert size == len(packed) + (-len(packed) % 4) and size % 4 == 0
+    ok(run_boot_image("ramdisk", out, tmp_path / "rd"))
+    assert (tmp_path / "rd").read_bytes() == packed + b"\0" * (-len(packed) % 4)
+    assert ok(run_boot_image("kind", out)).strip() == "plinius"
+    assert int(ok(run_boot_image("length", out))) == out.stat().st_size
+    # dtb, command line, bootconfig and the entry's name stay
+    ok(run_boot_image("dtb", out, tmp_path / "dtb"))
+    assert (tmp_path / "dtb").read_bytes() == b"DTB!" * 999
+    assert ok(run_boot_image("cmdline", out)) == ok(run_boot_image("cmdline", ut))
+    new, old = out.read_bytes(), built.read_bytes()
+    lay = boot_image_namespace()["layout"]
+    new_p, old_p = lay(new[:PAGE]), lay(old[:PAGE])
+    assert struct.unpack_from("<I", new, 24)[0] == size
+    assert struct.unpack_from("<I", new, new_p["table_at"])[0] == size
+    assert new[new_p["config_at"]:new_p["config_at"] + new_p["bootconfig"]] == \
+        old[old_p["config_at"]:old_p["config_at"] + old_p["bootconfig"]]
+    assert new[new_p["table_at"] + 4:new_p["table_at"] + ENTRY_SIZE] == \
+        old[old_p["table_at"] + 4:old_p["table_at"] + ENTRY_SIZE]
+    # The archive of a card's ramdisk is found in it (halium-rebuild checks the UT build so)
+    assert ok(run_boot_image("contains", tmp_path / "rd", tmp_path / "rd.zst")) == ""
+
+
+def test_set_ramdisk_wants_a_plinius_vendor_boot(tmp_path):
+    ut = write(tmp_path / "ut", ut_vendor())
+    refused(run_boot_image("set-ramdisk", ut, write(tmp_path / "rd", b"x" * 8), tmp_path / "o"),
+            "no vendor_boot with the one ramdisk of Plinius")
+    assert not (tmp_path / "o").exists()
+
+
+def test_set_init_ramdisk_replaces_the_whole_ramdisk(tmp_path):
+    old = init_boot(b"UT-INIT" * 300, total=128 * 1024, signature=b"SIG" * 100)
+    f = write(tmp_path / "init", old)
+    empty = newc([])
+    size = int(ok(run_boot_image("set-init-ramdisk", f, write(tmp_path / "e", empty),
+                                 tmp_path / "new")))
+    new = (tmp_path / "new").read_bytes()
+    assert size == len(empty) and len(new) == len(old)
+    assert struct.unpack_from("<I", new, 12)[0] == size
+    assert struct.unpack_from("<I", new, 1580)[0] == 0
+    assert new[PAGE:PAGE + size] == empty and new[PAGE + size:] == b"\0" * (len(new) - PAGE - size)
+    ok(run_boot_image("init-ramdisk", tmp_path / "new", tmp_path / "rd"))
+    assert (tmp_path / "rd").read_bytes() == empty
+    # Too large for UT's length: refused
+    refused(run_boot_image("set-init-ramdisk", f, write(tmp_path / "big", b"A" * len(old)),
+                           tmp_path / "o"), "would be")
+
+
 def test_build_init_refuses_growing_past_uts_length(tmp_path):
     f = write(tmp_path / "ut", init_boot(b"r" * 100, total=3 * PAGE))
     big = write(tmp_path / "big", b"A" * (2 * PAGE))

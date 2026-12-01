@@ -196,15 +196,36 @@ def vendor_ramdisk(data):
     return data[p["first"]:p["first"] + p["ramdisks"]]
 
 
-def look_files(rd):
-    """The newc entries of the archives behind UT's platform ramdisk (firmware, look)."""
-    return {n: b for n, _, b in parse_newc(unlz4(rd[rd.index(PLATFORM) + len(PLATFORM):]))}
+def unpacked(data):
+    """What the kernel unpacks from a vendor_boot image DATA with the packed ramdisk: one zstd
+    frame, zeros to a multiple of 4 behind it."""
+    from compression import zstd
+    rd = vendor_ramdisk(data)
+    assert len(rd) % 4 == 0
+    d = zstd.ZstdDecompressor()
+    raw = d.decompress(rd)
+    assert d.eof and d.unused_data.strip(b"\0") == b"" and len(d.unused_data) < 4
+    return raw
 
 
-def init_files(rig, data):
-    """The newc entries of an init_boot image's ramdisk (all its lz4 archives)."""
+def ramdisk_files(rig, data, programs=None):
+    """The newc entries behind the programs in vendor_boot image DATA (platform, firmware, look,
+    then init_boot's archives: a later file of the same name wins, as in the kernel)."""
+    from compression import zstd
+    raw = unpacked(data)
+    programs = zstd.decompress((programs or rig.programs).read_bytes())
+    assert raw.startswith(programs)
+    return {n: b for n, _, b in parse_newc(raw[len(programs):])}
+
+
+def init_ramdisk(data):
+    """The ramdisk of an init_boot image."""
     size = struct.unpack_from("<I", data, 12)[0]
-    return {n: b for n, _, b in parse_newc(unlz4(data[PAGE:PAGE + size]))}
+    return data[PAGE:PAGE + size]
+
+
+# An empty newc archive: init_boot's whole ramdisk next to the packed one
+EMPTY = newc([])
 
 
 # --- writing new parts ---------------------------------------------------------------------------
@@ -226,22 +247,23 @@ def test_update_writes_both_images_of_the_active_slot(rig):
     # Slot _a stays as it was
     assert rig.part("vendor_boot_a") == rig.before["vendor_boot_a"]
     assert rig.part("init_boot_a") == rig.before["init_boot_a"]
-    # vendor_boot_b: the new programs in front of UT's platform ramdisk, then firmware and look
+    # vendor_boot_b: one zstd archive of the new programs, UT's platform ramdisk, firmware and
+    # look, then UT's init ramdisk, the scripts with the unlock call and the slimmed parts
     vb = rig.part("vendor_boot_b")
-    rd = vendor_ramdisk(vb)
-    assert rd.startswith(rig.programs.read_bytes())
-    assert PLATFORM in rd and RECOVERY not in rd
-    look = look_files(rd)
-    assert look["./lib/firmware/haptic_ram.bin"] == b"HAPTIC" * 100
-    assert look["./etc/unl0kr.conf.d/60-plinius-look.conf"] == b"[theme]\naccent=#123456\n"
-    # init_boot_b: UT's ramdisk, then the scripts with the unlock call, then the slimmed parts
-    ib = rig.part("init_boot_b")
-    assert ib[PAGE:PAGE + len(rig.ut_init_rd)] == rig.ut_init_rd
-    files = init_files(rig, ib)
+    raw = unpacked(vb)
+    files = ramdisk_files(rig, vb)
+    assert unlz4(PLATFORM) in raw and RECOVERY not in raw
+    assert files["./lib/firmware/haptic_ram.bin"] == b"HAPTIC" * 100
+    assert files["./etc/unl0kr.conf.d/60-plinius-look.conf"] == b"[theme]\naccent=#123456\n"
+    assert raw.index(unlz4(PLATFORM)) < raw.index(b"60-plinius-look.conf") \
+        < raw.index(unlz4(rig.ut_init_rd)) < raw.index(b"plinius/unlock")
     assert "/plinius/unlock" in files["./scripts/halium"].decode()
     assert files["plinius/hook"] == b"#!/usr/bin/ash\nrun_hook() { :; }\n"
     assert files["plinius/unlock"] == UNLOCK
-    assert "./etc/unl0kr.conf.d/60-plinius-look.conf" not in files
+    # init_boot_b: only an empty archive, the image as long as UT's
+    ib = rig.part("init_boot_b")
+    assert init_ramdisk(ib) == EMPTY
+    assert len(ib) == INIT_PART and ib[:len(rig.ut_init.read_bytes())] != rig.ut_init.read_bytes()
     # Only the image was written: the rest of both partitions is as before (the footer too)
     vlen = BI["layout"](vb[:PAGE])["end"]
     assert vlen > len(rig.old_vendor)
@@ -254,6 +276,7 @@ def test_update_writes_both_images_of_the_active_slot(rig):
         assert (rig.conf / "confirmed" / f).read_bytes() == (rig.offered / f).read_bytes()
     assert (rig.conf / "confirmed/boot-image").read_bytes() == (rig.lib / "boot-image").read_bytes()
     assert (rig.conf / "slot").read_text() == "_b\n"
+    assert not (rig.conf / "init-before.img").exists()
     # init_boot is written before vendor_boot
     order = [next(a for a in c if a.startswith("of=")) for c in rig.writes()]
     assert order == [f"of={rig.parts}/init_boot_b", f"of={rig.parts}/vendor_boot_b"]
@@ -314,6 +337,29 @@ def test_init_boot_of_another_ut_build_is_left_alone(rig):
     assert rig.unchanged() and rig.writes() == []
 
 
+def test_packed_layout_needs_uts_init_ramdisk_in_vendor_boot(rig):
+    # An empty init_boot is what the packed layout leaves; then vendor_boot's archive has to hold
+    # UT's init ramdisk, which the earlier vendor_boot does not
+    rig.set_part("init_boot_b", init_boot(EMPTY, total=INIT_PART - 64 * 1024), INIT_PART)
+    rig.before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
+    rig.run("--update", check=False)
+    assert "init_boot_b is not of the UT build" in rig.last.stderr
+    assert rig.unchanged() and rig.writes() == []
+
+
+def test_packed_layout_is_taken_for_a_new_look(rig):
+    rig.run("--update", check=True)
+    packed = rig.part("vendor_boot_b")
+    # Another look on the packed partitions: both checked and rewritten, init_boot stays empty
+    write(rig.lib / "look-files", b'#!/bin/bash\nset -e\nmkdir -p "$1/etc/unl0kr.conf.d"\n'
+          b'printf "[theme]\\naccent=#654321\\n" > "$1/etc/unl0kr.conf.d/60-plinius-look.conf"\n')
+    rig.run(check=True)
+    assert rig.part("vendor_boot_b") != packed
+    assert ramdisk_files(rig, rig.part("vendor_boot_b"))[
+        "./etc/unl0kr.conf.d/60-plinius-look.conf"] == b"[theme]\naccent=#654321\n"
+    assert init_ramdisk(rig.part("init_boot_b")) == EMPTY
+
+
 def test_init_boot_that_is_no_image_is_left_alone(rig):
     rig.set_part("init_boot_b", b"\0" * PAGE, INIT_PART)
     rig.before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
@@ -337,7 +383,7 @@ def test_ut_images_in_the_ut_subdirectory(rig):
     write(rig.boot / "vendor_boot.img", rig.old_vendor)  # a Plinius image: not UT's
     write(rig.boot / "init_boot.img", b"junk")
     rig.run("--update", check=True)
-    assert PLATFORM in vendor_ramdisk(rig.part("vendor_boot_b"))
+    assert unlz4(PLATFORM) in unpacked(rig.part("vendor_boot_b"))
 
 
 def test_ramdisk_too_large_for_lk(rig):
@@ -359,14 +405,13 @@ def test_wallpaper_is_left_out_when_the_ramdisk_would_not_fit(rig):
     out = rig.t / "dry.img"
     rig.run("--output", out, check=True, FAKE_WALLPAPER=wallpaper)
     with_wallpaper = ramdisk_size(rig.last.stderr)
-    assert "./usr/share/plinius-crypt/glass-background.bin" in look_files(
-        vendor_ramdisk(out.read_bytes()))
+    assert "./usr/share/plinius-crypt/glass-background.bin" in ramdisk_files(rig, out.read_bytes())
     # One byte short of the room with the wallpaper and the bootconfig
     rig.run("--output", out, check=True, FAKE_WALLPAPER=wallpaper,
             PLINIUS_CRYPT_MAX_RAMDISK=with_wallpaper + 1024 - 1)
     assert "without it, the prompt shows the default one" in rig.last.stderr
     assert ramdisk_size(rig.last.stderr) < with_wallpaper - 1000
-    look = look_files(vendor_ramdisk(out.read_bytes()))
+    look = ramdisk_files(rig, out.read_bytes())
     assert "./usr/share/plinius-crypt/glass-background.bin" not in look
     assert "./etc/unl0kr.conf.d/60-plinius-look.conf" in look
     assert rig.writes() == []
@@ -378,7 +423,10 @@ def test_image_would_overwrite_the_vbmeta_block(rig):
     rig.before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
     rig.run("--update", check=False)
     assert "would overwrite the vbmeta block" in rig.last.stderr
-    assert rig.part("vendor_boot_b") == rig.before["vendor_boot_b"]
+    # init_boot was written first: it goes back, an empty one would not start with the old
+    # vendor_boot
+    assert "writing init_boot_b back as it was" in rig.last.stderr
+    assert rig.unchanged()
     assert not (rig.conf / "confirmed").exists()
 
 
@@ -503,9 +551,8 @@ def test_output_is_a_dry_run(rig):
     out = rig.t / "dry.img"
     rig.run("--output", out, check=True)
     assert rig.unchanged() and rig.writes() == []
-    assert vendor_ramdisk(out.read_bytes()).startswith(rig.programs.read_bytes())
-    init = (rig.t / "dry.img.init_boot").read_bytes()
-    assert init[PAGE:PAGE + len(rig.ut_init_rd)] == rig.ut_init_rd
+    assert "./etc/unl0kr.conf.d/60-plinius-look.conf" in ramdisk_files(rig, out.read_bytes())
+    assert init_ramdisk((rig.t / "dry.img.init_boot").read_bytes()) == EMPTY
     assert not (rig.conf / "slot").exists()
 
 
@@ -574,7 +621,7 @@ def test_card_entry_is_one_zstd_archive_of_the_same_content(rig):
     assert raw.startswith(programs)
     assert unlz4(PLATFORM) in raw and unlz4(rig.ut_init_rd) in raw
     assert b"60-plinius-look.conf" in raw
-    assert "one zstd archive for the card" in rig.last.stderr
+    assert "one zstd archive" in rig.last.stderr
     assert rig.unchanged() and rig.writes() == []
 
 
@@ -582,7 +629,7 @@ def test_card_entry_larger_than_the_cards_room_is_not_written(rig):
     card_rig(rig)
     out = rig.t / "card-initrd"
     rig.run("--output", out, check=False, PLINIUS_CRYPT_MAX_RAMDISK=2000)
-    assert "the card's ramdisk" in rig.last.stderr and "it is not written" in rig.last.stderr
+    assert "is larger than" in rig.last.stderr and "it is not written" in rig.last.stderr
     assert not out.exists()
     # The update of new parts as well: nothing confirmed, nothing written
     shutil.rmtree(rig.conf / "confirmed")
@@ -668,6 +715,8 @@ def test_look_with_confirmed_parts_uses_them(rig):
     # Offered parts changed meanwhile: a change of the look keeps the confirmed ones
     write(rig.offered / "programs.zst", zstd_pipe(b"even newer " * 100))
     rig.run(check=True)
-    rd = vendor_ramdisk(rig.part("vendor_boot_b"))
-    assert rd.startswith(confirmed)
+    # ramdisk_files checks the ramdisk starts with these programs
+    kept = write(rig.t / "confirmed-programs.zst", confirmed)
+    assert "./etc/unl0kr.conf.d/60-plinius-look.conf" in ramdisk_files(
+        rig, rig.part("vendor_boot_b"), programs=kept)
     assert rig.part("vendor_boot_a") == rig.before["vendor_boot_a"]

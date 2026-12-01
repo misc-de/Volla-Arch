@@ -152,7 +152,9 @@ port for the kernel's base, the Halium ramdisk and firmware.
 ### Boot flow
 
 On an internal installation, kernel (`plinius-kernel`) and Halium ramdisk (UT's, with the
-`plinius-crypt` step added) lie in the active slot of the internal storage. The ramdisk asks for the password, opens `userdata` (LUKS2) as
+`plinius-crypt` step added) lie in the active slot of the internal storage, the whole ramdisk as one
+zstd archive in `vendor_boot` (the bootloader's room for it shrinks with every larger kernel; packed
+it takes some 16.4 of 21.9 MB) and only an empty one in `init_boot`. The ramdisk asks for the password, opens `userdata` (LUKS2) as
 `plinius-data` and, without `systempart=` on the command line, finds the system in `rootfs.img`
 there; it mounts it, the data partition and the Android image, then hands over to systemd. Before
 the password it compares the boot chain with the copy of plinius-bootcheck's reference in the LUKS2

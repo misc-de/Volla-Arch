@@ -3,7 +3,7 @@
 pkgname=plinius-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=19
+pkgrel=20
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -21,9 +21,10 @@ license=(MIT CC-BY-SA-3.0)
 # background of the password prompt); python, libxcrypt: login-password-check (encryption
 # password differs from the screen lock PIN); polkit also for GNOME Settings (plinius-encrypt)
 # buffybox 3.6.0-9: themes plinius-original and plinius-glass with an accent color
+# buffybox 3.6.0-17: no theme button in the prompt (the mkinitcpio initramfs takes unl0kr from it)
 # lz4: halium-rebuild packs the prompt's part of the phone's Halium ramdisk; zstd: card-initrd packs
-# a card entry's ramdisk as one zstd archive
-depends=(cryptsetup "buffybox>=3.6.0-9" "plinius-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
+# the whole ramdisk (vendor_boot's, a card entry's) as one zstd archive
+depends=(cryptsetup "buffybox>=3.6.0-17" "plinius-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
 	python python-gobject gdk-pixbuf2 polkit libxcrypt pam lz4 zstd)
 # The glass background is made from Phosh's wallpaper when the package is built
 makedepends=(gettext gnome-backgrounds librsvg python-pillow)
@@ -47,7 +48,7 @@ source=(hook install mkinitcpio.conf 50-plinius.conf plinius-encrypt glass-backg
 sha256sums=('92c35753d3b4f2c57a03e409458581a3fe7aaf1f54bdc7b28d06f78aaf009780'
             '4cbee7a52fc6aa8385df6bfa4fbb08ab0580d08b2d79c717622cdc2bbc848805'
             'b6ec0041aa3d508b50416de60ca77eb83570703c4910fbe453d0eb3469d1fd72'
-            'aeee93b0f413e23e96f4067294a979914c5892c80b98a52f363fa82f3a477818'
+            '3ee9f8d2ebf281c648c06e7ebcc7b81db28199b00d670b77f5e1dac15e028aeb'
             '452a88d6c1d8a9450d05cd136f7ec37f032daf7860cbe62c67cec60ee135dacb'
             'd6b25124f705780f5d7a8c60cec6f71bda78f933d8fecb6f02d286b5bfd79cee'
             '2c281f387799272a47081bc75b2fdbd77c11485fb8ae0ac85242084ced63a05d'
@@ -58,8 +59,8 @@ sha256sums=('92c35753d3b4f2c57a03e409458581a3fe7aaf1f54bdc7b28d06f78aaf009780'
             '189699c2073f8a08f6c5141e71b51cbb210b76da1b9589556f52db32f81b4636'
             '934a633c4add9e5dfa4453eb384d2812d1d9445be128435aa528221fdd382afb'
             '486a0e19da8bcfd40f5ec12da3ab8c190bdb3178256d61619011388f2b1b6a53'
-            '34e112471ee640c28ddbbbc08957421ab7c3a7fc2fa25881c4645e9c5a3295b2'
-            '2280351654a8293ba69ec5b6790b6586c85b245927f7076a51188380e2a7025f'
+            '5836ff6b74923b8338b6468c0fa5bf0c8d022dd1a7ea8deca410d4be0d2a315c'
+            'd54626b004b1820e8525aca730dd94c0ba4c43185732e9df8c2a83e4d9cbe497'
             '889c028f166b27266690d8f1759103179ee520090d5ba8e5745bc8414bd11999'
             'bb75bb725311434ca6582fce8338e7d7598642d9661041a46d84171da3898ee4'
             '07e74df521d36563b411792151970060f24f33268b2253046f9ab19a2d96a14f'

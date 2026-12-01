@@ -8,6 +8,10 @@
 # unpacks a zstd frame exactly to its end and goes on with the next archive, while its lz4 decoder
 # takes everything behind an lz4 archive as more lz4 (lib/decompress_unzstd.c, decompress_unlz4.c,
 # 6.1). Up to plinius-crypt 0.12 the programs were lz4 behind the platform ramdisk.
+# halium-rebuild of plinius-crypt 0.13-20 and later packs that whole ramdisk, init_boot's behind
+# it, as one zstd archive into vendor_boot's entry (set-ramdisk) and leaves init_boot only an
+# empty archive (set-init-ramdisk): lk's room for the ramdisk follows the kernel and ended at
+# 21,942,272 bytes with 6.1.193-plinius107, the lz4 archives took some 21.9 MB.
 #
 # Usage: boot-image append VENDOR_BOOT ARCHIVE OUT   vendor_boot with ARCHIVE behind its ramdisk;
 #                                                    prints the new ramdisk size
@@ -32,6 +36,13 @@
 #                                                    UT's init_boot with the archives behind its
 #                                                    ramdisk, as long as UT's image; prints the
 #                                                    ramdisk size
+#        boot-image set-ramdisk VENDOR_BOOT RAMDISK OUT
+#                                                    a Plinius vendor_boot with RAMDISK as its one
+#                                                    entry (zeros to a multiple of 4 behind it);
+#                                                    prints the ramdisk size
+#        boot-image set-init-ramdisk INIT_BOOT RAMDISK OUT
+#                                                    init_boot with RAMDISK as its whole ramdisk, as
+#                                                    long as INIT_BOOT; prints the ramdisk size
 #        boot-image halium-script UT_INIT OUT_DIR    OUT_DIR/scripts/halium: UT's script with the
 #                                                    call of /plinius/unlock
 #        boot-image kernel BOOT_IMG OUT              the kernel of a boot image into OUT
@@ -244,6 +255,26 @@ def build_vendor(ut_path, out_path, programs, *archives):
     print(len(ramdisk))
 
 
+def set_ramdisk(path, ramdisk_path, out_path):
+    """A Plinius vendor_boot (one entry) with RAMDISK as that entry, zeros up to a multiple of 4
+    behind it: lk puts init_boot's ramdisk right behind, and the kernel reads a plain cpio archive
+    only at such an offset (the zeros it skips)."""
+    v, p = read_vendor(path)
+    if vendor_kind(v, p) != "plinius":
+        fail(f"{path} is no vendor_boot with the one ramdisk of Plinius")
+    first, pad = p["first"], lambda data: data + b"\0" * (p["align"](len(data)) - len(data))
+    ramdisk = read_limited(ramdisk_path)
+    ramdisk += b"\0" * (-len(ramdisk) % 4)
+    entry = bytearray(v[p["table_at"]:p["table_at"] + p["entry_size"]])
+    struct.pack_into("<I", entry, 0, len(ramdisk))
+    head = bytearray(v[:first])
+    struct.pack_into("<I", head, 24, len(ramdisk))
+    image = bytes(head) + pad(ramdisk) + pad(v[p["dtb_at"]:p["dtb_at"] + p["dtb_size"]]) \
+        + pad(bytes(entry)) + pad(v[p["config_at"]:p["config_at"] + p["bootconfig"]])
+    open(out_path, "wb").write(image)
+    print(len(ramdisk))
+
+
 def init_layout(path):
     with open(path, "rb") as f:
         image = f.read()
@@ -266,6 +297,16 @@ def build_init(ut_path, out_path, *archives):
     ramdisk = old[4096:4096 + size]
     for a in archives:
         ramdisk += open(a, "rb").read()
+    write_init(old, ramdisk, out_path)
+
+
+def set_init_ramdisk(path, ramdisk_path, out_path):
+    """init_boot PATH with RAMDISK as its whole ramdisk, as long as PATH."""
+    old, _size = init_layout(path)
+    write_init(old, read_limited(ramdisk_path), out_path)
+
+
+def write_init(old, ramdisk, out_path):
     # Header and new ramdisk, filled up to the old length. Without its signature, like the rescue
     # system of Plinius Boot; the unlocked bootloader starts that.
     header = bytearray(old[:4096])
@@ -580,6 +621,7 @@ commands = {"append": (append, 3), "length": (length, 1), "ramdisk": (ramdisk, 2
             "platform": (platform, 2), "build-vendor": (build_vendor, 3, None),
             "contains": (contains, 2),
             "init-ramdisk": (init_ramdisk, 2), "build-init": (build_init, 2, None),
+            "set-ramdisk": (set_ramdisk, 3), "set-init-ramdisk": (set_init_ramdisk, 3),
             "halium-script": (halium_script, 2), "kernel": (kernel, 2), "dtb": (dtb, 2),
             "cmdline": (cmdline, 1), "slim": (slim, 2),
             "shrink-background": (shrink_background, 2)}
@@ -594,7 +636,8 @@ if not usage_ok():
     fail("usage: boot-image append VENDOR_BOOT ARCHIVE OUT | length VENDOR_BOOT | ramdisk VENDOR_BOOT OUT"
          " | ramdisk-size INIT_BOOT | cpio DIR OUT | kind VENDOR_BOOT | platform VENDOR_BOOT OUT"
          " | build-vendor UT_VENDOR OUT PROGRAMS ARCHIVE... | contains FILE PART | init-ramdisk INIT_BOOT OUT"
-         " | build-init UT_INIT OUT ARCHIVE... | halium-script UT_INIT OUT_DIR | kernel BOOT_IMG OUT"
+         " | build-init UT_INIT OUT ARCHIVE... | set-ramdisk VENDOR_BOOT RAMDISK OUT"
+         " | set-init-ramdisk INIT_BOOT RAMDISK OUT | halium-script UT_INIT OUT_DIR | kernel BOOT_IMG OUT"
          " | slim ARCHIVE OUT | shrink-background IN OUT"
          " | dtb VENDOR_BOOT OUT | cmdline VENDOR_BOOT")
 commands[sys.argv[1]][0](*sys.argv[2:])

@@ -15,6 +15,8 @@
 #  - an archive with what look-files takes from the system (wallpaper, look and accent of the
 #    keyboard, layout, language). The kernel unpacks the archives in a row, so later files replace
 #    the defaults of the same names.
+# All of it, in that order, goes into vendor_boot as one zstd archive; init_boot keeps only an empty
+# one (pack). lk has less room for the ramdisk with every larger kernel (MAX_RAMDISK).
 # The parts last known to start are kept in /var/lib/plinius-crypt/halium/confirmed, and a change of
 # the look uses those. New parts from the package first start from the memory card as a trial:
 # the entry "plinius-crypt-trial" in the boot menu runs the installed kernel with the new ramdisk.
@@ -42,8 +44,9 @@
 # up at the next start).
 #
 # Only a ramdisk of the same UT build is replaced: vendor_boot (or the card's entry) must hold UT's
-# platform ramdisk (at its start up to plinius-crypt 0.12, behind the programs since), init_boot
-# must start with UT's ramdisk, else nothing is written. With a base, the ramdisk must start with
+# platform ramdisk (at its start up to plinius-crypt 0.12, behind the programs up to 0.13-19, packed
+# since), init_boot must start with UT's ramdisk (or be empty, with UT's in vendor_boot's archive),
+# else nothing is written. With a base, the ramdisk must start with
 # that base instead. Before writing, the old image is kept as
 # <partition>.prev in the configuration directory, and written back should the partition not read back
 # as written; on the card the old ramdisk stays as initrd.cpio.gz.prev. Nothing is written when the
@@ -79,8 +82,11 @@ offered=${PLINIUS_CRYPT_PARTS:-/usr/lib/plinius-crypt/ramdisk}
 # phone's storage on 09.11.), so the limit follows the kernel. With 6.1.192-plinius17 the room
 # ended earlier: the trial of 0.1-3 of plinius-crypt-ramdisk (22,014,601 bytes from the card) ended
 # in "data fault: Write access ... FAR 0x683fd000" (13.11.2026, expdb), 0x14fd000 bytes behind the
-# start; 22,003,452 bytes start. That is the limit now, bootconfig included.
-MAX_RAMDISK=22007808
+# start; 22,003,452 bytes start. With 6.1.193-plinius107 it ended at 0x14ed000 (01.12.2026, expdb:
+# "FAR 0x683ed000" twice, the trial of 0.13-19 with 21,943,575 bytes; 21,940,939 bytes start), 64 KiB
+# less again. So the limit keeps 64 KiB below that, bootconfig included, and the ramdisk is packed
+# as one zstd archive (pack), some 16.4 MB instead of 21.9 MB: room for kernels to come.
+MAX_RAMDISK=21876736
 # Tests only lower it (a ramdisk that fits only without the wallpaper)
 if [[ -n ${PLINIUS_CRYPT_MAX_RAMDISK:-} ]] && ((PLINIUS_CRYPT_MAX_RAMDISK < MAX_RAMDISK)); then
 	MAX_RAMDISK=$PLINIUS_CRYPT_MAX_RAMDISK
@@ -113,7 +119,18 @@ lock=/run/plinius-crypt-halium.lock
 [[ -z ${PLINIUS_CRYPT_PARTITIONS:-} ]] || lock=$conf/.lock
 
 log() { echo "halium-rebuild: $*" >&2; }
-die() { log "$*"; exit 1; }
+die() { log "$*"; undo_init; exit 1; }
+# vendor_boot and init_boot belong together (write_internal): should vendor_boot not be written after
+# init_boot was, init_boot goes back to what it held (kept as init-before.img in the configuration)
+undo_part=""
+undo_init() {
+	[[ -n $undo_part ]] || return 0
+	local p=$undo_part
+	undo_part=""
+	log "writing ${p##*/} back as it was"
+	dd if="$conf/init-before.img" of="$p" bs=4096 conv=notrunc,fsync status=none ||
+		log "${p##*/} could not be written back: restore it from $conf/init-before.img by hand"
+}
 
 mode=look output="" retry=""
 case ${1:-} in
@@ -319,51 +336,60 @@ phone_archives() {
 	lz4 -q -12 -l -c "$tmp/halium.cpio" > "$tmp/halium.lz4"
 }
 
-# assemble PARTS_DIR: $tmp/vendor_boot.img, $tmp/init_boot.img and the same ramdisks in a row for a
-# boot entry on the card ($tmp/initrd), from UT's images, the parts, the phone's files and the look
-# card_initrd: $tmp/initrd, the ramdisk of a card entry from $tmp/vendor_boot.img and
-# $tmp/init_boot.img, packed as one zstd archive (CARD_MAX_RAMDISK); its size in size
-card_initrd() {
-	"$lib/boot-image" ramdisk "$tmp/vendor_boot.img" "$tmp/initrd.raw"
-	"$lib/boot-image" init-ramdisk "$tmp/init_boot.img" "$tmp/init-ramdisk"
-	cat "$tmp/init-ramdisk" >> "$tmp/initrd.raw"
-	python3 -I "$lib/card-initrd" "$tmp/initrd.raw" "$tmp/initrd" || die "the card's ramdisk could not be packed"
-	size=$(stat -c %s "$tmp/initrd")
+# empty_cpio: $tmp/empty.cpio, a cpio archive with nothing in it, init_boot's whole ramdisk when
+# vendor_boot holds the packed one (pack)
+empty_cpio() {
+	[[ -s $tmp/empty.cpio ]] && return
+	mkdir -p "$tmp/empty"
+	"$lib/boot-image" cpio "$tmp/empty" "$tmp/empty.cpio"
 }
 
+# pack: the ramdisks of $tmp/vendor.raw and $tmp/init.raw (vendor_boot's and init_boot's in the
+# earlier layout, the archives in the order the kernel reads them) as one zstd archive in
+# $tmp/initrd (card-initrd); its size in size. For the phone's own storage, also
+# $tmp/vendor_boot.img with that archive as its ramdisk and $tmp/init_boot.img with an empty one,
+# and $tmp/initrd the bytes lk puts together from both, for the trial entry on the card: the trial
+# starts what the partitions will hold.
+pack() {
+	local vsize isize
+	"$lib/boot-image" ramdisk "$tmp/vendor.raw" "$tmp/initrd.raw"
+	"$lib/boot-image" init-ramdisk "$tmp/init.raw" "$tmp/init-ramdisk"
+	cat "$tmp/init-ramdisk" >> "$tmp/initrd.raw"
+	python3 -I "$lib/card-initrd" "$tmp/initrd.raw" "$tmp/initrd" || die "the ramdisk could not be packed"
+	size=$(stat -c %s "$tmp/initrd")
+	[[ $kind != card ]] || return 0
+	empty_cpio
+	vsize=$("$lib/boot-image" set-ramdisk "$tmp/vendor.raw" "$tmp/initrd" "$tmp/vendor_boot.img")
+	isize=$("$lib/boot-image" set-init-ramdisk "$tmp/init.raw" "$tmp/empty.cpio" "$tmp/init_boot.img")
+	"$lib/boot-image" ramdisk "$tmp/vendor_boot.img" "$tmp/initrd"
+	cat "$tmp/empty.cpio" >> "$tmp/initrd"
+	size=$((vsize + isize))
+}
+
+# assemble PARTS_DIR: the ramdisk from UT's images, the parts, the phone's files and the look,
+# packed (pack): $tmp/initrd for a boot entry on the card, and for the phone's own storage
+# $tmp/vendor_boot.img and $tmp/init_boot.img. Both have to fit into the smaller room, the card's:
+# a new ramdisk for the phone's storage is tried from the card first.
 assemble() {
-	local parts=$1 vsize isize archives
+	local parts=$1 archives max=$MAX_RAMDISK
+	((CARD_MAX_RAMDISK >= max)) || max=$CARD_MAX_RAMDISK
 	ut_files
 	phone_archives "$parts"
 	look_archive
 	archives=()
 	[[ ! -s $tmp/fw.lz4 ]] || archives+=("$tmp/fw.lz4")
 	archives+=("$tmp/look.lz4")
-	# The parts' scripts without their comment lines: some 2.8 kB, the room the look needs (MAX_RAMDISK)
+	# The parts' scripts without their comment lines: some 2.8 kB
 	"$lib/boot-image" slim "$parts/init.lz4" "$tmp/init.lz4"
-	isize=$("$lib/boot-image" build-init "$ut_init" "$tmp/init_boot.img" "$tmp/halium.lz4" "$tmp/init.lz4")
-	vsize=$("$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor_boot.img" "$parts/programs.zst" "${archives[@]}")
-	if [[ $kind == card ]]; then
-		# A card entry: what counts is the packed archive and the card's room
-		card_initrd
-		if ((size + BOOTCONFIG_ROOM > CARD_MAX_RAMDISK)) && plain_look; then
-			"$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor_boot.img" "$parts/programs.zst" "${archives[@]}" > /dev/null
-			card_initrd
-		fi
-		log "ramdisk $size bytes (look $(stat -c %s "$tmp/look.lz4"), parts $(parts_id "$parts"), one zstd archive for the card)"
-		((size + BOOTCONFIG_ROOM <= CARD_MAX_RAMDISK)) || die "the card's ramdisk ($size bytes) is larger than $((CARD_MAX_RAMDISK - BOOTCONFIG_ROOM)) bytes, it is not written"
-		return
+	"$lib/boot-image" build-init "$ut_init" "$tmp/init.raw" "$tmp/halium.lz4" "$tmp/init.lz4" > /dev/null
+	"$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor.raw" "$parts/programs.zst" "${archives[@]}" > /dev/null
+	pack
+	if ((size + BOOTCONFIG_ROOM > max)) && plain_look; then
+		"$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor.raw" "$parts/programs.zst" "${archives[@]}" > /dev/null
+		pack
 	fi
-	size=$((vsize + isize))
-	if ((size + BOOTCONFIG_ROOM > MAX_RAMDISK)) && plain_look; then
-		vsize=$("$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor_boot.img" "$parts/programs.zst" "${archives[@]}")
-		size=$((vsize + isize))
-	fi
-	"$lib/boot-image" ramdisk "$tmp/vendor_boot.img" "$tmp/initrd"
-	"$lib/boot-image" init-ramdisk "$tmp/init_boot.img" "$tmp/init-ramdisk"
-	cat "$tmp/init-ramdisk" >> "$tmp/initrd"
-	log "ramdisk $size bytes (look $(stat -c %s "$tmp/look.lz4"), parts $(parts_id "$parts"))"
-	((size + BOOTCONFIG_ROOM <= MAX_RAMDISK)) || die "the ramdisk ($size bytes) is larger than $((MAX_RAMDISK - BOOTCONFIG_ROOM)) bytes: lk loads $MAX_RAMDISK with the bootconfig"
+	log "ramdisk $size bytes (look $(stat -c %s "$tmp/look.lz4"), parts $(parts_id "$parts"), one zstd archive)"
+	((size + BOOTCONFIG_ROOM <= max)) || die "the ramdisk ($size bytes) is larger than $((max - BOOTCONFIG_ROOM)) bytes: lk loads $max with the bootconfig, it is not written"
 }
 
 # --- writing ---
@@ -371,7 +397,8 @@ assemble() {
 starts_with() { cmp -s -n "$(stat -c %s "$2")" "$2" "$1"; }
 
 # check_parts_target VENDOR_PART INIT_PART: both hold a ramdisk of this UT build, else nothing may be
-# written
+# written. In the earlier layout init_boot's ramdisk starts with UT's; in the packed one (pack) it
+# is empty and vendor_boot's archive holds UT's unpacked.
 check_parts_target() {
 	"$lib/boot-image" platform "$ut_vendor" "$tmp/ut-platform"
 	"$lib/boot-image" ramdisk "$1" "$tmp/part-ramdisk" 2>/dev/null ||
@@ -381,7 +408,10 @@ check_parts_target() {
 	"$lib/boot-image" init-ramdisk "$ut_init" "$tmp/ut-init"
 	"$lib/boot-image" init-ramdisk "$2" "$tmp/part-init" 2>/dev/null ||
 		die "${2##*/}: not an init_boot image, left as it is"
-	starts_with "$tmp/part-init" "$tmp/ut-init" ||
+	starts_with "$tmp/part-init" "$tmp/ut-init" && return
+	empty_cpio
+	cmp -s "$tmp/part-init" "$tmp/empty.cpio" &&
+		"$lib/boot-image" contains "$tmp/part-ramdisk" "$tmp/ut-init" ||
 		die "${2##*/} is not of the UT build in $ut_init, left as it is"
 }
 
@@ -449,10 +479,16 @@ write_internal() {
 	check_parts_target "$vpart" "$ipart"
 	exec 9> "$lock"
 	flock 9
-	# init_boot first: its unlock script works with the programs in either vendor_boot, an older
-	# script with newer programs as well (the other way round is not promised)
+	# init_boot first, then vendor_boot. The two only start together: a packed ramdisk with the
+	# earlier init_boot behind it is too large for lk, an empty init_boot behind the earlier
+	# vendor_boot has no Halium scripts. So should vendor_boot not be written, init_boot goes back
+	# to what it held (undo_init, through die).
+	readback "$ipart" "$(stat -c %s "$3")" "$conf/init-before.img"
 	write_image "$ipart" "$3" "$(stat -c %s "$3")" "init_boot$s"
+	undo_part=$ipart
 	write_image "$vpart" "$2" "$("$lib/boot-image" length "$vpart")" "vendor_boot$s" 1048576
+	undo_part=""
+	rm -f "$conf/init-before.img"
 	flock -u 9
 	bootcheck_accept "$partitions/init_boot$s" "$partitions/vendor_boot$s"
 }
