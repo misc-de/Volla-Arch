@@ -314,8 +314,68 @@ def test_upgrade_malformed_description_or_no_https(world, capsys, monkeypatch):
     world.publish(broken=lambda m: m.update(format=0))
     assert world.run("upgrade") == 1 and "malformed" in capsys.readouterr().err
     world.publish()
-    monkeypatch.setenv("FAKE_VERDICT", json.dumps({"result": "stale", "server": "http://plinius.example/r"}))
+    monkeypatch.setenv("FAKE_VERDICT", json.dumps({"result": "ok", "server": "http://plinius.example/r"}))
     assert world.run("upgrade") == 1 and "no https server" in capsys.readouterr().err
+
+
+# --- a stale stamp: genuine, but too old to vouch for the newest image ------------------------------
+
+def stale(world, days=40, **published):
+    """The channel as a server frozen on an old state would hand it out: a description that
+    matches a genuine stamp, which plinius-repo-stamp finds too old."""
+    world.publish(**published)
+    world.monkeypatch.setenv("FAKE_VERDICT", json.dumps({"result": "stale", "days": days, "server": SERVER,
+                                                         "message": f"the stamp is {days} days old"}))
+
+
+def test_upgrade_installs_nothing_from_a_stale_stamp(world, capsys):
+    world.root(True)
+    stale(world)
+    assert world.run("upgrade") == 1
+    assert (world.images / "system.img").read_bytes() == b"old system"
+    assert (world.images / "vendor.img").read_bytes() == b"old vendor"
+    assert world.calls == [] and not os.path.exists(world.mod.STATE)
+    assert "the signed stamp of the update channel is 40 days old: no Android image is installed" \
+        in capsys.readouterr().err
+
+
+def test_install_takes_no_first_image_from_a_stale_stamp(world, capsys):
+    unset(world)
+    world.root(True)
+    stale(world, days=31)
+    assert world.run("install", "--progress") == 1
+    assert not world.preinstalled.exists() and world.calls == []
+    out, err = capsys.readouterr()
+    assert progress_lines(out) == [] and "is 31 days old" in err
+
+
+def test_check_offers_nothing_from_a_stale_stamp(world, capsys, monkeypatch):
+    # Settings' Android page says "cannot be checked" for it, never "up to date"; the image of
+    # the stale description is not offered, and the images are not even hashed for it
+    stale(world)
+    monkeypatch.setattr(world.mod, "sha256", lambda path: pytest.fail("hashed for a stale stamp"))
+    rc, result = check(world, capsys)
+    assert rc == 1
+    assert result == {"update": False, "installed": None, "available": None, "result": "stale_stamp", "days": 40}
+    assert world.run("check") == 1
+    assert capsys.readouterr().out == "Android image: stale_stamp, update: no\n"
+
+
+def test_available_names_no_image_from_a_stale_stamp(world, capsys):
+    shutil.rmtree(world.images)
+    stale(world, days=45)
+    rc, result = available(world, capsys)
+    assert rc == 1 and result == {"result": "stale_stamp", "available": None, "days": 45}
+
+
+@pytest.mark.parametrize("days", [None, "40", -1, True])
+def test_a_stale_stamp_without_a_usable_age(world, capsys, days):
+    world.root(True)
+    stale(world, days=days)
+    assert check(world, capsys)[1]["days"] is None
+    assert world.run("upgrade") == 1
+    assert "is too old: no Android image is installed" in capsys.readouterr().err
+    assert (world.images / "system.img").read_bytes() == b"old system"
 
 
 def test_kept_hashes_that_cannot_be_written(world, capsys, monkeypatch):

@@ -1,4 +1,4 @@
-From d2a664e3c03ba24b8ad56191c977bc0df1c54b91 Mon Sep 17 00:00:00 2001
+From 20e98560bec5b756d17debeea6363f3d88c68148 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 20:46:00 +0100
 Subject: [PATCH] lxc: Give Android a /metadata of the user's own
@@ -11,10 +11,17 @@ and system_server stops at a permission that a flag defines
 The session makes ~/.local/share/waydroid/metadata next to the data
 (0755, as on a phone: aconfigd runs as system), the container binds it
 to /metadata when it is a real directory of the user's own.
+
+lxc-start resolves a bind's source only as it starts, and the user may
+swap any name in the home for a link by then. So the directory is
+checked by waydroid-plinius-setup --bind, which opens it from / down
+without following a link and binds what it opened, through its
+descriptor, as a mount of root's own under /run/waydroid-plinius; the
+container binds that mount (plinius_bind).
 ---
  tools/actions/session_manager.py |  5 +++++
- tools/helpers/lxc.py             | 14 ++++++++++++++
- 2 files changed, 19 insertions(+)
+ tools/helpers/lxc.py             | 27 +++++++++++++++++++++++++++
+ 2 files changed, 32 insertions(+)
 
 diff --git a/tools/actions/session_manager.py b/tools/actions/session_manager.py
 index 4e8426c..2604029 100644
@@ -33,30 +40,50 @@ index 4e8426c..2604029 100644
      dpi = tools.helpers.props.host_get(args, "ro.sf.lcd_density")
      if dpi == "":
 diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
-index 6c24b89..ca8711b 100644
+index 6c24b89..7507129 100644
 --- a/tools/helpers/lxc.py
 +++ b/tools/helpers/lxc.py
-@@ -212,6 +212,20 @@ def generate_session_lxc_config(args, session):
+@@ -212,6 +212,15 @@ def generate_session_lxc_config(args, session):
      if not make_entry(session["waydroid_data"], "data", options="rbind 0 0"):
          raise OSError("Failed to bind userdata")
  
 +    # Android's /metadata (aconfig flags, APEX sessions, vold), next to the user's data; only a
-+    # real directory of the user's own, no symlink anywhere on its path
++    # real directory of the user's own, no symlink anywhere on its path, bound as root's mount
 +    metadata = os.path.join(os.path.dirname(session["waydroid_data"]), "metadata")
-+    try:
-+        st = os.lstat(metadata)
-+        own = (stat.S_ISDIR(st.st_mode) and str(st.st_uid) == session["user_id"]
-+               and os.path.realpath(metadata) == os.path.normpath(metadata))
-+    except OSError:
-+        own = False
-+    if own:
-+        make_entry(metadata, "metadata", options="rbind,optional 0 0")
++    metadata_bind = plinius_bind(session, "metadata", metadata)
++    if metadata_bind:
++        make_entry(metadata_bind, "metadata", options="rbind,optional 0 0")
 +    else:
 +        logging.warning("No metadata directory of the user's own: " + metadata)
 +
      lxc_path = tools.config.defaults["lxc"] + "/waydroid"
      config_nodes_tmp_path = args.work + "/config_session"
      with open(config_nodes_tmp_path, "w") as f:
+@@ -400,6 +409,24 @@ def wait_for_running(args):
+     if lxc_status != "RUNNING":
+         raise OSError("container failed to start")
+ 
++# Plinius: checks a path of the user's (KIND PATH) and binds what it opened, through its
++# descriptor, as a mount of root's own, whose path it prints (or nothing): lxc-start binds that
++# mount, so a name the user swaps for a link after the check leads nowhere else
++PLINIUS_BIND = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--bind"]
++
++def plinius_bind(session, kind, path):
++    """Root's mount of the user's path for the session's lxc config, or "" if it is not the
++    user's (waydroid-plinius-setup says why, in the log)."""
++    try:
++        bind = subprocess.run(PLINIUS_BIND + [session["user_id"], kind, path],
++                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
++    except (OSError, subprocess.SubprocessError) as e:
++        logging.warning("Not bound into Android: %s: %s" % (path, e))
++        return ""
++    for line in bind.stderr.splitlines():
++        logging.warning(line)
++    return bind.stdout.strip()
++
+ # Plinius: keeps Android's root inside the container (device filter, AppArmor profile, mounts
+ # and capabilities) from the configuration as it is now; without it the container does not start
+ PLINIUS_CONTAINMENT = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--containment"]
 -- 
 2.56.1
 

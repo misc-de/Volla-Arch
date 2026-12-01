@@ -1,0 +1,94 @@
+From f71164c9ab466d55d37d729d013025d74e640b1f Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 10:00:00 +0100
+Subject: [PATCH] lxc: Bind the session's paths only as root's own mounts
+
+The session hands the container manager the paths it binds into the
+container: the Wayland and the PulseAudio socket and the user's data,
+which becomes Android's /data. They were bound as they were given, and
+lxc-start resolves a bind's source only as it starts, so any directory
+of the phone could become Android's /data: named so, or reached through
+a name swapped for a link after the start was asked for.
+
+Each one now goes through waydroid-plinius-setup --bind, as /metadata
+does: a socket of the user's, the data in a directory of the user's,
+opened from / down without following a link and bound, through its
+descriptor, as a mount of root's own under /run/waydroid-plinius. The
+container binds those mounts; they go again as the container stops
+(--unbind). A path that is not the user's stops the start as before
+(the Wayland socket, the data) or is left out (PulseAudio).
+
+The PulseAudio socket is Android's own address of the session's
+pipewire-pulse ("android", pipewire-pulse.conf.d/50-waydroid-plinius.conf),
+whose clients pipewire-pulse marks as Android's (client.access), where
+there is one; else the common one ("native"), as before.
+---
+ tools/actions/container_manager.py |  3 +++
+ tools/helpers/lxc.py               | 24 +++++++++++++++++++-----
+ 2 files changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/tools/actions/container_manager.py b/tools/actions/container_manager.py
+index 6f67e82..3ca1ed0 100644
+--- a/tools/actions/container_manager.py
++++ b/tools/actions/container_manager.py
+@@ -270,6 +270,9 @@ def stop(args, quit_session=True):
+         # Umount rootfs
+         helpers.images.umount_rootfs(args)
+ 
++        # Plinius: root's mounts of the session's paths (helpers.lxc.plinius_bind)
++        tools.helpers.run.user(args, helpers.lxc.PLINIUS_UNBIND, check=False)
++
+         # Backwards compatibility
+         with suppress(Exception):
+             helpers.mount.umount_all(args, tools.config.defaults["data"])
+diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
+index a9566a3..9cd8985 100644
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -199,17 +199,28 @@ def generate_session_lxc_config(args, session):
+     if not make_entry("tmpfs", tools.config.defaults["container_xdg_runtime_dir"], options="create=dir 0 0"):
+         raise OSError("Failed to create XDG_RUNTIME_DIR mount point")
+ 
+-    wayland_host_socket = os.path.realpath(os.path.join(session["xdg_runtime_dir"], session["wayland_display"]))
++    # Plinius: the session's paths are the user's, checked and bound as root's mounts
++    # (plinius_bind): a socket of the user's, the data in a directory of the user's
++    wayland_host_socket = plinius_bind(session, "wayland", os.path.realpath(os.path.join(session["xdg_runtime_dir"], session["wayland_display"])))
+     wayland_container_socket = os.path.realpath(os.path.join(tools.config.defaults["container_xdg_runtime_dir"], tools.config.defaults["container_wayland_display"]))
+-    if not make_entry(wayland_host_socket, wayland_container_socket[1:]):
++    if not wayland_host_socket or not make_entry(wayland_host_socket, wayland_container_socket[1:]):
+         raise OSError("Failed to bind Wayland socket")
+ 
+     # Make sure PULSE_RUNTIME_DIR exists
+-    pulse_host_socket = os.path.join(session["pulse_runtime_path"], "native")
++    # Plinius: Android's own address of the session's pipewire-pulse (pipewire-pulse.conf.d/
++    # 50-waydroid-plinius.conf): its clients are known as Android, which no client of the common one
++    # can claim to be (plinius-appaccess gives Android the microphone, Android asks per app); without
++    # it (pipewire-pulse not started anew since) the common one, where Android gets no microphone
++    pulse_host_path = os.path.join(session["pulse_runtime_path"], "android")
++    if not os.path.exists(pulse_host_path):
++        pulse_host_path = os.path.join(session["pulse_runtime_path"], "native")
++    pulse_host_socket = plinius_bind(session, "pulse", pulse_host_path)
+     pulse_container_socket = os.path.join(tools.config.defaults["container_pulse_runtime_path"], "native")
+-    make_entry(pulse_host_socket, pulse_container_socket[1:])
++    if pulse_host_socket:
++        make_entry(pulse_host_socket, pulse_container_socket[1:])
+ 
+-    if not make_entry(session["waydroid_data"], "data", options="rbind 0 0"):
++    waydroid_data = plinius_bind(session, "data", session["waydroid_data"])
++    if not waydroid_data or not make_entry(waydroid_data, "data", options="rbind 0 0"):
+         raise OSError("Failed to bind userdata")
+ 
+     # Android's /metadata (aconfig flags, APEX sessions, vold), next to the user's data; only a
+@@ -442,6 +453,9 @@ def plinius_bind(session, kind, path):
+         logging.warning(line)
+     return bind.stdout.strip()
+ 
++# Plinius: takes root's mounts of the session's paths away again (as the container stops)
++PLINIUS_UNBIND = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--unbind"]
++
+ # Plinius: gives the user Android's internal storage as ~/Android and prints root's mount of it,
+ # as PLINIUS_BIND does (or nothing)
+ PLINIUS_ANDROID_DIR = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--android-dir"]
+-- 
+2.56.1
+

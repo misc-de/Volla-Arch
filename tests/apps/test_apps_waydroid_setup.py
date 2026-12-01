@@ -9,6 +9,7 @@ import os
 import stat
 import shutil
 import struct
+import sys
 
 import pytest
 
@@ -855,6 +856,11 @@ def contained(setup, tmp_path, monkeypatch):
             self.st_rdev = os.makedev(major, minor)
 
     monkeypatch.setattr(setup.os, "stat", lambda p, *a, **kw: Stat(p) if p in fake else real_stat(p, *a, **kw))
+    # The journal: what would go there, never into the journal of the machine the tests run on
+    setup.journal = []
+    monkeypatch.setattr(setup.syslog, "openlog", lambda ident, option, facility: setup.journal.append(("open", ident)))
+    monkeypatch.setattr(setup.syslog, "syslog", lambda priority, text: setup.journal.append((priority, text)))
+    monkeypatch.setattr(setup.syslog, "closelog", lambda: setup.journal.append(("close",)))
     (lxc / "config").write_text(WAYDROID_CONFIG)
     (lxc / "config_nodes").write_text("\n".join([
         "lxc.mount.entry = tmpfs dev tmpfs nosuid 0 0",
@@ -914,17 +920,27 @@ def test_containment_sets_profile_capabilities_and_include(contained, capsys):
     assert {p: p.read_text() for p in contained.lxc.iterdir()} == before
 
 
-def test_containment_without_the_profile_runs_unconfined(contained, capsys):
-    # No profile file (AppArmor off) or the profile not loaded: lxc-start would refuse a profile
-    # the kernel does not have, so the container runs without it and says so
+@pytest.mark.parametrize("profiles", [None, (), ("plinius.cupsd", "plinius.waydroid-old")])
+def test_containment_without_the_profile_stops_the_start(contained, capsys, profiles):
+    # No profile file (AppArmor off) or the profile not loaded: unconfined, Android's root would
+    # be the phone's root, so the container does not start (0005 runs this with check=True),
+    # and the journal says why; nothing of the configuration is touched
+    if profiles is not None:
+        loaded(contained, *profiles)
+    before = {p.name: p.read_text() for p in contained.lxc.iterdir()}
+    assert contained.setup_containment() == 1
+    text = ("The AppArmor profile plinius.waydroid is not loaded: Android does not start without it "
+            "(plinius-apparmor loads it at boot)")
+    assert text in capsys.readouterr().err
+    assert contained.journal == [("open", "waydroid-plinius-setup"), (contained.syslog.LOG_ERR, text), ("close",)]
+    assert {p.name: p.read_text() for p in contained.lxc.iterdir()} == before
+
+
+def test_containment_once_the_profile_is_loaded_again(contained, capsys):
+    assert contained.setup_containment() == 1
+    loaded(contained, "plinius.waydroid")
     assert contained.setup_containment() == 0
-    assert "plinius.waydroid is not loaded" in capsys.readouterr().out
-    config = (contained.lxc / "config").read_text()
-    assert "lxc.apparmor.profile = unconfined\n" in config
-    assert (contained.lxc / "config_plinius").read_text().count("devices.deny = a") == 1
-    loaded(contained, "plinius.cupsd")
-    assert contained.setup_containment() == 0
-    assert "lxc.apparmor.profile = unconfined\n" in (contained.lxc / "config").read_text()
+    assert "lxc.apparmor.profile = plinius.waydroid\n" in (contained.lxc / "config").read_text()
 
 
 def test_containment_without_configuration_fails(contained, capsys):
@@ -990,6 +1006,7 @@ def test_containment_drops_what_android_wrote_over_its_images(contained, capsys,
     (tmp_path / "keep" / "file").write_text("not Android's")
     os.symlink(tmp_path / "keep", rw / "odd-layer")
     (rw / "a-file").write_text("no layer")
+    loaded(contained, "plinius.waydroid")
     assert contained.setup_containment() == 0
     out = capsys.readouterr().out
     assert "Dropped what Android wrote over its images: system/build.prop, system/xbin, vendor/link" in out
@@ -1097,62 +1114,81 @@ def test_add_loops_asks_the_kernel_and_waits_for_udev(contained, monkeypatch, fa
 # --- Android's /metadata (0007): its feature flags, next to the user's data ---
 
 METADATA_PATCH = PATCHES / "0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch"
+SESSION_PATCH = PATCHES / "0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch"
+ROOT_BIND = "/run/waydroid-plinius/session/"
+
+
+def hunk_code(patch, path, index, context=False):
+    """One hunk of a patch to one file as code: the lines it adds, with context=True the hunk as
+    it is after the patch (the lines it adds and those around them)."""
+    import textwrap
+    hunks, inside = [], False
+    for line in patch.read_text().splitlines():
+        if line.startswith("diff --git "):
+            inside = line.endswith(" b/" + path)
+        elif not inside or line.startswith(("+++", "---", "-- ")):
+            continue
+        elif line.startswith("@@"):
+            hunks.append([])
+        elif hunks and line.startswith("+") or (context and hunks and line.startswith(" ")):
+            hunks[-1].append(line[1:])
+        elif hunks and line == "" and context:
+            hunks[-1].append("")
+    return textwrap.dedent("\n".join(hunks[index]))
 
 
 def added_code(patch, path):
     """The lines a patch adds to one file, as code (a single hunk each)."""
-    lines, inside = [], False
-    for line in patch.read_text().splitlines():
-        if line.startswith("diff --git "):
-            inside = line.endswith(" b/" + path)
-        elif inside and line.startswith("+") and not line.startswith("+++"):
-            lines.append(line[1:])
-    import textwrap
-    return textwrap.dedent("\n".join(lines))
+    return hunk_code(patch, path, 0)
 
 
-def bind_metadata(session):
-    """Runs what 0007 adds to the session's lxc config; the entries it would bind."""
+def session_config(code, session, bind):
+    """Runs a part of generate_session_lxc_config with plinius_bind as bind(kind, path); the
+    entries it would put into the config and the binds it asked for."""
     import logging
-    entries = []
+    import types
+    entries, asked = [], []
+
     def make_entry(src, dist=None, mnt_type="none", options="rbind,create=file 0 0"):
         entries.append((src, dist, options))
         return True
-    exec(added_code(METADATA_PATCH, "tools/helpers/lxc.py"),
-         {"os": os, "stat": stat, "logging": logging, "session": session, "make_entry": make_entry})
-    return entries
+
+    def plinius_bind(session_, kind, path):
+        assert session_ is session
+        asked.append((kind, path))
+        return bind(kind, path)
+    tools = types.SimpleNamespace(config=types.SimpleNamespace(defaults={
+        "container_xdg_runtime_dir": "/run/xdg", "container_wayland_display": "wayland-0",
+        "container_pulse_runtime_path": "/run/xdg/pulse"}))
+    exec(code, {"os": os, "stat": stat, "logging": logging, "session": session, "make_entry": make_entry,
+                "plinius_bind": plinius_bind, "tools": tools})
+    return entries, asked
 
 
-def test_android_gets_the_users_own_metadata(tmp_path):
+def root_bind(kind, path):
+    """plinius_bind as for a path of the user's: root's mount of it"""
+    return ROOT_BIND + kind
+
+
+def bind_metadata(session, bind=root_bind):
+    """Runs what 0007 adds to the session's lxc config; the entries it would bind."""
+    return session_config(added_code(METADATA_PATCH, "tools/helpers/lxc.py"), session, bind)
+
+
+def test_android_gets_root_s_mount_of_the_users_metadata(tmp_path):
+    # lxc-start binds root's mount of it, never the user's path, which a link could have
+    # replaced by the time lxc-start resolves it
     state = tmp_path / "waydroid"
-    (state / "data").mkdir(parents=True)
-    (state / "metadata").mkdir()
-    session = {"waydroid_data": str(state / "data"), "user_id": str(os.getuid())}
-    assert bind_metadata(session) == [(str(state / "metadata"), "metadata", "rbind,optional 0 0")]
+    session = {"waydroid_data": str(state / "data"), "user_id": "32011"}
+    entries, asked = bind_metadata(session)
+    assert asked == [("metadata", str(state / "metadata"))]
+    assert entries == [(ROOT_BIND + "metadata", "metadata", "rbind,optional 0 0")]
 
 
-@pytest.mark.parametrize("kind", ["missing", "file", "symlink", "symlinked-parent", "not-own"])
-def test_android_gets_no_metadata_that_is_not_the_users_own(tmp_path, kind, caplog):
-    # Android's root writes there: a link would let it write wherever it points on the phone
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    state = tmp_path / "waydroid"
-    if kind == "symlinked-parent":
-        (elsewhere / "data").mkdir()
-        (elsewhere / "metadata").mkdir()
-        os.symlink(elsewhere, state)
-    else:
-        (state / "data").mkdir(parents=True)
-    if kind == "file":
-        (state / "metadata").write_text("")
-    elif kind == "symlink":
-        os.symlink(elsewhere, state / "metadata")
-    elif kind == "not-own":
-        (state / "metadata").mkdir()
-    uid = os.getuid() + (1 if kind == "not-own" else 0)
-    session = {"waydroid_data": str(state / "data"), "user_id": str(uid)}
-    assert bind_metadata(session) == []
-    assert "No metadata directory of the user's own: " + str(state / "metadata") in caplog.text
+def test_android_gets_no_metadata_that_is_not_the_users_own(tmp_path, caplog):
+    session = {"waydroid_data": str(tmp_path / "waydroid" / "data"), "user_id": "32011"}
+    assert bind_metadata(session, bind=lambda kind, path: "")[0] == []
+    assert "No metadata directory of the user's own: " + str(tmp_path / "waydroid" / "metadata") in caplog.text
 
 
 def test_the_session_makes_metadata_readable_for_androids_services(tmp_path):
@@ -1180,6 +1216,431 @@ def test_the_package_applies_the_metadata_patch():
     assert '-i "$srcdir/%s"' % METADATA_PATCH.name in pkgbuild.split("prepare()")[1]
 
 
+# --- plinius_bind (0007): the session's paths as root's own mounts ---
+
+def plinius_bind_function(command):
+    """plinius_bind of 0007, running command instead of waydroid-plinius-setup --bind."""
+    import logging
+    import subprocess
+    namespace = {"subprocess": subprocess, "logging": logging}
+    exec(hunk_code(METADATA_PATCH, "tools/helpers/lxc.py", 1), namespace)
+    assert namespace["PLINIUS_BIND"] == ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--bind"]
+    namespace["PLINIUS_BIND"] = command
+    return namespace["plinius_bind"]
+
+
+def test_plinius_bind_asks_the_helper_and_takes_what_it_prints(fake_bin, caplog):
+    stub = fake_bin.stub("bind", 'echo "said why" >&2; echo "  /run/waydroid-plinius/session/$3  "')
+    bind = plinius_bind_function([str(stub), "--bind"])
+    assert bind({"user_id": "32011"}, "metadata", "/home/u/.local/share/waydroid/metadata") == \
+        "/run/waydroid-plinius/session/metadata"
+    assert fake_bin.calls("bind") == [["--bind", "32011", "metadata", "/home/u/.local/share/waydroid/metadata"]]
+    assert "said why" in caplog.text
+
+
+def test_plinius_bind_without_the_helper(fake_bin, tmp_path, caplog):
+    assert plinius_bind_function([str(tmp_path / "missing")])({"user_id": "32011"}, "data", "/x") == ""
+    assert "Not bound into Android: /x" in caplog.text
+    stub = fake_bin.stub("quiet", "exit 0")
+    assert plinius_bind_function([str(stub)])({"user_id": "32011"}, "data", "/x") == ""
+
+
+# --- the session's sockets and data (0011): only as root's mounts ---
+
+def session_paths(session, bind=root_bind):
+    return session_config(hunk_code(SESSION_PATCH, "tools/helpers/lxc.py", 0, context=True), session, bind)
+
+
+SESSION = {"user_id": "32011", "xdg_runtime_dir": "/run/user/32011", "wayland_display": "wayland-0",
+           "pulse_runtime_path": "/run/user/32011/pulse", "waydroid_data": "/home/u/.local/share/waydroid/data"}
+
+
+def test_the_session_s_paths_are_bound_as_root_s_mounts():
+    # The user's paths reach lxc-start only as root's mounts of what was checked: a name swapped
+    # for a link after the check (or a path of someone else's to begin with) never reaches it
+    entries, asked = session_paths(dict(SESSION))
+    assert asked == [("wayland", "/run/user/32011/wayland-0"), ("pulse", "/run/user/32011/pulse/native"),
+                     ("data", "/home/u/.local/share/waydroid/data")]
+    assert entries == [("tmpfs", "/run/xdg", "create=dir 0 0"),
+                       (ROOT_BIND + "wayland", "run/xdg/wayland-0", "rbind,create=file 0 0"),
+                       (ROOT_BIND + "pulse", "run/xdg/pulse/native", "rbind,create=file 0 0"),
+                       (ROOT_BIND + "data", "data", "rbind 0 0")]
+    assert not any(src.startswith(("/home", "/run/user")) for src, _, _ in entries)
+
+
+@pytest.mark.parametrize("kind, error", [("wayland", "Failed to bind Wayland socket"),
+                                         ("data", "Failed to bind userdata")])
+def test_no_start_without_the_users_own_socket_or_data(kind, error):
+    with pytest.raises(OSError, match=error):
+        session_paths(dict(SESSION), bind=lambda k, path: "" if k == kind else root_bind(k, path))
+
+
+def test_android_s_own_pulseaudio_address_where_there_is_one(tmp_path):
+    # pipewire-pulse.conf.d/50-waydroid-plinius.conf gives the session's pipewire-pulse an address
+    # of Android's own ("android"), whose clients it marks as Android's; until pipewire-pulse has
+    # read it the common one, as before
+    pulse = tmp_path / "pulse"
+    pulse.mkdir()
+    session = dict(SESSION, pulse_runtime_path=str(pulse))
+    _, asked = session_paths(dict(session))
+    assert ("pulse", str(pulse / "native")) in asked
+    (pulse / "android").touch()
+    entries, asked = session_paths(dict(session))
+    assert ("pulse", str(pulse / "android")) in asked and ("pulse", str(pulse / "native")) not in asked
+    # In the container it stays Android's PulseAudio socket
+    assert (ROOT_BIND + "pulse", "run/xdg/pulse/native", "rbind,create=file 0 0") in entries
+
+
+def test_the_pulseaudio_address_of_android_comes_with_the_package():
+    conf = (PATCHES / "pipewire-pulse-android.conf").read_text()
+    body = conf[conf.index("pulse.properties"):]
+    # The list replaces pipewire-pulse.conf's: the common address stays in it
+    assert '"unix:native"' in body
+    assert '{ address = "unix:android" client.access = "plinius-android" }' in body
+    pkgbuild = (PATCHES / "PKGBUILD").read_text()
+    assert "\tpipewire-pulse-android.conf\n" in pkgbuild
+    assert ('install -Dm644 pipewire-pulse-android.conf \\\n'
+            '\t\t"$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d/50-waydroid-plinius.conf"') in pkgbuild
+
+
+def test_no_pulseaudio_socket_of_the_users_leaves_it_out():
+    entries, _ = session_paths(dict(SESSION), bind=lambda k, path: "" if k == "pulse" else root_bind(k, path))
+    assert [e[1] for e in entries] == ["/run/xdg", "run/xdg/wayland-0", "data"]
+
+
+def test_root_s_mounts_go_as_the_container_stops():
+    patch = SESSION_PATCH.read_text()
+    assert '+PLINIUS_UNBIND = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--unbind"]' in patch
+    stop = patch.split("diff --git a/tools/actions/container_manager.py")[1].split("diff --git")[0]
+    assert "@@ -270,6 +270,9 @@ def stop(args, quit_session=True):" in stop
+    assert "         helpers.images.umount_rootfs(args)\n \n+" in stop
+    assert "+        tools.helpers.run.user(args, helpers.lxc.PLINIUS_UNBIND, check=False)" in stop
+
+
+def test_the_package_applies_the_session_patch_last():
+    pkgbuild = (PATCHES / "PKGBUILD").read_text()
+    head, body = pkgbuild.split("prepare()")
+    assert SESSION_PATCH.name in head
+    applied = [line.split('$srcdir/')[1].rstrip('"') for line in body.splitlines() if "patch -d" in line]
+    assert applied == sorted(p.name for p in PATCHES.glob("00*.patch")) and applied[-1] == SESSION_PATCH.name
+
+
+# --- --bind, --unbind: root's own mounts of the session's paths ---
+
+class FakeMounts:
+    """The kernel's mounts as the helper asks for them (libc_call): a mount of /proc/self/fd/N
+    holds what is open at N (its inode, and where it is by then), umount2 takes the newest one
+    away. before_mount() runs once right before the next mount: the user's race."""
+
+    def __init__(self):
+        self.table, self.calls = {}, []
+        self.before_mount, self.mount_fails, self.umount_fails = None, 0, 0
+
+    def __call__(self, name, *args):
+        import errno
+        if name == "mount":
+            source, target = os.fsdecode(args[0]), os.fsdecode(args[1])
+            self.calls.append(("mount", source, target, args[2], args[3].value, args[4]))
+            if self.before_mount:
+                self.before_mount()
+                self.before_mount = None
+            if self.mount_fails:
+                return self.mount_fails
+            assert source.startswith("/proc/self/fd/") and os.path.exists(target)
+            self.table.setdefault(target, []).append((os.stat(source).st_ino, os.readlink(source)))
+            return 0
+        assert name == "umount2"
+        target = os.fsdecode(args[0])
+        self.calls.append(("umount2", target, args[1]))
+        if self.umount_fails:
+            return self.umount_fails
+        if self.table.get(target):
+            self.table[target].pop()
+            if not self.table[target]:
+                del self.table[target]
+            return 0
+        return errno.EINVAL if os.path.lexists(target) else errno.ENOENT
+
+    def holds(self, target):
+        """(inode, path) of what is mounted on target"""
+        return self.table[str(target)][-1]
+
+
+@pytest.fixture
+def binds(setup, monkeypatch, tmp_path):
+    (tmp_path / "run").mkdir()
+    monkeypatch.setattr(setup, "SESSION_BINDS", str(tmp_path / "run" / "waydroid-plinius" / "session"))
+    mounts = FakeMounts()
+    monkeypatch.setattr(setup, "libc_call", mounts)
+    setup.mounts = mounts
+    setup.session = tmp_path / "run" / "waydroid-plinius" / "session"
+    return setup
+
+
+def user_paths(tmp_path, monkeypatch):
+    """A user's Waydroid state and runtime directory in tmp (the sockets bound from a short
+    relative path: a socket's path has at most 107 bytes)."""
+    import socket
+    state = tmp_path / "home" / ".local" / "share" / "waydroid"
+    (state / "data").mkdir(parents=True)
+    (state / "metadata").mkdir()
+    run = tmp_path / "r"
+    (run / "pulse").mkdir(parents=True)
+    monkeypatch.chdir(run)
+    sockets = []
+    for name in ("wayland-0", "pulse/native"):
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(name)
+        sockets.append(s)
+    monkeypatch.chdir(tmp_path)
+    return {"data": state / "data", "metadata": state / "metadata", "wayland": run / "wayland-0",
+            "pulse": run / "pulse" / "native"}, sockets
+
+
+def test_bind_each_kind_as_root_s_mount(binds, tmp_path, monkeypatch):
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    uid = os.getuid()
+    for kind, path in paths.items():
+        target = binds.session / kind
+        assert binds.session_bind(uid, kind, str(path)) == str(target)
+        assert binds.mounts.holds(target) == (path.stat().st_ino, str(path))
+        # A directory on a directory, a socket on an empty file, closed to everyone but root
+        if kind in ("data", "metadata"):
+            assert target.is_dir() and stat.S_IMODE(target.stat().st_mode) == 0o700
+        else:
+            assert target.is_file() and stat.S_IMODE(target.stat().st_mode) == 0o600
+    mounts = [c for c in binds.mounts.calls if c[0] == "mount"]
+    assert all(c[3] is None and c[4] == binds.MS_BIND | binds.MS_REC and c[5] is None for c in mounts)
+    for d in (binds.session, binds.session.parent):
+        st = os.lstat(d)
+        assert stat.S_ISDIR(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o700
+    assert sorted(os.listdir(binds.session)) == ["data", "metadata", "pulse", "wayland"]
+
+
+def test_bind_holds_what_was_checked_after_a_link_is_swapped_in(binds, tmp_path, monkeypatch, capsys):
+    # Between the check and the mount the user swaps the directory for a link to /etc: root's
+    # mount holds the directory checked, wherever the user has put it, never /etc
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    victim = victim_dir(tmp_path)
+    metadata = paths["metadata"]
+    checked = metadata.stat().st_ino
+
+    def swap():
+        metadata.rename(metadata.parent / "metadata.away")
+        metadata.symlink_to(victim)
+    binds.mounts.before_mount = swap
+    assert binds.session_bind(os.getuid(), "metadata", str(metadata)) == str(binds.session / "metadata")
+    assert binds.mounts.holds(binds.session / "metadata") == (checked, str(metadata.parent / "metadata.away"))
+    assert metadata.is_symlink() and victim.stat().st_ino != checked
+
+
+def test_bind_the_data_in_a_directory_of_the_users(binds, tmp_path, monkeypatch):
+    # Android's /data belongs to Android's system user: the directory it is in is the user's
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    real_fstat, data, android_system = os.fstat, paths["data"].stat().st_ino, os.getuid() + 7
+
+    def fstat(fd):
+        st = real_fstat(fd)
+        return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, android_system) + tuple(st)[5:]) \
+            if st.st_ino == data else st
+    monkeypatch.setattr(binds.os, "fstat", fstat)
+    assert binds.session_bind(os.getuid(), "data", str(paths["data"])) == str(binds.session / "data")
+    # Not so for /metadata, which is the user's own
+    assert binds.session_bind(os.getuid(), "metadata", str(paths["data"])) is None
+
+
+@pytest.mark.parametrize("case", ["missing", "relative", "root", "link", "link-on-the-way", "file-for-dir",
+                                  "dir-for-socket", "not-the-users", "parent-not-the-users"])
+def test_bind_nothing_that_is_not_the_users(binds, tmp_path, monkeypatch, capsys, case):
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    victim = victim_dir(tmp_path)
+    uid, kind = os.getuid(), "metadata"
+    path = str(paths["metadata"])
+    if case == "missing":
+        path += "-gone"
+    elif case == "relative":
+        path = os.path.relpath(path)
+    elif case == "root":
+        path = "/"
+    elif case == "link":
+        shutil.rmtree(paths["metadata"])
+        paths["metadata"].symlink_to(victim)
+    elif case == "link-on-the-way":
+        share = tmp_path / "home" / ".local" / "share"
+        share.rename(tmp_path / "share.away")
+        share.symlink_to(tmp_path / "share.away")
+    elif case == "file-for-dir":
+        shutil.rmtree(paths["metadata"])
+        paths["metadata"].write_text("")
+    elif case == "dir-for-socket":
+        kind = "wayland"
+    elif case == "not-the-users":
+        uid += 1
+    else:
+        kind, path, uid = "data", str(paths["data"]), uid + 1
+    assert binds.session_bind(uid, kind, path) is None
+    assert "Not bound into Android: " in capsys.readouterr().err
+    assert binds.mounts.table == {} and not [c for c in binds.mounts.calls if c[0] == "mount"]
+    assert sorted(p.name for p in victim.iterdir()) == ["shadow"]
+
+
+def test_bind_closes_every_descriptor(binds, tmp_path, monkeypatch):
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    before = open_fds()
+    for kind, path in paths.items():
+        binds.session_bind(os.getuid(), kind, str(path))
+        binds.session_bind(os.getuid() + 1, kind, str(path))
+    binds.session_bind(os.getuid(), "data", str(tmp_path / "nothing" / "data"))
+    assert open_fds() == before
+
+
+def test_bind_again_replaces_the_mount_of_the_last_session(binds, tmp_path, monkeypatch):
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    binds.session_bind(os.getuid(), "metadata", str(paths["metadata"]))
+    other = paths["metadata"].parent / "other"
+    other.mkdir()
+    binds.session_bind(os.getuid(), "metadata", str(other))
+    assert binds.mounts.table == {str(binds.session / "metadata"): [(other.stat().st_ino, str(other))]}
+    # A mount point of the wrong kind from before is made anew
+    (binds.session / "wayland").mkdir()
+    binds.session_bind(os.getuid(), "wayland", str(paths["wayland"]))
+    assert (binds.session / "wayland").is_file()
+
+
+def test_bind_that_fails_leaves_no_mount_point(binds, tmp_path, monkeypatch, capsys):
+    import errno
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    binds.mounts.mount_fails = errno.EPERM
+    with pytest.raises(OSError) as failed:
+        binds.session_bind(os.getuid(), "metadata", str(paths["metadata"]))
+    assert failed.value.errno == errno.EPERM
+    assert os.listdir(binds.session) == []
+    # As a program: nothing printed, the reason said
+    monkeypatch.setattr(binds.sys, "argv", ["waydroid-plinius-setup", "--bind", str(os.getuid()), "metadata",
+                                            str(paths["metadata"])])
+    assert binds.main() == 0
+    out = capsys.readouterr()
+    assert out.out == "" and "Not bound into Android: " + str(paths["metadata"]) in out.err
+
+
+def test_bind_only_into_a_directory_of_root_s_own(binds, tmp_path, monkeypatch):
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    binds.session.parent.mkdir(0o755)
+    with pytest.raises(OSError, match="not a directory of root's own"):
+        binds.session_bind(os.getuid(), "metadata", str(paths["metadata"]))
+    binds.session.parent.rmdir()
+    (tmp_path / "elsewhere").mkdir(0o700)
+    binds.session.parent.symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(OSError, match="not a directory of root's own"):
+        binds.session_bind(os.getuid(), "metadata", str(paths["metadata"]))
+    assert os.listdir(tmp_path / "elsewhere") == []
+    binds.session.parent.unlink()
+    binds.session.parent.mkdir(0o700)
+    monkeypatch.setattr(binds.os, "geteuid", lambda: os.getuid() + 1)
+    with pytest.raises(OSError, match="not a directory of root's own"):
+        binds.session_bind(os.getuid(), "metadata", str(paths["metadata"]))
+
+
+def test_unbind_takes_every_mount_away(binds, tmp_path, monkeypatch, capsys):
+    import errno
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    # Before any session: nothing to do
+    monkeypatch.setattr(binds.sys, "argv", ["waydroid-plinius-setup", "--unbind"])
+    assert binds.main() == 0
+    for kind, path in paths.items():
+        binds.session_bind(os.getuid(), kind, str(path))
+    # Mounted twice (a bind left over): both go
+    binds.mounts.table[str(binds.session / "data")].append((1, "/older"))
+    assert binds.main() == 0
+    assert binds.mounts.table == {} and os.listdir(binds.session) == []
+    assert all(c[2] == binds.MNT_DETACH | binds.UMOUNT_NOFOLLOW for c in binds.mounts.calls if c[0] == "umount2")
+    # One that cannot be taken away is said, the others go all the same
+    binds.session_bind(os.getuid(), "metadata", str(paths["metadata"]))
+    binds.mounts.umount_fails = errno.EBUSY
+    assert binds.main() == 1
+    assert "Still mounted for Android: " in capsys.readouterr().err
+
+
+def test_bind_flag_prints_root_s_mount(binds, tmp_path, monkeypatch, capsys, fake_bin):
+    paths, sockets = user_paths(tmp_path, monkeypatch)
+    monkeypatch.setattr(binds.sys, "argv", ["waydroid-plinius-setup", "--bind", str(os.getuid()), "wayland",
+                                            str(paths["wayland"])])
+    assert binds.main() == 0
+    assert capsys.readouterr().out == str(binds.session / "wayland") + "\n"
+    assert fake_bin.calls("mount") == [] and fake_bin.calls("waydroid") == []
+    monkeypatch.setattr(binds.sys, "argv", ["waydroid-plinius-setup", "--bind", str(os.getuid() + 1), "wayland",
+                                            str(paths["wayland"])])
+    assert binds.main() == 0 and capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("argv", [["--bind", "32011", "home", "/home"], ["--bind", "x", "data", "/d"],
+                                  ["--bind", "32011", "data"], ["--android-dir", "32011"], ["--unbind", "now"],
+                                  ["--containment", "again"]])
+def test_flags_used_wrongly_do_nothing(binds, monkeypatch, capsys, fake_bin, argv):
+    monkeypatch.setattr(binds.sys, "argv", ["waydroid-plinius-setup", *argv])
+    assert binds.main() == 2
+    assert "usage: waydroid-plinius-setup" in capsys.readouterr().err
+    assert binds.mounts.calls == [] and fake_bin.calls("waydroid") == [] and fake_bin.calls("systemctl") == []
+
+
+def test_libc_call_reports_errno(setup):
+    import errno
+    assert setup.libc_call("setenv", b"PLINIUS_TEST_LIBC", b"1", 1) == 0
+    if os.geteuid() == 0:
+        pytest.skip("running as root")
+    # Not root: the kernel refuses mounts
+    assert setup.libc_call("umount2", b"/nonexistent-plinius", 0) in (errno.EPERM, errno.ENOENT, errno.EINVAL)
+    fd = os.open("/", os.O_PATH)
+    try:
+        with pytest.raises(OSError) as e:
+            setup.mount_fd(fd, "/nonexistent-plinius")
+        assert e.value.errno in (errno.EPERM, errno.ENOENT)
+    finally:
+        os.close(fd)
+
+
+USERNS_BIND = r"""
+import importlib.machinery, importlib.util, json, os, sys
+loader = importlib.machinery.SourceFileLoader("waydroid_plinius_setup", sys.argv[1])
+mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(mod)
+tmp = sys.argv[2]
+mod.SESSION_BINDS = os.path.join(tmp, "run", "waydroid-plinius", "session")
+metadata = os.path.join(tmp, "home", "metadata")
+real_mount = mod.mount_fd
+
+def swapped_then_mounted(fd, target):
+    os.rename(metadata, metadata + ".away")
+    os.symlink(os.path.join(tmp, "etc"), metadata)
+    real_mount(fd, target)
+
+mod.mount_fd = swapped_then_mounted
+target = mod.session_bind(0, "metadata", metadata)
+seen = sorted(os.listdir(target))
+gone = mod.unbind_session()
+print(json.dumps({"target": target, "seen": seen, "unbound": gone, "left": os.listdir(mod.SESSION_BINDS)}))
+"""
+
+
+def test_bind_for_real_in_a_namespace_of_its_own(tmp_path):
+    # The kernel itself: a user namespace with a mount namespace of its own, in which the tests
+    # are root; the user swaps the directory for a link right before the mount
+    import json
+    import subprocess
+    if subprocess.run(["unshare", "-rm", "true"], capture_output=True).returncode != 0:
+        pytest.skip("no user namespaces here")
+    (tmp_path / "run").mkdir()
+    (tmp_path / "home" / "metadata").mkdir(parents=True)
+    (tmp_path / "home" / "metadata" / "flags.pb").write_text("aconfig")
+    victim_dir(tmp_path)
+    r = subprocess.run(["unshare", "-rm", sys.executable, "-I", "-c", USERNS_BIND, str(SCRIPT), str(tmp_path)],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    result = json.loads(r.stdout)
+    assert result == {"target": str(tmp_path / "run" / "waydroid-plinius" / "session" / "metadata"),
+                      "seen": ["flags.pb"], "unbound": 0, "left": []}
+
+
 # --- ~/Android: Android's internal storage for the user (--android-dir, 0008) ---
 
 # setfacl -m SPEC -- FILE...: what each FILE is when setfacl runs goes to setfacl.targets ("inode
@@ -1199,9 +1660,10 @@ exit 0
 
 
 @pytest.fixture
-def storage(setup, fake_bin, monkeypatch, tmp_path):
+def storage(binds, fake_bin, monkeypatch, tmp_path):
     """A user (uid 32011) with home in tmp; Android's media_rw is the uid of the tests, chown is
-    recorded, setfacl a stub."""
+    recorded, setfacl a stub, the mounts those of FakeMounts."""
+    setup = binds
     home = tmp_path / "home"
     data = home / ".local" / "share" / "waydroid" / "data"
     data.mkdir(parents=True)
@@ -1236,6 +1698,14 @@ def android_storage(data):
     return media0
 
 
+def bound_storage(storage, checked):
+    """root's mount of Android's storage (SESSION_BINDS/android), which must hold the directory
+    checked (by inode, wherever it is by now); its path."""
+    target = storage.session / "android"
+    assert storage.mounts.holds(target)[0] == os.lstat(checked).st_ino
+    return str(target)
+
+
 def fd_path(path):
     """The path of what is open at path when it is a descriptor."""
     return os.readlink("/proc/self/fd/%d" % path) if isinstance(path, int) else str(path)
@@ -1260,7 +1730,7 @@ def setfacl_calls(fake_bin):
 def test_storage_moves_to_android_once(storage, fake_bin, capsys):
     media0 = android_storage(storage.data)
     target = storage.home / "Android"
-    assert storage.android_dir(32011, str(storage.data)) == str(target)
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, target)
     assert (target / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg"
     assert (target / ".hidden").read_text() == "Android\n"
     # The mount point stays where Android looks, as Android made it
@@ -1287,7 +1757,7 @@ def test_storage_access_in_batches(storage, fake_bin, monkeypatch):
 def test_storage_moved_without_access_is_bound_still(storage, monkeypatch, capsys):
     android_storage(storage.data)
     monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
-    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
     assert "No access for user 32011" in capsys.readouterr().err
 
 
@@ -1308,7 +1778,7 @@ def test_storage_moved_before_is_bound(storage, fake_bin):
     media0 = android_storage(storage.data)
     storage.android_dir(32011, str(storage.data))
     fake_bin.stub("setfacl", SETFACL)
-    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
     # Only the directory itself again (vold sets it anew)
     assert setfacl_calls(fake_bin)[-1] == ("u:32011:rwx,d:u:32011:rwx", [str(storage.home / "Android")])
     assert media0.is_dir()
@@ -1319,7 +1789,7 @@ def test_storage_of_reset_android_data(storage):
     storage.android_dir(32011, str(storage.data))
     shutil.rmtree(storage.data / "media" / "0")
     # Android's data made anew: the mount point again, as Android makes it
-    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
     media0 = storage.data / "media" / "0"
     assert stat.S_IMODE(media0.stat().st_mode) == 0o2770
     # Without Android's media directory, Android makes it at its start: nothing bound
@@ -1377,7 +1847,7 @@ def test_storage_moved_before_never_granted_through_a_link_swapped_in(storage, f
     android, victim = storage.home / "Android", victim_dir(tmp_path)
     checked = android.stat().st_ino
     monkeypatch.setenv("FAKE_SWAP", "%s %s" % (android, victim))
-    assert storage.android_dir(32011, str(storage.data)) == str(android)
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android.orig")
     assert android.is_symlink()
     assert setfacl_targets(fake_bin)[-1] == (checked, str(storage.home / "Android.orig"))
     assert not granted_inodes(fake_bin) & tree_inodes(victim)
@@ -1395,7 +1865,7 @@ def test_storage_moved_never_walked_through_a_link_swapped_in(storage, fake_bin,
         real_rename(android, storage.home / "Android.orig")
         android.symlink_to(victim)
     monkeypatch.setattr(storage.os, "rename", rename_then_swap)
-    assert storage.android_dir(32011, str(storage.data)) == str(android)
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android.orig")
     moved = storage.home / "Android.orig"
     assert (moved / ".hidden").read_text() == "Android\n" and not (victim / ".hidden").exists()
     assert sorted(p.name for p in victim.iterdir()) == ["shadow"]
@@ -1420,7 +1890,7 @@ def test_storage_walk_never_enters_a_folder_swapped_for_a_link(storage, fake_bin
         dcim.symlink_to(victim)
         yield from walk
     monkeypatch.setattr(storage.os, "fwalk", racing_fwalk)
-    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
     assert not granted_inodes(fake_bin) & tree_inodes(victim)
 
 
@@ -1442,7 +1912,7 @@ def test_storage_never_moved_from_data_swapped_for_a_link(storage, monkeypatch, 
             waydroid.symlink_to(foreign)
         return st
     monkeypatch.setattr(storage, "media_dir", media_dir_then_swap)
-    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
     assert (storage.home / "Android" / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg"
     assert (foreign_media0 / "theirs").read_text() == "x"
     # The mount point made anew in the data checked
@@ -1474,7 +1944,7 @@ def test_storage_moved_before_without_access_is_bound_still(storage, monkeypatch
     android_storage(storage.data)
     storage.android_dir(32011, str(storage.data))
     monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
-    assert storage.android_dir(32011, str(storage.data)) == str(storage.home / "Android")
+    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
     assert "No access for user 32011 to " + str(storage.home / "Android") in capsys.readouterr().err
 
 
@@ -1519,7 +1989,7 @@ def test_android_dir_flag(storage, monkeypatch, capsys, fake_bin):
     android_storage(storage.data)
     monkeypatch.setattr(storage.sys, "argv", ["waydroid-plinius-setup", "--android-dir", "32011", str(storage.data)])
     assert storage.main() == 0
-    assert capsys.readouterr().out == str(storage.home / "Android") + "\n"
+    assert capsys.readouterr().out == str(storage.session / "android") + "\n"
     assert fake_bin.calls("mount") == [] and fake_bin.calls("waydroid") == []
     # A move that fails leaves Android its storage: nothing printed, the start goes on
     (storage.home / "Android").rename(storage.home / "Moved")

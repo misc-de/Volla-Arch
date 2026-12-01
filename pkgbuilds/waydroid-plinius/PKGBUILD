@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=23
+pkgrel=24
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -48,6 +48,7 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch
 	0009-user_manager-Android-apps-start-with-a-splash.patch
 	0010-app_manager-Full-ui-without-the-status-bar-hack.patch
+	0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch
 	waydroid-plinius-setup
 	waydroid-plinius-screen
 	waydroid-plinius-screen.service
@@ -60,6 +61,7 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	plinius-android-image
 	org.plinius.waydroid.policy
 	50-plinius.conf
+	pipewire-pulse-android.conf
 	display_settings.xml
 	plinius-sensors.xml
 	plinius-gnss.xml
@@ -78,22 +80,24 @@ sha256sums=('SKIP'
 	'6edb1c14e562e30140ef3d65957ad7f338e8d77c1a2ed9454508b2d64c7fc57b'
 	'8693dc969daacc97b1afd2154349083fca24aa13746c24f31566b9a3de32f8ac'
 	'8eeb8d7c9c9bd7d0bbc0148d8baa6501c9e3ff11ac00eef41baebb84b669148e'
-	'f487112e7de90255b370f7d0038d6f8e2a492ac3dc5f88dc9654f8870aa91ee5'
-	'34646291277d6456b29a496417d3a4d74d8deb00c05d215a038010a62d5629a9'
+	'd96047df6e078209e3b2bd7ef9d6f034aa9c6436ba682a08e8c73f8d6a678218'
+	'abf57999b5060e65e2c7dfcd25fd25939ad5e0c2ce053e001ef5b12c32a4a408'
 	'9d22c4f9f35f435721a0c778ddea7fd04f05de00d275fb43feb3551310500e5a'
 	'71497f528acbabc31d8c4903653feaf0310ef7d7cd7d64cc65c725e90836b101'
-	'fa59b8751fde61ac3cc7ac18fa8581cfc04de57bc151ebd6892297128cd736db'
+	'2372c1443930ea2ea7a774f4cca3d5bfa8bc1550eeeea47afcfd6fcf88e88218'
+	'd5af6df28770d2d65e6bf2a6efa44088b9ba0b1f885c520d49f6f8eb75b41c01'
 	'07ba5f5e630ae744bda043b01f5bd040f881fd3f47e09d815f4ceeacbcf9cd3a'
 	'399f398ac29ec5c84f0bcdb06f60c9ebc579898c6b78670592e3e8c035292cd2'
 	'89fa3599e3d56b8264f0e3a81347d2dd6fc1bed322dec47bf2039fdfed81433d'
 	'bcb25fee58be06d3900eb35b2eb37e94380e663652f2b47e0ef334edf006bb40'
-	'6e393b37a53dd42453134beb95ce710d1bc4eca43aebb7b72dfae5c0cdba7a8a'
+	'dad234bcec1e6296edb0066a41d97f4a5e3a11f76c26baaa1fac9a244b676525'
 	'13ebd9a365264236ebc237e271266f96d69713fd24362f31b981bd2f064fd9a7'
 	'332b79edacada3121b946be5d1405b4c2aafdc861e948d0f2ef81816948d16a8'
 	'8686c140247649f878c3657b654e9cbc78cfa115baf76a5f38eeeeded88da307'
-	'd3989f44db5b54ee1e1c904f09b685627ebc64415e52bc8c020bc6e5032d070a'
+	'cb13977ea2be4f8a78a2d993973b09139d599df1e14776efaa85f1e8e5611497'
 	'eb6af14a0d010ed28545d3c6efd2dc9a3933b3723c4aebae15767367b3f7b6e3'
 	'4759f143366cf7ac993e12463ca8e76cfe07b2d48d4c09f26d1b782e6f65dc3a'
+	'678c463db29249366eee59ab4cbce18a8216f013f85c5cd0b6919bebdae4c84f'
 	'5eee68d553baf9f2f4c2214c6d1a146f38c4a5a376d8b64dbc894f0e783797a1'
 	'a34c61ca80fe9ac73ffaac0ca95c9fbe0fce1665d8f32554aef60d3b1899593d'
 	'3a6d92171607fe70d09e920d8863e8076718ef09f9435e796fdd7e092fc7abf7'
@@ -122,7 +126,8 @@ prepare() {
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0005-lxc-Contain-the-container-before-every-start.patch"
 	# The network: into the container only answers, out of it to the host only DNS and DHCP, no adb
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0006-net-Only-answers-into-the-container-only-DNS-and-DHC.patch"
-	# Android's /metadata (its feature flags, Android 16 needs them) next to the user's data
+	# Android's /metadata (its feature flags, Android 16 needs them) next to the user's data, bound
+	# as root's own mount of it (waydroid-plinius-setup --bind)
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch"
 	# Android's internal storage as ~/Android of the user (waydroid-plinius-setup --android-dir)
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch"
@@ -132,6 +137,10 @@ prepare() {
 	# Full ui without the status bar hack: it is closed to the host's uid, and Android's
 	# WayDroidService has the new window composed itself
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0010-app_manager-Full-ui-without-the-status-bar-hack.patch"
+	# The session's paths (the Wayland and PulseAudio sockets, the data) only as checked and bound
+	# by waydroid-plinius-setup --bind as root's own mounts, like /metadata and ~/Android; they
+	# go as the container stops
+	patch -d "$_pkgname" -Np1 -i "$srcdir/0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch"
 }
 
 package() {
@@ -150,6 +159,9 @@ package() {
 	install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"
 	install -Dm644 waydroid-plinius-screen.service -t "$pkgdir/usr/lib/systemd/system"
 	install -Dm644 50-plinius.conf -t "$pkgdir/usr/lib/systemd/system/waydroid-container.service.d"
+	# Android's own address of the session's pipewire-pulse: its clients known as Android's (0011)
+	install -Dm644 pipewire-pulse-android.conf \
+		"$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d/50-waydroid-plinius.conf"
 	install -Dm644 display_settings.xml -t "$pkgdir/usr/share/waydroid-plinius"
 	# The app stores Settings' Android page offers (waydroid-plinius-stores): each APK fixed by its SHA-256
 	install -Dm644 stores.json -t "$pkgdir/usr/share/waydroid-plinius"

@@ -54,15 +54,25 @@ phone's root in a privileged container, so what it wrote over its system and ven
 (overlay_rw, shared by every user of the phone) goes, and the container's configuration gets a
 device filter
 (the device nodes Waydroid binds in and the few Android makes itself; never a block device, the
-device-mapper or the memory devices), the AppArmor profile plinius.waydroid, if it is loaded, and
-loses the mounts Android does without (debugfs, the vibrator in sysfs) and the capabilities to
-set the clock. If the configuration is missing, it fails and the
-container does not start.
+device-mapper or the memory devices), the AppArmor profile plinius.waydroid, and loses the mounts
+Android does without (debugfs, the vibrator in sysfs) and the capabilities to set the clock. If
+the configuration is missing or the kernel does not have the profile loaded, it fails (and says
+so in the journal), and the container does not start: unconfined, Android's root would be the
+phone's root.
+
+With --bind UID KIND PATH (as the container starts a session, 0007, 0011) it checks a path of
+the user's that the container binds in (KIND data: Android's /data, a directory in one of the
+user's; metadata: Android's /metadata, a directory of the user's; wayland, pulse: a socket of the
+user's), opened from / down without following a link, and binds what it opened, through its
+descriptor, to a mount of root's own under /run/waydroid-plinius/session, whose path it prints
+(nothing for a path that is not the user's). lxc-start binds that mount, never the user's path:
+resolved only then, the path could lead elsewhere by a link the user swapped in after the check.
+--unbind (as the container stops) takes these mounts away again.
 
 With --android-dir UID DATA (as the container starts a session, 0008) it gives the user
-Android's internal storage (DCIM, Download, Pictures …) as ~/Android and prints that directory,
-which the container binds back as Android's /data/media/0; without it, Android keeps its storage
-in the user's Waydroid data. The storage moves there once, from DATA/media/0, the first time
+Android's internal storage (DCIM, Download, Pictures …) as ~/Android and prints root's mount of
+that directory (as with --bind), which the container binds back as Android's /data/media/0;
+without it, Android keeps its storage in the user's Waydroid data. The storage moves there once, from DATA/media/0, the first time
 Android has made it, and keeps Android's owners (media_rw, MediaProvider): the user gets read
 and write access through an ACL, again at every start (Android's vold sets the directory anew),
 except to the app data of Android in ~/Android/Android, which .hidden hides from file managers.
@@ -75,6 +85,8 @@ so a name the user swaps for a link meanwhile changes nothing outside.
 
 import configparser
 import contextlib
+import ctypes
+import errno
 import glob
 import os
 import pwd
@@ -84,6 +96,7 @@ import stat
 import struct
 import subprocess
 import sys
+import syslog
 import tempfile
 
 WAYDROID_CFG = "/var/lib/waydroid/waydroid.cfg"
@@ -187,6 +200,21 @@ ANDROID_DIR = "Android"
 WAYDROID_DATA = ".local/share/waydroid/data"
 ANDROID_APP_DATA = "Android"
 SETFACL_BATCH = 200
+# Root's own mounts of the paths of a session (--bind, --android-dir): what lxc-start binds into
+# the container instead of the user's paths. Each kind of path once, made anew for every session.
+SESSION_BINDS = "/run/waydroid-plinius/session"
+# What each kind of path must be: "dir" or "socket", and whose it must be: "own" the user's,
+# "parent" in a directory of the user's (Android's /data belongs to Android's system user)
+BIND_KINDS = {
+    "data": ("dir", "parent"),
+    "metadata": ("dir", "own"),
+    "wayland": ("socket", "own"),
+    "pulse": ("socket", "own"),
+}
+MS_BIND = 0x1000
+MS_REC = 0x4000
+MNT_DETACH = 0x2
+UMOUNT_NOFOLLOW = 0x8
 DISPLAY_WIDTH = 476
 DISPLAY_HEIGHT = 1059 - 32 - 15
 
@@ -894,12 +922,21 @@ def drop_overlay_rw():
         print("Dropped what Android wrote over its images: %s" % ", ".join(dropped))
 
 
+def refuse(text):
+    """An error that stops Android's start: on stderr, which lands in Waydroid's log, and in the
+    journal itself (the service's output does not always reach it)."""
+    print(text, file=sys.stderr)
+    syslog.openlog("waydroid-plinius-setup", 0, syslog.LOG_DAEMON)
+    syslog.syslog(syslog.LOG_ERR, text)
+    syslog.closelog()
+
+
 def setup_containment():
     """Keeps Android's root inside the container: the mounts of DROPPED_MOUNTS go, the device
     filter gets the devices Waydroid binds in and FIXED_DEVICES, and the configuration the
-    capabilities without DROPPED_CAPS and the AppArmor profile, if it is loaded. Runs before
-    every start of the container (0005), so that it holds after Waydroid's upgrade as well;
-    without the configuration it fails, and the container does not start."""
+    capabilities without DROPPED_CAPS and the AppArmor profile. Runs before every start of the
+    container (0005), so that it holds after Waydroid's upgrade as well; without the
+    configuration or the profile loaded it fails, and the container does not start."""
     config = os.path.join(LXC_DIR, "config")
     nodes = os.path.join(LXC_DIR, "config_nodes")
     try:
@@ -909,6 +946,10 @@ def setup_containment():
             node_lines = f.read().splitlines()
     except OSError as e:
         print("The container's configuration is missing: %s" % e, file=sys.stderr)
+        return 1
+    if APPARMOR_PROFILE not in loaded_profiles():
+        refuse("The AppArmor profile %s is not loaded: Android does not start without it "
+               "(plinius-apparmor loads it at boot)" % APPARMOR_PROFILE)
         return 1
     kept, rules = [], list(FIXED_DEVICES)
     for line in node_lines:
@@ -937,12 +978,7 @@ def setup_containment():
                      "devices Android may use\nlxc.cgroup2.devices.deny = a\n" +
                      "".join("lxc.cgroup2.devices.allow = %s\n" % r for r in dict.fromkeys(rules)))
     drop_overlay_rw()
-    if APPARMOR_PROFILE in loaded_profiles():
-        profile = APPARMOR_PROFILE
-    else:
-        profile = "unconfined"
-        print("The AppArmor profile %s is not loaded: Android runs without it" % APPARMOR_PROFILE)
-    write_if_changed(config, containment_config(config_text, profile))
+    write_if_changed(config, containment_config(config_text, APPARMOR_PROFILE))
     return 0
 
 
@@ -1064,10 +1100,10 @@ def hide_app_data(top_fd):
 
 
 def android_dir(uid, data):
-    """~/Android of the user as Android's storage (see the top); the directory to bind, or None.
-    The home belongs to the user, who may swap any directory below it for a link at any time:
-    each one is opened from the home down without following a link and used only through its
-    descriptor."""
+    """~/Android of the user as Android's storage (see the top); root's mount of it to bind
+    (bind_session), or None. The home belongs to the user, who may swap any directory below it
+    for a link at any time: each one is opened from the home down without following a link and
+    used only through its descriptor, the bind too."""
     try:
         home = pwd.getpwuid(uid).pw_dir
     except KeyError:
@@ -1098,7 +1134,7 @@ def android_dir(uid, data):
                 grant_tree(media, uid)
             except (OSError, subprocess.CalledProcessError) as e:
                 print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
-            return target
+            return bind_session("android", media)
         android = open_below(fds, home_fd, ANDROID_DIR)
         if media_dir(android) is None:
             print(target + " is not Android's storage: Android keeps its own", file=sys.stderr)
@@ -1114,12 +1150,149 @@ def android_dir(uid, data):
             grant([android], "u:%d:rwx,d:u:%d:rwx" % (uid, uid))
         except (OSError, subprocess.CalledProcessError) as e:
             print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
-        return target
+        return bind_session("android", android)
+
+
+def libc_call(name, *args):
+    """A call of the C library that returns -1 and sets errno on failure; the errno or 0."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if getattr(libc, name)(*args) == 0:
+        return 0
+    return ctypes.get_errno() or errno.EIO
+
+
+def mount_fd(fd, target):
+    """What is open at fd bound (recursively) onto target: the kernel follows /proc/self/fd/N to
+    the file opened, never to whatever has its name by now."""
+    err = libc_call("mount", b"/proc/self/fd/%d" % fd, os.fsencode(target), None,
+                    ctypes.c_ulong(MS_BIND | MS_REC), None)
+    if err:
+        raise OSError(err, os.strerror(err), target)
+
+
+def release(target):
+    """Every mount on target taken away (lazily: the container keeps its own), then target."""
+    while True:
+        err = libc_call("umount2", os.fsencode(target), MNT_DETACH | UMOUNT_NOFOLLOW)
+        if err in (errno.EINVAL, errno.ENOENT):
+            break
+        if err:
+            raise OSError(err, os.strerror(err), target)
+    try:
+        st = os.lstat(target)
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(st.st_mode):
+        os.rmdir(target)
+    else:
+        os.unlink(target)
+
+
+def session_dir():
+    """SESSION_BINDS and the directory it is in (in /run), made if need be: root's own and
+    closed to everyone else (0700), no link."""
+    for path in (os.path.dirname(SESSION_BINDS), SESSION_BINDS):
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+            raise OSError(errno.EPERM, "not a directory of root's own", path)
+    return SESSION_BINDS
+
+
+def bind_session(kind, fd):
+    """What is open at fd as root's mount SESSION_BINDS/kind (made anew); its path."""
+    target = os.path.join(session_dir(), kind)
+    release(target)
+    if stat.S_ISDIR(os.fstat(fd).st_mode):
+        os.mkdir(target, 0o700)
+    else:
+        os.close(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600))
+    try:
+        mount_fd(fd, target)
+    except OSError:
+        release(target)
+        raise
+    return target
+
+
+def unbind_session():
+    """Every mount of SESSION_BINDS taken away (as the container stops)."""
+    try:
+        names = sorted(os.listdir(SESSION_BINDS))
+    except FileNotFoundError:
+        return 0
+    code = 0
+    for name in names:
+        try:
+            release(os.path.join(SESSION_BINDS, name))
+        except OSError as e:
+            print("Still mounted for Android: %s" % e, file=sys.stderr)
+            code = 1
+    return code
+
+
+def open_source(fds, path):
+    """(directory fd, fd) of the absolute path opened from / down, no part through a symbolic
+    link, the last part O_PATH (a socket or a pipe is not opened for real); None for a part that
+    is missing, a link or no directory. Each fd is closed with the ExitStack fds."""
+    parts = [p for p in os.path.normpath(path).split("/") if p]
+    if not os.path.isabs(path) or not parts:
+        return None
+    parent = open_dir(None, "/")
+    fds.callback(os.close, parent)
+    parent = open_below(fds, parent, "/".join(parts[:-1])) if parts[:-1] else parent
+    if parent is None:
+        return None
+    try:
+        fd = os.open(parts[-1], os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+    except FileNotFoundError:
+        return None
+    fds.callback(os.close, fd)
+    return parent, fd
+
+
+def session_bind(uid, kind, path):
+    """The user's path of a kind of BIND_KINDS, checked through its descriptor and bound as root's
+    mount (bind_session); that mount's path, or None (said why on stderr)."""
+    want, owner = BIND_KINDS[kind]
+    with contextlib.ExitStack() as fds:
+        opened = open_source(fds, path)
+        if opened is None:
+            print("Not bound into Android: %s is missing or has a symbolic link on its way" % path, file=sys.stderr)
+            return None
+        parent, fd = opened
+        st = os.fstat(fd)
+        if stat.S_ISLNK(st.st_mode):
+            print("Not bound into Android: %s is a symbolic link" % path, file=sys.stderr)
+            return None
+        if not (stat.S_ISDIR(st.st_mode) if want == "dir" else stat.S_ISSOCK(st.st_mode)):
+            print("Not bound into Android: %s is no %s" % (path, "directory" if want == "dir" else "socket"),
+                  file=sys.stderr)
+            return None
+        whose = os.fstat(parent) if owner == "parent" else st
+        if whose.st_uid != uid:
+            print("Not bound into Android: %s is not user %d's" % (path, uid), file=sys.stderr)
+            return None
+        return bind_session(kind, fd)
 
 
 def main():
     if sys.argv[1:] == ["--containment"]:
         return setup_containment()
+    if sys.argv[1:] == ["--unbind"]:
+        return unbind_session()
+    if len(sys.argv) == 5 and sys.argv[1] == "--bind" and sys.argv[2].isdigit() and sys.argv[3] in BIND_KINDS:
+        try:
+            path = session_bind(int(sys.argv[2]), sys.argv[3], sys.argv[4])
+        except OSError as e:
+            print("Not bound into Android: %s: %s" % (sys.argv[4], e), file=sys.stderr)
+            path = None
+        if path:
+            print(path)
+        return 0
     if len(sys.argv) == 4 and sys.argv[1] == "--android-dir" and sys.argv[2].isdigit():
         try:
             path = android_dir(int(sys.argv[2]), sys.argv[3])
@@ -1129,6 +1302,10 @@ def main():
         if path:
             print(path)
         return 0
+    if sys.argv[1:2] in (["--containment"], ["--unbind"], ["--bind"], ["--android-dir"]):
+        print("usage: waydroid-plinius-setup [--containment | --unbind | --bind UID KIND PATH | "
+              "--android-dir UID DATA]", file=sys.stderr)
+        return 2
     cfg = load_cfg()
     if cfg is None:
         print("Waydroid is not initialised")

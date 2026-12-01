@@ -527,6 +527,129 @@ def test_usage_links_on_the_way_count_nothing(usage, capsys, tmp_path):
     assert json.loads(capsys.readouterr().out)["apps"] == 0
 
 
+def foreign_tree(tmp_path):
+    """Someone else's tree, in the real system out of the user's reach: what a link points to."""
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    (foreign / "secret").write_bytes(b"s" * 800000)
+    return foreign
+
+
+def swap_at_first_scandir(usage, monkeypatch, swap):
+    """swap() runs once, right after the first directory was listed: as the user's race between
+    the checks and the walk would."""
+    real = os.scandir
+    done = []
+
+    def scandir(arg):
+        entries = list(real(arg))
+        if not done:
+            done.append(True)
+            swap()
+        return entries
+    monkeypatch.setattr(usage.os, "scandir", scandir)
+
+
+def test_usage_top_swapped_for_a_link_counts_what_was_checked(usage, monkeypatch, tmp_path):
+    # The user swaps ~/.local/share/waydroid for a link to someone else's tree once the walk has
+    # begun: the walk stays in the directory it opened, wherever its name is by now
+    top = usage.home / ".local" / "share" / "waydroid"
+    (top / "app").mkdir(parents=True)
+    (top / "app" / "f").write_bytes(b"a" * 100000)
+    foreign = foreign_tree(tmp_path)
+    expected = sum(blocks(p) for p in (top, top / "app", top / "app" / "f"))
+
+    def swap():
+        top.rename(top.parent / "waydroid.away")
+        top.symlink_to(foreign)
+    swap_at_first_scandir(usage, monkeypatch, swap)
+    assert usage.tree_size(str(top)) == expected
+
+
+def test_usage_folder_swapped_for_a_link_is_not_entered(usage, monkeypatch, tmp_path):
+    # The top is counted, then, before the walk lists DCIM, the user swaps DCIM for a link to
+    # someone else's tree: the walk lists the DCIM it counted, not what the link points to
+    top = usage.home / "Android"
+    (top / "DCIM").mkdir(parents=True)
+    (top / "DCIM" / "a.jpg").write_bytes(b"j" * 100000)
+    foreign = foreign_tree(tmp_path)
+    expected = sum(blocks(p) for p in (top, top / "DCIM", top / "DCIM" / "a.jpg"))
+    real, listed = os.scandir, []
+
+    def scandir(arg):
+        listed.append(arg)
+        if len(listed) == 2:
+            (top / "DCIM").rename(usage.home / "DCIM.away")
+            (top / "DCIM").symlink_to(foreign)
+        return real(arg)
+    monkeypatch.setattr(usage.os, "scandir", scandir)
+    assert usage.tree_size(str(top)) == expected
+    assert (top / "DCIM").is_symlink()
+
+
+def test_usage_folder_swapped_after_it_was_counted_is_not_entered(usage, monkeypatch, tmp_path):
+    # Between counting a folder and going into it, another directory takes its name: only the
+    # directory counted is entered
+    top = usage.home / "Android"
+    (top / "Download").mkdir(parents=True)
+    (top / "Download" / "mine").write_bytes(b"m" * 100000)
+    other = usage.home / "elsewhere"
+    other.mkdir()
+    (other / "secret").write_bytes(b"s" * 800000)
+    expected = blocks(top) + blocks(top / "Download")
+    real_open_dir = usage.open_dir
+
+    def open_dir(parent_fd, name):
+        if name == "Download" and not (usage.home / "Download.away").exists():
+            (top / "Download").rename(usage.home / "Download.away")
+            other.rename(top / "Download")
+        return real_open_dir(parent_fd, name)
+    monkeypatch.setattr(usage, "open_dir", open_dir)
+    before = set(os.listdir("/proc/self/fd"))
+    assert usage.tree_size(str(top)) == expected
+    assert set(os.listdir("/proc/self/fd")) == before
+
+
+def test_usage_closes_every_descriptor(usage, tmp_path, monkeypatch):
+    top = tmp_path / "tree"
+    for i in range(30):
+        (top / ("d%d" % i) / "e" / "f").mkdir(parents=True)
+    (top / "d3" / "e" / "f" / "x").write_bytes(b"x" * 1000)
+    before = set(os.listdir("/proc/self/fd"))
+    assert usage.tree_size(str(top)) > 0
+    assert set(os.listdir("/proc/self/fd")) == before
+    # Also when the walk breaks off
+    real_fstat = os.fstat
+    calls = []
+
+    def fstat(fd):
+        calls.append(fd)
+        if len(calls) > 3:
+            raise OSError(5, "Input/output error")
+        return real_fstat(fd)
+    monkeypatch.setattr(usage.os, "fstat", fstat)
+    with pytest.raises(OSError):
+        usage.tree_size(str(top))
+    monkeypatch.undo()
+    assert set(os.listdir("/proc/self/fd")) == before
+
+
+def test_usage_open_path_only_absolute_and_real(usage, tmp_path):
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "file").write_text("x")
+    (tmp_path / "link").symlink_to(tmp_path / "dir")
+    assert usage.open_path("relative/dir") is None
+    assert usage.open_path(str(tmp_path / "missing" / "dir")) is None
+    assert usage.open_path(str(tmp_path / "file" / "dir")) is None
+    assert usage.open_path(str(tmp_path / "link")) is None
+    assert usage.open_path(str(tmp_path / "file")) is None
+    fd = usage.open_path(str(tmp_path / "dir") + "/")
+    try:
+        assert os.fstat(fd).st_ino == (tmp_path / "dir").stat().st_ino
+    finally:
+        os.close(fd)
+
+
 @pytest.mark.parametrize("uid, argv", [(None, []), ("x", []), (str(UID), ["--all"]), ("4242", [])])
 def test_usage_only_through_pkexec(usage, monkeypatch, capsys, uid, argv):
     if uid is None:
@@ -587,6 +710,40 @@ def test_the_android_id_behind_a_link_is_not_read(usage, tmp_path):
     elsewhere = tmp_path / "elsewhere.db"
     db.rename(elsewhere)
     db.symlink_to(elsewhere)
+    assert usage.gsf_id(str(usage.home)) is None
+
+
+def test_the_android_id_of_a_database_swapped_for_a_link_meanwhile(usage, tmp_path, monkeypatch):
+    # The user swaps the database for a link to someone else's after it was checked: sqlite reads
+    # the file checked, through its descriptor
+    import sqlite3
+    db = gservices(usage)
+    theirs = tmp_path / "theirs.db"
+    con = sqlite3.connect(theirs)
+    con.execute("CREATE TABLE main (name TEXT PRIMARY KEY, value TEXT)")
+    con.execute("INSERT INTO main VALUES ('android_id', '777')")
+    con.commit()
+    con.close()
+    real_connect = sqlite3.connect
+
+    def connect(database, **kwargs):
+        db.rename(db.parent / "moved.db")
+        db.symlink_to(theirs)
+        return real_connect(database, **kwargs)
+    monkeypatch.setattr(usage.sqlite3, "connect", connect)
+    assert usage.android_id(str(db)) == "4242424242424242424"
+
+
+def test_the_android_id_of_what_is_no_file(usage):
+    db = usage.home / ".local/share/waydroid/data/data/com.google.android.gms/databases/gservices.db"
+    db.parent.mkdir(parents=True)
+    os.mkfifo(db)
+    before = set(os.listdir("/proc/self/fd"))
+    # A pipe is neither opened for real (it would hang) nor read
+    assert usage.gsf_id(str(usage.home)) is None
+    assert set(os.listdir("/proc/self/fd")) == before
+    db.unlink()
+    db.mkdir()
     assert usage.gsf_id(str(usage.home)) is None
 
 

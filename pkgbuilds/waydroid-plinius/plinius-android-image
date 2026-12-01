@@ -8,7 +8,10 @@ names android.json by its SHA-256 (plinius-repo-stamp android), and android.json
 image's file, size and SHA-256 and the SHA-256 of the image itself. So an image is taken only
 from the configured channel, signed with the repo key, no older than one seen before, and
 exactly as published. Android itself never chooses an image (its root would decide what the
-phone mounts).
+phone mounts). A stamp older than plinius-repo-stamp allows ("stale") vouches for nothing here:
+a server that keeps handing out an old, genuine stamp would hold the phone on an old image
+with known holes. check and available report it as "stale_stamp" (with "days"), and nothing is
+installed until the channel's stamp is current again.
 
   check [--json]  as any user (Settings' Updates page, the update timer): whether the channel
                   has an image other than the one Waydroid has; prints JSON with --json
@@ -35,7 +38,7 @@ cached where no STATE says it.
 
 Exit: 0 an update (check), an image (available) or updated (upgrade, install), 6 nothing to do
 (no Android, no image in the channel, the same image, Android set up already for install), 1 an
-error, 4 the update server did not hand out the description.
+error (a stale stamp too), 4 the update server did not hand out the description.
 """
 
 import configparser
@@ -75,6 +78,11 @@ EXIT_UPDATE = 0
 EXIT_NOTHING = 6
 EXIT_ERROR = 1
 EXIT_UNREACHABLE = 4
+# The verdict of plinius-repo-stamp on a genuine stamp that is too old, and what check and
+# available report for it: Settings' Android page takes "stale" for up to date, and shows
+# "cannot be checked" for a result it does not know
+STALE = "stale"
+STALE_STAMP = "stale_stamp"
 
 
 def log(text):
@@ -176,7 +184,8 @@ def valid(manifest):
 
 def description(out, user_state=None):
     """(verdict of plinius-repo-stamp android, description or None); a description that does
-    not match its stamp is fetched once more."""
+    not match its stamp is fetched once more. Only a current stamp ("ok") gives a description:
+    a stale one could be a server frozen on an old image."""
     command = [STAMP, "android", "--out", out]
     if user_state:
         command += ["--user-state", user_state]
@@ -192,9 +201,23 @@ def description(out, user_state=None):
         if verdict.get("result") != "android_mismatch" or attempt:
             break
         time.sleep(RETRY_DELAY)
-    if verdict.get("result") not in ("ok", "stale"):
+    if verdict.get("result") != "ok":
         return verdict, None
     return verdict, valid(read_json(out))
+
+
+def reported(verdict, manifest):
+    """The result check and available report for a verdict: "malformed" for a current stamp
+    without a usable description, STALE_STAMP for a stale one."""
+    result = verdict.get("result", "failed")
+    if result == "ok" and manifest is None:
+        return "malformed"
+    return STALE_STAMP if result == STALE else result
+
+
+def stale_days(verdict):
+    days = verdict.get("days")
+    return days if isinstance(days, int) and not isinstance(days, bool) and days >= 0 else None
 
 
 def summary(manifest):
@@ -214,9 +237,9 @@ def check(as_json):
             os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state"),
             "plinius-software", "repo-stamp")
         verdict, manifest = description(out, state)
-        result["result"] = verdict.get("result", "failed")
-        if verdict.get("result") in ("ok", "stale") and manifest is None:
-            result["result"] = "malformed"
+        result["result"] = reported(verdict, manifest)
+        if result["result"] == STALE_STAMP:
+            result["days"] = stale_days(verdict)
         if manifest is not None:
             have = installed(images)
             result["available"] = dict(summary(manifest), download=sum(manifest["images"][n]["size"] for n in IMAGES))
@@ -233,7 +256,7 @@ def check(as_json):
     if result["update"]:
         return EXIT_UPDATE
     return EXIT_UNREACHABLE if result["result"] == "android_unreachable" else (
-        EXIT_NOTHING if result["result"] in ("noandroid", "ok", "stale", "skip", "none") else EXIT_ERROR)
+        EXIT_NOTHING if result["result"] in ("noandroid", "ok", "skip", "none") else EXIT_ERROR)
 
 
 class Progress:
@@ -289,7 +312,12 @@ def channel_description():
     if result in ("noandroid", "skip", "none"):
         log("the update channel has no Android image")
         return EXIT_NOTHING
-    if result not in ("ok", "stale"):
+    if result == STALE:
+        days = stale_days(verdict)
+        log("the signed stamp of the update channel is %s old: no Android image is installed until "
+            "it is current again" % ("%d days" % days if days is not None else "too"))
+        return EXIT_ERROR
+    if result != "ok":
         log(verdict.get("message") or f"the description of the Android image could not be had ({result})")
         return EXIT_UNREACHABLE if result in ("android_unreachable", "unreachable", "http", "missing") else EXIT_ERROR
     if manifest is None:
@@ -428,9 +456,9 @@ def available(as_json):
         os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state"),
         "plinius-software", "repo-stamp")
     verdict, manifest = description(out, state)
-    result = {"result": verdict.get("result", "failed"), "available": None}
-    if verdict.get("result") in ("ok", "stale") and manifest is None:
-        result["result"] = "malformed"
+    result = {"result": reported(verdict, manifest), "available": None}
+    if result["result"] == STALE_STAMP:
+        result["days"] = stale_days(verdict)
     if manifest is not None:
         result["available"] = dict(summary(manifest),
                                    download=sum(manifest["images"][n]["size"] for n in IMAGES),

@@ -1,22 +1,23 @@
-From 8cf017d724d17a9e9f44f30300eb07908ba884ca Mon Sep 17 00:00:00 2001
+From 5a726da4e32e65510e1d718ad24657ea8d1fb241 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 07:54:28 +0100
 Subject: [PATCH] lxc: Android's internal storage as ~/Android of the user
 
 waydroid-plinius-setup --android-dir moves Android's internal storage
 (DCIM, Download, Pictures ...) from the user's Waydroid data to ~/Android
-once, gives the user access to it and prints the directory; the session
-binds it back as /data/media/0. If it prints nothing, Android keeps its
-storage in the data as before.
+once, gives the user access to it and prints root's own mount of it
+(under /run/waydroid-plinius, bound through the descriptor it checked,
+as with --bind); the session binds that back as /data/media/0. If it
+prints nothing, Android keeps its storage in the data as before.
 ---
- tools/helpers/lxc.py | 18 ++++++++++++++++++
- 1 file changed, 18 insertions(+)
+ tools/helpers/lxc.py | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
 
 diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
-index ca8711b..e5539c0 100644
+index 7507129..a9566a3 100644
 --- a/tools/helpers/lxc.py
 +++ b/tools/helpers/lxc.py
-@@ -226,6 +226,21 @@ def generate_session_lxc_config(args, session):
+@@ -221,6 +221,21 @@ def generate_session_lxc_config(args, session):
      else:
          logging.warning("No metadata directory of the user's own: " + metadata)
  
@@ -38,11 +39,12 @@ index ca8711b..e5539c0 100644
      lxc_path = tools.config.defaults["lxc"] + "/waydroid"
      config_nodes_tmp_path = args.work + "/config_session"
      with open(config_nodes_tmp_path, "w") as f:
-@@ -414,6 +429,9 @@ def wait_for_running(args):
-     if lxc_status != "RUNNING":
-         raise OSError("container failed to start")
+@@ -427,6 +442,10 @@ def plinius_bind(session, kind, path):
+         logging.warning(line)
+     return bind.stdout.strip()
  
-+# Plinius: gives the user Android's internal storage as ~/Android and prints it (or nothing)
++# Plinius: gives the user Android's internal storage as ~/Android and prints root's mount of it,
++# as PLINIUS_BIND does (or nothing)
 +PLINIUS_ANDROID_DIR = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--android-dir"]
 +
  # Plinius: keeps Android's root inside the container (device filter, AppArmor profile, mounts
