@@ -1,6 +1,9 @@
 #!/bin/bash
 # Check build of a kernel source commit before it becomes a plinius-kernel package, always with
-# pkgrel 99, so that its release (<pkgver>-plinius99) can never be taken for a published one.
+# pkgrel 0 (CHECK_PKGREL), so that its release (<pkgver>-plinius0) can never be taken for a published
+# one. Published packages count from 1, so pacman takes each of them for newer than a check build of
+# the same version: one that found its way onto a phone gives way to the next real package (a high
+# pkgrel such as 99 would hold back every real one below it).
 #
 # Without --package: prepare() and build() of pkgbuilds/plinius-kernel on this machine (host
 # toolchain, as the cross build in the x86_64 chroot) for any commit of the kernel repository.
@@ -9,7 +12,7 @@
 # earlier build (tools/kernel-kmi.py layout): vmlinux there has the DWARF of all structures.
 #
 # With --package: the whole package, built by tools/build.sh like a real one, from a copy of
-# pkgbuilds/plinius-kernel in <out>/pkg (commit, version, pkgrel 99 and the checksum of the
+# pkgbuilds/plinius-kernel in <out>/pkg (commit, version, pkgrel 0 and the checksum of the
 # commit's tarball filled in) into <out>/repo, a repo of its own: nothing reaches the local repo.
 # Such a package goes to the phone only by hand, for a trial start.
 #
@@ -20,6 +23,9 @@
 # Example: tools/kernel-checkbuild.sh plinius-6.1-193
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+
+# Below the first pkgrel of a published package (makepkg allows 0, `vercmp 6.1.200-0 6.1.200-1` is -1)
+CHECK_PKGREL=0
 
 package=0
 [[ ${1:-} == --package ]] && { package=1; shift; }
@@ -40,7 +46,7 @@ fi
 out=$(realpath -m "${OUT:-$BUILD/kernel-check/$pkgver}")
 src=$out/src
 
-msg "Check build of $commit ($pkgver-plinius99) in $out"
+msg "Check build of $commit ($pkgver-plinius$CHECK_PKGREL) in $out"
 rm -rf "$out"
 
 if ((package)); then
@@ -52,7 +58,7 @@ if ((package)); then
 	sum=$(sha256sum "$tarball" | cut -d' ' -f1)
 	# The tarball is the first source, so its checksum is the first one
 	sed -i -E -e "s/^_kcommit=.*/_kcommit=$commit/" -e "s/^pkgver=.*/pkgver=$pkgver/" \
-		-e 's/^pkgrel=.*/pkgrel=99/' -e "s/^(sha256sums=\(')[0-9a-f]+'/\1$sum'/" "$out/pkg/PKGBUILD"
+		-e "s/^pkgrel=.*/pkgrel=$CHECK_PKGREL/" -e "s/^(sha256sums=\(')[0-9a-f]+'/\1$sum'/" "$out/pkg/PKGBUILD"
 	PKGSRC=$out/pkg PKGOUT=$out/repo "$VOLLA_DIR/tools/build.sh" plinius-kernel 2>&1 | tee "$out/build.log"
 	msg "Done: package in $out/repo (log: $out/build.log)"
 	exit 0
@@ -70,7 +76,7 @@ git -C "$repo" archive --format=tar --prefix="plinius-kernel-$commit/" "$commit"
 	want_ver=$pkgver
 	# shellcheck source=/dev/null
 	. "$pkg/PKGBUILD"
-	_kcommit=$commit pkgver=$want_ver pkgrel=99
+	_kcommit=$commit pkgver=$want_ver pkgrel=$CHECK_PKGREL
 	_krelease=$pkgver-plinius$pkgrel
 	srcdir=$src
 	prepare

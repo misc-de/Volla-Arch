@@ -268,7 +268,7 @@ REPO_TARGET=user@host:/path tools/upload-repo.sh   # beta, then stable: packages
 tools/kernel-trial.sh build/ut/<build>   # try a new UT kernel through a second boot entry
 tools/kernel-kmi.py -C build/kernel-trial types --genksyms <old> <new> --symtypes <obj> --needs pkgbuilds/plinius-kernel/vendor-needs.txt
                               # after a linux-6.1.y merge: what the vendor modules' interface sees changed
-tools/kernel-checkbuild.sh [--package] <rev>   # check build of a kernel commit, pkgrel 99, never into the repo
+tools/kernel-checkbuild.sh [--package] <rev>   # check build of a kernel commit, pkgrel 0 (older than every real build), never into the repo
 tools/run-tests.sh            # the test suite; a full green run is the test gate of publish.sh
 tools/phone-check.py          # everyday functions of the phone live over SSH (reads and scans only)
 tools/lpm-night.sh start|status|fetch|stop   # passive night log of the SoC's low-power states and what blocks them

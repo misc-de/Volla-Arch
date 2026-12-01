@@ -1,0 +1,53 @@
+From 621cc41937ecbf4e9852e48d8b24ec9123c02030 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 06:44:43 +0100
+Subject: [PATCH] Bluetooth: L2CAP: put the conn reference on every exit of
+ l2cap_recv_acldata
+
+The 6.1.y backport of "Bluetooth: L2CAP: Fix slab-use-after-free Read in
+l2cap_send_cmd" (967473b1e8bb, upstream b4f82f9ed43a) made
+l2cap_recv_acldata() take a reference on the l2cap_conn with
+l2cap_conn_hold_unless_zero(), but puts it only when the switch ends with
+break: a complete frame returns at once and every "goto drop" after the
+hold skips the put. Each such packet leaks one reference, so an l2cap_conn
+that ever received a complete frame is never freed after
+l2cap_conn_del(), and with it the hci_conn it holds.
+
+Upstream put the reference on every exit with commit ab4eedb790ca
+("Bluetooth: L2CAP: Fix corrupted list in hci_chan_del"), as part of a
+rework of the l2cap_conn locking that 6.1.y does not have (it renames
+conn->chan_lock to conn->lock in struct l2cap_conn). Take only the exit
+paths of it: a complete frame jumps to the put, the drop path falls
+through to it. No struct changes.
+
+Fixes: 967473b1e8bb ("Bluetooth: L2CAP: Fix slab-use-after-free Read in l2cap_send_cmd")
+---
+ net/bluetooth/l2cap_core.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/net/bluetooth/l2cap_core.c b/net/bluetooth/l2cap_core.c
+index 8c356df..8c7925c 100644
+--- a/net/bluetooth/l2cap_core.c
++++ b/net/bluetooth/l2cap_core.c
+@@ -7921,7 +7921,7 @@ int l2cap_recv_acldata(struct hci_dev *hdev, u16 handle,
+ 		if (len == skb->len) {
+ 			/* Complete frame received */
+ 			l2cap_recv_frame(conn, skb);
+-			return 0;
++			goto put;
+ 		}
+ 
+ 		BT_DBG("Start: total len %d, frag len %u", len, skb->len);
+@@ -7983,10 +7983,10 @@ int l2cap_recv_acldata(struct hci_dev *hdev, u16 handle,
+ 		break;
+ 	}
+ 
+-	l2cap_conn_put(conn);
+-
+ drop:
+ 	kfree_skb(skb);
++put:
++	l2cap_conn_put(conn);
+ 	return 0;
+ }
+ 

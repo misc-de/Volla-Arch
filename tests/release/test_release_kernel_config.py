@@ -1,7 +1,10 @@
-# plinius-kernel's prepare(): the options it sets on top of UT's config. prepare() runs as in
-# makepkg, in a source directory made here, with a stand-in for the kernel's scripts/config that
-# edits the .config the same way (-e, -d, -m, --set-val, --set-str), so no kernel tree is needed.
+# plinius-kernel's prepare(): the options it sets on top of UT's config and the patches it applies.
+# prepare() runs as in makepkg, in a source directory made here, with a stand-in for the kernel's
+# scripts/config that edits the .config the same way (-e, -d, -m, --set-val, --set-str) and one for
+# patch that notes its arguments, so no kernel tree is needed. Whether the patches apply to the real
+# tree and keep the KMI: test_release_kernel_patches.py.
 
+import os
 import re
 import shutil
 import subprocess
@@ -37,6 +40,13 @@ while (( $# )); do
 done
 """
 
+# patch, noting each call; the patch file must exist where prepare() names it
+FAKE_PATCH = r"""#!/bin/bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$PATCH_LOG"
+[[ -f ${@: -1} ]]
+"""
+
 # Modules prepare() switches on and system_dlkm-modules.load loads: module file -> option
 ADDED_MODULES = {
     "ch341.ko": "USB_SERIAL_CH341",
@@ -52,9 +62,15 @@ def pkgbuild_var(name):
     return m.group(1)
 
 
+def sources():
+    r = subprocess.run(["bash", "-c", '. ./PKGBUILD; printf "%s\\n" "${source[@]}"'], cwd=KPKG,
+                       check=True, capture_output=True, text=True)
+    return r.stdout.splitlines()
+
+
 @pytest.fixture(scope="module")
-def config(tmp_path_factory):
-    """obj/.config as prepare() leaves it, as a dict option -> value (None: not set)."""
+def prepared(tmp_path_factory):
+    """The source directory after prepare(), with patch.log: the arguments of each patch call."""
     src = tmp_path_factory.mktemp("kernel-src")
     for f in KPKG.iterdir():
         if f.is_file() and not f.name.endswith(".tar.gz"):
@@ -67,8 +83,20 @@ def config(tmp_path_factory):
     script.parent.mkdir(parents=True)
     script.write_text(FAKE_CONFIG)
     script.chmod(0o755)
+    bindir = tmp_path_factory.mktemp("bin")
+    (bindir / "patch").write_text(FAKE_PATCH)
+    (bindir / "patch").chmod(0o755)
+    (src / "patch.log").touch()
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", PATCH_LOG=str(src / "patch.log"))
     subprocess.run(["bash", "-c", 'set -euo pipefail; srcdir=$PWD; . ./PKGBUILD; prepare'],
-                   cwd=src, check=True, capture_output=True, text=True)
+                   cwd=src, env=env, check=True, capture_output=True, text=True)
+    return src
+
+
+@pytest.fixture(scope="module")
+def config(prepared):
+    """obj/.config as prepare() leaves it, as a dict option -> value (None: not set)."""
+    src = prepared
     values = {}
     for line in (src / "obj/.config").read_text().splitlines():
         if m := re.fullmatch(r"CONFIG_(\w+)=(.*)", line):
@@ -109,3 +137,21 @@ def test_earlier_options_stay(config):
     assert config["WERROR"] is None
     assert config["LOG_BUF_SHIFT"] == "21"
     assert config["LOCALVERSION"] == '""'
+
+
+def test_prepare_applies_every_patch_in_source_order(prepared):
+    patches = [s for s in sources() if s.endswith(".patch")]
+    tree = f"plinius-kernel-{pkgbuild_var('_kcommit')}"
+    calls = (prepared / "patch.log").read_text().splitlines()
+    assert calls == [f"-d {tree} -Np1 -i {prepared}/{p}" for p in patches]
+
+
+def test_patches_are_numbered_and_all_listed():
+    listed = [s for s in sources() if s.endswith(".patch")]
+    numbers = []
+    for name in listed:
+        m = re.fullmatch(r"(\d{4})-[\w.-]+\.patch", name)
+        assert m, f"{name}: not a numbered git format-patch name"
+        numbers.append(int(m.group(1)))
+    assert numbers == sorted(set(numbers)), "patches must be listed in ascending order"
+    assert sorted(f.name for f in KPKG.glob("*.patch")) == sorted(listed)

@@ -4,6 +4,7 @@
 # genksyms type graph and stand-ins for pahole and llvm-objdump; kernel-checkbuild runs as a copy
 # with a stand-in PKGBUILD, so no kernel is compiled.
 
+import re
 import shutil
 import subprocess
 import textwrap
@@ -447,13 +448,13 @@ def run_checkbuild(volla, *args, **env):
                           capture_output=True, text=True, env={**__import__("os").environ, **env})
 
 
-def test_checkbuild_runs_prepare_and_build_with_pkgrel_99(checkbuild, repo):
+def test_checkbuild_runs_prepare_and_build_with_pkgrel_0(checkbuild, repo):
     volla, rev = checkbuild
     r = run_checkbuild(volla, "main", KERNEL_REPO=str(repo))
     assert r.returncode == 0, r.stderr
     src = volla / "build" / "kernel-check" / "6.1.193" / "src"
     out = (src / "build.out").read_text().splitlines()
-    assert out[0] == f"commit={rev} ver=6.1.193 rel=99 release=6.1.193-plinius99"
+    assert out[0] == f"commit={rev} ver=6.1.193 rel=0 release=6.1.193-plinius0"
     # The package's files, not its tarballs or the PKGBUILD, next to the tree
     assert sorted(out[1:4]) == ["build.out", "config", f"plinius-kernel-{rev}"]
     assert (src / "prepare.log").read_text() == f"prepare {src}\n"
@@ -468,7 +469,7 @@ def test_checkbuild_takes_a_given_version_and_reports_failures(checkbuild, repo)
                        env={**__import__("os").environ, "KERNEL_REPO": str(repo),
                             "FAIL_BUILD": "1", "OUT": "out"})
     assert r.returncode != 0
-    assert "release=6.1.200-plinius99" in (volla / "out" / "src" / "build.out").read_text()
+    assert "release=6.1.200-plinius0" in (volla / "out" / "src" / "build.out").read_text()
 
 
 def test_checkbuild_refuses_unknown_commits_and_versions(checkbuild, repo):
@@ -481,6 +482,26 @@ def test_checkbuild_refuses_unknown_commits_and_versions(checkbuild, repo):
     assert r.returncode != 0 and "usage" in r.stderr
 
 
+
+def test_checkbuild_pkgrel_gives_way_to_every_published_package(checkbuild):
+    # A check build that reached a phone must never hold back the real packages of its version
+    # (published ones count from 1) and is a valid pkgrel for makepkg
+    volla, _ = checkbuild
+    text = (volla / "tools" / "kernel-checkbuild.sh").read_text()
+    rel = text.split("\nCHECK_PKGREL=", 1)[1].split("\n", 1)[0]
+    assert re.fullmatch(r"[0-9]+(\.[0-9]+)?", rel)
+    if shutil.which("vercmp") is None:
+        pytest.skip("vercmp (pacman) not on the host")
+    for real in ("1", "2", "99", "106"):
+        r = subprocess.run(["vercmp", f"6.1.200-{rel}", f"6.1.200-{real}"], capture_output=True,
+                           text=True, check=True)
+        assert r.stdout.strip() == "-1", real
+    # It is still newer than every package of an older version
+    r = subprocess.run(["vercmp", f"6.1.200-{rel}", "6.1.193-106"], capture_output=True, text=True,
+                       check=True)
+    assert r.stdout.strip() == "1"
+
+
 BUILD_SH_STUB = """\
 #!/bin/bash
 # Stand-in for tools/build.sh: records what it would build
@@ -489,7 +510,7 @@ BUILD_SH_STUB = """\
 """
 
 
-def test_checkbuild_package_builds_with_pkgrel_99_outside_the_repo(checkbuild, repo):
+def test_checkbuild_package_builds_with_pkgrel_0_outside_the_repo(checkbuild, repo):
     volla, rev = checkbuild
     pkg = volla / "pkgbuilds" / "plinius-kernel"
     (pkg / "PKGBUILD").write_text(STAND_IN_PKGBUILD + "sha256sums=('aaaa'\n            'bbbb')\n")
@@ -504,7 +525,7 @@ def test_checkbuild_package_builds_with_pkgrel_99_outside_the_repo(checkbuild, r
     digest = subprocess.run(["sha256sum", str(out / "pkg" / tarball)], capture_output=True,
                             text=True).stdout.split()[0]
     assert lines[0] == f"pkg=plinius-kernel src={out / 'pkg'} out={out / 'repo'}"
-    assert lines[1:4] == [f"_kcommit={rev}", "pkgver=6.1.193", "pkgrel=99"]
+    assert lines[1:4] == [f"_kcommit={rev}", "pkgver=6.1.193", "pkgrel=0"]
     assert lines[4:6] == [f"sha256sums=('{digest}'", "            'bbbb')"]
     # The commit's tarball, not the one of the published package
     assert tarball in lines and "plinius-kernel-0000.tar.gz" not in lines
