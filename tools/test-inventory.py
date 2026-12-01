@@ -39,7 +39,7 @@ CATEGORIES = [
         "hybris-gbm", "hybris-vulkan", "gl4es", "vkmark-plinius", "plinius-tflite", "plinius-vdec", "device-volla-ansuz", "bluebinder",
         "pipewire-audio-plinius", "furios-audio-bt-reconnect", "bluez-obex-plinius",
         "wpa_supplicant-plinius", "nfcd", "libncicore", "plinius-dictate", "cups-plinius",
-        "plinius-pdf-printer", "plinius-headset", "openscq30-cli"]),
+        "plinius-pdf-printer", "plinius-headset", "openscq30-cli", "geoclue-plinius"]),
     ("ui", "User interface (shell, settings, apps)", [
         "gnome-control-center-plinius", "phosh-plinius", "phosh-tour-plinius", "phoc-plinius",
         "stevia-plinius", "snapshot-plinius", "libhandy-plinius", "gtk3-plinius", "plinius-desktop",

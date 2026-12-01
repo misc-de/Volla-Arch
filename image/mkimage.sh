@@ -211,7 +211,8 @@ check_host
 # libhandy-plinius: swipes follow the finger, a slow one on the lock screen made the page jump by
 # whole screens. Named here, else pacman takes libhandy for Phosh and Stevia.
 # gtk3-plinius: the same for scrolling, Phosh's app grid jumped back and forth by whole rows.
-# Named here, else pacman takes gtk3.
+# Named here, else pacman takes gtk3. geoclue-plinius: GNOME Maps gets every location after the
+# first. Named here, else pacman takes geoclue for gnss-nmea-bridge and the others.
 # gnome-keyring: Phosh's WLAN password prompt first looks into the Secret Service and gives up
 # without it ("No agents were available"). rtkit: realtime priority for PipeWire.
 # gnome-control-center-plinius: GNOME Settings with our own pages; Phosh's "Sound Settings"
@@ -339,7 +340,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	networkmanager wpa_supplicant-plinius dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge snapshot-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring rtkit gnome-control-center-plinius
-	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius
+	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius
 	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-kmsg cups-plinius
 	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps plinius-charge
 	ofono-binder-plugin-ext-mtk plinius-pinguard plinius-software schwupp plinius-send-to-tv xdg-desktop-portal-wlr-plinius

@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 18:06:34 +0100
+Subject: [PATCH] libgeoclue: Simple: Don't return the init task again on later
+ locations
+
+priv->task is a weak pointer to the async init task. It is returned on
+the first location, but stays set for as long as the task lives on, and
+the caller may keep it beyond the return: a GJS application keeps the
+GAsyncResult until its garbage collector runs. Every location that
+arrives meanwhile is returned to the finished task again,
+
+  g_task_return_boolean: assertion '!task->ever_returned' failed
+
+and never notified as GClueSimple:location. GNOME Maps logs this up to
+70 times in the first seconds after its start, and misses the locations
+of that time.
+
+Clear priv->task when returning it, on the location proxy and on the
+portal path alike, and don't return a portal start failure to a task
+that is gone.
+---
+ libgeoclue/gclue-simple.c | 25 ++++++++++++++++++++-----
+ 1 file changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/libgeoclue/gclue-simple.c b/libgeoclue/gclue-simple.c
+index 7a96baf..f7021cf 100644
+--- a/libgeoclue/gclue-simple.c
++++ b/libgeoclue/gclue-simple.c
+@@ -282,6 +282,21 @@ gclue_simple_class_init (GClueSimpleClass *klass)
+                                          gParamSpecs[PROP_TIME_THRESHOLD]);
+ }
+ 
++/* The async init returns once. Its task can outlive that return (the caller may
++ * keep the result), so priv->task is cleared before returning it: later
++ * locations are then notified instead of being returned to it once more. */
++static GTask *
++steal_init_task (GClueSimplePrivate *priv)
++{
++        GTask *task = priv->task;
++
++        if (task != NULL)
++                g_object_remove_weak_pointer (G_OBJECT (task), (gpointer *) &priv->task);
++        priv->task = NULL;
++
++        return task;
++}
++
+ static void
+ on_location_proxy_ready (GObject      *source_object,
+                          GAsyncResult *res,
+@@ -294,7 +309,7 @@ on_location_proxy_ready (GObject      *source_object,
+         location = gclue_location_proxy_new_for_bus_finish (res, &error);
+         if (error != NULL) {
+                 if (priv->task != NULL) {
+-                        g_task_return_error (priv->task, g_steal_pointer (&error));
++                        g_task_return_error (steal_init_task (priv), g_steal_pointer (&error));
+                 } else {
+                         g_warning ("Failed to create location proxy: %s",
+                                    error->message);
+@@ -305,7 +320,7 @@ on_location_proxy_ready (GObject      *source_object,
+         g_set_object (&priv->location, location);
+ 
+         if (priv->task != NULL) {
+-                g_task_return_boolean (priv->task, TRUE);
++                g_task_return_boolean (steal_init_task (priv), TRUE);
+         } else {
+                 g_object_notify (G_OBJECT (user_data), "location");
+         }
+@@ -509,7 +524,7 @@ on_portal_location_updated (XdpLocation *portal,
+         g_set_object (&priv->location, location);
+ 
+         if (priv->task) {
+-                g_task_return_boolean (priv->task, TRUE);
++                g_task_return_boolean (steal_init_task (priv), TRUE);
+         }
+         else {
+                 g_object_notify (G_OBJECT (simple), "location");
+@@ -535,8 +550,8 @@ on_started (GDBusConnection *bus,
+ 
+         g_variant_get (parameters, "(u@a{sv})", &response, &ret);
+ 
+-        if (response != 0) {
+-                g_task_return_new_error (priv->task, G_IO_ERROR, G_IO_ERROR_FAILED, "Start failed");
++        if (response != 0 && priv->task != NULL) {
++                g_task_return_new_error (steal_init_task (priv), G_IO_ERROR, G_IO_ERROR_FAILED, "Start failed");
+         }
+ }
+ 
