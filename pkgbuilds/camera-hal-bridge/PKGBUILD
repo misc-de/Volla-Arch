@@ -2,7 +2,7 @@
 
 pkgname=camera-hal-bridge
 pkgver=0.8
-pkgrel=11
+pkgrel=12
 pkgdesc="Android cameras (Camera2 NDK through libhybris) as PipeWire camera nodes, real photos with multi-frame noise reduction and camera settings over the session bus, and whether the front camera is on"
 arch=(aarch64)  # needs the Android camera stack through libhybris
 license=(MIT)
@@ -14,12 +14,12 @@ source=(camera-hal-bridge.c
 	LICENSE
 	find-plinius-camera-access.lua
 	70-plinius-camera-access.conf)
-sha256sums=('dd572845cd59eb061c8ecfa92205c58bf291e9c19037688f6dd9248ca8938823'
+sha256sums=('ceccf4e315a3c47aee524f7599071240d8d47dae2cba9c44d8e6039cecd7ac08'
 	'6b9cf4985f2ce24ce4d7e4f752581e163bc04cc2d3fc258601e81f93881db95c'
 	'11101f6a10c37acc78873aaf98f9168a89106689130dcca1492b5f2cfd5324d3'
 	'da74d95b0d328d78566024e35a891bcce41520448d27fbfd2176480abd9fef05'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'f0fef91891781c15fc5f99f333c77acfb8fc22751a8ee337ff059378bf4b866b'
+	'f5ff4d8135ac3d15734988be6c74fb2e7f3edca031edf34756c2be8bc97b4f03'
 	'55a59b37092e65f6b26aa33f2c9cffcbbefd73dd34eba7fcd37ca3f87728147c')
 
 build() {

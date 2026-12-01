@@ -24,6 +24,12 @@ SLICE = U + "/app.slice"
 SNAP = SLICE + "/app-gnome-org.gnome.Snapshot-1234.scope"
 RECORDER = SLICE + "/app-gnome-org.example.Recorder-77.scope"
 BRIDGE = SLICE + "/audio-hal-bridge.service"
+PULSE = U + "/session.slice/pipewire-pulse.service"
+PORTAL = U + "/session.slice/xdg-desktop-portal.service"
+FLATPAK = SLICE + "/app-flatpak-org.example.Flat-31.scope"
+GAME = SLICE + "/app-gnome-org.example.Game-5.scope"
+SHELL = "/user.slice/user-32011.slice/session-3.scope"
+OTHER = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-org.example.Recorder-8.scope"
 FILE = "/run/plinius-appaccess/microphone-32011.conf"
 VERDICTS = {"default": "ask", "apps": {"org.example.Flat": "allow", "org.example.Denied": "deny"},
             "cgroups": {SNAP: "ask", RECORDER: "allow", BRIDGE: "service"}}
@@ -52,28 +58,82 @@ def lua_table(v):
 
 # ---- The decisions ----
 
-@pytest.mark.parametrize("props,cgroups,who", [
+# The processes of the world below, as /proc/<pid>/cgroup starts: 3776 pipewire-pulse, 5000 an app
+# that asks, 5001 one that may record, 5005 a Flatpak app, 5006 a game's own pulse server, 5671
+# the portal, 6000 a shell of the account, 2 a kernel thread, 7000 a process of another account
+PROCS = {5000: f"0::{SNAP}", 5001: f"0::{RECORDER}", 3776: f"0::{PULSE}", 5005: f"0::{FLATPAK}",
+         5006: f"0::{GAME}", 5671: f"0::{PORTAL}", 6000: f"0::{SHELL}", 2: "0::/", 7000: f"0::{OTHER}"}
+PA = {"client.api": "pipewire-pulse", "pipewire.sec.pid": "3776"}
+
+
+@pytest.mark.parametrize("props,who", [
     # A native client: PipeWire's own pid of the socket
-    ({"pipewire.sec.pid": "5000"}, {5000: f"0::{SNAP}"}, {"pid": 5000, "cgroup": SNAP}),
+    ({"pipewire.sec.pid": "5000"}, {"pid": 5000, "cgroup": SNAP}),
+    ({"pipewire.access.portal.app_id": "", "pipewire.sec.pid": "5000"}, {"pid": 5000, "cgroup": SNAP}),
     # Through pipewire-pulse: its own pid is pipewire-pulse's, the app's is what libpulse says
-    ({"client.api": "pipewire-pulse", "pipewire.sec.pid": "3776", "application.process.id": "5000"},
-     {5000: f"0::{SNAP}", 3776: f"0::{U}/session.slice/pipewire-pulse.service"}, {"pid": 5000, "cgroup": SNAP}),
-    # An app named by pipewire-pulse (Flatpak) or a portal: the app, never a pid
-    ({"client.api": "pipewire-pulse", "pipewire.access.portal.app_id": "org.example.Flat",
-      "application.process.id": "2"}, {}, {"app": "org.example.Flat"}),
-    ({"pipewire.access.portal.app_id": "", "pipewire.sec.pid": "5000"}, {5000: SNAP},
+    (PA | {"application.process.id": "5000"}, {"pid": 5000, "cgroup": SNAP}),
+    # … also when the Pulse client replaced or dropped client.api (pipewire-pulse lets it): the
+    # socket is pipewire-pulse's, not a part of the system that may record
+    (PA | {"client.api": "native", "application.process.id": "5000"}, {"pid": 5000, "cgroup": SNAP}),
+    ({"pipewire.sec.pid": "3776", "application.process.id": "5000"}, {"pid": 5000, "cgroup": SNAP}),
+    # pipewire-pulse's own connection names itself: a part of the system
+    ({"pipewire.sec.pid": "3776", "application.process.id": "3776"}, {"pid": 3776, "cgroup": PULSE}),
+    # A shell of the account (pactl over SSH)
+    (PA | {"application.process.id": "6000"}, {"pid": 6000, "cgroup": SHELL}),
+    # An app's process is that app, whatever its client says of itself: pulse's words, another
+    # app's pid, an app id it added (PipeWire lets a client add pipewire.* keys it has not got)
+    ({"pipewire.sec.pid": "5000", "client.api": "pipewire-pulse", "application.process.id": "5001"},
      {"pid": 5000, "cgroup": SNAP}),
-    ({"pipewire.sec.pid": "5000"}, {5000: "1:name=systemd:/x"}, {"pid": 5000}),
-    ({"pipewire.sec.pid": "5000"}, {}, {"pid": 5000}),
-    ({"client.api": "pipewire-pulse", "pipewire.sec.pid": "3776"}, {}, {}),
-    ({"pipewire.sec.pid": "0"}, {}, {}),
-    ({"pipewire.sec.pid": "abc"}, {}, {}),
-    ({"pipewire.sec.pid": "1.5"}, {}, {}),
-    ({}, {}, {}),
+    ({"pipewire.sec.pid": "5000", "pipewire.access.portal.app_id": "org.example.Flat"},
+     {"pid": 5000, "cgroup": SNAP}),
+    # A program's own pulse server in its app (plinius-game-sandbox): its clients are that app
+    ({"client.api": "pipewire-pulse", "pipewire.sec.pid": "5006", "application.process.id": "5001"},
+     {"pid": 5006, "cgroup": GAME}),
+    # An app named by pipewire-pulse (Flatpak), by the portal or by module-access (a Flatpak
+    # app's own connection): the app, never a pid
+    (PA | {"pipewire.access.portal.app_id": "org.example.Flat", "application.process.id": "2"},
+     {"app": "org.example.Flat"}),
+    ({"pipewire.sec.pid": "5671", "pipewire.access.portal.app_id": "org.example.Flat"}, {"app": "org.example.Flat"}),
+    ({"pipewire.sec.pid": "5005", "pipewire.sec.flatpak": "true", "pipewire.access.portal.app_id": "org.example.Flat"},
+     {"app": "org.example.Flat"}),
+    ({"pipewire.sec.pid": "5005", "pipewire.sec.flatpak": "true", "pipewire.access.portal.app_id": ""},
+     {"pid": 5005, "cgroup": FLATPAK}),
+    # A part of the system itself
+    ({"pipewire.sec.pid": "5671"}, {"pid": 5671, "cgroup": PORTAL}),
+    # No socket: a client inside PipeWire
+    ({}, {}),
+    ({"pipewire.access.portal.app_id": "org.example.Flat"}, {"app": "org.example.Flat"}),
+    # Android (Waydroid) at its own address of pipewire-pulse: pipewire-pulse marks its clients
+    # (a Pulse client cannot set pipewire.* keys); a part of the system, whatever pid it names
+    (PA | {"pipewire.client.access": "plinius-android", "application.process.id": "2"}, {"system": "android"}),
+    (PA | {"pipewire.client.access": "plinius-android"}, {"system": "android"}),
+    # … only from pipewire-pulse: an app's own client that names it is that app, a service is itself
+    ({"pipewire.sec.pid": "5000", "pipewire.client.access": "plinius-android"}, {"pid": 5000, "cgroup": SNAP}),
+    ({"pipewire.sec.pid": "5671", "pipewire.client.access": "plinius-android"}, {"pid": 5671, "cgroup": PORTAL}),
+    # Nothing to be trusted: nobody
+    ({"pipewire.sec.pid": "0"}, {"unknown": "pipewire.sec.pid 0"}),
+    ({"pipewire.sec.pid": "abc"}, {"unknown": "pipewire.sec.pid abc"}),
+    ({"pipewire.sec.pid": "1.5"}, {"unknown": "pipewire.sec.pid 1.5"}),
+    ({"pipewire.sec.pid": "-3"}, {"unknown": "pipewire.sec.pid -3"}),
+    ({"pipewire.sec.pid": "5999"}, {"unknown": "no cgroup of 5999"}),
+    ({"pipewire.sec.pid": "5998"}, {"unknown": "no cgroup of 5998"}),
+    (PA, {"unknown": "a Pulse client without application.process.id"}),
+    (PA | {"application.process.id": "x"}, {"unknown": "a Pulse client without application.process.id"}),
+    # A pid of the client's own pid namespace (bwrap, Android's container) points at another
+    # process of the host: a kernel thread, another account's, none
+    (PA | {"application.process.id": "2"}, {"unknown": "a Pulse client naming 2, no process of this account"}),
+    (PA | {"application.process.id": "7000"}, {"unknown": "a Pulse client naming 7000, no process of this account"}),
+    (PA | {"application.process.id": "5999"}, {"unknown": "a Pulse client naming 5999, no process of this account"}),
 ])
-def test_who_a_client_is(props, cgroups, who):
+def test_who_a_client_is(props, who):
+    cgroups = PROCS | {5998: "1:name=systemd:/x"}
     assert lua(f"W.cgroups = {lua_table(cgroups)}\n"
                f"print (W.json (mic.identify ({lua_table(props)}, function (pid) return W.cgroups[pid] end)))") == who
+
+
+def test_a_pid_of_a_property():
+    assert lua('print (W.json ({ mic.pid ("5000"), mic.pid (" 7 "), mic.pid ("0") or "none", mic.pid (nil) or "none",'
+               ' mic.pid ("2.5") or "none", mic.pid ("x") or "none" }))') == [5000, 7, "none", "none", "none", "none"]
 
 
 @pytest.mark.parametrize("who,verdict", [
@@ -94,6 +154,10 @@ def test_who_a_client_is(props, cgroups, who):
     ({"pid": 5000, "cgroup": SLICE}, "allow"),
     ({"pid": 5000}, "allow"),
     ({}, "allow"),
+    # Not told who it is: refused, nobody to ask
+    ({"unknown": "pipewire.sec.pid 0"}, "unknown"),
+    # Android: a part of the system, which asks per app itself
+    ({"system": "android"}, "service"),
 ])
 def test_the_verdict_of_a_client(who, verdict):
     assert lua(f"print (W.json ({{mic.decide (mic.parse ({lua_table(VERDICTS)}), {lua_table(who)})}}))") == [verdict]
@@ -122,6 +186,7 @@ def test_the_published_file_parsed(t, parsed):
     ("ask", {}, "refused", False),
     ("deny", {}, "refused", False),
     ("pending", {}, None, False),
+    ("unknown", {}, None, False),
     ("ask", {"stream.monitor": "true"}, None, False),        # a level meter
     ("ask", {"stream.capture.sink": "true"}, None, False),   # what plays
     ("ask", {"target.object": "hal_fm_input"}, None, False),  # the radio
@@ -160,12 +225,13 @@ def hook(setup, actions, files=None, env=None, monitor=True, rescan=True):
 
 WORLD = f'''
 W.cgroups = {{ [5000] = "0::{SNAP}", [5001] = "0::{RECORDER}", [5002] = "0::{BRIDGE}",
-              [5003] = "0::{SLICE}/app-gnome-org.example.New-9.scope" }}
+              [5003] = "0::{SLICE}/app-gnome-org.example.New-9.scope", [3776] = "0::{PULSE}", [2] = "0::/" }}
 snap = W.object ("clients", 40, {{ ["pipewire.sec.pid"] = "5000" }})
 recorder = W.object ("clients", 41, {{ ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776",
                                         ["application.process.id"] = "5001" }})
 bridge = W.object ("clients", 42, {{ ["pipewire.sec.pid"] = "5002" }})
-flat = W.object ("clients", 43, {{ ["client.api"] = "pipewire-pulse", ["pipewire.access.portal.app_id"] = "org.example.Flat" }})
+flat = W.object ("clients", 43, {{ ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776",
+                                    ["pipewire.access.portal.app_id"] = "org.example.Flat" }})
 new = W.object ("clients", 44, {{ ["pipewire.sec.pid"] = "5003" }})
 mic_node = W.object ("nodes", 79, {{ ["media.class"] = "Audio/Source", ["node.name"] = "hal_input" }})
 sink = W.object ("nodes", 81, {{ ["media.class"] = "Audio/Sink", ["node.name"] = "hal_output" }})
@@ -181,6 +247,24 @@ function perms (client, pm)
   return {{ mic = pm:permissions (client, mic_node), sink = pm:permissions (client, sink),
            cam = pm:permissions (client, cam) }}
 end
+'''
+
+
+FORGERS = WORLD + '''
+-- The app that asks (5000), dressed as the one that may record and as the Flatpak app
+forger = W.object ("clients", 48, { ["pipewire.sec.pid"] = "5000", ["client.api"] = "pipewire-pulse",
+                                     ["application.process.id"] = "5001",
+                                     ["pipewire.access.portal.app_id"] = "org.example.Flat" })
+-- A Pulse client that renamed its client.api, so its socket looked like pipewire-pulse's own
+renamed = W.object ("clients", 49, { ["client.api"] = "native", ["pipewire.sec.pid"] = "3776",
+                                      ["application.process.id"] = "5000" })
+-- A Pulse client in a pid namespace of its own: its pid 2 is the host's kernel thread
+inner = W.object ("clients", 50, { ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776",
+                                    ["application.process.id"] = "2" })
+-- Android at its own address of pipewire-pulse (also a pid of its own namespace)
+android = W.object ("clients", 51, { ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776",
+                                      ["pipewire.client.access"] = "plinius-android",
+                                      ["application.process.id"] = "2" })
 '''
 
 
@@ -345,7 +429,8 @@ print (W.json ({{ snap = {{ default_pm:permissions (snap, fm_node), default_pm:p
 
 def test_a_client_whose_properties_change_is_decided_anew():
     out = hook(WORLD + '''
-late = W.object ("clients", 45, { ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776" })
+late = W.object ("clients", 45, { ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776",
+                                  ["application.process.id"] = "5001" })
 ''', '''
 W.select_access (late, default_pm)
 local before = perms (late, default_pm).mic
@@ -357,6 +442,40 @@ local after = default_pm.updates
 default_pm.handlers["client-properties-changed"] (default_pm, W.object ("clients", 46, {}))
 print (W.json ({ before, same, after, perms (late, default_pm).mic, default_pm.updates }))''')
     assert out == [510, 0, 1, 0, 1]
+
+
+def test_a_client_gets_no_microphone_by_what_it_says_of_itself():
+    out = hook(FORGERS, '''
+for _, c in ipairs ({ forger, renamed, inner, recorder, flat, android }) do W.select_access (c, default_pm) end
+print (W.json ({ forger = perms (forger, default_pm).mic, renamed = perms (renamed, default_pm).mic,
+                 inner = perms (inner, default_pm).mic, recorder = perms (recorder, default_pm).mic,
+                 flat = perms (flat, default_pm).mic, android = perms (android, default_pm).mic, log = W.log }))''')
+    # The app that asks stays the app that asks, whichever app's pid or id it gives; a pid of a
+    # pid namespace of its own is nobody's; the honest Pulse client, the Flatpak app and Android
+    # record
+    assert out == {"forger": 0, "renamed": 0, "inner": 0, "recorder": 510, "flat": 510, "android": 510,
+                   "log": ["I microphone withheld from client 50, not told who it is: "
+                           "a Pulse client naming 2, no process of this account"]}
+
+
+def test_recordings_of_clients_that_pass_for_others_are_reported_as_theirs():
+    out = hook(FORGERS, '''
+W.node_added (stream (150, forger))
+W.node_added (stream (151, renamed))
+W.node_added (stream (152, inner))
+W.node_added (stream (153, android))
+local list = {}
+for _, v in pairs (W.saved["plinius-appaccess-microphone"]) do table.insert (list, v) end
+print (W.json (list))''')
+    # Both are the app that asks (5000); the client nobody is told of is not asked about, Android
+    # asks itself
+    assert out == ["refused 5000 -", "refused 5000 -"]
+
+
+def test_android_s_address_is_the_one_waydroid_plinius_gives_pipewire_pulse():
+    conf = (PKG / "waydroid-plinius" / "pipewire-pulse-android.conf").read_text()
+    assert lua('print (W.json ({ mic.ANDROID_ACCESS }))') == ["plinius-android"]
+    assert '{ address = "unix:android" client.access = "plinius-android" }' in conf
 
 
 def test_a_client_or_stream_that_is_gone_is_forgotten():

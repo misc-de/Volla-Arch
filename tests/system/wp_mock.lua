@@ -50,6 +50,14 @@ Json = {
 Perm = { ALL = "rwxm", RX = "rx", NONE = "-" }
 Features = { ALL = "all" }
 
+-- /proc/<pid>/cgroup's first line per pid (nil: no such process), as WpProcInfo:get_cgroup () has it
+CGROUPS = {}
+ProcUtils = {
+  get_proc_info = function (pid)
+    return { get_cgroup = function () return CGROUPS [pid] end }
+  end,
+}
+
 PERMISSION_MANAGERS = {}
 function PermissionManager ()
   local pm = { matches = {}, active = false }

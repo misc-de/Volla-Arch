@@ -29,13 +29,15 @@
 // Uses per app: each time a camera starts streaming, the apps it streams to are told to
 // plinius-appaccess (CountUse on the system bus), which counts them for the app's page in GNOME
 // Settings. The app is the portal's app id of the consuming client (pipewire.access.portal.app_id,
-// read by binding the client) or, without one, its process. Who may use the cameras at all is
-// decided before: the camera portal per app and WirePlumber (find-plinius-camera-access.lua).
+// read by binding the client, of a portal client whose process is the portal's) or, without one,
+// its process. Who may use the cameras at all is decided before: the camera portal per app and
+// WirePlumber (find-plinius-camera-access.lua).
 //
 // A photo only for who gets the stream: TakePicture is refused unless the caller is a client the
 // camera streams to, the same process or the same app. The caller's app is the application id of
 // its cgroup (app-gnome-org.gnome.Snapshot-1234.scope, read as plinius-appaccessd reads it), the
-// stream's app the portal's app id of a portal client, or the app of a plain client's process.
+// stream's app the portal's app id of a portal client (one whose process is no app's: an app may
+// give its own client the portal's properties), or the app of a plain client's process.
 // As for plinius-appaccess, a native app can start a scope under any name and so pass for
 // another one; a Flatpak app cannot.
 #ifndef _GNU_SOURCE
@@ -874,6 +876,8 @@ static struct watched *watched_new(struct consumers *w, uint32_t id, enum watch_
 	return NULL;
 }
 
+static bool service_process(uint32_t pid);
+
 static void on_client_info(void *data, const struct pw_client_info *info)
 {
 	struct watched *it = data;
@@ -912,8 +916,14 @@ static void on_global(void *data, uint32_t id, uint32_t permissions, const char 
 			return;
 		it->pid = pid ? strtoul(pid, NULL, 10) : 0;
 		/* A portal client is opened by the portal for the app: its process is the portal's,
-		 * the app is in the client's own properties */
-		it->portal = spa_streq(access, "portal");
+		 * the app is in the client's own properties. Any client may give itself those
+		 * (pipewire.client.access = portal becomes pipewire.access, and PipeWire lets a client
+		 * add pipewire.* keys it has not got): only one whose process (pipewire.sec.pid, from
+		 * the socket) is no app's is the portal's, another one is its own process's */
+		it->portal = spa_streq(access, "portal") && service_process(it->pid);
+		if (spa_streq(access, "portal") && !it->portal)
+			pw_log_warn("client %u passes for the portal's, but process %u is no part of the system: counted as its own",
+				    id, it->pid);
 		if (it->portal) {
 			it->proxy = pw_registry_bind(w->registry, id, PW_TYPE_INTERFACE_Client, PW_VERSION_CLIENT, 0);
 			if (it->proxy)
@@ -1463,37 +1473,62 @@ static bool app_of_unit(const char *unit, char *app, size_t size)
 	return unit_unescape(id, app, size) && app_id_valid(app);
 }
 
+/* The cgroup v2 path of process @pid, in *@line (the caller frees it); NULL without one */
+static char *cgroup_of(uint32_t pid, char **line)
+{
+	char file[64], *path = NULL;
+	size_t room = 0;
+	*line = NULL;
+	snprintf(file, sizeof(file), PROC_DIR "%u/cgroup", pid);
+	FILE *f = pid ? fopen(file, "re") : NULL;
+	if (!f)
+		return NULL;
+	while (!path && getline(line, &room, f) > 0)
+		if (strncmp(*line, "0::", 3) == 0)
+			path = *line + 3;
+	fclose(f);
+	if (path)
+		path[strcspn(path, "\n")] = '\0';
+	return path;
+}
+
+/* The part of @path (split in place, @save for the rest) at the level of app.slice */
+static char *app_slice_level(char *path, char **save)
+{
+	char *part = strtok_r(path, "/", save);
+	for (int level = 1; part && level < APP_SLICE_LEVEL; level++)
+		part = strtok_r(NULL, "/", save);
+	return part;
+}
+
 /* The application id of process @pid from its cgroup, the first unit below app.slice that is no
  * slice; false for none (a service, a shell) */
 static bool app_of_pid(uint32_t pid, char *app, size_t size)
 {
-	char file[64];
-	snprintf(file, sizeof(file), PROC_DIR "%u/cgroup", pid);
-	FILE *f = pid ? fopen(file, "re") : NULL;
-	if (!f)
-		return false;
-	char *line = NULL, *path = NULL;
-	size_t room = 0;
-	while (!path && getline(&line, &room, f) > 0)
-		if (strncmp(line, "0::", 3) == 0)
-			path = line + 3;
-	fclose(f);
+	char *line, *save = NULL, *path = cgroup_of(pid, &line);
+	char *part = path ? app_slice_level(path, &save) : NULL;
 	bool found = false;
-	if (path) {
-		path[strcspn(path, "\n")] = '\0';
-		char *save = NULL, *part = strtok_r(path, "/", &save);
-		for (int level = 1; part && level < APP_SLICE_LEVEL; level++)
-			part = strtok_r(NULL, "/", &save);
-		/* An app started by D-Bus activation runs one level deeper, in a slice of its own:
-		 * app-dbus\x2d:1.2\x2dorg.gnome.Snapshot.slice/dbus-:1.2-org.gnome.Snapshot@0.service */
-		if (part && strcmp(part, "app.slice") == 0) {
-			while ((part = strtok_r(NULL, "/", &save)) && ends_with(part, ".slice"))
-				;
-			found = part && app_of_unit(part, app, size);
-		}
+	/* An app started by D-Bus activation runs one level deeper, in a slice of its own:
+	 * app-dbus\x2d:1.2\x2dorg.gnome.Snapshot.slice/dbus-:1.2-org.gnome.Snapshot@0.service */
+	if (part && strcmp(part, "app.slice") == 0) {
+		while ((part = strtok_r(NULL, "/", &save)) && ends_with(part, ".slice"))
+			;
+		found = part && app_of_unit(part, app, size);
 	}
 	free(line);
 	return found;
+}
+
+/* Whether process @pid is a part of the system, not of an app: its cgroup is known and below no
+ * account's app.slice (xdg-desktop-portal.service is in session.slice). A Flatpak app cannot
+ * leave its cgroup; a native app can, as for plinius-appaccess ("Limits"). */
+static bool service_process(uint32_t pid)
+{
+	char *line, *save = NULL, *path = cgroup_of(pid, &line);
+	char *part = path ? app_slice_level(path, &save) : NULL;
+	bool service = path && !(part && strcmp(part, "app.slice") == 0);
+	free(line);
+	return service;
 }
 
 /* Whether the process @pid gets @c's stream: it is a client the camera streams to or of the same

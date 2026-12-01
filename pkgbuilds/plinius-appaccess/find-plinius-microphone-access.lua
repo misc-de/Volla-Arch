@@ -5,7 +5,8 @@
 -- of audio-hal-bridge, a headset's microphone): it does not see them, and PipeWire links no stream
 -- of it to one (measured on the phone, WirePlumber 0.5.19: a link of a client without permissions
 -- on the source fails). The verdicts come from the daemon's file for this account
--- (plinius-appaccess-microphone.lua says how a client is matched to its app); without the file
+-- (plinius-appaccess-microphone.lua says how a client is matched to its app, only by what the
+-- client cannot set itself; one that cannot be told gets no sources); without the file
 -- (the daemon is not running) nothing is refused. When the file changes, every client is decided
 -- anew: what is allowed now gets the sources, and the streams waiting for them are linked
 -- (WirePlumber links again only on a rescan); a recording of a client that lost the sources is
@@ -73,6 +74,10 @@ function decide (client)
     c = { who = mic.identify (client.properties, cgroup_of) }
     if serial then
       clients[serial] = c
+    end
+    if c.who.unknown then
+      log:info (client, "microphone withheld from client " .. tostring (client["bound-id"]) ..
+                ", not told who it is: " .. c.who.unknown)
     end
   end
   c.verdict = mic.decide (state, c.who)

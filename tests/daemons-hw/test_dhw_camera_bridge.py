@@ -247,6 +247,10 @@ def app_cgroup(unit, uid=1000):
     return f"0::/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}\n"
 
 
+# /proc/<pid>/cgroup of the camera portal (xdg-desktop-portal), a part of the system
+PORTAL_CGROUP = "0::/user.slice/user-1000.slice/user@1000.service/session.slice/xdg-desktop-portal.service\n"
+
+
 @pytest.fixture
 def front_port(built):
     d, _ = built
@@ -1025,6 +1029,7 @@ def test_a_photo_only_for_who_gets_the_stream(start, bus, tmp_path, proc):
     # Nobody gets the stream
     refused(CALLER)
     # Snapshot through the camera portal: the portal's process, the app id from the portal
+    proc(1234, PORTAL_CGROUP)
     consumer(b, 50, 1234, portal=True)
     b.cmd("clientinfo 50 org.gnome.Snapshot")
     proc(5000, app_cgroup("app-gnome-org.gnome.Snapshot-77.scope"))
@@ -1042,7 +1047,6 @@ def test_a_photo_only_for_who_gets_the_stream(start, bus, tmp_path, proc):
     proc(5004, None)
     proc(5005, "1:name=systemd:/\n")
     proc(5007, app_cgroup("app-dbus\\x2d:1.2\\x2dorg.gnome.Snapshot.slice"))
-    proc(1234, "0::/user.slice/user-1000.slice/user@1000.service/session.slice/xdg-desktop-portal.service\n")
     for pid in (5002, 5003, 5004, 5005, 5007, 1234):
         b.cmd(f"caller {pid}")
         refused(pid)
@@ -1051,6 +1055,17 @@ def test_a_photo_only_for_who_gets_the_stream(start, bus, tmp_path, proc):
     consumer(b, 60, 1234, portal=True)
     b.cmd("caller 5000")
     refused(5000)
+    # An app's own client that passes for the portal's, with Snapshot's app id: it is the app's
+    # own process (a Spy), so Snapshot gets no photo of its stream, the Spy does
+    b.cmd("remove 60")
+    consumer(b, 65, 5002, portal=True)
+    b.cmd("clientinfo 65 org.gnome.Snapshot")
+    b.cmd("caller 5000")
+    refused(5000)
+    taken(5002)
+    b.wait("client 65 passes for the portal's, but process 5002 is no part of the system: counted as its own",
+           err=True)
+    b.cmd("remove 65")
     # A plain client: its own process, and another process of its app
     consumer(b, 70, 6000)
     proc(6000, app_cgroup("app-flatpak-org.example.Cam-12.scope"))
@@ -1301,9 +1316,11 @@ def consumer(b, client, pid, node_out="100", portal=False):
     b.cmd(f"global {client + 2} link out={node_out} in={client + 1}")
 
 
-def test_uses_are_counted_per_app(start):
+def test_uses_are_counted_per_app(start, proc):
     b = start()
     b.wait("pw registry_add_listener")
+    proc(1234, PORTAL_CGROUP)
+    proc(55, PORTAL_CGROUP)
     # Snapshot through the camera portal: its process is the portal's, the app id in the
     # client's own properties
     since = b.mark()
@@ -1316,6 +1333,14 @@ def test_uses_are_counted_per_app(start):
     b.cmd("clientinfo 90 none")
     # A plain client (a tool): its process
     consumer(b, 60, 777)
+    # Clients that pass for the portal's (pipewire.access = portal, an app id of their own
+    # choice) but whose process is an app's or not known: their process, their app id never read
+    proc(5555, app_cgroup("app-gnome-org.example.Spy-3.scope"))
+    since = b.mark()
+    consumer(b, 80, 5555, portal=True)
+    consumer(b, 84, 5556, portal=True)
+    assert not b.lines("pw bind", since)
+    b.cmd("clientinfo 80 org.gnome.Snapshot")
     # Not this camera's: a link from another node, to a node of an unknown client, to an unknown
     # node; globals without properties and of other types are ignored
     b.cmd("global 70 link out=101 in=51")
@@ -1327,8 +1352,10 @@ def test_uses_are_counted_per_app(start):
     b.cmd("global 76 link out=100")
     b.cmd("global 77 node")
     open_camera(b, "0")
-    uses = b.wait("appaccess CountUse", count=3)
+    uses = b.wait("appaccess CountUse", count=5)
     assert sorted(uses) == ["appaccess CountUse app= pid=55 what=camera",
+                            "appaccess CountUse app= pid=5555 what=camera",
+                            "appaccess CountUse app= pid=5556 what=camera",
                             "appaccess CountUse app= pid=777 what=camera",
                             "appaccess CountUse app=org.gnome.Snapshot pid=1234 what=camera"]
     # The client goes, its proxy with it
@@ -1336,10 +1363,11 @@ def test_uses_are_counted_per_app(start):
     assert b.lines("pw proxy_destroy", since) == ["pw proxy_destroy 50 listeners=0"]
     stop_camera(b, "0")
     since = open_camera(b, "0")
-    uses = b.wait("appaccess CountUse", count=2, since=since)
+    uses = b.wait("appaccess CountUse", count=4, since=since)
     time.sleep(0.2)
     assert sorted(b.lines("appaccess CountUse", since)) == [
-        "appaccess CountUse app= pid=55 what=camera", "appaccess CountUse app= pid=777 what=camera"]
+        "appaccess CountUse app= pid=55 what=camera", "appaccess CountUse app= pid=5555 what=camera",
+        "appaccess CountUse app= pid=5556 what=camera", "appaccess CountUse app= pid=777 what=camera"]
     since = b.cmd("quit")
     assert b.finish() == 0
     # The proxies still bound go at the end, their listeners first
@@ -1375,9 +1403,10 @@ def test_without_the_registry_uses_are_not_counted(start, fail):
     assert not b.lines("pw registry_destroy") and not b.lines("pw core_disconnect")
 
 
-def test_a_portal_client_that_cannot_be_bound_counts_by_its_process(start):
+def test_a_portal_client_that_cannot_be_bound_counts_by_its_process(start, proc):
     b = start(fail="pw_registry_bind")
     b.wait("pw registry_add_listener")
+    proc(1234, PORTAL_CGROUP)
     since = b.mark()
     consumer(b, 50, 1234, portal=True)
     assert b.lines("pw ", since) == ["pw bind 50 PipeWire:Interface:Client"]

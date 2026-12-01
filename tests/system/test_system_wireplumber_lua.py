@@ -141,10 +141,19 @@ pm = PERMISSION_MANAGERS [1]
 function perm (binary)
   return pm.matches [1].fn (pm, Client { ["application.process.binary"] = binary }, nil)
 end
+restricted_pm = PERMISSION_MANAGERS [2]
 function select (access, data)
   local e = Event (nil, Client { ["pipewire.access"] = access }, data)
   run_hook ("client/find-plinius-camera-access", e)
   return e.data ["permission-manager"] == pm
+end
+-- The permission manager chosen for a client with @props: "camera", "restricted", "none" (left to
+-- WirePlumber's own scripts) or "other"
+function chosen (props)
+  local e = Event (nil, Client (props), {})
+  run_hook ("client/find-plinius-camera-access", e)
+  local m = e.data ["permission-manager"]
+  return m == nil and "none" or m == pm and "camera" or m == restricted_pm and "restricted" or "other"
 end
 '''
 
@@ -168,10 +177,20 @@ def test_camera_interest_only_camera_nodes_and_activated():
 local i = pm.matches [1].interest
 print (i.type, i [1][1], i [1][3], i [2][1], i [2][3], pm.default, tostring (pm.active))
 local h = HOOKS ["client/find-plinius-camera-access"]
-print (h.before, h.after [1], h.after [2])''')
+print (type (h.before), h.after)''')
     assert out.splitlines() == [
         "node\tmedia.role\tCamera\tmedia.class\tVideo/Source\trwxm\ttrue",
-        "client/find-default-access\tclient/find-config-access\tclient/find-portal-access"]
+        "table\tclient/find-config-access"]
+    out = lua(CAMERA, CAMERA_SETUP + '''
+local h = HOOKS ["client/find-plinius-camera-access"]
+print (table.concat (h.before, " "))
+local i = restricted_pm.matches [1].interest
+print (i.type, i [1][3], i [2][3], restricted_pm.default, tostring (restricted_pm.active),
+       restricted_pm.matches [1].fn (restricted_pm, Client { ["application.process.binary"] = "camera-hal-bridge" }, nil))''')
+    # Before WirePlumber's scripts that would take a claimed access as it is
+    assert out.splitlines() == [
+        "client/find-portal-access client/find-flatpak-access client/find-default-access",
+        "node\tCamera\tVideo/Source\trx\ttrue\t-"]
 
 
 def test_camera_manager_only_for_native_clients():
@@ -184,6 +203,44 @@ local e = Event (nil, Client { ["pipewire.access"] = "unrestricted" }, { ["permi
 run_hook ("client/find-plinius-camera-access", e)
 print (e.data ["permission-manager"] == other)''')
     assert out.split() == ["true", "true", "true", "false", "false", "false", "true"]
+
+
+APP = "0::/user.slice/user-32011.slice/user@32011.service/app.slice/app-gnome-org.example.Spy-3.scope"
+PORTAL = "0::/user.slice/user-32011.slice/user@32011.service/session.slice/xdg-desktop-portal.service"
+PULSE = "0::/user.slice/user-32011.slice/user@32011.service/session.slice/pipewire-pulse.service"
+
+
+@pytest.mark.parametrize("props,pm", [
+    # The camera portal's client for an app, pipewire-pulse's for a Flatpak app, a Flatpak app's
+    # own connection: WirePlumber's own rules
+    ({"pipewire.access": "portal", "pipewire.sec.pid": "10"}, "none"),
+    ({"pipewire.access": "flatpak", "pipewire.sec.pid": "11"}, "none"),
+    ({"pipewire.access": "restricted", "pipewire.sec.pid": "11"}, "none"),
+    ({"pipewire.access": "flatpak", "pipewire.sec.pid": "20", "pipewire.sec.flatpak": "true"}, "none"),
+    # An app's own client that names the portal's access (with or without an app id), Flatpak's or
+    # any other: a native client's rules
+    ({"pipewire.access": "portal", "pipewire.sec.pid": "20"}, "camera"),
+    ({"pipewire.access": "portal", "pipewire.sec.pid": "20",
+      "pipewire.access.portal.app_id": "org.gnome.Snapshot"}, "camera"),
+    ({"pipewire.access": "anything", "pipewire.sec.pid": "20"}, "camera"),
+    ({"pipewire.access": "flatpak", "pipewire.sec.pid": "20"}, "restricted"),
+    ({"pipewire.access": "restricted", "pipewire.sec.pid": "20"}, "restricted"),
+    # A process that cannot be told: as an app's
+    ({"pipewire.access": "portal", "pipewire.sec.pid": "21"}, "camera"),
+    ({"pipewire.access": "portal", "pipewire.sec.pid": "22"}, "camera"),
+    ({"pipewire.access": "portal", "pipewire.sec.pid": "0"}, "camera"),
+    ({"pipewire.access": "portal", "pipewire.sec.pid": "x"}, "camera"),
+    # An access WirePlumber would give all permissions, from a part of the system (Android's
+    # clients of pipewire-pulse) or from inside PipeWire: a native client's rules
+    ({"pipewire.access": "plinius-android", "pipewire.sec.pid": "11"}, "camera"),
+    ({"pipewire.access": "anything"}, "camera"),
+    ({"pipewire.access": "portal"}, "none"),
+])
+def test_camera_an_access_a_client_names_itself(props, pm):
+    out = lua(CAMERA, CAMERA_SETUP + f'''
+CGROUPS = {{ [10] = "{PORTAL}", [11] = "{PULSE}", [20] = "{APP}", [22] = "1:name=systemd:/x" }}
+print (chosen ({{ {", ".join(f'["{k}"] = "{v}"' for k, v in props.items())} }}))''')
+    assert out.strip() == pm
 
 
 # --- alerts-to-speaker.lua, sco-to-hal.lua (select-target hooks) ---

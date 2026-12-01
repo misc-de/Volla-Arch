@@ -6,14 +6,37 @@
 -- /run/plinius-appaccess/microphone-<uid>.conf: "cgroups" (every cgroup of the account below
 -- user@<uid>.service/app.slice: "allow", "ask", "deny" or "service"), "apps" (every app it knows)
 -- and "default" (an app it does not know). A client of PipeWire is one of an app by the process
--- it runs in, the process by its cgroup:
--- - a native client: pipewire.sec.pid (PipeWire took it from the socket);
--- - a client of pipewire-pulse: its pipewire.sec.pid is pipewire-pulse's own, the app's process
---   is application.process.id, which the app gives itself (as the name of its scope: a native
---   app is trusted to say who it is, plinius-appaccessd.c, "Limits");
--- - a client that names its app (pipewire.access.portal.app_id, set by pipewire-pulse for a
---   Flatpak app and by the portals, never by the app): that app, also when its process lives in
---   another pid namespace.
+-- it runs in, the process by its cgroup. Only what the client cannot set itself tells who it is
+-- (PipeWire 1.6.12):
+-- - pipewire.sec.pid: PipeWire took it from the socket (SO_PEERCRED, in PipeWire's own pid
+--   namespace, so a sandboxed client's host pid too) and refuses every pipewire.sec.* key a client
+--   sends; pipewire.sec.flatpak = true and pipewire.access.portal.app_id come from module-access
+--   for a Flatpak app's own connection. A client may add other pipewire.* keys it does not have
+--   yet (impl-client.c, check_client_property_update), so pipewire.access.portal.app_id of a
+--   client whose process is an app's is the app's word, never taken.
+-- - A process in app.slice is that app, whatever its client says (client.api,
+--   application.process.id and the app id are the client's own words).
+-- - A process outside app.slice is a part of the system (Phosh, the portals, PipeWire itself)
+--   and may name the app it serves: pipewire.access.portal.app_id from xdg-desktop-portal, or
+--   from pipewire-pulse for a Flatpak app (it drops every pipewire.* key of a Pulse client's
+--   proplist, message.c).
+-- - pipewire-pulse (its service in the account's session) connects each of its Pulse clients as
+--   a client of its own: pipewire.sec.pid is pipewire-pulse's for all of them, and client.api =
+--   pipewire-pulse can be replaced by the Pulse client. The app's process is then only what the
+--   Pulse client says, application.process.id (pipewire-pulse keeps the socket's pid to itself):
+--   taken only for a process of the same account (/user.slice/user-<uid>.slice); a pid of a
+--   sandbox's own pid namespace (bwrap, Flatpak, Android's container) or of the system is
+--   nobody's ("unknown": no microphone). A Pulse client can still give the pid of another
+--   process of the account, as a native app can start a scope under any name
+--   (plinius-appaccessd.c, "Limits"); closing that needs pipewire-pulse to publish its socket's
+--   pid.
+-- - Android (Waydroid) reaches pipewire-pulse at an address of its own (waydroid-plinius:
+--   pipewire-pulse.conf.d/50-waydroid-plinius.conf, bound into the container by its patch 0011),
+--   whose clients pipewire-pulse gives pipewire.client.access = plinius-android (server.c; a
+--   Pulse client cannot set pipewire.* keys, and a native client that sets it itself is no
+--   client of pipewire-pulse): a part of the system, which asks per app itself (RECORD_AUDIO).
+-- - The process is read once per client, when it is first decided: a pid that ends and is used
+--   again in between is not seen (no pidfd from PipeWire on kernel 6.1, nor in WirePlumber's Lua).
 
 local M = {}
 
@@ -44,35 +67,90 @@ function M.cgroup_path (line)
   return line:match ("^0::(/.*)$") or line:match ("^(/.*)$")
 end
 
--- Who the client with properties @props is: { app = id }, { pid = n, cgroup = path } or {}
--- (nothing that tells); @cgroup_of (pid) gives the first line of the process's cgroup file
-function M.identify (props, cgroup_of)
-  local app = props["pipewire.access.portal.app_id"]
-  local pid
+-- The service of pipewire-pulse in an account's session (not one of an app: in app.slice, a
+-- program's own pulse server, as plinius-game-sandbox starts one, is that app)
+M.PULSE_SERVICE = "^(/user%.slice/user%-%d+%.slice/)user@%d+%.service/.*/pipewire%-pulse%.service$"
 
-  if app ~= nil and app ~= "" then
+-- pipewire.client.access of Android's clients of pipewire-pulse (waydroid-plinius)
+M.ANDROID_ACCESS = "plinius-android"
+
+-- A pid of a property, nil for none or one that is no positive integer
+function M.pid (value)
+  local n = tonumber (value)
+  n = n and math.tointeger (n)
+  if n == nil or n <= 0 then
+    return nil
+  end
+  return n
+end
+
+local function nonempty (s)
+  return type (s) == "string" and s ~= ""
+end
+
+-- Who the client with properties @props is: { app = id }, { pid = n, cgroup = path },
+-- { system = name } (a part of the system that is no process of the session: Android),
+-- { unknown = why } (it tells nothing that can be trusted) or {} (no socket: a client inside
+-- PipeWire); @cgroup_of (pid) gives the first line of the process's cgroup file
+function M.identify (props, cgroup_of)
+  local raw = props["pipewire.sec.pid"]
+  local app = props["pipewire.access.portal.app_id"]
+
+  if raw == nil then
+    return nonempty (app) and { app = app } or {}
+  end
+  local sec = M.pid (raw)
+  if sec == nil then
+    return { unknown = "pipewire.sec.pid " .. tostring (raw) }
+  end
+  -- A Flatpak app's own connection: module-access read its app id
+  if props["pipewire.sec.flatpak"] == "true" and nonempty (app) then
     return { app = app }
   end
-  if props["client.api"] == "pipewire-pulse" then
-    pid = tonumber (props["application.process.id"])
-  else
-    pid = tonumber (props["pipewire.sec.pid"])
+  local cgroup = M.cgroup_path (cgroup_of (sec))
+  if cgroup == nil then
+    return { unknown = "no cgroup of " .. sec }
   end
-  pid = pid and math.tointeger (pid)
-  if pid == nil or pid <= 0 then
-    return {}
+  if cgroup:match (M.APP_SLICE) then
+    return { pid = sec, cgroup = cgroup }
   end
-  return { pid = pid, cgroup = M.cgroup_path (cgroup_of (pid)) }
+  if nonempty (app) then
+    return { app = app }
+  end
+  local account = cgroup:match (M.PULSE_SERVICE)
+  if account == nil then
+    return { pid = sec, cgroup = cgroup }
+  end
+  if props["pipewire.client.access"] == M.ANDROID_ACCESS then
+    return { system = "android" }
+  end
+  -- A Pulse client: the process it names, if it is one of the same account
+  local claimed = M.pid (props["application.process.id"])
+  if claimed == nil then
+    return { unknown = "a Pulse client without application.process.id" }
+  end
+  local path = M.cgroup_path (cgroup_of (claimed))
+  if path == nil or path:sub (1, #account) ~= account then
+    return { unknown = "a Pulse client naming " .. claimed .. ", no process of this account" }
+  end
+  return { pid = claimed, cgroup = path }
 end
 
 -- The verdict for a client @who: "allow", "ask", "deny", "service" (a user service: allowed),
--- "pending" (an app's cgroup the daemon has not published yet: refused until it has) or "off"
--- (no verdicts: the daemon is not running, nothing is refused or counted)
+-- "pending" (an app's cgroup the daemon has not published yet: refused until it has),
+-- "unknown" (a client that cannot be told: refused, nobody to ask) or "off" (no verdicts: the
+-- daemon is not running, nothing is refused or counted)
 function M.decide (state, who)
   local path = who.cgroup
 
   if state == nil then
     return "off"
+  end
+  if who.unknown then
+    return "unknown"
+  end
+  if who.system then
+    return "service"
   end
   if who.app then
     return state.apps[who.app] or state.default
@@ -100,9 +178,9 @@ function M.allowed (verdict)
 end
 
 -- What to tell the agent about a new capture stream (properties @props) of a client with
--- @verdict: "used", "refused" or nil (a service, a verdict still pending, no verdicts, a level
--- meter, a recording of what plays, the radio: target.object is the source a Pulse client asked
--- for by name)
+-- @verdict: "used", "refused" or nil (a service, a verdict still pending, a client not told, no
+-- verdicts, a level meter, a recording of what plays, the radio: target.object is the source a
+-- Pulse client asked for by name)
 function M.report (verdict, props)
   if props["stream.monitor"] == "true" or props["stream.capture.sink"] == "true" or
       props["target.object"] == M.FM_SOURCE then
