@@ -1317,12 +1317,15 @@ def test_root_s_mounts_go_as_the_container_stops():
     assert "+        tools.helpers.run.user(args, helpers.lxc.PLINIUS_UNBIND, check=False)" in stop
 
 
-def test_the_package_applies_the_session_patch_last():
+def test_the_package_applies_the_session_patch_after_those_it_builds_on():
     pkgbuild = (PATCHES / "PKGBUILD").read_text()
     head, body = pkgbuild.split("prepare()")
     assert SESSION_PATCH.name in head
     applied = [line.split('$srcdir/')[1].rstrip('"') for line in body.splitlines() if "patch -d" in line]
-    assert applied == sorted(p.name for p in PATCHES.glob("00*.patch")) and applied[-1] == SESSION_PATCH.name
+    assert applied == sorted(p.name for p in PATCHES.glob("00*.patch"))
+    # Only the delayed freeze (0012: container and hardware manager, not lxc) comes after it
+    later = applied[applied.index(SESSION_PATCH.name) + 1:]
+    assert [p[:4] for p in later] == ["0012"]
 
 
 # --- --bind, --unbind: root's own mounts of the session's paths ---
