@@ -838,3 +838,80 @@ def test_notify_stops_without_a_notification_id(tmp_path, fake_bin):
     (n.run_dir / "changed").write_text("x\n")
     n.stub_gdbus([], reply="Error: no server")
     assert n.run().returncode == 1
+
+
+# --- removed own entries: accept and forget drop them, the copy in the header follows at once ---
+
+PREVIOUS = ("abm:/db/entries/plinius-previous.conf", "abm:/plinius-previous/zImage",
+            "abm:/plinius-previous/initrd.cpio.gz", "abm:/plinius-previous/dtb.dtb")
+
+
+def drop_previous(check):
+    """A package removes its card entry, as halium-rebuild its trial entry once confirmed."""
+    (check.card / "db/entries/plinius-previous.conf").unlink()
+    shutil.rmtree(check.card / "plinius-previous")
+
+
+def test_accept_drops_entries_no_longer_there(check, luks):
+    code(check.run("check"), 0)
+    drop_previous(check)
+    boot = f"{check.parts}/boot_b"
+    (check.parts / "boot_b").write_bytes(b"new kernel")
+    code(check.run("accept", "--written", boot), 0)
+    ref = check.reference()
+    assert not set(PREVIOUS) & set(ref) and boot in ref
+    # The prompt of the next start compares the copy in the header: it follows at once
+    assert sorted(luks.token()["entries"]) == sorted(f"{h} {p}" for p, h in ref.items())
+
+
+def test_forget_drops_removed_entries_and_updates_the_copy(check, luks):
+    code(check.run("check"), 0)
+    assert set(PREVIOUS) <= set(check.reference())
+    drop_previous(check)
+    r = code(check.run("forget"), 0)
+    assert "forgot 4 entries no longer there" in r.stdout
+    ref = check.reference()
+    assert not set(PREVIOUS) & set(ref) and len(ref) == 7
+    assert sorted(luks.token()["entries"]) == sorted(f"{h} {p}" for p, h in ref.items())
+    # The next start finds nothing changed
+    code(check.run("check"), 0)
+
+
+def test_forget_with_nothing_removed_leaves_the_header_alone(check, luks):
+    code(check.run("check"), 0)
+    # Not even a forged copy is set right by it: that is for "check" to judge at the next start
+    forged = luks.token()
+    forged["entries"] = forged["entries"][1:]
+    luks.put(forged)
+    imports = len(luks.imports())
+    r = code(check.run("forget"), 0)
+    assert r.stdout == "" and len(luks.imports()) == imports
+    assert code(check.run("check"), 2).stderr.count("LUKS2 header") == 1
+
+
+def test_forget_keeps_card_entries_while_the_card_is_out(check):
+    check.boot_menu()
+    code(check.run("check"), 0)
+    before = check.reference()
+    check.card_dev.unlink()
+    code(check.run("forget"), 0)
+    assert check.reference() == before
+
+
+def test_forget_takes_a_removed_entry_out_of_the_reported_changes(check):
+    check.boot_menu()
+    code(check.run("check"), 0)
+    (check.card / "plinius-previous/zImage").write_bytes(b"changed")
+    code(check.run("check"), 2)
+    assert check.changed() == ["abm:/plinius-previous/zImage"]
+    drop_previous(check)
+    code(check.run("forget"), 0)
+    assert check.changed() == []
+
+
+def test_forget_without_a_reference_or_as_a_user(check):
+    assert code(check.run("forget"), 0).stdout == ""
+    code(check.run("check"), 0)
+    r = code(check.run("forget", uid=1000), 1)
+    assert "must run as root" in r.stderr
+    assert "usage" in code(check.run("forget", "extra"), 1).stderr

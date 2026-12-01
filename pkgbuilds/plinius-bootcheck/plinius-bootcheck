@@ -12,7 +12,7 @@
 # trial and fallback entries plinius-kernel-install makes from it. Entries of other systems on
 # card partitions are left alone.
 #
-# Usage: plinius-bootcheck check | accept [--written] [PATH...] | status
+# Usage: plinius-bootcheck check | accept [--written] [PATH...] | forget | status
 #   check   compare checksums with the reference state (plinius-bootcheck.service at boot).
 #           New list entries are recorded without an alarm, dropped ones removed silently.
 #           Exception: a new own entry on the boot menu card raises the alarm, since it would
@@ -22,6 +22,10 @@
 #           --written: then a path that this start already reported as changed is kept as an
 #           alarm (the changed content has run), the user confirms it.
 #           "abm-entry:NAME" stands for the card entry NAME with the files it names.
+#           Entries the lists no longer name leave the reference, as at "check".
+#   forget  only that: a package removed own entries (a trial entry on the card once its
+#           start was confirmed). Else the copy in the LUKS2 header kept them until the next
+#           "check", and the password prompt of the next start reported them as changed.
 #   status  result of the last check
 # Exit status: 0 unchanged, 1 error, 2 changed
 #
@@ -291,6 +295,17 @@ unreport() {
 	[[ -s $RUN/changed ]] || rm -f "$RUN/changed"
 }
 
+# The reference without the entries the lists no longer name ("list": all_paths); without the
+# card its entries stay (taking the card out is no change), as at "check"
+ref_named() {
+	[[ -s $REF ]] || return 0
+	local keep_card=
+	card_ok || keep_card=1
+	printf '%s\n' "${list[@]}" | awk -v keep_card="$keep_card" '
+		NR == FNR { named[$0] = 1; next }
+		($2 in named) || (keep_card && $2 ~ /^abm:/)' - "$REF"
+}
+
 # Write the reference from stdin, sorted by path, atomically; on an encrypted system ("luks", the
 # device) its copy in the LUKS2 header too. token-pending covers the time in between.
 save_ref() {
@@ -405,12 +420,28 @@ accept)
 			unreport "${findings[@]}"
 		fi
 	fi
-	# Replace the accepted paths, keep the other entries
-	{ [[ ! -s $REF ]] || awk 'NR == FNR { skip[$2] = 1; next } !($2 in skip)' - "$REF" <<< "$new"
+	# Replace the accepted paths, keep the other entries the lists still name
+	{ ref_named | awk 'NR == FNR { skip[$2] = 1; next } !($2 in skip)' <(printf '%s\n' "$new") -
 	  printf '%s\n' "$new"; } | save_ref
 	mapfile -t accepted < <(cut -d' ' -f3- <<< "$new")
 	unreport "${accepted[@]}"
 	echo "plinius-bootcheck: accepted $(wc -l <<< "$new") entries"
+	;;
+forget)
+	[[ $(id -u) -eq 0 ]] || die "must run as root"
+	(($# == 0)) || die "usage: plinius-bootcheck forget"
+	[[ -s $REF ]] || exit 0
+	read_lists
+	luks=$(luks_dev) || luks=
+	mapfile -t list < <(all_paths)
+	kept=$(ref_named)
+	gone=$(awk 'NR == FNR { kept[$2] = 1; next } !($2 in kept) { print $2 }' <(printf '%s\n' "$kept") "$REF")
+	# Nothing to drop: the copy in the header stays as it is ("check" judges it at the next start)
+	[[ -n $gone ]] || exit 0
+	printf '%s\n' "$kept" | sed '/^$/d' | save_ref
+	mapfile -t dropped <<< "$gone"
+	unreport "${dropped[@]}"
+	echo "plinius-bootcheck: forgot $(wc -l <<< "$gone") entries no longer there"
 	;;
 status)
 	(($# == 0)) || die "usage: plinius-bootcheck status"
@@ -425,6 +456,6 @@ status)
 	fi
 	;;
 *)
-	die "usage: plinius-bootcheck check | accept [--written] [PATH...] | status"
+	die "usage: plinius-bootcheck check | accept [--written] [PATH...] | forget | status"
 	;;
 esac

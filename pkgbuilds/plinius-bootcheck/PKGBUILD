@@ -2,7 +2,7 @@
 
 pkgname=plinius-bootcheck
 pkgver=0.2
-pkgrel=5
+pkgrel=6
 pkgdesc="Detect changes to the boot chain (kernel, ramdisk, bootloader) and warn in the session"
 arch=(any)
 license=(MIT)
@@ -22,7 +22,7 @@ source=(plinius-bootcheck
 	org.plinius.bootcheck.policy
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('55e8ee4bd4080704d120cda1f4b3a0f4f681dd653e82fb631d047913a67607bf'
+sha256sums=('fb04fcae2623e16d335dd70b9f4a5c9d6aa425f0319b8cbd419f0d13da7b2437'
 	'30a1967d4ba930501afc5e0f8d0c0ee06c44745a1a640094a8159711b015b286'
 	'28e88866f41cb983f10f955853abe572af8e801f269f1b11e0b18d8d1d7b1744'
 	'a9b3c01b8dd97fd07eafe63033cd8fedcc9ada4ce52d785a79ecc6022481bdd0'
