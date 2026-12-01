@@ -1,0 +1,49 @@
+From b28d6f33a3f29275e455f1dc646a3798f0cc28de Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 09:51:56 +0100
+Subject: [PATCH] linux: do not call Connect on a device that is already
+ connected
+
+Device1.Connect on a device that is already connected over BR/EDR makes
+BlueZ try the other bearer. Earbuds that also advertise over LE (seen
+with a Liberty 4 Pro) then get an LE connection attempt that may never
+complete: connect() blocks, and while the attempt is pending BlueZ
+refuses ConnectProfile with br-connection-busy, so no RFCOMM connection
+comes up at all. The RFCOMM profile needs only BR/EDR, so skip Connect
+when the device is connected already.
+---
+ lib/src/connection_backend/linux/rfcomm.rs | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/lib/src/connection_backend/linux/rfcomm.rs b/lib/src/connection_backend/linux/rfcomm.rs
+index 2da3c53f..687e1b40 100644
+--- a/lib/src/connection_backend/linux/rfcomm.rs
++++ b/lib/src/connection_backend/linux/rfcomm.rs
+@@ -143,11 +143,19 @@ impl RfcommBackend for BluerRfcommBackend {
+         service_selection_strategy: RfcommServiceSelectionStrategy,
+     ) -> connection::Result<Arc<dyn RfcommConnection + Send + Sync>> {
+         let device = self.device(mac_address).await?;
+-        debug!("connecting to device");
+-        if let Err(err) = device.connect().await {
+-            // Connect can fail with br-connection-busy even when already connected
+-            debug!("connect failed, continuing anyway: {err:?}");
+-        };
++        // Device1.Connect on a device that is already connected over BR/EDR makes BlueZ try the
++        // other bearer. Earbuds that also advertise over LE then get an LE connection attempt
++        // that may never complete: the call blocks, and while it is pending BlueZ refuses
++        // ConnectProfile with br-connection-busy. The RFCOMM profile only needs BR/EDR.
++        if device.is_connected().await.unwrap_or(false) {
++            debug!("device already connected");
++        } else {
++            debug!("connecting to device");
++            if let Err(err) = device.connect().await {
++                // Connect can fail with br-connection-busy even when already connected
++                debug!("connect failed, continuing anyway: {err:?}");
++            };
++        }
+         let uuid = match service_selection_strategy {
+             RfcommServiceSelectionStrategy::Constant(uuid) => uuid,
+             RfcommServiceSelectionStrategy::Dynamic(select_uuid) => {
+-- 
+2.56.1
+

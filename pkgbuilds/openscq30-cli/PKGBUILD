@@ -3,7 +3,7 @@
 
 pkgname=openscq30-cli
 pkgver=2.13.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Settings of Soundcore headphones and earbuds (noise canceling, equalizer, LDAC, buttons), command line"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/Oppzippy/OpenSCQ30"
@@ -14,12 +14,16 @@ depends=(dbus glibc libgcc sqlite systemd-libs)
 makedepends=(cargo git)
 # The commit of tag v$pkgver: a tag can move, a commit hash does not
 _commit=c730b832f8d409b215fcd7f59c07c8a624dea9aa
-source=("OpenSCQ30::git+https://github.com/Oppzippy/OpenSCQ30.git#commit=$_commit")
-sha256sums=('SKIP')
+source=("OpenSCQ30::git+https://github.com/Oppzippy/OpenSCQ30.git#commit=$_commit"
+        0001-linux-do-not-call-Connect-on-a-device-that-is-already-connected.patch)
+sha256sums=('SKIP'
+            '3a5e3740b39c6eaae4b48f8d08eb478c7794276b44a8ce55cb9e66deaabeac41')
 
 prepare() {
-	# Fetch the crates now, not during the build
 	cd OpenSCQ30
+	# Earbuds that also advertise over LE never got an RFCOMM connection while connected
+	git apply "$srcdir/0001-linux-do-not-call-Connect-on-a-device-that-is-already-connected.patch"
+	# Fetch the crates now, not during the build
 	CARGO_HOME="$srcdir/cargo-home" \
 		cargo fetch --locked --target "$(rustc --print host-tuple)"
 }
