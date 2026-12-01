@@ -1,0 +1,44 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on the AUR's openscq30 by SpacingBat3
+
+pkgname=openscq30-cli
+pkgver=2.13.0
+pkgrel=1
+pkgdesc="Settings of Soundcore headphones and earbuds (noise canceling, equalizer, LDAC, buttons), command line"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+url="https://github.com/Oppzippy/OpenSCQ30"
+license=(GPL-3.0-or-later)
+# Why: plinius-headset shows these settings on the Bluetooth device page. Only the command line
+# program: the GUI is built on libcosmic and would look foreign on Phosh.
+depends=(dbus glibc libgcc sqlite systemd-libs)
+makedepends=(cargo git)
+# The commit of tag v$pkgver: a tag can move, a commit hash does not
+_commit=c730b832f8d409b215fcd7f59c07c8a624dea9aa
+source=("OpenSCQ30::git+https://github.com/Oppzippy/OpenSCQ30.git#commit=$_commit")
+sha256sums=('SKIP')
+
+prepare() {
+	# Fetch the crates now, not during the build
+	cd OpenSCQ30
+	CARGO_HOME="$srcdir/cargo-home" \
+		cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+	cd OpenSCQ30
+	# Upstream's release profile (LTO), only the command line program
+	CARGO_HOME="$srcdir/cargo-home" CARGO_TARGET_DIR=target \
+		cargo build --frozen --release -p openscq30-cli
+}
+
+package() {
+	cd OpenSCQ30
+	install -Dm755 target/release/openscq30 -t "$pkgdir/usr/bin"
+	# The names of the settings and categories in every language: the command line shows only
+	# their ids, plinius-headset reads the names from here
+	local f
+	for f in lib/i18n/*/openscq30-lib.ftl; do
+		install -Dm644 "$f" "$pkgdir/usr/share/openscq30/i18n/${f#lib/i18n/}"
+	done
+	install -Dm644 LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
