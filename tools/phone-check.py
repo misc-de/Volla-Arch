@@ -295,7 +295,8 @@ def reaches_internet(phone, iface):
     if rc == 127:
         return False, "curl missing"
     code, _, secs = out.strip().partition(" ")
-    if rc == 0 and code == "200":
+    # 200 for a check address with an expected text, 204 for one that answers with nothing
+    if rc == 0 and code in ("200", "204"):
         return True, f"{float(secs):.1f} s"
     return False, f"no answer through {iface} (curl {rc}, HTTP {code or '-'})"
 

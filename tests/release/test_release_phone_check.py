@@ -446,6 +446,16 @@ def test_data_without_internet(pc, phone):
     assert pc.check_data(phone) == ("fail", "curl missing")
     phone.answers[("curl",)] = (6, "")
     assert pc.check_data(phone) == ("fail", "no answer through ccmni1 (curl 6, HTTP -)")
+    # a login page redirects instead of answering
+    phone.answers[("curl",)] = (0, "302 0.120")
+    assert pc.check_data(phone) == ("fail", "no answer through ccmni1 (curl 0, HTTP 302)")
+
+
+def test_data_check_server_without_answer_text(pc, phone):
+    # an own check server with an empty expected answer replies 204 No Content
+    phone.answers[("curl",)] = (0, "204 0.312")
+    status, info = pc.check_data(phone)
+    assert status == "ok" and info.endswith("answer in 0.3 s")
 
 
 def test_data_interface_and_uri_fallbacks(pc, phone):
