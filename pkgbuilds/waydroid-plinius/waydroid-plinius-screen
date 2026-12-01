@@ -23,6 +23,16 @@ set where they differ):
               own apps; a size chosen in Android before or after stays.
   Trust:      LineageOS's "Discover Trust" notice counts as seen (it would come at every
               start until it is opened).
+  time:       Android asks the phone (the bridge's address) for the time, not time.android.com.
+              It can neither set the clock (waydroid-plinius-setup drops the capability) nor
+              reach a time server on the phone, so its question goes nowhere: Android's clock is
+              the phone's anyway.
+  check:      the connection check of the phone (NetworkManager's, set in GNOME Settings >
+              Privacy > Automatic Connections; again whenever it changes). A server that answers
+              with nothing (HTTP 204) is Android's as well, over http and https, instead of
+              Google's; with the check off or a server that answers with text (Arch's default)
+              Android checks nothing and takes its network as working: it is the phone's, whose
+              own check finds Wi-Fi login pages.
 
 and Phosh's settings of the session's user, again whenever they change (Phosh leads; a choice
 made in Android gives way to Phosh's when it is applied):
@@ -72,6 +82,21 @@ ANDROID_DIR = "Android"
 AID_MEDIA_RW = 1023
 ACCOUNTS = "/var/lib/AccountsService/users"
 LOCALE_CONF = "/etc/locale.conf"
+# NetworkManager's connection check as GNOME Settings writes it (plinius-connectivity-set); without
+# the file Arch's applies, a server that answers with text
+NM_CONNECTIVITY = "/etc/NetworkManager/conf.d/90-plinius-connectivity.conf"
+NM_DEFAULT_RESPONSE = "NetworkManager is online"
+# A check address that may go into Android's shell, as plinius-connectivity-set takes it: the part
+# after the scheme
+CHECK_URI = re.compile(r"https?://([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9.])?(:[0-9]{1,5})?"
+                       r"(/[A-Za-z0-9._~/%-]*)?)")
+# Android's settings of its connection check: the mode (0 none, 1 Android's default) and the
+# addresses it asks
+CAPTIVE_MODE = "captive_portal_mode"
+CAPTIVE_URLS = ("captive_portal_http_url", "captive_portal_https_url", "captive_portal_fallback_url",
+                "captive_portal_other_fallback_urls")
+# Waydroid's bridge, whose address is the phone's in Android's network
+BRIDGE = "waydroid0"
 # IInputManager's transaction codes per Android API: (get, set) the current keyboard layout of an
 # input device (Android has no shell command for it)
 INPUT_CODES = {33: (17, 18)}
@@ -211,6 +236,48 @@ def read_prop(path, name):
     return None
 
 
+def nm_connectivity():
+    """(enabled, uri, response) of NetworkManager's connection check; Arch's server without our
+    file. Keys as NetworkManager reads them: the last [connectivity] value of each counts."""
+    conf = {}
+    try:
+        with open(NM_CONNECTIVITY) as f:
+            section = None
+            for line in f:
+                line = line.strip()
+                if line.startswith("["):
+                    section = line.strip("[]").strip()
+                elif section == "connectivity" and "=" in line and not line.startswith("#"):
+                    key, _sep, value = line.partition("=")
+                    conf[key.strip()] = value.strip()
+    except OSError:
+        pass
+    enabled = conf.get("enabled", "true").lower() not in ("false", "no", "0", "off")
+    uri = conf.get("uri") or "http://ping.archlinux.org/nm-check.txt"
+    return enabled, uri, conf.get("response", NM_DEFAULT_RESPONSE)
+
+
+def connection_check():
+    """Android's connection check as the phone's: (mode, {setting: address or None})."""
+    enabled, uri, response = nm_connectivity()
+    match = CHECK_URI.fullmatch(uri)
+    if not enabled or response != "" or not match:
+        return "0", dict.fromkeys(CAPTIVE_URLS)
+    http, https = "http://" + match.group(1), "https://" + match.group(1)
+    return "1", dict(zip(CAPTIVE_URLS, (http, https, http, http)))
+
+
+def bridge_address():
+    """The phone's IPv4 address on Waydroid's bridge, or None."""
+    try:
+        r = subprocess.run(["ip", "-4", "-o", "addr", "show", "dev", BRIDGE], capture_output=True,
+                           text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.search(r"\binet ((?:\d{1,3}\.){3}\d{1,3})/", r.stdout) if r.returncode == 0 else None
+    return match.group(1) if match else None
+
+
 def keyboards(dump):
     """(descriptor, vendor, product) of each alphabetic keyboard in dumpsys input's EventHub."""
     found = []
@@ -296,6 +363,9 @@ def apply_settings():
                   "echo \"size=$(settings get global " + DISPLAY_SIZE_SET + ")\"; "
                   "echo \"density=$(settings get secure display_density_forced)\"; "
                   "echo \"lcd=$(getprop ro.sf.lcd_density)\"; "
+                  "echo \"ntp=$(settings get global ntp_server)\"; "
+                  + "".join("echo \"%s=$(settings get global %s)\"; " % (k, k)
+                            for k in (CAPTIVE_MODE,) + CAPTIVE_URLS) +
                   "echo \"trust=$(content query --uri " + LINEAGE_SYSTEM + " --projection value "
                   "--where \"name='" + TRUST_HINTED + "'\")\"")
     if out is None:
@@ -322,6 +392,25 @@ def apply_settings():
     if trust.startswith("No result") or (trust.startswith("Row:") and not trust.endswith("value=1")):
         script.append("content insert --uri %s --bind name:s:%s --bind value:s:1" % (LINEAGE_SYSTEM, TRUST_HINTED))
         changes.append("no Discover Trust notice")
+    address = bridge_address()
+    if address and values.get("ntp") != address:
+        script.append("settings put global ntp_server " + address)
+        changes.append("time from the phone")
+    mode, urls = connection_check()
+    check = []
+    # Unset is Android's default, 1
+    if (values.get(CAPTIVE_MODE) or "1").replace("null", "1") != mode:
+        check.append("settings put global %s %s" % (CAPTIVE_MODE, mode))
+    for key, url in urls.items():
+        current = values.get(key, "")
+        if url is None and current not in unset:
+            check.append("settings delete global " + key)
+        elif url is not None and current != url:
+            check.append("settings put global %s %s" % (key, url))
+    if check:
+        script.extend(check)
+        changes.append("connection check through " + urls[CAPTIVE_URLS[0]] if mode == "1"
+                       else "no connection check of its own")
     zone = phone_zone()
     if zone and values.get("zone") != zone:
         script.append("cmd time_zone_detector set_auto_detection_enabled false")
@@ -361,8 +450,9 @@ def apply_settings():
 
 class Settings:
     """Android's settings as the phone's: applied once Android has booted (looked at every
-    BOOT_POLL seconds), again when timedated reports a new time zone and when the session user's
-    settings of Phosh (dconf) or language (AccountsService) change."""
+    BOOT_POLL seconds), again when timedated reports a new time zone, when the connection check
+    changes and when the session user's settings of Phosh (dconf) or language (AccountsService)
+    change."""
 
     def __init__(self, bus, apply_fn=apply_settings):
         self.apply = apply_fn
@@ -373,6 +463,8 @@ class Settings:
         self.timedate = Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None,
                                                TIMEDATE, TIMEDATE_PATH, TIMEDATE, None)
         self.timedate.connect("g-properties-changed", self.on_timedate_changed)
+        # Written anew and renamed over it, as dconf's file
+        self.check_monitor = self.monitor(NM_CONNECTIVITY)
         self.update()
 
     def update(self):
@@ -407,12 +499,18 @@ class Settings:
         except KeyError:
             return
         for path in (os.path.join(home, ".config", "dconf", "user"), os.path.join(ACCOUNTS, user)):
-            try:
-                monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
-            except GLib.Error:
-                continue
-            monitor.connect("changed", self.on_file_changed)
-            self.monitors.append(monitor)
+            monitor = self.monitor(path)
+            if monitor is not None:
+                self.monitors.append(monitor)
+
+    def monitor(self, path):
+        """A monitor of the file at path that updates Android's settings, or None."""
+        try:
+            monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        except GLib.Error:
+            return None
+        monitor.connect("changed", self.on_file_changed)
+        return monitor
 
     def on_file_changed(self, monitor, file, other, event):
         if event in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED,

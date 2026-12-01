@@ -1,8 +1,9 @@
 # waydroid-plinius-screen: Android's screen follows the phone's lock, its status icons and time
-# zone follow the phone's, its keyboard layout, clock, style and language Phosh's. The logind and
-# timedated proxies are stand-ins (cached properties, the g-properties-changed handler); waydroid
-# is a stub whose status comes from FAKE_STATE, whose Android answers from FAKE_* variables, and
-# which logs its calls; setpriv answers gsettings from FAKE_GS_* variables.
+# zone follow the phone's, its keyboard layout, clock, style and language Phosh's, its time server
+# and connection check the phone's. The logind and timedated proxies are stand-ins (cached
+# properties, the g-properties-changed handler); waydroid is a stub whose status comes from
+# FAKE_STATE, whose Android answers from FAKE_* variables, and which logs its calls; setpriv
+# answers gsettings from FAKE_GS_* variables; ip shows the bridge's address (FAKE_BRIDGE).
 
 import os
 import weakref
@@ -28,7 +29,12 @@ if [ "$1" = shell ]; then
 		printf 'api=%s\nuser=%s\nclock=%s\nnight=Night mode: %s\nlocale=%s\n' "${FAKE_API-33}" \
 			"${FAKE_USER-}" "${FAKE_CLOCK-null}" "${FAKE_NIGHT-no}" "${FAKE_LOCALE-}"
 		printf 'size=%s\ndensity=%s\nlcd=%s\n' "${FAKE_SIZE-1}" "${FAKE_DENSITY-null}" "${FAKE_LCD-480}"
-		printf 'trust=%s\n' "${FAKE_TRUST-Row: 0 value=1}" ;;
+		printf 'trust=%s\n' "${FAKE_TRUST-Row: 0 value=1}"
+		printf 'ntp=%s\ncaptive_portal_mode=%s\n' "${FAKE_NTP-192.168.240.1}" "${FAKE_CP_MODE-0}"
+		printf 'captive_portal_http_url=%s\ncaptive_portal_https_url=%s\n' "${FAKE_CP_HTTP-null}" \
+			"${FAKE_CP_HTTPS-null}"
+		printf 'captive_portal_fallback_url=%s\ncaptive_portal_other_fallback_urls=%s\n' \
+			"${FAKE_CP_FALLBACK-null}" "${FAKE_CP_OTHER-null}" ;;
 	"dumpsys input")
 		[ -n "$FAKE_DUMP_FAILS" ] && exit 1
 		printf '%b' "$FAKE_DUMP" ;;
@@ -41,6 +47,14 @@ if [ "$1" = shell ]; then
 	esac
 fi
 exit 0
+'''
+
+# ip -4 -o addr show dev waydroid0
+IP = r'''
+[ -n "$FAKE_IP_FAILS" ] && exit 1
+[ "$6" = waydroid0 ] || exit 1
+printf '5: waydroid0    inet %s brd 192.168.240.255 scope global waydroid0\\       valid_lft forever\n' \
+	"${FAKE_BRIDGE-192.168.240.1/24}"
 '''
 
 gi = pytest.importorskip("gi")
@@ -74,7 +88,11 @@ class Proxy:
 def screen(fake_bin, monkeypatch, tmp_path):
     mod = load_script(SCRIPT)
     fake_bin.stub("waydroid", WAYDROID)
+    fake_bin.stub("ip", IP)
     monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
+    # NetworkManager's connection check: none of ours, so Arch's (a server that answers with text)
+    mod.nm_conf = tmp_path / "90-plinius-connectivity.conf"
+    monkeypatch.setattr(mod, "NM_CONNECTIVITY", str(mod.nm_conf))
     monkeypatch.setenv("FAKE_STATE", "RUNNING")
     # The phone's time zone: a localtime link into a zoneinfo tree of its own
     zoneinfo = tmp_path / "zoneinfo"
@@ -688,3 +706,121 @@ def test_access_without_setfacl(phosh, monkeypatch, capsys):
     (phosh.home / "Android").mkdir()
     monkeypatch.setenv("PATH", "/nonexistent")
     assert phosh.android_dir_access("plinius") is False
+
+
+# ---- Android's time server and connection check: the phone's ----
+
+@pytest.fixture
+def settled(screen, monkeypatch):
+    """Android with the phone's icons and zone already: only what a test changes shows."""
+    monkeypatch.setenv("FAKE_ICONS", "rotate")
+    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
+    return screen
+
+
+def test_android_asks_the_phone_for_the_time(settled, fake_bin, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_NTP", "null")
+    assert settled.apply_settings() == ""
+    assert scripts(fake_bin) == ["settings put global ntp_server 192.168.240.1"]
+    assert "Android's settings: time from the phone" in capsys.readouterr().out
+    assert ["-4", "-o", "addr", "show", "dev", "waydroid0"] in fake_bin.calls("ip")
+
+
+@pytest.mark.parametrize("env", [{"FAKE_IP_FAILS": "1"}, {"FAKE_BRIDGE": "fe80::1/64"}],
+                         ids=["no-bridge", "no-ipv4"])
+def test_no_time_server_without_the_bridge(settled, fake_bin, monkeypatch, env):
+    monkeypatch.setenv("FAKE_NTP", "null")
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert settled.apply_settings() == ""
+    assert scripts(fake_bin) == []
+
+
+def test_bridge_address_without_ip_or_hanging(screen, monkeypatch):
+    import subprocess
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("ip")
+    monkeypatch.setattr(screen.subprocess, "run", missing)
+    assert screen.bridge_address() is None
+
+    def hang(*args, **kwargs):
+        raise subprocess.TimeoutExpired("ip", 20)
+    monkeypatch.setattr(screen.subprocess, "run", hang)
+    assert screen.bridge_address() is None
+
+
+OWN = "ping.example.org/generate_204"
+OWN_URLS = ["http://" + OWN, "https://" + OWN, "http://" + OWN, "http://" + OWN]
+CAPTIVE_KEYS = ["captive_portal_http_url", "captive_portal_https_url", "captive_portal_fallback_url",
+                "captive_portal_other_fallback_urls"]
+
+
+@pytest.mark.parametrize("conf", [
+    "[connectivity]\nenabled=true\nuri=http://%s\nresponse=\n" % OWN,
+    "[connectivity]\nuri=https://%s\nresponse=\n" % OWN,
+    # As NetworkManager: the last value counts; comments and other sections are not the check's
+    "[main]\nuri=http://192.0.2.9/\n[connectivity]\nuri=http://192.0.2.7/\n# uri=x\n"
+    "[connectivity]\nuri = http://%s\nresponse =\n" % OWN,
+], ids=["http", "https", "last-value"])
+def test_android_checks_through_the_phone_s_server(settled, fake_bin, monkeypatch, capsys, conf):
+    settled.nm_conf.write_text(conf)
+    monkeypatch.setenv("FAKE_CP_MODE", "null")   # Android's default, 1
+    assert settled.apply_settings() == ""
+    assert scripts(fake_bin) == ["; ".join("settings put global %s %s" % kv for kv in zip(CAPTIVE_KEYS, OWN_URLS))]
+    assert "Android's settings: connection check through http://" + OWN in capsys.readouterr().out
+
+
+def test_server_already_in_android_stays(settled, fake_bin, monkeypatch):
+    settled.nm_conf.write_text("[connectivity]\nuri=http://%s\nresponse=\n" % OWN)
+    for var, url in zip(("FAKE_CP_HTTP", "FAKE_CP_HTTPS", "FAKE_CP_FALLBACK", "FAKE_CP_OTHER"), OWN_URLS):
+        monkeypatch.setenv(var, url)
+    monkeypatch.setenv("FAKE_CP_MODE", "1")
+    assert settled.apply_settings() == ""
+    assert scripts(fake_bin) == []
+
+
+@pytest.mark.parametrize("conf", [
+    None,                                                                 # Arch's, with text
+    "[connectivity]\nenabled=false\nuri=http://%s\nresponse=\n" % OWN,     # off
+    "[connectivity]\nuri=http://%s\n" % OWN,                               # NM's text expected
+    "[connectivity]\nuri=http://%s\nresponse=ok\n" % OWN,
+    "[connectivity]\nuri=http://x.example;reboot\nresponse=\n",            # not for a shell
+    "[connectivity]\nuri=ftp://%s\nresponse=\n" % OWN,
+], ids=["arch", "off", "default-text", "text", "shell", "ftp"])
+def test_android_checks_nothing_without_a_204_server(settled, fake_bin, monkeypatch, capsys, conf):
+    if conf is not None:
+        settled.nm_conf.write_text(conf)
+    # Android has its default mode and an address of an earlier server
+    monkeypatch.setenv("FAKE_CP_MODE", "null")
+    monkeypatch.setenv("FAKE_CP_HTTP", "http://" + OWN)
+    assert settled.apply_settings() == ""
+    assert scripts(fake_bin) == ["settings put global captive_portal_mode 0; "
+                                 "settings delete global captive_portal_http_url"]
+    assert "Android's settings: no connection check of its own" in capsys.readouterr().out
+
+
+def test_nm_connectivity_without_our_file(screen):
+    assert screen.nm_connectivity() == (True, "http://ping.archlinux.org/nm-check.txt",
+                                        "NetworkManager is online")
+
+
+def test_settings_follow_the_connection_check(screen):
+    calls = []
+    st = screen.Settings(None, lambda: calls.append(1) or "")
+    assert st.check_monitor is not None and st.monitors == []
+    # plinius-connectivity-set writes the file anew and renames it over the old one
+    new = screen.nm_conf.with_name("90-plinius-connectivity.conf.XXXXXX")
+    new.write_text("[connectivity]\nenabled=false\n")
+    new.rename(screen.nm_conf)
+    settle()
+    assert len(calls) >= 2
+
+
+def test_connection_check_that_cannot_be_watched(screen, monkeypatch):
+    class Broken:
+        def monitor_file(self, flags, cancel):
+            raise GLib.Error("no inotify")
+
+    monkeypatch.setattr(screen.Gio.File, "new_for_path", lambda path: Broken())
+    assert screen.Settings(None, lambda: "").check_monitor is None
