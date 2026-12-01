@@ -825,6 +825,12 @@ def wait(ms):
     return {"op": "wait", "ms": ms}
 
 
+def wait_message(text, timeout=10000):
+    """Until a warning or critical containing text has been logged (the program fails after
+    timeout ms without one)."""
+    return {"op": "wait_message", "text": text, "timeout": timeout}
+
+
 def call(name, *args, label=None):
     return {"op": "call", "name": name, "args": list(args), "label": label or name}
 
@@ -838,4 +844,4 @@ def drag(points, **sel):
 __all__ = ["Unavailable", "prepared_tree", "gcc_session", "gcc_world", "build_panel",
            "sandboxed_copy", "interface_xml", "World", "Screen", "Result", "click", "set_text",
            "enter", "apply", "set_active", "select", "wait_for", "dump", "settle", "push", "back",
-           "pop_to", "wait", "call", "drag", "uname_shim", "compile_resources", "GCC"]
+           "pop_to", "wait", "wait_message", "call", "drag", "uname_shim", "compile_resources", "GCC"]

@@ -220,6 +220,8 @@ static JsonBuilder *message_log;
  * about frame timings when a page is still on the navigation stack); a late critical still
  * stops the program, so a bug while freeing does not go unnoticed. */
 static gboolean messages_written;
+/* The texts of those messages, for wait_message */
+static GPtrArray *message_texts;
 
 /* Since GTK 4.20, widgets that show the same symbolic icon share its render node, and GSK's
  * broadway renderer then names that node several times in one frame; gtk4-broadwayd (4.24) aborts
@@ -270,6 +272,7 @@ log_writer (GLogLevelFlags level, const GLogField *fields, gsize n_fields, gpoin
         json_builder_set_member_name (message_log, "message");
         json_builder_add_string_value (message_log, message ? message : "");
         json_builder_end_object (message_log);
+        g_ptr_array_add (message_texts, g_strdup (message ? message : ""));
     }
     return g_log_writer_standard_streams (level, fields, n_fields, user_data);
 }
@@ -1333,6 +1336,27 @@ op_tree (JsonObject *step)
     json_builder_end_object (results);
 }
 
+/* Until a warning or critical containing text has been logged: the end of work on a thread
+ * that shows nothing but that message */
+static void
+op_wait_message (JsonObject *step)
+{
+    const char *text = json_object_get_string_member (step, "text");
+    gint64 timeout = json_object_has_member (step, "timeout") ? json_object_get_int_member (step, "timeout") : 10000;
+    gint64 end = g_get_monotonic_time () + timeout * 1000;
+
+    for (;;) {
+        for (guint i = 0; i < message_texts->len; i++)
+            if (strstr (g_ptr_array_index (message_texts, i), text))
+                return;
+        if (g_get_monotonic_time () >= end)
+            break;
+        if (!g_main_context_iteration (NULL, FALSE))
+            g_usleep (1000);
+    }
+    fail ("timeout waiting for a message containing \"%s\"", text);
+}
+
 static void
 op_wait_for (JsonObject *step)
 {
@@ -1426,6 +1450,8 @@ run_step (JsonObject *step)
         settle (json_object_has_member (step, "ms") ? json_object_get_int_member (step, "ms") : 50);
     else if (g_str_equal (op, "wait_for"))
         op_wait_for (step);
+    else if (g_str_equal (op, "wait_message"))
+        op_wait_message (step);
     else if (g_str_equal (op, "dump"))
         op_dump (step);
     else if (g_str_equal (op, "tree"))
@@ -1524,6 +1550,7 @@ main (int argc, char **argv)
     visibility_log = json_builder_new ();
     action_log = json_builder_new ();
     message_log = json_builder_new ();
+    message_texts = g_ptr_array_new_with_free_func (g_free);
     json_builder_begin_array (results);
     json_builder_begin_array (visibility_log);
     json_builder_begin_array (action_log);

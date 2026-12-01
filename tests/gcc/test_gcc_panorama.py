@@ -16,7 +16,7 @@ import pytest
 
 from conftest import PKG
 from gcc_harness import (build_panel, call, click, dump, gcc_session, gcc_world,  # noqa: F401
-                         set_active, settle, wait, wait_for)
+                         set_active, settle, wait, wait_for, wait_message)
 
 AMBIENT = "org.plinius.ambient"
 BG = "org.gnome.desktop.background"
@@ -1101,7 +1101,17 @@ def test_thumbnail_of_a_tall_picture(env):
 
 
 def test_video_thumbnail_of_a_missing_file(env):
+    # The decoder gives up on a thread, in its own time
     r = env.run([call("thumbnail", VIDEO, str(env.world.tmp / "gone.webm"), 40, 30, True),
-                 wait(1500), settle(), call("loose", label="loose")])
+                 wait_message("No thumbnail"), settle(), call("loose", label="loose")])
     assert r.value("loose")["placeholder"]
     assert any(m["message"].startswith("No thumbnail") for m in r.warnings())
+
+
+def test_waiting_for_a_message_that_does_not_come_fails(env):
+    # The driver's wait_message: a picture that decodes logs no warning, the wait ends in a failure
+    p = png(env.world.tmp / "fine.png", size=(20, 20))
+    r = env.run([call("thumbnail", VIDEO, str(p), 40, 30, False), wait_message("No thumbnail", 300)],
+                check=False)
+    assert r.returncode != 0
+    assert r.failure == 'timeout waiting for a message containing "No thumbnail"'
