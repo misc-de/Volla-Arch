@@ -2,7 +2,7 @@
 
 pkgname=gnome-calls-plinius
 pkgver=51.1
-pkgrel=11
+pkgrel=12
 pkgdesc="GNOME Calls that doesn't lose an emergency call and dials through the SIM slot with a SIM, the last one used"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview and tests
 url="https://gitlab.gnome.org/GNOME/calls"
@@ -25,13 +25,15 @@ source=(
 	0002-mm-Offer-only-SIM-slots-with-a-SIM-and-name-them.patch
 	0003-new-call-box-Remember-the-origin-dialed-from.patch
 	0004-new-call-box-The-dial-pad-grows-with-the-page-in-its.patch
+	0005-emergency-calls-List-the-numbers-of-the-country-not-.patch
 )
 sha256sums=('SKIP'
             'SKIP'
             '887762be389d3dc456819f503a75f9883fa5dd111f435289d7c11617da615ff6'
             'dd741e28cca3d0cfe33a4c12965f6c06be8bdd4372d6650434061212b5acc762'
             'b73fdc69abb0a84d7d720344f4edf4d5a9e44fb74b172965e4b639b02dd7a2b9'
-            'f60a79bf19e1ab7d9cabd9ed4af0de9cf802c9af254f08d929fcb1552f1220eb')
+            'f60a79bf19e1ab7d9cabd9ed4af0de9cf802c9af254f08d929fcb1552f1220eb'
+            '43d6536bf34dc24818ed34a3aea211e5bbf9085352892f8b27a3cea51e598b8a')
 
 prepare() {
 	# With another call up an emergency call was dropped without a word, success was reported
@@ -45,6 +47,9 @@ prepare() {
 	# At a lower scale the dial pad kept small buttons at the top of the page: sized like the lock
 	# screen's keypad from the room there, and centered
 	patch -d calls -Np1 -i "$srcdir/0004-new-call-box-The-dial-pad-grows-with-the-page-in-its.patch"
+	# The lock screen's emergency contacts listed 112, 110 and 911 in Germany: the numbers of the
+	# country (network, else SIM) only, the modem's list only when neither country is known
+	patch -d calls -Np1 -i "$srcdir/0005-emergency-calls-List-the-numbers-of-the-country-not-.patch"
 }
 
 build() {

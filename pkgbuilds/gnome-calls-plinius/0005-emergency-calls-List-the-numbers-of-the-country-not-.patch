@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 12:00:00 +0100
+Subject: [PATCH] emergency-calls: List the numbers of the country, not the
+ modem's list
+
+The emergency contacts on the lock screen listed 112, 110 and 911 in
+Germany: 112 from the country's numbers, 110 and 911 from the modem's
+list (oFono adds 112 and 911 everywhere, the SIM and the network their
+national numbers). 911 means nothing in Europe, and a list of three
+numbers asks for a choice where none is needed.
+
+The contacts now show the numbers of the country the phone is in, or of
+the SIM's country while the network's is unknown. The modem's list is
+listed only when neither country has numbers of its own. It still
+decides what is dialed as an emergency call: 110 typed on the dial pad
+remains one.
+---
+ src/calls-emergency-calls-manager.c | 62 ++++++++++++++++++++---------
+ 1 file changed, 43 insertions(+), 19 deletions(-)
+
+diff --git a/src/calls-emergency-calls-manager.c b/src/calls-emergency-calls-manager.c
+index c19f645..49eb8c7 100644
+--- a/src/calls-emergency-calls-manager.c
++++ b/src/calls-emergency-calls-manager.c
+@@ -183,6 +183,38 @@ add_emergency_contact (GVariantBuilder             *contacts_builder,
+ }
+ 
+ 
++/* Plinius: adds the numbers known for country_code that are not listed yet.
++ * Returns whether the country has numbers, listed now or by an earlier origin. */
++static gboolean
++add_country_contacts (GVariantBuilder             *contacts_builder,
++                      GHashTable                  *numbers,
++                      const char                  *country_code,
++                      CallsEmergencyContactSource  type)
++{
++  g_auto (GStrv) emergency_numbers = NULL;
++
++  emergency_numbers = calls_emergency_call_types_get_numbers_by_country_code (country_code);
++  if (emergency_numbers == NULL || emergency_numbers[0] == NULL)
++    return FALSE;
++
++  for (int j = 0; emergency_numbers[j]; j++) {
++    g_autofree char *contact = NULL;
++
++    if (g_hash_table_contains (numbers, emergency_numbers[j]))
++      continue;
++
++    contact = calls_emergency_call_type_get_name (emergency_numbers[j], country_code);
++    if (contact == NULL)
++      contact = g_strdup (emergency_numbers[j]);
++
++    add_emergency_contact (contacts_builder, emergency_numbers[j], contact, type);
++    g_hash_table_insert (numbers, g_strdup (emergency_numbers[j]), NULL);
++  }
++
++  return TRUE;
++}
++
++
+ static gboolean
+ handle_get_emergency_contacts (CallsDBusEmergencyCalls *object,
+                                GDBusMethodInvocation   *invocation)
+@@ -202,29 +234,21 @@ handle_get_emergency_contacts (CallsDBusEmergencyCalls *object,
+     g_auto (GStrv) emergency_numbers = NULL;
+     const char *country_code;
+ 
+-    /* Emergency numbers by location */
++    /* Plinius: the numbers of the country the phone is in, else those of the SIM's country.
++     * The origin's own list (oFono adds 112 and 911 everywhere, the SIM and the network
++     * their national numbers) still decides what is dialed as an emergency call, but it is
++     * listed only when neither country has numbers of its own */
+     country_code = calls_origin_get_network_country_code (origin);
+-    emergency_numbers = calls_emergency_call_types_get_numbers_by_country_code (country_code);
+-    for (int j = 0; emergency_numbers && j < g_strv_length (emergency_numbers); j++) {
+-      g_autofree char *contact = NULL;
+-
+-      if (g_hash_table_contains (numbers, emergency_numbers[j]))
+-          continue;
+-
+-      contact = calls_emergency_call_type_get_name (emergency_numbers[j], country_code);
+-      if (contact == NULL)
+-        contact = g_strdup (emergency_numbers[j]);
++    if (add_country_contacts (&contacts_builder, numbers, country_code,
++                              CALLS_EMERGENCY_CONTACT_SOURCE_LOCATION))
++      continue;
+ 
+-      add_emergency_contact (&contacts_builder,
+-                             emergency_numbers[j],
+-                             contact,
+-                             CALLS_EMERGENCY_CONTACT_SOURCE_LOCATION);
+-      g_hash_table_insert (numbers, g_strdup (emergency_numbers[j]), NULL);
+-    }
+-    g_clear_pointer (&emergency_numbers, g_strfreev);
++    country_code = calls_origin_get_country_code (origin);
++    if (add_country_contacts (&contacts_builder, numbers, country_code,
++                              CALLS_EMERGENCY_CONTACT_SOURCE_SIM))
++      continue;
+ 
+     /* Emergency numbers by origin */
+-    country_code = calls_origin_get_country_code (origin);
+     emergency_numbers = calls_origin_get_emergency_numbers (origin);
+     for (int j = 0; emergency_numbers && j < g_strv_length (emergency_numbers); j++) {
+       g_autofree char *contact = NULL;
+-- 
+2.56.1
+
