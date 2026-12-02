@@ -129,6 +129,26 @@ mirrorlist() {
 die() { echo "Error: $*" >&2; exit 1; }
 msg() { echo "==> $*" >&2; }
 
+# repo_key KEYDIR KBX: the repository key KEYDIR/plinius.gpg as the gpgv keyring KBX, once it is
+# the trusted one (KEYDIR/plinius-trusted) and not revoked (KEYDIR/plinius-revoked); prints its
+# fingerprint for repo_verify. gpg works in $GNUPGHOME, which the caller sets to an empty
+# directory of its own: nothing of the user's GnuPG setup is read or changed.
+repo_key() {
+	local keyring=$1/plinius.gpg trusted=$1/plinius-trusted revoked=$1/plinius-revoked fpr
+	gpg --batch --quiet --dearmor -o "$2" < "$keyring" || die "cannot read the key in $keyring"
+	fpr=$(gpg --batch --with-colons --show-keys "$keyring" | awk -F: '$1 == "fpr" { print $10; exit }')
+	grep -q "^$fpr:" "$trusted" || die "the key in $keyring is not the trusted one in $trusted"
+	[[ ! -f $revoked ]] || ! grep -qi "^$fpr:" "$revoked" || die "the key in $keyring is revoked ($revoked)"
+	echo "$fpr"
+}
+
+# repo_verify FILE KBX FPR: the detached signature FILE.sig must be made by the key FPR in KBX
+repo_verify() {
+	gpgv --status-fd 1 --keyring "$2" "$1.sig" "$1" 2>/dev/null |
+		awk -v fpr="$3" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == fpr || $NF == fpr) { ok = 1 }
+			END { exit !ok }'
+}
+
 # Checks that the host can run the build: user namespaces with subordinate IDs and, for
 # aarch64, a qemu binfmt handler usable inside a chroot.
 check_host() {

@@ -1189,6 +1189,30 @@ def test_load_catalog_only_what_the_repositories_have(mod, catalog):
     assert (zed.installed, zed.removal, zed.recommended, zed.rating) == (False, None, True, "desktop")
 
 
+def test_load_catalog_offers_our_build_instead_of_the_arch_package(mod, catalog):
+    cpts = components(mod,
+                      "<id>id.waydro.waydroid</id><name>Waydroid</name><pkgname>waydroid</pkgname>",
+                      "<id>org.snap</id><name>Snapshot</name><pkgname>snapshot</pkgname>",
+                      "<id>org.ours</id><name>Only ours</name><pkgname>only</pkgname>",
+                      "<id>org.plain</id><name>Plain</name><pkgname>plain</pkgname>")
+    apps, _pool = catalog(
+        cpts,
+        # [plinius] comes first in pacman.conf, ALARM has the Arch package of the same app
+        sl=["plinius waydroid-plinius 1.6.3-26", "plinius snapshot-plinius 50-2", "plinius only-plinius 1-1",
+            "extra waydroid 1.6.3-1", "extra snapshot 50-1", "extra plain 1-1"],
+        qq=["snapshot"], qi="Name : snapshot\nRequired By : None\n", recommended=["waydroid-plinius"])
+    got = {a.id: (a.pkg, a.version, a.installed, a.recommended) for a in apps}
+    assert got == {
+        # Not installed: ours is the one offered, and recommended.list names it so
+        "id.waydro.waydroid": ("waydroid-plinius", "1.6.3-26", False, True),
+        # The Arch package someone installed by hand stays what is shown and removed
+        "org.snap": ("snapshot", "50-1", True, False),
+        # ALARM lacks the app, our build has it
+        "org.ours": ("only-plinius", "1-1", False, False),
+        "org.plain": ("plain", "1-1", False, False),
+    }
+
+
 def test_load_catalog_with_flathub(mod, catalog):
     cpts = components(
         mod,

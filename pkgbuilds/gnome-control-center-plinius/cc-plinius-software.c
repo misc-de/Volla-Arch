@@ -761,13 +761,21 @@ app_new (AsComponent *cpt, PackageState *state)
         }
     } else {
         const char *pkg = as_component_get_pkgname (cpt);
+        g_autofree char *ours = pkg ? g_strconcat (pkg, "-plinius", NULL) : NULL;
+        gboolean ours_available = ours && g_hash_table_contains (state->available, ours);
 
         /* The catalog comes from Arch x86_64; only show what actually exists in this state */
-        if (pkg == NULL || !g_hash_table_contains (state->available, pkg))
+        if (pkg == NULL || (!g_hash_table_contains (state->available, pkg) && !ours_available))
             return NULL;
-        /* A custom build is installed instead of the Arch package (provides): that one counts */
-        if (!g_hash_table_contains (state->installed, pkg) && g_hash_table_contains (state->provider, pkg))
-            pkg = g_hash_table_lookup (state->provider, pkg);
+        /* A custom build is installed instead of the Arch package (provides): that one counts.
+           Otherwise our build of the app (waydroid-plinius, snapshot-plinius) is the one to
+           install: pacman would take the Arch package of that name. */
+        if (!g_hash_table_contains (state->installed, pkg)) {
+            if (g_hash_table_contains (state->provider, pkg))
+                pkg = g_hash_table_lookup (state->provider, pkg);
+            else if (ours_available)
+                pkg = ours;
+        }
         app->source = SOURCE_PACMAN;
         app->pkg = g_strdup (pkg);
         app->version = g_strdup (g_hash_table_lookup (state->available, pkg));

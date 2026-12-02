@@ -512,12 +512,15 @@ def load_catalog():
             app.removal = [app.flatpak_id] if app.installed else None
         else:
             pkg = cpt.get_pkgname()
+            ours = f"{pkg}-plinius"
             # The catalog comes from Arch x86_64; only show what actually exists in this state
-            if pkg not in available:
+            if pkg not in available and ours not in available:
                 continue
-            # A custom build is installed instead of the Arch package (provides): that one counts
-            if pkg not in installed and pkg in provider:
-                pkg = provider[pkg]
+            # A custom build is installed instead of the Arch package (provides): that one counts.
+            # Otherwise our build of the app (waydroid-plinius, snapshot-plinius) is the one to
+            # install: pacman would take the Arch package of that name.
+            if pkg not in installed:
+                pkg = provider.get(pkg) or (ours if ours in available else pkg)
             app = App(cpt, PACMAN, pkg, available.get(pkg, ""), rating, pkg in installed)
             app.recommended = pkg in recommended
             if app.installed:

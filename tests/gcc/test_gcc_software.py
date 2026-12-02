@@ -816,6 +816,35 @@ def test_install_shows_the_progress_and_opens_the_new_app(program, gcc_world, ph
     assert not r.warnings()
 
 
+def test_our_build_of_an_app_is_offered_and_installed_instead_of_arch_s(program, gcc_world, phone):
+    software(phone)
+    phone.write("/usr/share/plinius-apps/recommended.list", "# Not preinstalled\nwaydroid-plinius\n")
+    # Arch's catalog names its own package; ALARM has it, [plinius] has our build of it
+    phone.app(component("id.waydro.waydroid", "Waydroid", "Android apps", pkg="waydroid",
+                        categories=["System"], form_factor="mobile"),
+              # Only our build exists here
+              component("org.only.Ours", "Only Ours", "Ours", pkg="only", categories=["System"],
+                        form_factor="mobile"),
+              # Installed by hand as Arch's package: that one stays
+              component("org.gnome.Snapshot", "Snapshot", "Camera", pkg="snapshot", categories=["System"],
+                        form_factor="mobile"))
+    phone.package("waydroid-plinius", "1.6.3-26", repo="plinius")
+    phone.package("only-plinius", "1-1", repo="plinius")
+    phone.package("snapshot-plinius", "50-2", repo="plinius")
+    phone.package("waydroid", "1.6.3-1")
+    phone.package("snapshot", "50-1", installed=True)
+    phone.helper(["install", "waydroid-plinius"])
+    r = gcc_world.run(program, [CATALOG_READY, dump("explore")] + details_of("Waydroid", "Recommended") + [
+        dump("details"), click(type="GtkButton", text="Install"),
+        wait_for(type="GtkLabel", text="Waydroid is installed", timeout=10000)])
+    rows = category_rows(r.dump("explore"))
+    assert (rows["Recommended"], rows["System"]) == ("1 app", "2 apps")
+    page = r.dump("details").within(type="AdwNavigationPage", text="Waydroid")
+    assert page.within(type="AdwPreferencesGroup", text="Details").rows() == [("Package", "waydroid-plinius 1.6.3-26")]
+    assert phone.progs.calls("pkexec") == [[str(phone.path(HELPER)), "install", "waydroid-plinius"]]
+    assert not r.warnings()
+
+
 def test_progress_through_checks_and_hooks(program, gcc_world, phone):
     maps_catalog(phone)
     release = gcc_world.tmp / "release"

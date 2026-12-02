@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import types
 
 import pytest
 
@@ -370,3 +371,100 @@ def test_the_build_keeps_the_fallback_as_plinius_kernel_install_does():
     assert '"$t/var/lib/plinius-kernel/kept/$rel/modules"' in part
     assert 'echo "$rel" > "$t/var/lib/plinius-kernel/previous"' in part
     assert "'" not in part, "inside the single-quoted script of ns_run"
+
+
+# --- the database of [plinius] (-r) -----------------------------------------------------------
+
+@pytest.fixture
+def channel(tmp_path, fake_bin):
+    """A server with a signed plinius.db, the keyring of the build tree (PKGBUILDS) and a work
+    directory; run() calls channel_db as mkimage.sh does with -r."""
+    from test_release_fetch_tools import CURL, Keys, link_tools
+    if not shutil.which("gpg") or not shutil.which("gpgv"):
+        pytest.skip("gpg missing on the host")
+    keys = Keys(tmp_path, "repo")
+    pkgbuilds = tmp_path / "pkgbuilds"
+    pkgbuilds.mkdir()
+    (pkgbuilds / "plinius-keyring").symlink_to(keys.dir)
+    srv = tmp_path / "srv"
+    srv.mkdir()
+    (srv / "plinius.db").write_bytes(b"the channel's database" * 20)
+    keys.sign(srv / "plinius.db")
+    fake_bin.stub("curl", CURL)
+    link_tools(fake_bin, "gpg", "gpgv", "gpg-agent", "gpgconf")
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def run():
+        script = (f'set -euo pipefail\n. "{TOOLS / "lib.sh"}"\n'
+                  f'PKGBUILDS="{pkgbuilds}" repo_url=https://repo.example.org/repo/aarch64\n'
+                  + bash_functions(MKIMAGE, "channel_db") + f'channel_db "{work}"\n')
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                              env=fake_bin.env(isolated=True, SRV=str(srv), HOME=str(tmp_path)))
+    return types.SimpleNamespace(keys=keys, srv=srv, work=work, run=run)
+
+
+def test_channel_db_fetches_the_signed_database_the_device_uses(channel, fake_bin):
+    r = channel.run()
+    assert r.returncode == 0, r.stderr
+    for f in ("plinius.db", "plinius.db.sig"):
+        assert (channel.work / "sync" / f).read_bytes() == (channel.srv / f).read_bytes()
+    urls = [c[-1] for c in fake_bin.calls("curl")]
+    assert urls == ["https://repo.example.org/repo/aarch64/plinius.db",
+                    "https://repo.example.org/repo/aarch64/plinius.db.sig"]
+    # The server's time, as pacman compares it at the first update
+    assert all("-fsSLR" in c for c in fake_bin.calls("curl"))
+    assert "Database of [plinius] from https://repo.example.org/repo/aarch64" in r.stderr
+
+
+def test_channel_db_refuses_a_database_signed_by_another_key(tmp_path, channel):
+    from test_release_fetch_tools import Keys
+    Keys(tmp_path, "other").sign(channel.srv / "plinius.db")
+    r = channel.run()
+    assert r.returncode != 0
+    assert "is not signed by the key in pkgbuilds/plinius-keyring" in r.stderr
+
+
+def test_channel_db_refuses_a_tampered_database(channel):
+    (channel.srv / "plinius.db").write_bytes(b"something else")
+    r = channel.run()
+    assert r.returncode != 0 and "is not signed by the key" in r.stderr
+
+
+@pytest.mark.parametrize("missing", ["plinius.db", "plinius.db.sig"])
+def test_channel_db_needs_database_and_signature(channel, missing):
+    (channel.srv / missing).unlink()
+    r = channel.run()
+    assert r.returncode != 0
+    assert f"cannot fetch https://repo.example.org/repo/aarch64/{missing} (-r)" in r.stderr
+
+
+@pytest.mark.parametrize("trusted, revoked, message", [
+    ("0" * 40 + ":4:\n", "", "is not the trusted one"),
+    (None, "{fpr}:\n", "is revoked"),
+])
+def test_channel_db_takes_only_the_trusted_key(channel, trusted, revoked, message):
+    keydir = channel.keys.dir
+    if trusted is not None:
+        (keydir / "plinius-trusted").write_text(trusted)
+    (keydir / "plinius-revoked").write_text(revoked.format(fpr=channel.keys.fpr.lower()))
+    r = channel.run()
+    assert r.returncode != 0 and message in r.stderr
+    assert not (channel.work / "sync" / "plinius.db").exists()
+
+
+def test_channel_db_comes_before_the_installs_and_into_the_image():
+    # What cannot run here: the namespace part that puts the database into the image
+    text = MKIMAGE.read_text()
+    fetch = text.index('[[ -z $repo_url ]] || channel_db "$work"')
+    assert fetch < text.index('msg "Installing ${packages[*]}"')
+    part = text[text.index("ns_run '\n"):]
+    part = part[:part.index("\n' \"$CHROOT\"")]
+    assert 'rm -f "$t/var/lib/pacman/sync/plinius-local.db"' in part
+    assert ('[[ -z $repo_url ]] || cp -p "$work/sync/plinius.db" "$work/sync/plinius.db.sig" '
+            '"$t/var/lib/pacman/sync/"') in part
+    # After the installs, which leave their own databases there
+    assert part.index("install_root ") < part.index('cp -p "$work/sync/plinius.db"')
+    block = part[part.index("# The sync database of [plinius]"):part.index('"$t/var/lib/pacman/sync/"\n')]
+    assert "'" not in block, "inside the single-quoted script of ns_run"
+    assert subprocess.run(["bash", "-n", str(MKIMAGE)]).returncode == 0

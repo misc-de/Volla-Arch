@@ -103,6 +103,27 @@ read_pin() {
 	echo "$hashed"
 }
 
+# channel_db WORK: the database of [plinius] as the device fetches it from $repo_url (plinius.db
+# with its signature) into WORK/sync, signed by the repository key of pkgbuilds/plinius-keyring.
+# It becomes the device's sync database: the build installs from [plinius-local] instead, and
+# without a database of [plinius] pacman would know none of our packages until the first update
+# (plinius-pkg refreshes the databases only then). Settings > Apps would offer none of them, its
+# "Recommended" (Waydroid, the retro games) would stay empty.
+channel_db() {
+	local work=$1 fpr f
+	mkdir -p "$work/sync" "$work/repo-key"
+	mkdir -m700 "$work/repo-key/gnupg"
+	fpr=$(GNUPGHOME=$work/repo-key/gnupg repo_key "$PKGBUILDS/plinius-keyring" "$work/repo-key/plinius.kbx")
+	for f in plinius.db plinius.db.sig; do
+		# -R: the server's time, which pacman sends as If-Modified-Since at the first update
+		curl -fsSLR -A "$USER_AGENT" --retry 5 --retry-all-errors --retry-delay 2 -o "$work/sync/$f" \
+			"$repo_url/$f" || die "cannot fetch $repo_url/$f (-r): the device would fetch it from there"
+	done
+	repo_verify "$work/sync/plinius.db" "$work/repo-key/plinius.kbx" "$fpr" ||
+		die "the database at $repo_url (-r) is not signed by the key in pkgbuilds/plinius-keyring"
+	msg "Database of [plinius] from $repo_url"
+}
+
 # db_file NAME: the package file the database of the local repo names for package NAME
 db_file() {
 	bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" 2>/dev/null | awk -v n="$1" '
@@ -310,8 +331,8 @@ check_host
 # biomd-pam (PAM module only, no PAM file uses it), libgbinder-tools (binder-list/-ping/-call),
 #   android-headers and mce-dev (headers, for building on the device): every package of ours is
 #   in the image, except the game emulators (plinius-retro-games with plinius-games and
-#   plinius-dos-installer), which Software only offers under "Recommended", and plinius-nfc-lab
-#   (NFC tags and cards), a tool to install from Software.
+#   plinius-dos-installer) and Waydroid (waydroid-plinius), which Software only offers under
+#   "Recommended", and plinius-nfc-lab (NFC tags and cards), a tool to install from Software.
 # plinius-speech: the speech output of the system and the caller announcement in a Bluetooth
 #   headset (Settings > Sound > Speech Output), with the default voice of the image's language
 #   (plinius-speech-voice-en-us-joe, ~63 MB); the other voices (about 63 MB each) are installed
@@ -381,6 +402,8 @@ mkdir -p "$work"/{upper,ovl,merged,target}
 # Packages fetched from [plinius] (tools/repo-fetch.sh) come with signatures, which pacman checks
 # against the keyring of the build chroot; it gets the key of plinius-keyring in the overlay only
 cp "$PKGBUILDS/plinius-keyring/plinius.gpg" "$PKGBUILDS/plinius-keyring/plinius-trusted" "$work/"
+# Fetched before the hour of installs: a server without a signed database stops the run early
+[[ -z $repo_url ]] || channel_db "$work"
 # Before anything is installed: a kernel that does not fit should not cost a whole run
 if [[ -n $android_img ]]; then
 	# What Plinius Boot compares the vendor partitions of Volla OS with (checked against the pins above)
@@ -436,6 +459,9 @@ ns_run '
 	# The Halium kernel has no Landlock, so every pacman download would fail. Drop only the
 	# filesystem part of the sandbox: the switch to the alpm user and the syscall filter stay.
 	sed -i "s/^\[options\]/[options]\nDisableSandboxFilesystem/" "$t/etc/pacman.conf"
+	# The sync database of [plinius] the device starts with (channel_db), not [plinius-local] of the build
+	rm -f "$t/var/lib/pacman/sync/plinius-local.db"
+	[[ -z $repo_url ]] || cp -p "$work/sync/plinius.db" "$work/sync/plinius.db.sig" "$t/var/lib/pacman/sync/"
 
 	# Device specific, not part of any package
 	touch "$t/.writable_image"          # otherwise the Halium ramdisk mounts / read-only

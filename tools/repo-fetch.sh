@@ -26,9 +26,6 @@ channel=${CHANNEL:-stable}
 url=$(channel_dir "$channel" "${REPO_URL:-https://plinius.cais.de/repo}")
 dest=${REPO_FETCH_DEST:-$LOCALREPO}
 keydir=${REPO_FETCH_KEYDIR:-$PKGBUILDS/plinius-keyring}
-keyring=$keydir/plinius.gpg
-trusted=$keydir/plinius-trusted
-revoked=$keydir/plinius-revoked
 # As plinius-repo-stamp on the phone: an older stamp is a warning there
 MAX_AGE_DAYS=30
 
@@ -41,16 +38,11 @@ trap 'command rm -rf "$tmp"' EXIT
 # A keyring of its own: nothing of the user's GnuPG setup is read or changed
 export GNUPGHOME=$tmp/gnupg
 mkdir -m700 "$GNUPGHOME"
-gpg --batch --quiet --dearmor -o "$tmp/plinius.kbx" < "$keyring"
-fpr=$(gpg --batch --with-colons --show-keys "$keyring" | awk -F: '$1 == "fpr" { print $10; exit }')
-grep -q "^$fpr:" "$trusted" || die "the key in $keyring is not the trusted one in $trusted"
-[[ ! -f $revoked ]] || ! grep -qi "^$fpr:" "$revoked" || die "the key in $keyring is revoked ($revoked)"
+fpr=$(repo_key "$keydir" "$tmp/plinius.kbx")
 
 # verify FILE: the detached signature FILE.sig must be made by the trusted repository key
 verify() {
-	gpgv --status-fd 1 --keyring "$tmp/plinius.kbx" "$1.sig" "$1" 2>/dev/null |
-		awk -v fpr="$fpr" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == fpr || $NF == fpr) { ok = 1 }
-			END { exit !ok }'
+	repo_verify "$1" "$tmp/plinius.kbx" "$fpr"
 }
 
 # sha256 FILE: prints the SHA-256 of FILE

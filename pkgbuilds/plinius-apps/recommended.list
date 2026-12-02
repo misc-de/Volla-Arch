@@ -40,3 +40,5 @@ secrets
 # Not preinstalled
 # Game emulators: RetroArch and the DOS Installer, only as this one metapackage
 plinius-retro-games
+# Android apps in a container; Settings > Apps > Android sets it up
+waydroid-plinius
