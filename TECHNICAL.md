@@ -205,6 +205,8 @@ Everything runs on an x86_64 Linux host without root, through user namespaces an
 The host needs `qemu-user-static-binfmt`, `android-tools`, `e2fsprogs`, `erofs-utils`, `pacman`
 (for `repo-add`), `gnupg`, `curl` and an entry for your user in `/etc/subuid`. AI coding agents
 find a short guide to the repository in [AGENTS.md](AGENTS.md).
+[FORK.md](FORK.md) describes how to make a project of your own from this repository: your own
+signing key and package server, every package built yourself (`tools/build-all.sh`).
 
 ### Your own image
 

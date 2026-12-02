@@ -7,6 +7,12 @@ NFC, fingerprint, sensors). Everything else comes unchanged from Arch Linux ARM 
 repository holds our own packages, the image builder and the tools around them. README.md is the
 short overview shown on GitHub; TECHNICAL.md has the full picture: state, architecture, licenses.
 
+## A project of your own
+
+To run this as a project of your own (your signing key, your package server, every package
+built from this tree, nothing prebuilt from plinius.cais.de), follow [FORK.md](FORK.md).
+The section below takes the published packages instead.
+
 ## Make an image for your own phone
 
 Host: x86_64 Linux, no root needed (user namespaces + qemu-user). Packages: `qemu-user-static-binfmt`
@@ -69,6 +75,7 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
 
 ```
 tools/build.sh <pkg>          # fresh overlay of the chroot, result → build/repo/local
+tools/build-all.sh            # every package in dependency order; skips what is built (FORK.md)
 tools/devtree.sh <pkg> setup  # persistent build tree for quick incremental builds
 tools/run-tests.sh            # all host tests, about 10 minutes; tools/run-tests.sh tests/boot for one area
 tools/run-tests.sh --coverage # line coverage of Python and C in build/coverage/

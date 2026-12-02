@@ -148,7 +148,8 @@ check_ours() {
 	die "not in $LOCALREPO: ${missing[*]}
   This tree is newer than the packages there. The tree on main matches the beta channel:
     CHANNEL=beta tools/repo-fetch.sh, and -r https://plinius.cais.de/repo/beta/aarch64
-  or build what is missing yourself: tools/build.sh NAME (one package per call)"
+  or build what is missing yourself: tools/build.sh NAME (one package per call),
+  or everything: tools/build-all.sh (a project of your own, FORK.md)"
 }
 
 # fallback_kernel: the package file pinned in image/fallback-kernel.sha256, checked; nothing if it
