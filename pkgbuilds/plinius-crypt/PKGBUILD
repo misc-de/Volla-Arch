@@ -3,7 +3,7 @@
 pkgname=plinius-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=22
+pkgrel=23
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -22,10 +22,12 @@ license=(MIT CC-BY-SA-3.0)
 # password differs from the screen lock PIN); polkit also for GNOME Settings (plinius-encrypt)
 # buffybox 3.6.0-9: themes plinius-original and plinius-glass with an accent color
 # buffybox 3.6.0-17: no theme button in the prompt (the mkinitcpio initramfs takes unl0kr from it)
-# buffybox 3.6.0-18: "! @ # $ % ^ & * ( )" below the digits of the keyboard's "?!#" page
+# buffybox 3.6.0-19: the keys of Phosh's keyboard Stevia (layouts us de es fr it nl pl pt ru), the
+# names of the layouts on the space bar (name_<layout>, look-files writes them translated)
+# gettext: msgunfmt reads xkeyboard-config's translations of those names (look-files)
 # lz4: halium-rebuild packs the prompt's part of the phone's Halium ramdisk; zstd: card-initrd packs
 # the whole ramdisk (vendor_boot's, a card entry's) as one zstd archive
-depends=(cryptsetup "buffybox>=3.6.0-18" "plinius-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
+depends=(cryptsetup "buffybox>=3.6.0-19" "plinius-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
 	python python-gobject gdk-pixbuf2 polkit libxcrypt pam lz4 zstd)
 # The glass background is made from Phosh's wallpaper when the package is built
 makedepends=(gettext gnome-backgrounds librsvg python-pillow)
@@ -54,12 +56,12 @@ sha256sums=('111bf0f164987770d2a3849e8c80556226977e0aa1c577969fc0d9e70edcf7bc'
             'd6b25124f705780f5d7a8c60cec6f71bda78f933d8fecb6f02d286b5bfd79cee'
             '2c281f387799272a47081bc75b2fdbd77c11485fb8ae0ac85242084ced63a05d'
             'b1a96b8bbd40f2f377e5c9a2af3972d3f33bf24c385b446700184aac1189ebc8'
-            'd7bc4e8cf7191b9a0d6a1b05090406dd822245ceb3424a0ee9aba130ed31f08a'
+            '4cab0a7be0bc5f05a63754e8e60ee0badb3d54c8f0633539880d57fcda91a819'
             'aabba985c62168cbbc3b224d77fa5b4d845974e5299357d3ec5d412a65770aea'
             'fa10221c4eb683257faec05a4dff01237bb38baf5441e71746d844a9e3ae0d01'
             '189699c2073f8a08f6c5141e71b51cbb210b76da1b9589556f52db32f81b4636'
             '934a633c4add9e5dfa4453eb384d2812d1d9445be128435aa528221fdd382afb'
-            '486a0e19da8bcfd40f5ec12da3ab8c190bdb3178256d61619011388f2b1b6a53'
+            'fcc7047f605c3a62cf5b7c58ade8f6a99b28d58fa84104bd592b219bac947101'
             '31f8535fb298e2567a3059dc9d320a9a2701ebefcf724de073fa6d09d9c55851'
             'd54626b004b1820e8525aca730dd94c0ba4c43185732e9df8c2a83e4d9cbe497'
             '889c028f166b27266690d8f1759103179ee520090d5ba8e5745bc8414bd11999'

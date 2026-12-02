@@ -9,6 +9,7 @@
 #   DIR/usr/share/plinius-crypt/glass-background.bin  the wallpaper, as stored by background-install
 #   DIR/etc/unl0kr.conf.d/60-plinius-look.conf         theme and accent, from look-install
 #   DIR/etc/unl0kr.conf.d/40-plinius-keyboard.conf     on-screen and hardware keyboard layout
+#   DIR/etc/unl0kr.conf.d/45-plinius-layout-names.conf the names of the layouts in the system language
 #   DIR/etc/plinius-crypt.l10n                         the prompts' texts in the system language
 # PLINIUS_CRYPT_SYSROOT: read the system's files below this directory instead of / (tests)
 set -euo pipefail
@@ -31,7 +32,8 @@ if [[ -f $state/look ]]; then
 		case $key=$value in
 			style=glass) look_theme=plinius-glass look_other=plinius-original ;;
 			style=original) look_theme=plinius-original look_other=plinius-glass ;;
-			layout=us|layout=de|layout=es|layout=fr|layout=ru) look_layout=$value ;;
+			layout=us|layout=de|layout=es|layout=fr|layout=it|layout=nl|layout=pl|layout=pt|layout=ru)
+				look_layout=$value ;;
 			accent=*) [[ $value =~ ^#[0-9a-fA-F]{6}$ ]] && look_accent=$value ;;
 		esac
 	done < "$state/look"
@@ -60,9 +62,11 @@ if [[ -z $keymap && -f $sys/etc/X11/xorg.conf.d/00-keyboard.conf ]]; then
 	keymap=$(sed -n -E 's/^[[:space:]]*Option[[:space:]]+"XkbLayout"[[:space:]]+"([^",]*).*/\1/p' \
 		"$sys/etc/X11/xorg.conf.d/00-keyboard.conf" | head -n 1)
 fi
+# The console's Polish keymap is pl2 (or pl1, pl3 ...), xkb and unl0kr call it pl
+[[ $keymap != pl[0-9] ]] || keymap=pl
 hwkeys=""
 case $keymap in
-	de|es|fr) hwkeys="layout=$keymap" ;;
+	de|es|fr|it|nl|pl|pt) hwkeys="layout=$keymap" ;;
 	ru) hwkeys="layout=us,ru\noptions=grp:alt_shift_toggle" ;;
 esac
 if [[ -n $hwkeys ]]; then
@@ -75,7 +79,43 @@ fi
 # The initramfs has no gettext, the scripts look the texts up in this table. No LANG there means
 # English; the LANG this script inherited (e.g. from systemd, which read locale.conf at boot) may
 # be stale, so only the file counts.
-lang=$(unset LANG; . "$sys/etc/locale.conf" 2>/dev/null; LANG=${LANG:-}; lang=${LANG%%.*}; echo "${lang%%_*}")
+locale=$(unset LANG; . "$sys/etc/locale.conf" 2>/dev/null; LANG=${LANG:-}; echo "${LANG%%.*}")
+lang=${locale%%_*}
 if [[ -n $lang && -f $sys/usr/share/plinius-crypt/l10n/$lang ]]; then
 	install -D -m644 "$sys/usr/share/plinius-crypt/l10n/$lang" "$dest/etc/plinius-crypt.l10n"
+fi
+
+# The names of the layouts on the space bar of the prompt in the system language, as Stevia shows
+# them: xkeyboard-config's translations of the names in evdev.xml (GnomeXkbInfo). The prompt's own
+# names are the English ones; without a translation (English, no catalog) nothing is written.
+# The catalog of the country first (pt_BR), then the language's.
+mo=""
+for l in "$locale" "$lang"; do
+	if [[ -n $l && -f $sys/usr/share/locale/$l/LC_MESSAGES/xkeyboard-config.mo ]]; then
+		mo=$sys/usr/share/locale/$l/LC_MESSAGES/xkeyboard-config.mo
+		break
+	fi
+done
+if [[ -n $mo ]]; then
+	names=$(msgunfmt --no-wrap "$mo" 2>/dev/null | awk '
+		BEGIN {
+			split("us de es fr it nl pl pt ru", ids, " ")
+			split("English (US)|German|Spanish|French|Italian|Dutch|Polish|Portuguese|Russian", en, "|")
+			for (i in ids) want["msgid \"" en[i] "\""] = ids[i]
+		}
+		$0 in want { id = want[$0]; next }
+		id != "" && /^msgstr "/ {
+			name = substr($0, 9, length($0) - 9)
+			# A value of the configuration: one line, nothing that ends it
+			gsub(/[[:cntrl:]\\"]/, "", name)
+			if (name != "" && length(name) <= 40) print "name_" id "=" name
+			id = ""
+			next
+		}
+		{ id = "" }
+	') || names=""
+	if [[ -n $names ]]; then
+		mkdir -p "$dest/etc/unl0kr.conf.d"
+		printf '[keyboard]\n%s\n' "$names" > "$dest/etc/unl0kr.conf.d/45-plinius-layout-names.conf"
+	fi
 fi

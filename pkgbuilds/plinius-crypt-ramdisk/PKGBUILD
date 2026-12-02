@@ -2,7 +2,7 @@
 
 pkgname=plinius-crypt-ramdisk
 pkgver=0.1
-pkgrel=9
+pkgrel=10
 pkgdesc="Password prompt of plinius-crypt for the phone's Halium ramdisk: programs and scripts, put into vendor_boot and init_boot by the phone after a trial start"
 # The programs run on the phone only
 arch=(aarch64)
@@ -17,7 +17,7 @@ license=(MIT GPL-2.0-or-later GPL-3.0-or-later LGPL-2.1-or-later CC-BY-SA-3.0)
 # Everything the archives are made of. A new version of one of these, or of hook and halium-unlock
 # of plinius-crypt, needs a new build of this package: the archives hold copies, pacman does not
 # see them as files of those packages.
-makedepends=("buffybox>=3.6.0-18" "plinius-progress>=0.1-18" plinius-security
+makedepends=("buffybox>=3.6.0-19" "plinius-progress>=0.1-18" plinius-security
 	cryptsetup e2fsprogs util-linux glibc libgcc openssl device-mapper json-c popt zlib brotli zstd
 	libinih libinput systemd-libs libxkbcommon libdrm libevdev mtdev libcap xz lz4 libgudev glib2
 	pcre2 libffi libwacom lua54 xkeyboard-config

@@ -18,9 +18,9 @@ if [[ $# -ne 3 || ! $1 =~ ^(glass|original)$ || ! $2 =~ ^#[0-9a-fA-F]{6}$ ]]; th
 	exit 1
 fi
 style=$1 accent=$2 layout=
-# The layouts of unl0kr, as in the install hook
+# The layouts of unl0kr (Stevia's, buffybox stevia2lv.py), as in the install hook
 case $3 in
-	us|de|es|fr|ru) layout=$3 ;;
+	us|de|es|fr|it|nl|pl|pt|ru) layout=$3 ;;
 esac
 
 mkdir -p "$dir"

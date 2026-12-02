@@ -1,0 +1,973 @@
+From 1d2c808af997767dee046783b7fd5df7f177e657 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 17:40:30 +0100
+Subject: [PATCH 18/18] unl0kr: the keys of Phosh's keyboard Stevia, with its
+ long presses
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The password prompt shows the on-screen keyboard of the session, so
+that the user meets the same keys at startup as in the phone. The look
+was Stevia's already; now its keys and what they do follow too. The
+layouts are generated from Stevia's (stevia2lv.py of pkgbuilds/buffybox
+writes sq2lv_layouts.c and .h in prepare()):
+
+- Stevia's rows: no row of digits, the shift key and backspace 1.5 keys
+  wide, the letter rows staggered, at the bottom the key to the digits
+  and symbols, the menu key, the space bar and the enter key 2 keys wide;
+  the pages "123" and "={<" as in Stevia. Stevia's pictograms on the
+  keys (fonts). The arrow keys beside the space bar are gone, as there.
+- Shift holds for one character, a long press locks the capitals
+- A long press on a key opens a popup of its other characters (Stevia's
+  accented letters, ä ö ü ß among them); the first one is shown small in
+  the corner of the key. A tap beside the popup closes it.
+- A long press on the space bar moves the cursor while the finger stays
+  down, the keys lose their labels meanwhile
+- The space bar shows the name of the layout, translated through the new
+  options name_<layout> of the section [keyboard]
+- The menu key opens the list of layouts, enter confirms
+- The keyboard is as high as Stevia's 4 rows: the keys keep their size
+
+For the popup the Plinius themes get Stevia's colors of it, the hint
+color and a small font. The layouts mark themselves with SQ2LV_STEVIA:
+buffyboard and f0rmz keep squeekboard's layouts and build as before.
+---
+ man/unl0kr.conf.5.scd |   4 +
+ shared/theme.c        | 168 ++++++++++++++++++++-
+ shared/theme.h        |  47 ++++++
+ shared/themes.c       |  29 +++-
+ squeek2lvgl/sq2lv.c   |  49 +++++++
+ squeek2lvgl/sq2lv.h   |  42 ++++++
+ unl0kr/config.c       |   7 +
+ unl0kr/config.h       |   2 +
+ unl0kr/main.c         | 332 +++++++++++++++++++++++++++++++++++++++++-
+ 9 files changed, 671 insertions(+), 9 deletions(-)
+
+diff --git a/man/unl0kr.conf.5.scd b/man/unl0kr.conf.5.scd
+index 2ec3a03..e5fc405 100644
+--- a/man/unl0kr.conf.5.scd
++++ b/man/unl0kr.conf.5.scd
+@@ -54,6 +54,10 @@ for and, if found, merged in the following order:
+ 	Enable or disable vibrations when pressing keys.
+ 	Default: true.
+ 
++*name_*<layout> = <name>
++	The name of a layout on the space bar, e.g. *name_de* = Deutsch.
++	Default: the English name of the layout.
++
+ ## Textarea
+ *obscured* = <true|false>
+ 	Whether the password in the text entry box can be read. Selectable in 
+diff --git a/shared/theme.c b/shared/theme.c
+index 3599c9a..f58348d 100644
+--- a/shared/theme.c
++++ b/shared/theme.c
+@@ -48,6 +48,10 @@ static struct {
+ 
+ static bool are_styles_initialised = false;
+ 
++/* Label of the space bar (the name of the layout) and whether the labels of the keys are hidden */
++static const char *space_label = NULL;
++static bool key_labels_hidden = false;
++
+ 
+ /**
+  * Static prototypes
+@@ -82,6 +86,24 @@ static void apply_theme_cb(lv_theme_t *theme, lv_obj_t *obj);
+  */
+ static void keyboard_draw_task_added_cb(lv_event_t *event);
+ 
++/**
++ * Replace the label of a key in its draw task and center it in the key again.
++ *
++ * @param obj button matrix widget
++ * @param draw_task draw task of the label
++ * @param label_dsc its descriptor
++ * @param text new text, kept by the caller, or NULL to keep the current one
++ */
++static void relabel_key(lv_obj_t *obj, lv_draw_task_t *draw_task, lv_draw_label_dsc_t *label_dsc,
++    const char *text);
++
++/**
++ * Handle LV_EVENT_DRAW_TASK_ADDED events from the popup of a key's characters.
++ *
++ * @param event the event object
++ */
++static void popup_draw_task_added_cb(lv_event_t *event);
++
+ 
+ /**
+  * Static functions
+@@ -377,7 +399,13 @@ static void keyboard_draw_task_added_cb(lv_event_t *event) {
+     bbx_theme_key *key = NULL;
+     const char *text = lv_buttonmatrix_get_button_text(obj, dsc->id1);
+ 
+-    if (current_theme.keyboard.keys.has_key_confirm && text && strcmp(text, LV_SYMBOL_OK) == 0) {
++#ifdef SQ2LV_SYMBOL_ENTER
++    /* Stevia's layouts: the enter key confirms */
++    const char *confirm = SQ2LV_SYMBOL_ENTER;
++#else
++    const char *confirm = LV_SYMBOL_OK;
++#endif
++    if (current_theme.keyboard.keys.has_key_confirm && text && strcmp(text, confirm) == 0) {
+         key = &(current_theme.keyboard.keys.key_confirm);
+     } else if ((btnm->ctrl_bits[dsc->id1] & SQ2LV_CTRL_MOD_INACTIVE) == SQ2LV_CTRL_MOD_INACTIVE) {
+         key = &(current_theme.keyboard.keys.key_mod_inact);
+@@ -403,6 +431,22 @@ static void keyboard_draw_task_added_cb(lv_event_t *event) {
+         if (font) {
+             label_dsc->font = font;
+         }
++        if (key_labels_hidden) {
++            /* Stevia shows the keys without labels while the space bar moves the cursor */
++            label_dsc->opa = LV_OPA_TRANSP;
++        } else if (text && strcmp(text, " ") == 0 && space_label) {
++            /* The space bar shows the name of the layout, in the weight of the other keys */
++            if (current_theme.keyboard.keys.font_other) {
++                label_dsc->font = current_theme.keyboard.keys.font_other;
++            }
++            relabel_key(obj, draw_task, label_dsc, space_label);
++        } else if (text && strchr(text, '\n') && current_theme.keyboard.keys.font_small) {
++            /* Labels of several lines (Stevia: closer lines, shrunk to fit the key) */
++            label_dsc->font = current_theme.keyboard.keys.font_small;
++            label_dsc->line_space = -lv_font_get_line_height(label_dsc->font) / 5;
++            label_dsc->align = LV_TEXT_ALIGN_CENTER;
++            relabel_key(obj, draw_task, label_dsc, NULL);
++        }
+     }
+ 
+     lv_draw_fill_dsc_t *fill_dsc = lv_draw_task_get_fill_dsc(draw_task);
+@@ -422,6 +466,72 @@ static void keyboard_draw_task_added_cb(lv_event_t *event) {
+ }
+ 
+ 
++static void relabel_key(lv_obj_t *obj, lv_draw_task_t *draw_task, lv_draw_label_dsc_t *label_dsc,
++        const char *text) {
++    lv_buttonmatrix_t *btnm = (lv_buttonmatrix_t *)obj;
++    const uint32_t id = label_dsc->base.id1;
++    if (id >= btnm->btn_cnt) {
++        return;
++    }
++
++    if (text) {
++        /* The button matrix hands over a copy of its text */
++        if (label_dsc->text_local) {
++            lv_free((void *)label_dsc->text);
++            label_dsc->text_local = 0;
++        }
++        label_dsc->text = text;
++        label_dsc->text_length = strlen(text);
++    }
++
++    lv_area_t area = btnm->button_areas[id];
++    lv_area_move(&area, obj->coords.x1, obj->coords.y1);
++    lv_point_t size;
++    lv_text_get_size(&size, label_dsc->text, label_dsc->font, label_dsc->letter_space,
++        label_dsc->line_space, lv_area_get_width(&area), label_dsc->flag);
++    area.x1 += (lv_area_get_width(&area) - size.x) / 2;
++    area.y1 += (lv_area_get_height(&area) - size.y) / 2;
++    area.x2 = area.x1 + size.x - 1;
++    area.y2 = area.y1 + size.y - 1;
++    draw_task->area = area;
++    draw_task->_real_area = area;
++}
++
++static void popup_draw_task_added_cb(lv_event_t *event) {
++    lv_obj_t *obj = lv_event_get_target(event);
++    lv_draw_task_t *draw_task = lv_event_get_draw_task(event);
++    lv_draw_dsc_base_t *dsc = draw_task->draw_dsc;
++
++    if (dsc->part != LV_PART_ITEMS) {
++        return;
++    }
++
++    /* Stevia's buttons in the popup have no surface of their own, only while pressed */
++    const bbx_theme_key *key = &(current_theme.keyboard.keys.key_char);
++    bool pressed = lv_buttonmatrix_get_selected_button(obj) == dsc->id1 && lv_obj_has_state(obj, LV_STATE_PRESSED);
++
++    lv_draw_label_dsc_t *label_dsc = lv_draw_task_get_label_dsc(draw_task);
++    if (label_dsc) {
++        label_dsc->color = lv_color_hex((pressed ? key->pressed : key->normal).fg_color);
++        if (current_theme.keyboard.keys.font_other) {
++            label_dsc->font = current_theme.keyboard.keys.font_other;
++        }
++    }
++
++    lv_draw_fill_dsc_t *fill_dsc = lv_draw_task_get_fill_dsc(draw_task);
++    if (fill_dsc) {
++        fill_dsc->color = lv_color_hex(key->pressed.bg_color);
++        fill_dsc->opa = !pressed ? LV_OPA_TRANSP
++            : current_theme.glass.enabled ? current_theme.glass.pressed_opa : LV_OPA_COVER;
++    }
++
++    lv_draw_border_dsc_t *border_dsc = lv_draw_task_get_border_dsc(draw_task);
++    if (border_dsc) {
++        border_dsc->opa = LV_OPA_TRANSP;
++    }
++}
++
++
+ /**
+  * Public functions
+  */
+@@ -431,6 +541,62 @@ void bbx_theme_prepare_keyboard(lv_obj_t *keyboard) {
+     lv_obj_add_flag(keyboard, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
+ }
+ 
++void bbx_theme_prepare_popup(lv_obj_t *popup) {
++    const bbx_theme_popup *theme = &(current_theme.keyboard.popup);
++    const bool themed = theme->bg_color || theme->border_width;
++
++    lv_obj_set_style_bg_opa(popup, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_set_style_bg_color(popup,
++        lv_color_hex(themed ? theme->bg_color : current_theme.keyboard.bg_color), LV_PART_MAIN);
++    lv_obj_set_style_border_width(popup, lv_dpx(themed ? theme->border_width : current_theme.keyboard.border_width), LV_PART_MAIN);
++    lv_obj_set_style_border_color(popup,
++        lv_color_hex(themed ? theme->border_color : current_theme.keyboard.border_color), LV_PART_MAIN);
++    lv_obj_set_style_border_opa(popup, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_set_style_radius(popup, lv_dpx(theme->corner_radius), LV_PART_MAIN);
++    lv_obj_set_style_pad_all(popup, lv_dpx(theme->pad), LV_PART_MAIN);
++    lv_obj_set_style_pad_gap(popup, 0, LV_PART_MAIN);
++    lv_obj_set_style_radius(popup, lv_dpx(current_theme.keyboard.keys.corner_radius), LV_PART_ITEMS);
++    lv_obj_set_style_shadow_width(popup, 0, LV_PART_ITEMS);
++    if (current_theme.keyboard.keys.font_other) {
++        lv_obj_set_style_text_font(popup, current_theme.keyboard.keys.font_other, LV_PART_ITEMS);
++    }
++
++    lv_obj_add_event_cb(popup, popup_draw_task_added_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
++    lv_obj_add_flag(popup, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
++}
++
++void bbx_theme_draw_key_hint(lv_layer_t *layer, const lv_area_t *key, const char *text) {
++    const bbx_theme_keys *keys = &(current_theme.keyboard.keys);
++    if (!keys->font_small || key_labels_hidden || !text) {
++        return;
++    }
++
++    /* Stevia: in the top right corner, a pixel (1 dp) inside the border */
++    const int32_t inset = lv_dpx(keys->border_width) + lv_dpx(1);
++    lv_draw_label_dsc_t dsc;
++    lv_draw_label_dsc_init(&dsc);
++    dsc.font = keys->font_small;
++    dsc.color = lv_color_hex(keys->hint_color);
++    dsc.opa = keys->hint_opa;
++    dsc.align = LV_TEXT_ALIGN_RIGHT;
++    dsc.text = text;
++
++    lv_area_t area = *key;
++    area.x1 += inset;
++    area.x2 -= inset;
++    area.y1 += inset;
++    area.y2 = area.y1 + lv_font_get_line_height(dsc.font) - 1;
++    lv_draw_label(layer, &dsc, &area);
++}
++
++void bbx_theme_set_space_label(const char *text) {
++    space_label = text;
++}
++
++void bbx_theme_set_key_labels_hidden(bool hidden) {
++    key_labels_hidden = hidden;
++}
++
+ void bbx_theme_apply(const bbx_theme *theme) {
+     if (!theme) {
+         bbx_log(BBX_LOG_LEVEL_ERROR, "Could not apply theme from NULL pointer");
+diff --git a/shared/theme.h b/shared/theme.h
+index 4580b15..4b98f1a 100644
+--- a/shared/theme.h
++++ b/shared/theme.h
+@@ -61,8 +61,24 @@ typedef struct {
+     /* Font of the character keys and of all other keys; NULL = the font of all widgets */
+     const lv_font_t *font_char;
+     const lv_font_t *font_other;
++    /* Font of the small hint of a key's popup and of labels of several lines; NULL = no hints,
++     * labels of several lines in the font of their key */
++    const lv_font_t *font_small;
++    /* Color and opacity of the hint of a key's popup */
++    uint32_t hint_color;
++    uint8_t hint_opa;
+ } bbx_theme_keys;
+ 
++/* Popup of a key's characters after a long press. Themes without it leave this zeroed and show
++ * the popup in the colors of the keyboard. */
++typedef struct {
++    uint32_t bg_color;
++    int32_t border_width;
++    uint32_t border_color;
++    int32_t corner_radius;
++    int32_t pad;
++} bbx_theme_popup;
++
+ /* Keyboard theme */
+ typedef struct {
+     uint32_t bg_color;
+@@ -78,6 +94,7 @@ typedef struct {
+      * any display; 0 = 2/5 of the display's height */
+     int32_t portrait_height_permille;
+     bbx_theme_keys keys;
++    bbx_theme_popup popup;
+ } bbx_theme_keyboard;
+ 
+ /* Button theme for one specific button state */
+@@ -212,6 +229,36 @@ typedef struct {
+  */
+ void bbx_theme_prepare_keyboard(lv_obj_t *keyboard);
+ 
++/**
++ * Prepare a button matrix to be themed as the popup of a key's characters.
++ *
++ * @param popup button matrix widget
++ */
++void bbx_theme_prepare_popup(lv_obj_t *popup);
++
++/**
++ * Draw the hint of a key's popup: its first character, small in the top right corner of the key.
++ *
++ * @param layer layer to draw on
++ * @param key area of the key on the screen
++ * @param text the character
++ */
++void bbx_theme_draw_key_hint(lv_layer_t *layer, const lv_area_t *key, const char *text);
++
++/**
++ * Set the label of the space bar of keyboards (the name of the layout); NULL = none.
++ *
++ * @param text the label, kept by the caller as long as it is set
++ */
++void bbx_theme_set_space_label(const char *text);
++
++/**
++ * Hide the labels of the keys of keyboards, as while the space bar moves the cursor.
++ *
++ * @param hidden true to hide them, false to show them again
++ */
++void bbx_theme_set_key_labels_hidden(bool hidden);
++
+ /**
+  * Apply a UI theme.
+  *
+diff --git a/shared/themes.c b/shared/themes.c
+index 39cd2e7..d549d2f 100644
+--- a/shared/themes.c
++++ b/shared/themes.c
+@@ -1113,6 +1113,7 @@ static const bbx_theme nord_dark = {
+ 
+ LV_FONT_DECLARE(bbx_font_key_regular)
+ LV_FONT_DECLARE(bbx_font_key_bold)
++LV_FONT_DECLARE(bbx_font_key_small)
+ 
+ /* Plinius glass: translucent white surfaces over the Phosh wallpaper (set as background in the
+  * unl0kr configuration), accent yellow as Phosh's on-screen keyboard Stevia */
+@@ -1140,12 +1141,16 @@ static const bbx_theme plinius_glass = {
+         .gap = 7,
+         .pad_hor = 1,
+         .gap_hor = 2,
+-        .portrait_height_permille = 693,
++        .portrait_height_permille = 556,
+         .keys = {
+             .border_width = 1,
+             .corner_radius = 6,
+             .font_char = &bbx_font_key_regular,
+             .font_other = &bbx_font_key_regular,
++            /* Stevia's hint: 0.75 of the label, in the color of a disabled key */
++            .font_small = &bbx_font_key_small,
++            .hint_color = 0xFFFFFF,
++            .hint_opa = LV_OPA_50,
+             .key_char = {
+                 .normal = {
+                     .fg_color = 0xFFFFFF,
+@@ -1194,6 +1199,14 @@ static const bbx_theme plinius_glass = {
+                     .border_color = 0xC88800
+                 }
+             }
++        },
++        /* Stevia's popup of a key's characters in the glass look (pos-char-popup) */
++        .popup = {
++            .bg_color = 0x2B2838,
++            .border_width = 1,
++            .border_color = 0x4A4558,
++            .corner_radius = 8,
++            .pad = 2
+         }
+     },
+     .button = {
+@@ -1315,12 +1328,16 @@ static const bbx_theme plinius_original = {
+         .gap = 7,
+         .pad_hor = 2,
+         .gap_hor = 4,
+-        .portrait_height_permille = 693,
++        .portrait_height_permille = 556,
+         .keys = {
+             .border_width = 0,
+             .corner_radius = 7,
+             .font_char = &bbx_font_key_bold,
+             .font_other = &bbx_font_key_regular,
++            /* Stevia's hint: 0.75 of the label, in the color of a disabled key (shade 0.8) */
++            .font_small = &bbx_font_key_small,
++            .hint_color = 0xCCCCCC,
++            .hint_opa = LV_OPA_COVER,
+             .key_char = {
+                 .normal = {
+                     .fg_color = 0xFFFFFF,
+@@ -1382,6 +1399,14 @@ static const bbx_theme plinius_original = {
+                     .border_color = 0x2A6AB6
+                 }
+             }
++        },
++        /* Stevia's popup of a key's characters: a popover of Adwaita dark */
++        .popup = {
++            .bg_color = 0x353535,
++            .border_width = 1,
++            .border_color = 0x1B1B1B,
++            .corner_radius = 8,
++            .pad = 2
+         }
+     },
+     .button = {
+diff --git a/squeek2lvgl/sq2lv.c b/squeek2lvgl/sq2lv.c
+index 499c9f4..65ed116 100644
+--- a/squeek2lvgl/sq2lv.c
++++ b/squeek2lvgl/sq2lv.c
+@@ -223,6 +223,55 @@ const uint32_t *sq2lv_get_modifier_indexes(lv_obj_t *keyboard, uint32_t *num_mod
+     return sq2lv_layouts[current_layout_id].layers[layer_index].modifier_idxs;
+ }
+ 
++#ifdef SQ2LV_STEVIA
++int sq2lv_get_layer(lv_obj_t *keyboard) {
++    return get_layer_index(keyboard);
++}
++
++void sq2lv_set_layer(lv_obj_t *keyboard, int layer_index) {
++    if (current_layout_id < 0 || current_layout_id >= sq2lv_num_layouts
++            || layer_index < 0 || layer_index >= sq2lv_layouts[current_layout_id].num_layers) {
++        return;
++    }
++    lv_keyboard_set_mode(keyboard, layer_index_to_keyboard_mode(layer_index));
++}
++
++sq2lv_layout_id_t sq2lv_get_layout(void) {
++    return current_layout_id;
++}
++
++bool sq2lv_is_latched(lv_obj_t *keyboard) {
++    if (current_layout_id < 0 || current_layout_id >= sq2lv_num_layouts) {
++        return false;
++    }
++
++    int layer_index = get_layer_index(keyboard);
++    if (layer_index < 0 || layer_index >= sq2lv_layouts[current_layout_id].num_layers) {
++        return false;
++    }
++
++    return sq2lv_layouts[current_layout_id].layers[layer_index].latched;
++}
++
++const char * const *sq2lv_get_popup(lv_obj_t *keyboard, uint32_t btn_id) {
++    if (current_layout_id < 0 || current_layout_id >= sq2lv_num_layouts) {
++        return NULL;
++    }
++
++    int layer_index = get_layer_index(keyboard);
++    if (layer_index < 0 || layer_index >= sq2lv_layouts[current_layout_id].num_layers) {
++        return NULL;
++    }
++
++    const sq2lv_layer_t *layer = &(sq2lv_layouts[current_layout_id].layers[layer_index]);
++    if (btn_id >= layer->num_keys) {
++        return NULL;
++    }
++
++    return layer->popups[btn_id];
++}
++#endif /* SQ2LV_STEVIA */
++
+ #if SQ2LV_SCANCODES_ENABLED
+ const int *sq2lv_get_scancodes(lv_obj_t *keyboard, uint32_t btn_id, int *num_scancodes) {
+     if (current_layout_id < 0 || current_layout_id >= sq2lv_num_layouts) {
+diff --git a/squeek2lvgl/sq2lv.h b/squeek2lvgl/sq2lv.h
+index bbe9481..07e0187 100644
+--- a/squeek2lvgl/sq2lv.h
++++ b/squeek2lvgl/sq2lv.h
+@@ -73,6 +73,48 @@ bool sq2lv_is_modifier(lv_obj_t *keyboard, uint32_t btn_id);
+  */
+ const uint32_t *sq2lv_get_modifier_indexes(lv_obj_t *keyboard, uint32_t *num_modifiers);
+ 
++#ifdef SQ2LV_STEVIA
++/**
++ * Get the index of the layer a keyboard shows.
++ *
++ * @param keyboard keyboard widget
++ * @return layer index
++ */
++int sq2lv_get_layer(lv_obj_t *keyboard);
++
++/**
++ * Show a layer of the current layout.
++ *
++ * @param keyboard keyboard widget
++ * @param layer_index index of the layer
++ */
++void sq2lv_set_layer(lv_obj_t *keyboard, int layer_index);
++
++/**
++ * Get the ID of the current layout.
++ *
++ * @return layout ID or SQ2LV_LAYOUT_NONE if none was applied yet
++ */
++sq2lv_layout_id_t sq2lv_get_layout(void);
++
++/**
++ * Check if the current layer goes back to the first one after a character (Stevia's capitals).
++ *
++ * @param keyboard keyboard widget
++ * @return true if it does
++ */
++bool sq2lv_is_latched(lv_obj_t *keyboard);
++
++/**
++ * Get the characters of a key's long press.
++ *
++ * @param keyboard keyboard widget
++ * @param btn_id button index corresponding to the key
++ * @return a button matrix map of the characters or NULL if the key has none
++ */
++const char * const *sq2lv_get_popup(lv_obj_t *keyboard, uint32_t btn_id);
++#endif /* SQ2LV_STEVIA */
++
+ #if SQ2LV_SCANCODES_ENABLED
+ /**
+  * Get scancodes associated with a key in the current layer.
+diff --git a/unl0kr/config.c b/unl0kr/config.c
+index d0cb573..c5c3da6 100644
+--- a/unl0kr/config.c
++++ b/unl0kr/config.c
+@@ -76,6 +76,13 @@ static int parsing_handler(void* user_data, const char* section, const char* key
+             if (bbx_config_parse_bool(value, &(opts->keyboard.haptic_feedback))) {
+                 return 1;
+             }
++        } else if (strncmp(key, "name_", 5) == 0) {
++            sq2lv_layout_id_t id = sq2lv_find_layout_with_short_name(key + 5);
++            if (id != SQ2LV_LAYOUT_NONE && id < SQ2LV_NUM_LAYOUTS) {
++                free(opts->keyboard.names[id]);
++                opts->keyboard.names[id] = strdup(value);
++                return 1;
++            }
+         }
+     } else if (strcmp(section, "textarea") == 0) {
+         if (strcmp(key, "obscured") == 0) {
+diff --git a/unl0kr/config.h b/unl0kr/config.h
+index e784425..3c9a68f 100644
+--- a/unl0kr/config.h
++++ b/unl0kr/config.h
+@@ -41,6 +41,8 @@ typedef struct {
+     bool popovers;
+     /* If true, vibrate on key presses */
+     bool haptic_feedback;
++    /* Names of the layouts on the space bar (name_<layout>), NULL = the built-in English name */
++    char *names[SQ2LV_NUM_LAYOUTS];
+ } ul_config_opts_keyboard;
+ 
+ /**
+diff --git a/unl0kr/main.c b/unl0kr/main.c
+index 7a83ece..cd7a963 100644
+--- a/unl0kr/main.c
++++ b/unl0kr/main.c
+@@ -46,6 +46,21 @@ static bool is_keyboard_hidden = false;
+ static lv_obj_t *container;
+ static lv_obj_t *keyboard;
+ static lv_obj_t *toggle_pw_btn_label;
++static lv_obj_t *layout_dropdown;
++
++/* Stevia's keyboard: capitals locked by a long press on shift, a long press that opened a popup,
++ * locked the capitals or moves the cursor (its release types nothing), the space bar moving the
++ * cursor, and the popup of a key's characters on a layer above everything */
++static bool is_caps_lock = false;
++static bool is_long_press_handled = false;
++static bool is_cursor_mode = false;
++static int32_t cursor_last_x;
++static lv_obj_t *popup_backdrop = NULL;
++
++/* Layer of the capitals in Stevia's layouts */
++#define LAYER_UPPER 1
++/* Stevia moves the cursor by a character per 5 px of its scaled display, about 4 dp */
++#define CURSOR_STEP_DP 4
+ 
+ static int32_t content_height_with_kb;
+ static int32_t content_height_without_kb;
+@@ -175,6 +190,84 @@ static void keyboard_value_changed_cb(lv_event_t *event);
+  */
+ static void keyboard_ready_cb(lv_event_t *event);
+ 
++/**
++ * Show a layout on the keyboard, with its name on the space bar.
++ *
++ * @param layout_id ID of the layout
++ */
++static void apply_layout(sq2lv_layout_id_t layout_id);
++
++/**
++ * Back to the letters after a character on the capitals, unless they are locked (Stevia).
++ *
++ * @param kb keyboard widget
++ */
++static void unlatch(lv_obj_t *kb);
++
++/**
++ * Handle LV_EVENT_PRESSED events from the keyboard widget, before it handles them itself.
++ *
++ * @param event the event object
++ */
++static void keyboard_pressed_cb(lv_event_t *event);
++
++/**
++ * Handle LV_EVENT_LONG_PRESSED events from the keyboard widget: the popup of a key's characters,
++ * the caps lock on shift, the cursor on the space bar.
++ *
++ * @param event the event object
++ */
++static void keyboard_long_pressed_cb(lv_event_t *event);
++
++/**
++ * Handle LV_EVENT_PRESSING events from the keyboard widget: the space bar moves the cursor.
++ *
++ * @param event the event object
++ */
++static void keyboard_pressing_cb(lv_event_t *event);
++
++/**
++ * Handle LV_EVENT_RELEASED and LV_EVENT_PRESS_LOST events from the keyboard widget.
++ *
++ * @param event the event object
++ */
++static void keyboard_released_cb(lv_event_t *event);
++
++/**
++ * Handle LV_EVENT_DRAW_MAIN_END events from the keyboard widget: the hints of the popups.
++ *
++ * @param event the event object
++ */
++static void keyboard_draw_hints_cb(lv_event_t *event);
++
++/**
++ * Show the popup of a key's characters above the key.
++ *
++ * @param kb keyboard widget
++ * @param btn_id button index of the key
++ * @param map the characters as a button matrix map
++ */
++static void show_popup(lv_obj_t *kb, uint32_t btn_id, const char * const *map);
++
++/**
++ * Close the popup of a key's characters, if one is open.
++ */
++static void close_popup(void);
++
++/**
++ * Handle LV_EVENT_VALUE_CHANGED events from the popup: type the character.
++ *
++ * @param event the event object
++ */
++static void popup_value_changed_cb(lv_event_t *event);
++
++/**
++ * Handle LV_EVENT_CLICKED events beside the popup: close it.
++ *
++ * @param event the event object
++ */
++static void popup_backdrop_clicked_cb(lv_event_t *event);
++
+ /**
+  * Handle LV_EVENT_READY events from the textarea widget.
+  *
+@@ -305,7 +398,7 @@ static void tablet_tool_button_cb() {
+ static void layout_dropdown_value_changed_cb(lv_event_t *event) {
+     lv_obj_t *dropdown = lv_event_get_target(event);
+     uint16_t idx = lv_dropdown_get_selected(dropdown);
+-    sq2lv_switch_layout(keyboard, idx);
++    apply_layout(idx);
+ }
+ 
+ static void shutdown_btn_clicked_cb(lv_event_t *event) {
+@@ -348,20 +441,238 @@ static void keyboard_value_changed_cb(lv_event_t *event) {
+         return;
+     }
+ 
++    /* The release of a long press: its popup, the caps lock or the cursor took it */
++    if (is_long_press_handled) {
++        return;
++    }
++
+     bbx_force_feedback_play();
+ 
+     if (sq2lv_is_layer_switcher(kb, btn_id)) {
++        is_caps_lock = false;
+         sq2lv_switch_layer(kb, btn_id);
+         return;
+     }
+ 
+-    lv_keyboard_def_event_cb(event);
++    /* Stevia's keys of their own: enter confirms, the menu opens the list of layouts */
++    const char *text = lv_buttonmatrix_get_button_text(kb, btn_id);
++    if (text && strcmp(text, SQ2LV_SYMBOL_ENTER) == 0) {
++        lv_obj_send_event(kb, LV_EVENT_READY, NULL);
++        return;
++    }
++    if (text && strcmp(text, SQ2LV_SYMBOL_MENU) == 0) {
++        lv_dropdown_open(layout_dropdown);
++    } else if (text && strcmp(text, SQ2LV_SYMBOL_BACKSPACE) == 0) {
++        lv_textarea_delete_char(lv_keyboard_get_textarea(kb));
++    } else {
++        lv_keyboard_def_event_cb(event);
++    }
++
++    unlatch(kb);
+ }
+ 
+ static void keyboard_ready_cb(lv_event_t *event) {
+     print_password_and_exit(lv_keyboard_get_textarea(lv_event_get_target(event)));
+ }
+ 
++static void apply_layout(sq2lv_layout_id_t layout_id) {
++    if (layout_id < 0 || layout_id >= sq2lv_num_layouts) {
++        return;
++    }
++
++    close_popup();
++    is_caps_lock = false;
++    sq2lv_switch_layout(keyboard, layout_id);
++    /* Stevia shows the name of the layout on the space bar, in the language of the session */
++    const char *name = layout_id < SQ2LV_NUM_LAYOUTS && conf_opts.keyboard.names[layout_id]
++        ? conf_opts.keyboard.names[layout_id] : sq2lv_layouts[layout_id].name;
++    bbx_theme_set_space_label(name);
++    lv_obj_invalidate(keyboard);
++}
++
++static void unlatch(lv_obj_t *kb) {
++    if (!is_caps_lock && sq2lv_is_latched(kb)) {
++        sq2lv_set_layer(kb, 0);
++    }
++}
++
++static void keyboard_pressed_cb(lv_event_t *event) {
++    LV_UNUSED(event);
++    is_long_press_handled = false;
++}
++
++static void keyboard_long_pressed_cb(lv_event_t *event) {
++    lv_obj_t *kb = lv_event_get_target(event);
++
++    uint32_t btn_id = lv_buttonmatrix_get_selected_button(kb);
++    if (btn_id == LV_BUTTONMATRIX_BUTTON_NONE) {
++        return;
++    }
++
++    const char *text = lv_buttonmatrix_get_button_text(kb, btn_id);
++    if (!text) {
++        return;
++    }
++
++    if (strcmp(text, " ") == 0) {
++        /* The space bar moves the cursor while the finger stays down, the keys lose their labels */
++        lv_point_t point;
++        lv_indev_get_point(lv_indev_active(), &point);
++        cursor_last_x = point.x;
++        is_cursor_mode = true;
++        is_long_press_handled = true;
++        bbx_theme_set_key_labels_hidden(true);
++        lv_obj_invalidate(kb);
++        return;
++    }
++
++    if (strcmp(text, SQ2LV_SYMBOL_SHIFT) == 0) {
++        /* Caps lock until shift or another layer is chosen */
++        is_caps_lock = true;
++        is_long_press_handled = true;
++        bbx_force_feedback_play();
++        sq2lv_set_layer(kb, LAYER_UPPER);
++        return;
++    }
++
++    const char * const *popup = sq2lv_get_popup(kb, btn_id);
++    if (!popup) {
++        return;
++    }
++
++    is_long_press_handled = true;
++    bbx_force_feedback_play();
++    show_popup(kb, btn_id, popup);
++}
++
++static void keyboard_pressing_cb(lv_event_t *event) {
++    LV_UNUSED(event);
++    if (!is_cursor_mode) {
++        return;
++    }
++
++    lv_point_t point;
++    lv_indev_get_point(lv_indev_active(), &point);
++    const int32_t step = LV_MAX(lv_dpx(CURSOR_STEP_DP), 1);
++    lv_obj_t *textarea = lv_keyboard_get_textarea(keyboard);
++    while (point.x - cursor_last_x >= step) {
++        lv_textarea_cursor_right(textarea);
++        cursor_last_x += step;
++    }
++    while (cursor_last_x - point.x >= step) {
++        lv_textarea_cursor_left(textarea);
++        cursor_last_x -= step;
++    }
++}
++
++static void keyboard_released_cb(lv_event_t *event) {
++    lv_obj_t *kb = lv_event_get_target(event);
++
++    if (is_cursor_mode) {
++        is_cursor_mode = false;
++        bbx_theme_set_key_labels_hidden(false);
++        lv_obj_invalidate(kb);
++    }
++
++    /* The release after a long press on shift toggled the key's checked state: the layer's own */
++    if (is_long_press_handled) {
++        sq2lv_switch_layout(kb, sq2lv_get_layout());
++    }
++}
++
++static void keyboard_draw_hints_cb(lv_event_t *event) {
++    lv_obj_t *kb = lv_event_get_target(event);
++    lv_layer_t *layer = lv_event_get_layer(event);
++    lv_buttonmatrix_t *btnm = (lv_buttonmatrix_t *)kb;
++
++    /* Stevia: the first character of a key's popup small in its corner */
++    for (uint32_t i = 0; i < btnm->btn_cnt; i++) {
++        const char * const *popup = sq2lv_get_popup(kb, i);
++        if (!popup) {
++            continue;
++        }
++        lv_area_t key = btnm->button_areas[i];
++        lv_area_move(&key, kb->coords.x1, kb->coords.y1);
++        bbx_theme_draw_key_hint(layer, &key, popup[0]);
++    }
++}
++
++static void show_popup(lv_obj_t *kb, uint32_t btn_id, const char * const *map) {
++    close_popup();
++
++    /* Columns and rows of the map */
++    uint32_t columns = 0, rows = 1, in_row = 0;
++    for (uint32_t i = 0; map[i][0] != '\0'; i++) {
++        if (strcmp(map[i], "\n") == 0) {
++            rows++;
++            in_row = 0;
++        } else if (++in_row > columns) {
++            columns = in_row;
++        }
++    }
++
++    /* The key on the screen */
++    lv_buttonmatrix_t *btnm = (lv_buttonmatrix_t *)kb;
++    lv_area_t key = btnm->button_areas[btn_id];
++    lv_area_move(&key, kb->coords.x1, kb->coords.y1);
++
++    /* Over the whole screen: a tap beside the popup closes it, as Stevia's popover */
++    popup_backdrop = lv_obj_create(lv_layer_top());
++    lv_obj_remove_style_all(popup_backdrop);
++    lv_obj_set_size(popup_backdrop, LV_PCT(100), LV_PCT(100));
++    lv_obj_add_flag(popup_backdrop, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_remove_flag(popup_backdrop, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_add_event_cb(popup_backdrop, popup_backdrop_clicked_cb, LV_EVENT_CLICKED, NULL);
++
++    lv_obj_t *popup = lv_buttonmatrix_create(popup_backdrop);
++    lv_buttonmatrix_set_map(popup, map);
++    lv_buttonmatrix_set_button_ctrl_all(popup, LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_NO_REPEAT);
++    bbx_theme_prepare_popup(popup);
++    lv_obj_add_event_cb(popup, popup_value_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
++
++    /* Cells as large as the key, the popup centered above it and inside the screen */
++    const int32_t frame = lv_obj_get_style_pad_left(popup, LV_PART_MAIN)
++        + lv_obj_get_style_border_width(popup, LV_PART_MAIN);
++    const int32_t width = (int32_t)columns * lv_area_get_width(&key) + 2 * frame;
++    const int32_t height = (int32_t)rows * lv_area_get_height(&key) + 2 * frame;
++    const int32_t hor_res = lv_display_get_horizontal_resolution(lv_obj_get_display(kb));
++    int32_t x = (key.x1 + key.x2) / 2 - width / 2;
++    x = LV_CLAMP(0, x, LV_MAX(hor_res - width, 0));
++    int32_t y = LV_MAX(key.y1 - height, 0);
++    lv_obj_set_size(popup, width, height);
++    lv_obj_set_pos(popup, x, y);
++}
++
++static void close_popup(void) {
++    if (popup_backdrop) {
++        /* Also from the popup's own events */
++        lv_obj_delete_async(popup_backdrop);
++        popup_backdrop = NULL;
++    }
++}
++
++static void popup_value_changed_cb(lv_event_t *event) {
++    lv_obj_t *popup = lv_event_get_target(event);
++
++    uint32_t btn_id = lv_buttonmatrix_get_selected_button(popup);
++    if (btn_id == LV_BUTTONMATRIX_BUTTON_NONE) {
++        return;
++    }
++
++    const char *text = lv_buttonmatrix_get_button_text(popup, btn_id);
++    if (text) {
++        bbx_force_feedback_play();
++        lv_textarea_add_text(lv_keyboard_get_textarea(keyboard), text);
++        unlatch(keyboard);
++    }
++    close_popup();
++}
++
++static void popup_backdrop_clicked_cb(lv_event_t *event) {
++    LV_UNUSED(event);
++    close_popup();
++}
++
+ static void textarea_ready_cb(lv_event_t *event) {
+     print_password_and_exit(lv_event_get_target(event));
+ }
+@@ -484,9 +795,9 @@ int main(int argc, char *argv[]) {
+     const int32_t hor_res = lv_display_get_horizontal_resolution(disp);
+     const int32_t ver_res = lv_display_get_vertical_resolution(disp);
+     const int32_t portrait_permille = get_theme(is_alternate_theme)->keyboard.portrait_height_permille;
+-    const int32_t keyboard_height = ver_res > hor_res /* Height for 5 rows */
+-        ? (portrait_permille > 0 ? hor_res * portrait_permille / 1000 : ver_res / 2.5)
+-        : ver_res / 1.8;
++    const int32_t keyboard_height = ver_res > hor_res /* Height for Stevia's 4 rows */
++        ? (portrait_permille > 0 ? hor_res * portrait_permille / 1000 : ver_res * 8 / 25)
++        : ver_res * 4 / 9;
+     const int32_t padding = keyboard_height / 10;
+     const int32_t side_pad = (hor_res > ver_res ? (hor_res - ver_res) / 2 : 0) + padding;
+ 
+@@ -527,6 +838,7 @@ int main(int argc, char *argv[]) {
+     }
+     lv_obj_add_event_cb(header_widgets.keyboard_toggle_btn, toggle_kb_btn_clicked_cb, LV_EVENT_CLICKED, NULL);
+     lv_obj_add_event_cb(header_widgets.layout_dropdown, layout_dropdown_value_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
++    layout_dropdown = header_widgets.layout_dropdown;
+     lv_obj_add_event_cb(header_widgets.shutdown_btn, shutdown_btn_clicked_cb, LV_EVENT_CLICKED, NULL);
+ 
+     lv_obj_update_layout(header);
+@@ -635,8 +947,16 @@ int main(int argc, char *argv[]) {
+ 
+     keyboard = bbx_keyboard_create(screen, textarea, &keyboard_config);
+ 
++    /* Stevia's long presses, its cursor on the space bar and the hints of the popups */
++    lv_obj_add_event_cb(keyboard, keyboard_pressed_cb, LV_EVENT_PRESSED | LV_EVENT_PREPROCESS, NULL);
++    lv_obj_add_event_cb(keyboard, keyboard_long_pressed_cb, LV_EVENT_LONG_PRESSED, NULL);
++    lv_obj_add_event_cb(keyboard, keyboard_pressing_cb, LV_EVENT_PRESSING, NULL);
++    lv_obj_add_event_cb(keyboard, keyboard_released_cb, LV_EVENT_RELEASED, NULL);
++    lv_obj_add_event_cb(keyboard, keyboard_released_cb, LV_EVENT_PRESS_LOST, NULL);
++    lv_obj_add_event_cb(keyboard, keyboard_draw_hints_cb, LV_EVENT_DRAW_MAIN_END, NULL);
++
+     /* Apply keyboard options */
+-    sq2lv_switch_layout(keyboard, conf_opts.keyboard.layout_id);
++    apply_layout(conf_opts.keyboard.layout_id);
+     lv_dropdown_set_selected(header_widgets.layout_dropdown, conf_opts.keyboard.layout_id);
+ 
+     /* Periodically run timer / task handler */
+-- 
+2.56.1
+

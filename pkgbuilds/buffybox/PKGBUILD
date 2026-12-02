@@ -2,25 +2,29 @@
 
 pkgname=buffybox
 pkgver=3.6.0
-pkgrel=18
+pkgrel=19
 pkgdesc="Framebuffer/DRM tools from postmarketOS: unl0kr (disk unlocker with on-screen keyboard), buffyboard"
 arch=(aarch64 x86_64)
 url="https://gitlab.postmarketos.org/postmarketOS/buffybox"
-# Adwaita Sans (OFL-1.1) in the fonts of the on-screen keys
-license=(GPL-3.0-or-later OFL-1.1)
+# Adwaita Sans and Noto Sans Symbols 2 (OFL-1.1) in the fonts of the on-screen keys, with Stevia's
+# (GPL-3.0-or-later) and Adwaita's icons (LGPL-3.0-or-later OR CC-BY-SA-3.0)
+license=(GPL-3.0-or-later OFL-1.1 'LGPL-3.0-or-later OR CC-BY-SA-3.0')
 depends=(glibc libinih libinput systemd-libs libxkbcommon libdrm libevdev)
 makedepends=(git meson scdoc python)
 # Commit of tag $pkgver: a tag can be moved later, a commit hash cannot
 _commit=d0f52495f7f3afa8839eef4b19f43f4ca1243107
 # lvgl is a git submodule; commit pinned as in tag 3.6.0
 _lvgl_commit=85aa60d18b3d5e5588d7b247abf90198f07c8a63
+# The on-screen keyboard is a copy of Phosh's keyboard Stevia: its layouts from the commit that
+# stevia-plinius builds (the same one, tests/boot/test_boot_unl0kr_layouts.py checks it)
+_stevia_commit=810aba74e86109f08f34af6d32632ac4d6eaaeda
 source=(
 	"git+$url.git#commit=$_commit"
 	"git+https://github.com/lvgl/lvgl.git#commit=$_lvgl_commit"
+	"git+https://gitlab.gnome.org/World/Phosh/stevia.git#commit=$_stevia_commit"
 	0001-themes-make-the-text-cursor-of-the-Breezy-themes-2-d.patch
 	0002-unl0kr-add-placeholder-for-the-text-of-the-empty-pas.patch
 	0003-fonts-add-Cyrillic-U-0400-U-04FF-to-the-built-in-fon.patch
-	0004-unl0kr-add-a-Russian-keyboard-layout.patch
 	0005-themes-add-a-glass-look-and-a-background-image.patch
 	0006-unl0kr-add-options-for-the-texts-of-the-shutdown-con.patch
 	0007-themes-wider-keys-in-plinius-glass.patch
@@ -32,15 +36,17 @@ source=(
 	0013-shared-a-smooth-scaling-of-the-background-image.patch
 	0014-shared-touches-in-any-slot-of-the-touchscreen.patch
 	0015-unl0kr-no-theme-toggle-in-the-header.patch
-	0016-unl0kr-the-symbols-of-the-shifted-top-row-also-below.patch
+	0017-fonts-Stevia-s-pictograms-and-the-characters-of-its-.patch
+	0018-unl0kr-the-keys-of-Phosh-s-keyboard-Stevia-with-its-.patch
+	stevia2lv.py
 	unl0kr-keycaps.py
 )
 sha256sums=('SKIP'
             'SKIP'
+            'SKIP'
             'b5b53154c23768cf826e3336d2c6d108702c08e8da56b7098e7e3a576bdc946b'
             '836ab89c3df0d323777b1bf5bb7eb09843dafc57e3ba5d32ab007b9840ef1658'
             'ae3937e118991f0ac2b2fa78b273095439859c6c0b78fa90bb3108a61cfccb64'
-            'bdd05b203845d0914849feb52cb37401a01945fa6ef0a65f8179c3b21f202869'
             'c48e445828c4599581e1f580738e2e1f28772e5557894e28d5eeb6549664b791'
             '7146577ff1698268d24fbf56763620a2ef3c7d5c54ace986d608cfc754a9259d'
             'ee41fb2119e9211d51d3b4c3d2c8e1d5dd892fa8fb72557613c8f51cc5f794f9'
@@ -48,11 +54,13 @@ sha256sums=('SKIP'
             '72e9dd8a3a7ed8794f196fa9353e58e043b56dd610caa514782725b05446541c'
             '24d4dd5a9b0cf52ffab147664e147f1dad34c369bca7f78b6fc51ff0144e9403'
             '54c75bfcf00f7f78621c2e4443758104516c30bf2d29ff9e7ffb8365d4e3e9c8'
-            '57b38adbc8bc9085b2ec8bb755ca7357e763cb2af913357df9b9f2a2788d4591'
+            '3b84660f75d4ebbe4d5e93e3656c780b57cbb18eb2be3911af4cc86f7f2e9b70'
             '9342d6170c29969e6be2cb10bb44618e6270874c7ddde853a8ac477ccb4b5661'
             'f16472481a95efec695022ced719a3d27f5434a96bfd2f4ef00048f220aabb58'
             '549ef7df1b8a0c85581e565fb8fa416407cef2d60d44e81cee4aac0ab90e5f24'
-            '45ed6d2daa08470f1e6942691aa9021b909ed9c21df79fd78ef36549e971bb10'
+            '6c50a3055fb4fa764d2241e102c5ca7bf8ef9f9c706b227b20713455a6c651d5'
+            'c6c417e018abc650296570eaab22fe7c9de21a94005a7f16980e4352f3d45582'
+            'f2dd627040f582f124348f33e6f695a0a1ad212a7a9914b46e784accfe1d20c5'
             '16dde467bd962c407ebc93029a4b19c2b5a3df87f03f178180989ab49ed86ac5')
 
 prepare() {
@@ -66,8 +74,6 @@ prepare() {
 	git apply "$srcdir/0002-unl0kr-add-placeholder-for-the-text-of-the-empty-pas.patch"
 	# Cyrillic in the built-in font (same patch in pkgbuilds/plinius-progress)
 	git apply "$srcdir/0003-fonts-add-Cyrillic-U-0400-U-04FF-to-the-built-in-fon.patch"
-	# Russian on-screen keyboard
-	git apply "$srcdir/0004-unl0kr-add-a-Russian-keyboard-layout.patch"
 	# Glass look: theme plinius-glass and [theme] background (same patches in plinius-progress)
 	git apply "$srcdir/0005-themes-add-a-glass-look-and-a-background-image.patch"
 	# Translatable shutdown confirmation (--shutdown-title/-yes/-no, used by plinius-crypt;
@@ -86,8 +92,8 @@ prepare() {
 	# No panel behind the buttons at the top in the Plinius themes, as Phosh's top bar (plinius-progress
 	# has no header, so the patch is not copied there)
 	git apply "$srcdir/0011-themes-a-transparent-header-in-the-Plinius-themes.patch"
-	# Password field centered between header and keyboard, the reveal button inside the field,
-	# "?!#" instead of "123" on the key to the symbols (only unl0kr, not in plinius-progress)
+	# Password field centered between header and keyboard, the reveal button inside the field
+	# (only unl0kr, not in plinius-progress)
 	git apply "$srcdir/0012-unl0kr-the-password-field-in-the-middle-the-eye-insi.patch"
 	# A smooth scaling of the background, for the tiny one of the phone's ramdisk (same patch in
 	# plinius-progress)
@@ -98,9 +104,15 @@ prepare() {
 	# No theme toggle at the top: the look is the one chosen in the settings, both Plinius themes are
 	# dark (only unl0kr, plinius-progress has no header)
 	git apply "$srcdir/0015-unl0kr-no-theme-toggle-in-the-header.patch"
-	# "! @ # $ % ^ & * ( )" also below the digits on the page behind "?!#", in place of its empty
-	# top row (only unl0kr, plinius-progress has no keyboard)
-	git apply "$srcdir/0016-unl0kr-the-symbols-of-the-shifted-top-row-also-below.patch"
+	# Fonts of the keys: Stevia's pictograms, the characters of its layouts and the names of the
+	# layouts, a small font for the hints of the popups (only unl0kr, plinius-progress has no keyboard)
+	git apply "$srcdir/0017-fonts-Stevia-s-pictograms-and-the-characters-of-its-.patch"
+	# Stevia's keys and long presses: shift for one character, popups of accented letters, the
+	# cursor on the space bar, the name of the layout on it, menu and enter keys
+	git apply "$srcdir/0018-unl0kr-the-keys-of-Phosh-s-keyboard-Stevia-with-its-.patch"
+	# The layouts of the keyboard from Stevia's (us de es fr it nl pl pt ru), in place of the ones
+	# squeek2lvgl made from squeekboard
+	python3 "$srcdir/stevia2lv.py" "$srcdir/stevia/src/layouts" unl0kr
 }
 
 build() {
@@ -113,8 +125,9 @@ build() {
 
 package() {
 	meson install -C build --destdir "$pkgdir"
-	install -Dm644 buffybox/shared/fonts/AdwaitaSans-LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
-	# Plinius: characters the on-screen keyboard of unl0kr can type (all layouts), one per line;
+	install -Dm644 buffybox/shared/fonts/AdwaitaSans-LICENSE buffybox/shared/fonts/NotoSansSymbols2-LICENSE \
+		-t "$pkgdir/usr/share/licenses/$pkgname"
+	# Plinius: characters the on-screen keyboard of unl0kr can type (all layouts and popups), one per line;
 	# plinius-encrypt accepts only new passwords made of them
 	install -d "$pkgdir/usr/share/buffybox"
 	python3 "$srcdir/unl0kr-keycaps.py" buffybox/unl0kr/sq2lv_layouts.c \

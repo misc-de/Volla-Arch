@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from conftest import PKG
+from conftest import PKG, load_script
 
 CRYPT = PKG / "plinius-crypt"
 # PyGObject of the host warns about its own GLib bindings
@@ -59,6 +59,23 @@ def test_look_install_stores_exact_values(helpers):
     # Unchanged: no rebuild
     helpers("look-install", "original", "#000000", "neo")
     assert len(helpers.fb.calls("systemctl")) == 1
+
+
+@pytest.mark.parametrize("layout", ["us", "de", "es", "fr", "it", "nl", "pl", "pt", "ru"])
+def test_look_install_takes_the_layouts_of_the_prompt(helpers, layout):
+    # The layouts of unl0kr, which are Stevia's (pkgbuilds/buffybox/stevia2lv.py)
+    assert layout in load_script(PKG / "buffybox/stevia2lv.py").LAYOUTS
+    assert helpers("look-install", "glass", "#000000", layout).returncode == 0
+    assert (helpers.state / "look").read_text() == f"style=glass\naccent=#000000\nlayout={layout}\n"
+
+
+def test_look_install_and_look_files_know_every_layout_of_the_prompt():
+    layouts = load_script(PKG / "buffybox/stevia2lv.py").LAYOUTS
+    install = (CRYPT / "look-install").read_text()
+    files = (CRYPT / "look-files").read_text()
+    assert f"\t{'|'.join(layouts)}) layout=$3 ;;" in install
+    assert "|".join(f"layout={l}" for l in layouts) + ")" in files
+    assert f'split("{" ".join(layouts)}", ids, " ")' in files
 
 
 @pytest.mark.parametrize("args", [
@@ -133,6 +150,10 @@ def test_look_files_checks_the_values_again(tmp_path):
     ("KEYMAP=de-latin1\n", None, ("de", "layout=de")),
     ('KEYMAP="es"\n', None, ("es", "layout=es")),
     ("KEYMAP=ru\n", None, ("ru", "layout=us,ru\noptions=grp:alt_shift_toggle")),
+    ("KEYMAP=it\n", None, ("it", "layout=it")),
+    ("KEYMAP=nl\n", None, ("nl", "layout=nl")),
+    ("KEYMAP=pl2\n", None, ("pl", "layout=pl")),
+    ("KEYMAP=pt-latin1\n", None, ("pt", "layout=pt")),
     ("KEYMAP=us\n", None, None),
     ("KEYMAP=jp106\n", None, None),
     ("FONT=x\n", 'Section "InputClass"\n  Option "XkbLayout" "fr,us"\nEndSection\n',
@@ -170,6 +191,72 @@ def test_look_files_language_and_wallpaper(tmp_path):
     # A language without a table: English, nothing written
     put(sysroot, "etc/locale.conf", "LANG=pt_BR.UTF-8\n")
     assert "etc/plinius-crypt.l10n" not in look_files(sysroot, tmp_path / "out2")
+
+
+def mo(root, lang, entries):
+    """A catalog of xkeyboard-config for a language, made with msgfmt."""
+    po = root / f"{lang}.po"
+    po.write_text('msgid ""\nmsgstr "Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+                  + "".join(f'msgid "{a}"\nmsgstr "{b}"\n\n' for a, b in entries.items()),
+                  encoding="utf-8")
+    out = root / f"sys/usr/share/locale/{lang}/LC_MESSAGES/xkeyboard-config.mo"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["msgfmt", "-o", str(out), str(po)], check=True)
+
+
+GERMAN = {"English (US)": "English (USA)", "German": "Deutsch", "Spanish": "Spanisch",
+          "French": "Französisch", "Italian": "Italienisch", "Dutch": "Niederländisch",
+          "Polish": "Polnisch", "Portuguese": "Portugiesisch", "Russian": "Russisch",
+          "Swedish": "Schwedisch"}
+
+
+def names(files):
+    conf = files["etc/unl0kr.conf.d/45-plinius-layout-names.conf"].splitlines()
+    assert conf[0] == "[keyboard]"
+    return dict(line.split("=", 1) for line in conf[1:])
+
+
+def test_look_files_layout_names_in_the_system_language(tmp_path):
+    sysroot = tmp_path / "sys"
+    put(sysroot, "etc/locale.conf", "LANG=de_DE.UTF-8\n")
+    mo(tmp_path, "de", GERMAN)
+    got = names(look_files(sysroot, tmp_path / "out"))
+    # Every layout of the prompt by its short name, nothing else (Swedish is none)
+    stevia2lv = load_script(PKG / "buffybox/stevia2lv.py")
+    assert got == {f"name_{l}": GERMAN[stevia2lv.NAMES[l]] for l in stevia2lv.LAYOUTS}
+
+
+def test_look_files_layout_names_of_the_country_first(tmp_path):
+    sysroot = tmp_path / "sys"
+    put(sysroot, "etc/locale.conf", "LANG=pt_BR.UTF-8\n")
+    mo(tmp_path, "pt", {"Polish": "Polaco"})
+    mo(tmp_path, "pt_BR", {"Polish": "Polonês"})
+    assert names(look_files(sysroot, tmp_path / "out")) == {"name_pl": "Polonês"}
+    # Without the country's catalog the language's
+    put(sysroot, "etc/locale.conf", "LANG=pt_PT.UTF-8\n")
+    assert names(look_files(sysroot, tmp_path / "out2")) == {"name_pl": "Polaco"}
+
+
+def test_look_files_layout_names_stay_one_value(tmp_path):
+    sysroot = tmp_path / "sys"
+    put(sysroot, "etc/locale.conf", "LANG=fr_FR.UTF-8\n")
+    # Quotes and backslashes go, a name too long or empty is left out
+    mo(tmp_path, "fr", {"German": 'All\\"emand\\\\', "French": "F" * 41, "Dutch": "N" * 40,
+                        "Italian": ""})
+    assert names(look_files(sysroot, tmp_path / "out")) == {"name_de": "Allemand", "name_nl": "N" * 40}
+
+
+def test_look_files_no_layout_names_without_a_translation(tmp_path):
+    sysroot = tmp_path / "sys"
+    mo(tmp_path, "de", GERMAN)
+    # English (no LANG): the prompt's own names
+    assert look_files(sysroot, tmp_path / "out") == {}
+    # A language without xkeyboard-config's catalog, or one without the names
+    put(sysroot, "etc/locale.conf", "LANG=sv_SE.UTF-8\n")
+    assert look_files(sysroot, tmp_path / "out2") == {}
+    put(sysroot, "etc/locale.conf", "LANG=nb_NO.UTF-8\n")
+    mo(tmp_path, "nb", {"Swedish": "Svensk"})
+    assert look_files(sysroot, tmp_path / "out3") == {}
 
 
 def test_look_files_ignores_an_inherited_lang(tmp_path):
