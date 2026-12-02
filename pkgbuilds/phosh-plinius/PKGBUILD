@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=46
+pkgrel=47
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -196,6 +196,7 @@ source=(
 	0130-po-The-splash-s-words-while-Android-starts.patch
 	0131-plugins-File-Sharing-quick-setting.patch
 	0132-po-The-File-Sharing-quick-setting.patch
+	0133-emergency-menu-The-way-back-in-the-top-left-corner.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -336,6 +337,7 @@ sha256sums=('SKIP'
 	'3b3d41bef41c054469abe5fa0fde6fbaf84bfe13fa4929eb2f40e2d8307c38f7'
 	'14102616cc2e749ef2021cfef1a4e2b2fcf98c27d1ca0239cd25f0d95eeb330e'
 	'1a9be99f5a3cbf01c75bf8773ae361cc4c9f89204ed5a275c622178a1efede83'
+	'3a805319380c6783f36fb8093840f4de0326dd67b3d966005e6c21ce5181a6f4'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -671,6 +673,9 @@ prepare() {
 	# current network, a long press opens its page in Settings > Remote Access; 0132 has its words
 	patch -d phosh -Np1 -i "$srcdir/0131-plugins-File-Sharing-quick-setting.patch"
 	patch -d phosh -Np1 -i "$srcdir/0132-po-The-File-Sharing-quick-setting.patch"
+	# The emergency menu's way back right below the top bar in the top left corner, at the same
+	# place on the dial pad and on the contacts
+	patch -d phosh -Np1 -i "$srcdir/0133-emergency-menu-The-way-back-in-the-top-left-corner.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

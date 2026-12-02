@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 12:30:00 +0100
+Subject: [PATCH] emergency-menu: The way back in the top left corner
+
+Plinius: the menu kept 56px free at the top for the camera, so the way
+back sat well below the top bar, with 24px of nothing above it, and the
+contacts page had it 4px further left than the dial pad. It now sits
+right below the top bar (32px) at the left edge, 16px in, at the same
+place on both pages. The camera beside it reaches 48px: the dial pad is
+centred below, the owner's name on the contacts page starts below the
+button.
+---
+ src/stylesheet/common.css | 8 ++++++++
+ src/ui/emergency-menu.ui  | 1 +
+ 2 files changed, 9 insertions(+)
+
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index f6cca8e4..422074ed 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -801,6 +801,14 @@ phosh-notch-search .card list row.provider-header label {
+   padding-bottom: 24px;
+ }
+ 
++/* Plinius: the way back of the emergency menu right below the top bar (PHOSH_TOP_BAR_HEIGHT 32),
++ * in the top left corner, the same place on both pages: 16px from the left edge (the contacts
++ * page adds 4 to its margin of 12). The camera beside it reaches 48px, the dial pad and the
++ * owner's name start below that */
++phosh-emergency-menu .phosh-system-modal-dialog.fullscreen {
++  padding-top: 36px;
++}
++
+ /* Plinius: the emergency menu's dial pad, digits as tall as on the lock screen's keypad */
+ .phosh-emergency-dial cui-keypad label.digit {
+   font-size: 43px;
+diff --git a/src/ui/emergency-menu.ui b/src/ui/emergency-menu.ui
+index 3003ba6a..17601558 100644
+--- a/src/ui/emergency-menu.ui
++++ b/src/ui/emergency-menu.ui
+@@ -81,6 +81,7 @@
+                   <object class="GtkButton">
+                     <property name="visible">1</property>
+                     <property name="halign">start</property>
++                    <property name="margin-start">4</property>
+                     <property name="tooltip-text" translatable="yes">Go back to the emergency dialpad page</property>
+                     <property name="action-name">emergency-menu.go-back</property>
+                     <property name="action-target">false</property>
+-- 
+2.56.1
+
