@@ -12,8 +12,13 @@ include <tunables/global>
 profile plinius.gnss-nmea-bridge flags=(complain, attach_disconnected) {
   include <abstractions/base>
   include <abstractions/dbus-strict>
+  include <abstractions/nameservice-strict>
   /usr/bin/gnss-nmea-bridge mr,
+  /etc/gbinder.d/{,**} r,
   /dev/binderfs/binder rw,
   /dev/binder rw,
+  # The GNSS service it offers Android in Waydroid
+  /dev/binderfs/anbox-binder rw,
+  /dev/anbox-binder rw,
   /run/gnss-nmea-bridge/{,**} rw,
 }

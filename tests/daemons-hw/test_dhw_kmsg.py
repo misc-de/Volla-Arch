@@ -412,4 +412,6 @@ def test_readers_of_the_kernel_log_find_it_without_the_kernel_transport():
                  PKG / "device-volla-ansuz" / "plinius-hardware-info"):
         text = path.read_text()
         assert not re.search(r"journalctl[^|;\n]*\s-k\b", text), path
-        assert "journalctl -t kernel" in text or "journalctl -b -t kernel" in text, path
+        # -t kernel, or its match SYSLOG_IDENTIFIER=kernel (aa-denials.sh ORs it with the audit socket)
+        assert ("journalctl -t kernel" in text or "journalctl -b -t kernel" in text
+                or re.search(r"journalctl [^|;\n]*\bSYSLOG_IDENTIFIER=kernel\b", text)), path

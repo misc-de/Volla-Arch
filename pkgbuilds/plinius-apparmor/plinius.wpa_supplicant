@@ -19,6 +19,7 @@ profile plinius.wpa_supplicant flags=(complain, attach_disconnected) {
   network inet dgram, network inet6 dgram, network unix dgram,
   /usr/bin/wpa_supplicant mr,
   /etc/wpa_supplicant/{,**} r,
+  /etc/libnl/classid r,
   /run/wpa_supplicant/{,**} rw,
   /dev/rfkill rw,
   @{PROC}/sys/net/ipv{4,6}/conf/*/* rw,

@@ -15,7 +15,14 @@ profile plinius.bluetoothd flags=(complain, attach_disconnected) {
   capability net_admin, capability net_bind_service, capability net_raw,
   network bluetooth,
   network netlink raw,
+  # The kernel's crypto (AF_ALG) for pairing and LE privacy
+  network alg seqpacket,
   /usr/lib/bluetooth/bluetoothd mr,
+  # Ready notification (Type=notify)
+  /run/systemd/notify w,
+  # Which radio an rfkill switch is, and the input devices of paired keyboards and remotes
+  /sys/devices/**/rfkill*/name r,
+  /sys/devices/virtual/misc/uhid/*/uevent r,
   /etc/bluetooth/{,**} r,
   /var/lib/bluetooth/{,**} rwk,
   /dev/rfkill rw,

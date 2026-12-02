@@ -12,9 +12,13 @@ include <tunables/global>
 profile plinius.ofonod flags=(complain, attach_disconnected) {
   include <abstractions/base>
   include <abstractions/dbus-strict>
-  capability net_admin, capability net_raw,
-  network netlink raw, network inet dgram, network inet6 dgram,
+  include <abstractions/nameservice-strict>
+  capability net_admin, capability net_raw, capability dac_read_search,
+  network netlink raw, network netlink dgram, network inet dgram, network inet6 dgram,
   /usr/bin/ofonod mr,
+  # The udev plugin looks through the platform devices at start
+  /run/udev/data/+platform:* r,
+  /sys/devices/platform/{,**/}uevent r,
   /usr/lib/ofono/{,**} mr,
   /etc/ofono/{,**} r,
   /var/lib/ofono/{,**} rwk,

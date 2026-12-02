@@ -17,8 +17,12 @@ profile plinius.cupsd flags=(complain, attach_disconnected) {
   include <abstractions/dbus-strict>
   capability chown, capability fowner, capability fsetid, capability kill,
   capability setuid, capability setgid, capability dac_override, capability net_bind_service,
+  capability dac_read_search,
   network inet stream, network inet6 stream, network inet dgram, network inet6 dgram,
   /usr/bin/cupsd mr,
+  /etc/paperspecs r,
+  # Ready notification (Type=notify)
+  /run/systemd/notify w,
   /etc/cups/{,**} rwk,
   /var/cache/cups/{,**} rwk,
   /var/spool/cups/{,**} rwk,

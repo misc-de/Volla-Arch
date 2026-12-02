@@ -12,9 +12,17 @@ include <tunables/global>
 profile plinius.nfcd flags=(complain, attach_disconnected) {
   include <abstractions/base>
   include <abstractions/dbus-strict>
+  include <abstractions/nameservice-strict>
   /usr/bin/nfcd mr,
   /usr/lib/nfcd/{,**} mr,
   /etc/nfcd/{,**} r,
+  /etc/gbinder.d/{,**} r,
+  # plinius-nfc-power (ExecStartPost, in this profile too): powers the adapter if the display is on
+  /usr/lib/plinius/plinius-nfc-power r,
+  /usr/bin/{,ba,da}sh mrix,
+  /usr/bin/{cat,sleep,busctl} mrix,
+  /dev/tty rw,
+  /sys/devices/**/drm/card*/card*-*/dpms r,
   /var/lib/nfcd/{,**} rwk,
   /dev/binderfs/{binder,hwbinder} rw,
   /dev/{binder,hwbinder} rw,

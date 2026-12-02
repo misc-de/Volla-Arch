@@ -15,6 +15,9 @@ profile plinius.obexd flags=(complain, attach_disconnected) {
   include <abstractions/dbus-session-strict>
   network bluetooth stream, network bluetooth seqpacket,
   /usr/lib/bluetooth/obexd mr,
+  # GSettings (dconf) at start
+  include <abstractions/dconf>
+  /usr/share/glib-2.0/schemas/gschemas.compiled r,
   # The logind plugin: whether the user's session is active (sd_uid_get_state), each time
   # logind's user state changes (13.11.2026, 237 times in 25 minutes after a boot)
   /run/systemd/users/@{uid} r,

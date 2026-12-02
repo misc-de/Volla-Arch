@@ -7,7 +7,7 @@
 # the logged accesses are in their rules (tools/aa-denials.sh).
 pkgname=plinius-apparmor
 pkgver=0.1
-pkgrel=9
+pkgrel=10
 pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius"
 arch=(any)
 license=(MIT)
@@ -24,26 +24,28 @@ _units=(avahi-daemon:avahi-daemon bluetooth:bluetoothd cups:cupsd plinius-dnsfil
 _user_units=(mmsd:mmsd obex:obexd)
 source=(plinius-apparmor-load
 	plinius-apparmor.service
+	60-plinius-apparmor-audit.conf
 	expected
 	LICENSE
 	"${_profiles[@]/#/plinius.}")
 sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
 	'bcf7b16a1d3df228bad36fc376da30922f26a17132bd2acc0e48751f291b8114'
+	'b9cc4f8cd1300c2801a8f2228973347500413db2eaa8f92744612b6cfdb20bb9'
 	'a3eb1c94c7b027e32ef8a8d7c053d4b174f1ccc09a0422629d1fd53e4e1f1135'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'192c405e21faf5ba2b3abdfd33a5a16d7c6229e31cf5e1e44256b11acc8bc4ba'
-	'1d85673f3f3d0c8bb9b89552b475bed4256a186ea2457fb7d785ad1119c98787'
-	'8158bb4e4e04cf6e64895e814e73964c0ec9769ed7d689f3cc2c0028d725f472'
+	'01520b15af1bbdad7bcc1f0c05b53bf6e9b1856ae29cbc72acbbc8e3504233ae'
+	'7fcbc98346dea478b523ac73ec42aa000eb34498eeac650b08804c72910d37db'
 	'4518b1f3d021a3af90c6fd8d309b4c7e4eb79d527bf8fe06fc4c48a5674ec8ac'
 	'4acb6873ad0d167044fea5a388b8a9c80ef9730ab73c0f6cf551189c42e980b3'
-	'663fd134dc62cfc657ab489f8a3136ae32a416dd099dcf37a4b49fc480391b2d'
+	'2b71f460f260a6ef7a4d5474fba65f4a31648c4c072ea1fe0dd68c01c39e1828'
 	'99ce9484d460b7dbf7dfc853dfe818e374a1889d00f9b5cab0ac1dd0bb5d0e43'
 	'057a065b6615a4cee8c70e2894e0f08b4e03743f43d09ad82e3e6741da082ce1'
-	'c7b3161b92a2940f2c665811d3ffebeb83e6b859e31f6d5554777a95937022c9'
-	'584bad7385576bfa4b3e53f86f196d431521ba69ecbf7479e15d8c577ea691f0'
+	'f74ba9adb65476637468bb38e67f441ead7eef73774d19d45be32d1b0a3f7246'
+	'e04bde4a7c81007c3b92f54e57f79bebda72fcc227025b75161c094f84c952c6'
 	'fa8345aebc4705c4200f18f1c06afe3e3472e0962c3669902c3f6a4c23e2cd87'
-	'd6f053c2621c8dff6a1ca63c7cb6196b0f253cb61e699477b69064b96e6a4705'
-	'338968b250406c3b28bc82ec323ba8888eadf31fbd542f60f0a32f8a0408c764')
+	'44ab36010362450096f1ac29b40f6cb3fb1bb22bb5d2d4b0a1dacb28ab0c5712'
+	'5e916ac255c44a4fd250fba7612bf28f8abe9e2c04d1a86e04267cee69013fa5')
 
 
 package() {
@@ -51,6 +53,14 @@ package() {
 	install -Dm644 plinius-apparmor.service -t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
 	ln -s ../plinius-apparmor.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
+	# The complete AppArmor messages in the journal (60-plinius-apparmor-audit.conf): journald's
+	# audit socket, wanted as by `systemctl enable`; it comes with the next boot
+	install -Dm644 60-plinius-apparmor-audit.conf -t "$pkgdir/usr/lib/systemd/journald.conf.d"
+	local w
+	for w in sockets.target.wants systemd-journald.service.wants; do
+		install -d "$pkgdir/usr/lib/systemd/system/$w"
+		ln -s ../systemd-journald-audit.socket "$pkgdir/usr/lib/systemd/system/$w/"
+	done
 	# Names of the profiles that should be loaded (GNOME Settings › Device Security compares)
 	install -Dm644 expected "$pkgdir/usr/share/plinius-apparmor/expected"
 	local p u

@@ -215,3 +215,19 @@ def test_every_dropin_points_at_a_packaged_profile():
     for entry in units + user_units:
         unit, profile = entry.split(":")
         assert profile in profiles, entry
+
+
+def test_package_takes_the_messages_whole_through_the_audit_socket(tmp_path):
+    # package() run for real into a temporary pkgdir, from the package's own directory
+    subprocess.run(["bash", "-c", f'set -e; cd "{AA}"; source PKGBUILD; pkgdir="{tmp_path}"; package'],
+                   check=True, capture_output=True, env={"PATH": "/usr/bin:/bin"})
+    system = tmp_path / "usr/lib/systemd/system"
+    for wants in ("sockets.target.wants", "systemd-journald.service.wants"):
+        link = system / wants / "systemd-journald-audit.socket"
+        assert link.is_symlink() and str(link.readlink()) == "../systemd-journald-audit.socket"
+    conf = (tmp_path / "usr/lib/systemd/journald.conf.d/60-plinius-apparmor-audit.conf").read_text()
+    settings = [l for l in conf.splitlines() if l and not l.startswith("#")]
+    # keep, not yes: journald must not switch the kernel's syscall auditing on
+    assert settings == ["[Journal]", "Audit=keep"]
+    assert sorted(p.name for p in (tmp_path / "usr/share/plinius-apparmor/profiles").iterdir()) \
+        == (AA / "expected").read_text().split()
