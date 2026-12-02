@@ -1,0 +1,25 @@
+[Desktop Entry]
+Type=Application
+Name=Media Player
+Name[de]=Mediaplayer
+Name[es]=Reproductor multimedia
+Name[fr]=Lecteur multimédia
+Name[it]=Lettore multimediale
+Name[nl]=Mediaspeler
+Name[pl]=Odtwarzacz multimediów
+Name[pt]=Leitor multimédia
+Name[ru]=Медиаплеер
+GenericName=Music Player
+GenericName[de]=Musikplayer
+Comment=Music, podcasts, audiobooks, radio and voice memos
+Comment[de]=Musik, Podcasts, Hörbücher, Radio und Sprachmemos
+Exec=emilia %U
+TryExec=emilia
+Icon=de.cais.Emilia
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=Emilia;Music;Player;Audiobook;Podcast;Audio drama;Radio;Recorder;
+Keywords[de]=Emilia;Musik;Music;Player;Hörspiel;Hörbuch;Audiobook;Podcast;Radio;Aufnahme;Tonaufzeichnung;
+StartupNotify=true
+MimeType=audio/aac;audio/flac;audio/mp4;audio/mpeg;audio/ogg;audio/opus;audio/wav;audio/x-aac;audio/x-aiff;audio/x-ape;audio/x-flac;audio/x-m4a;audio/x-m4b;audio/x-matroska;audio/x-mp1;audio/x-mp2;audio/x-mp3;audio/x-mpeg;audio/x-mpg;audio/x-ms-wma;audio/x-opus+ogg;audio/x-pn-aiff;audio/x-pn-au;audio/x-pn-wav;audio/x-speex;audio/x-vorbis;audio/x-vorbis+ogg;audio/x-wav;audio/x-wavpack;
+X-Purism-FormFactor=Workstation;Mobile;

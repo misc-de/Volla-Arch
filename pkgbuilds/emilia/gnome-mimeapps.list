@@ -1,0 +1,32 @@
+# Audio files open in Emilia: every type its desktop file names (de.cais.Emilia.desktop).
+# A default chosen in Settings goes to ~/.config/mimeapps.list and wins over this list.
+[Default Applications]
+audio/aac=de.cais.Emilia.desktop
+audio/flac=de.cais.Emilia.desktop
+audio/mp4=de.cais.Emilia.desktop
+audio/mpeg=de.cais.Emilia.desktop
+audio/ogg=de.cais.Emilia.desktop
+audio/opus=de.cais.Emilia.desktop
+audio/wav=de.cais.Emilia.desktop
+audio/x-aac=de.cais.Emilia.desktop
+audio/x-aiff=de.cais.Emilia.desktop
+audio/x-ape=de.cais.Emilia.desktop
+audio/x-flac=de.cais.Emilia.desktop
+audio/x-m4a=de.cais.Emilia.desktop
+audio/x-m4b=de.cais.Emilia.desktop
+audio/x-matroska=de.cais.Emilia.desktop
+audio/x-mp1=de.cais.Emilia.desktop
+audio/x-mp2=de.cais.Emilia.desktop
+audio/x-mp3=de.cais.Emilia.desktop
+audio/x-mpeg=de.cais.Emilia.desktop
+audio/x-mpg=de.cais.Emilia.desktop
+audio/x-ms-wma=de.cais.Emilia.desktop
+audio/x-opus+ogg=de.cais.Emilia.desktop
+audio/x-pn-aiff=de.cais.Emilia.desktop
+audio/x-pn-au=de.cais.Emilia.desktop
+audio/x-pn-wav=de.cais.Emilia.desktop
+audio/x-speex=de.cais.Emilia.desktop
+audio/x-vorbis=de.cais.Emilia.desktop
+audio/x-vorbis+ogg=de.cais.Emilia.desktop
+audio/x-wav=de.cais.Emilia.desktop
+audio/x-wavpack=de.cais.Emilia.desktop

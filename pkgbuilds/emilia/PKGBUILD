@@ -1,0 +1,66 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=emilia
+pkgver=0.8.65
+pkgrel=1
+pkgdesc="Music, podcast, audiobook and radio player, the music player of the Plinius"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+url="https://github.com/misc-de/emilia"
+license=(GPL-3.0-or-later)
+# A package and not Emilia's Flatpak: GTK, libadwaita and GStreamer are on the system anyway, and
+# outside the sandbox the camera of the QR scan comes through the portal without an override.
+depends=(gcc-libs glibc gtk4 libadwaita gstreamer gst-plugins-base gst-plugins-base-libs
+	gst-plugins-good gst-plugins-bad hicolor-icon-theme)
+makedepends=(cargo gettext git)
+optdepends=(
+	'chromaprint: recognizing tracks by their fingerprint (fpcalc)'
+	'yt-dlp: the YouTube source'
+	'gst-libav: WMA and other formats GStreamer has no plugin of its own for'
+)
+# Commit of the release: a tag can be moved later, a commit hash cannot.
+_commit=2af728e0938e766ba0169c9d0895fd7765f960c2
+source=("git+$url.git#commit=$_commit"
+	de.cais.Emilia.desktop
+	gnome-mimeapps.list)
+sha256sums=('SKIP'
+	'14282e87431b2e9260575d08e3b3b6ce47745274bc4a2d7f5ee711a9d7f464ca'
+	'61ca3a2515862f470d11e711d455a5c206590d1cc10f938bc608f57bd9c84598')
+# Upgrades must not overwrite a default the user changed
+backup=(etc/xdg/gnome-mimeapps.list)
+
+prepare() {
+	cd emilia
+	# Fetch the crates now, not during the build
+	CARGO_HOME="$srcdir/cargo-home" \
+		cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+	cd emilia
+	# As Emilia's phone build: without the rmcp/tokio MCP backend (about 40 crates fewer); the
+	# lean JSON-RPC backend stays
+	CARGO_HOME="$srcdir/cargo-home" CARGO_TARGET_DIR=target \
+		cargo build --frozen --release --no-default-features
+	make mo
+}
+
+package() {
+	cd emilia
+	# Not "make install": its build step would compile again with the default features
+	install -Dm755 target/release/emilia -t "$pkgdir/usr/bin"
+	# In the app grid it is the media player; "Emilia" stays a search word
+	install -Dm644 "$srcdir/de.cais.Emilia.desktop" -t "$pkgdir/usr/share/applications"
+	install -Dm644 data/de.cais.Emilia.metainfo.xml -t "$pkgdir/usr/share/metainfo"
+	# Every icon the app asks the icon theme for (the Makefile's list lacks some of them)
+	local f
+	for f in data/icons/hicolor/*/*/*; do
+		install -Dm644 "$f" "$pkgdir/usr/share/icons/${f#data/icons/}"
+	done
+	# Translations where Emilia looks for them: <exe>/../share/locale
+	make install-mo DESTDIR="$pkgdir" PREFIX=/usr
+	# Audio files open in Emilia. /etc/xdg/mimeapps.list belongs to muga (images); the GNOME
+	# list here applies in the Phosh and the GNOME session and comes before GNOME's own
+	# /usr/share/applications/gnome-mimeapps.list, which gives audio to Decibels.
+	install -Dm644 "$srcdir/gnome-mimeapps.list" -t "$pkgdir/etc/xdg"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

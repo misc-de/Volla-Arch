@@ -23,9 +23,9 @@ nautilus
 muga
 snapshot
 showtime
-decibels
-amberol
-gnome-sound-recorder
+# Music, podcasts, audiobooks, radio and voice memos; the default for audio files (instead of
+# Decibels, Amberol and Sound Recorder)
+emilia
 # Printing (printer page in Settings; printer discovery via avahi; cups-plinius is Arch's cups
 # with the fix for printers found on the network)
 cups-plinius
