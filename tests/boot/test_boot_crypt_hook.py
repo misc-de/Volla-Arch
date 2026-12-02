@@ -233,6 +233,40 @@ def test_request_encrypts_the_whole_device(crypt):
     assert any("do not match" in m for m in msgs[2:])
 
 
+def test_encryption_is_set_up_on_black(crypt):
+    # Every screen of the setup (the prompts, the progress, the result) reads unl0kr's configuration:
+    # a file of its own makes them black while it runs, and goes with it
+    conf, black = crypt.t / "unl0kr.conf.d/80-plinius-encrypt.conf", crypt.t / "run/plinius-crypt/black-background.bin"
+    seen = crypt.state / "seen"
+    crypt.fb.stub("unl0kr", f'''
+cat "{conf}" >> "{seen}" 2>/dev/null || echo none >> "{seen}"
+head -n 1 "{crypt.state}/answers" | tr -d '\\n'
+sed -i 1d "{crypt.state}/answers"''')
+    crypt.request()
+    crypt.choices(0)
+    crypt.answers("new secret", "new secret")
+    crypt.run_hook()
+    assert crypt.root == "/dev/mapper/plinius-root"
+    assert seen.read_text() == f"[theme]\nbackground={black}\n" * 2
+    assert not conf.exists() and not black.exists()
+    # Unlocking afterwards keeps the usual look
+    seen.unlink()
+    crypt.answers("new secret")
+    crypt.run_hook()
+    assert seen.read_text() == "none\n"
+
+
+def test_black_background_is_one_black_pixel(crypt):
+    # glass-background.py's format: magic, XRGB8888, 1x1, stride 4; then B, G, R, X
+    hook = hook_copy(crypt.t)
+    out = crypt.t / "black.bin"
+    subprocess.run(["bash", "-c", f'. "{hook}"; PLINIUS_CRYPT_BLACK="{out}"; encrypt_steps() {{ cp "$PLINIUS_CRYPT_BLACK" "{out}.copy"; return 3; }}; encrypt_now x; echo $? > "{out}.rc"'],
+                   env=crypt.fb.env(isolated=True), check=True, timeout=20)
+    assert (crypt.t / "black.bin.copy").read_bytes() == bytes([0x19, 0x11, 0, 0, 1, 0, 1, 0, 4, 0, 0, 0, 0, 0, 0, 0xff])
+    # The outcome of the setup passes through, and nothing of the look stays
+    assert (crypt.t / "black.bin.rc").read_text() == "3\n" and not out.exists()
+
+
 def test_fresh_device_encrypts_only_the_part_in_use(crypt):
     crypt.request("fresh")
     crypt.choices(0)

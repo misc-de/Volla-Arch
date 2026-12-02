@@ -237,10 +237,28 @@ grow_fresh() {
     resize2fs "$1" < /dev/null > /dev/null 2>&1 || err "the file system could not grow to the whole device"
 }
 
+# The look while encryption is set up: black, without the background picture, like the first
+# choice (plinius-progress -F). A file of its own in unl0kr's configuration, only in RAM and only
+# until encrypt_now ends; the red one of the boot chain check (90-) still wins.
+PLINIUS_CRYPT_BLACK_CONF=/etc/unl0kr.conf.d/80-plinius-encrypt.conf
+PLINIUS_CRYPT_BLACK=/run/plinius-crypt/black-background.bin
+
 # Offer encryption and, if chosen, ask for a new password twice and encrypt $1 in place; on
 # success root= points to the opened mapper device and the request is removed. Shows the
-# outcome on screen. Fails if the device stays unencrypted.
+# outcome on screen, all of it on black. Fails if the device stays unencrypted.
 encrypt_now() {
+    local rc
+    # A 1x1 XRGB8888 LVGL image (glass-background.py) of #000000, which unl0kr scales up
+    printf '\031\021\000\000\001\000\001\000\004\000\000\000\000\000\000\377' > "$PLINIUS_CRYPT_BLACK"
+    mkdir -p "${PLINIUS_CRYPT_BLACK_CONF%/*}"
+    printf '[theme]\nbackground=%s\n' "$PLINIUS_CRYPT_BLACK" > "$PLINIUS_CRYPT_BLACK_CONF"
+    encrypt_steps "$@"
+    rc=$?
+    rm -f "$PLINIUS_CRYPT_BLACK_CONF" "$PLINIUS_CRYPT_BLACK"
+    return $rc
+}
+
+encrypt_steps() {
     local dev=$1 pass pass2 rounds=0 hint="" fresh=""
     request_fresh "$dev" && fresh=fresh
     choose_encryption "$dev"

@@ -3,7 +3,7 @@
 pkgname=plinius-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=21
+pkgrel=22
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -22,9 +22,10 @@ license=(MIT CC-BY-SA-3.0)
 # password differs from the screen lock PIN); polkit also for GNOME Settings (plinius-encrypt)
 # buffybox 3.6.0-9: themes plinius-original and plinius-glass with an accent color
 # buffybox 3.6.0-17: no theme button in the prompt (the mkinitcpio initramfs takes unl0kr from it)
+# buffybox 3.6.0-18: "! @ # $ % ^ & * ( )" below the digits of the keyboard's "?!#" page
 # lz4: halium-rebuild packs the prompt's part of the phone's Halium ramdisk; zstd: card-initrd packs
 # the whole ramdisk (vendor_boot's, a card entry's) as one zstd archive
-depends=(cryptsetup "buffybox>=3.6.0-17" "plinius-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
+depends=(cryptsetup "buffybox>=3.6.0-18" "plinius-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
 	python python-gobject gdk-pixbuf2 polkit libxcrypt pam lz4 zstd)
 # The glass background is made from Phosh's wallpaper when the package is built
 makedepends=(gettext gnome-backgrounds librsvg python-pillow)
@@ -45,7 +46,7 @@ source=(hook install mkinitcpio.conf 50-plinius.conf plinius-encrypt glass-backg
 	"${_langs[@]/%/.po}"
 	LICENSE
 	96-plinius-crypt-scripts.hook)
-sha256sums=('92c35753d3b4f2c57a03e409458581a3fe7aaf1f54bdc7b28d06f78aaf009780'
+sha256sums=('111bf0f164987770d2a3849e8c80556226977e0aa1c577969fc0d9e70edcf7bc'
             '4cbee7a52fc6aa8385df6bfa4fbb08ab0580d08b2d79c717622cdc2bbc848805'
             'b6ec0041aa3d508b50416de60ca77eb83570703c4910fbe453d0eb3469d1fd72'
             '3ee9f8d2ebf281c648c06e7ebcc7b81db28199b00d670b77f5e1dac15e028aeb'
