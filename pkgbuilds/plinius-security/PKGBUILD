@@ -2,7 +2,7 @@
 
 pkgname=plinius-security
 pkgver=0.1
-pkgrel=23
+pkgrel=24
 pkgdesc="Data for the Device Security page: password ratings, known vulnerabilities of the installed packages and the kernel"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -11,7 +11,7 @@ license=(MIT)
 # python, pacman (vercmp): plinius-cve-update; gnupg (gpgv) and plinius-keyring: it checks the
 # signature of the central assessments with the repository key.
 depends=(pam libxcrypt cracklib python pacman systemd gnupg plinius-keyring)
-# Lists pam_plinius_secstate.so in /etc/pam.d/passwd
+# Lists pam_plinius_secstate.so in /etc/pam.d/passwd and /etc/pam.d/chpasswd
 install=plinius-security.install
 source=(pwrate.h
 	plinius-pwrate.c
@@ -25,9 +25,9 @@ source=(pwrate.h
 	assessments.json
 	plinius-security.sysusers
 	LICENSE)
-sha256sums=('00900985a8ed31beefe348a09dd5114a4e59a343f9e5f05ed532500321a76d1a'
+sha256sums=('7ab2f668824978e0cd66daab7e91b566be8d0d4370902ed9325c3849b519e189'
 	'899daeb730c4e1743e01b5f7f232838037873c8c41801a30929a4885fe27a47d'
-	'f8cf7b5319e425b1c1eda93452aa40e80af046582024f489876e2eb7228801c3'
+	'd9c9f15f389ca092dc0cfe49cf5ce08898dca7a430eab2aefe34a32c1e6e5f60'
 	'972e43cee8ab6569746024757df9d8b179594249c719c59427d6f0d612be82cb'
 	'05d07034eacbf3a87993d0ad34610f69183920dc401f75417b4cb8ec645de2a6'
 	'8c6e0ea542407cbd9e3ab69d16d7cf74eb5789e9045b206bdf2a6f6454e987c6'

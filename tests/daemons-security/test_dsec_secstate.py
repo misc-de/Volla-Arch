@@ -61,7 +61,7 @@ def test_estimate(harness, password, bits, length, digits):
 
 
 def test_six_digit_pin_reaches_the_lock_level(harness):
-    # 6 * log2(10) = 19.93 must reach PWRATE_LOCK_GOOD (19.9)
+    # 6 * log2(10) = 19.93 must reach PWRATE_LOCK_MINIMUM (19.9)
     (b, _, _), = rate(harness, b"135790")
     assert float(b) >= 19.9
 
@@ -94,14 +94,31 @@ def rating(root, user="alice"):
 
 
 @pytest.mark.parametrize("token,level,kind", [
-    ("135790", "good", "pin"),
-    ("123456", "good", "pin"),          # six digits are good on the lock screen by design
+    # Six digits are the minimum on the lock screen by design, any longer PIN as well
+    ("135790", "minimum", "pin"),
+    ("123456", "minimum", "pin"),
+    ("000000", "minimum", "pin"),
+    ("135790246813", "minimum", "pin"),
     ("12345", "weak", "pin"),
     ("1234", "weak", "pin"),
     ("12345a", "weak", "password"),
-    ("correct horse", "good", "password"),
-    ("Aa1!", "good", "password"),
     ("aaaaaaaa", "weak", "password"),
+    # Letters only: as hard to guess as six digits, but not mixed
+    ("correct horse", "minimum", "password"),
+    ("Aa1!", "minimum", "password"),     # mixed, but shorter than 8
+    ("x7k2m9q", "minimum", "password"),  # 7 characters
+    # Good: digits and other characters mixed, from 8 characters
+    ("x7k2m9q4", "strong", "password"),
+    ("4!8$2%9&", "strong", "password"),  # symbols count as other characters
+    ("abcdefg1", "minimum", "password"),  # a run adds little: below the bits of good
+    ("aaaaaaa1", "weak", "password"),
+    # Very good: from 12 characters of at least three classes
+    ("x7K2m9Q4p3Rz", "very-strong", "password"),
+    ("x7k2-m9q4-p3rz", "very-strong", "password"),
+    ("x7k2m9q4p3rz", "strong", "password"),     # two classes only
+    ("Correct-Horse", "minimum", "password"),   # no digit: not mixed
+    ("Aaaaaaaaaaa1", "minimum", "password"),    # three classes, but repeats
+    ("Abcdefghijk1!", "strong", "password"),    # a run: 12 characters, below 60 bits
 ])
 def test_rating_of_a_new_pin(harness, tmp_path, token, level, kind):
     out, root = chauthtok(harness, tmp_path, token=token, current=token)
@@ -134,7 +151,7 @@ def test_refused_change_keeps_the_old_rating(harness, tmp_path):
     chauthtok(harness, tmp_path, token="135790", current="135790")
     out, root = chauthtok(harness, tmp_path, token="1", current="135790")
     assert out[-1] == "rc IGNORE"
-    assert rating(root)["level"] == "good"
+    assert rating(root)["level"] == "minimum"
 
 
 def test_no_shadow_entry_no_rating(harness, tmp_path):

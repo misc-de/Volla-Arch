@@ -20,12 +20,15 @@ def call(script, func, fake_bin, *args, **env):
     return r
 
 
-# --- PAM: plinius-crypt, plinius-security (passwd), plinius-pinguard (sudo, su, su-l) ---
+# --- PAM: plinius-crypt, plinius-security (passwd, chpasswd), plinius-pinguard (sudo, su, su-l) ---
 
 PASSWD = ("#%PAM-1.0\n"
           "#password\trequired\tpam_cracklib.so difok=2 minlen=8 dcredit=2 ocredit=2 retry=3\n"
           "#password\trequired\tpam_unix.so sha512 shadow use_authtok\n"
           "password\trequired\tpam_unix.so sha512 shadow nullok\n")
+# /etc/pam.d/chpasswd as shadow ships it; the greeter sets the first PIN through it
+CHPASSWD = ("#%PAM-1.0\nauth\t\tsufficient\tpam_rootok.so\naccount\t\trequired\tpam_permit.so\n"
+            "password\tinclude\t\tsystem-auth\n")
 SUDO = ("#%PAM-1.0\nauth\t\tinclude\t\tsystem-auth\naccount\t\tinclude\t\tsystem-auth\n"
         "session\t\tinclude\t\tsystem-auth\n")
 # /etc/pam.d/su and su-l as util-linux ships them
@@ -47,6 +50,7 @@ def pam(tmp_path):
     d = tmp_path / "pam.d"
     d.mkdir()
     (d / "passwd").write_text(PASSWD)
+    (d / "chpasswd").write_text(CHPASSWD)
     (d / "sudo").write_text(SUDO)
     (d / "su").write_text(SU)
     (d / "su-l").write_text(SU)
@@ -57,6 +61,7 @@ def pam_scripts(tmp_path, pam):
     crypt = scriptlet("plinius-crypt", tmp_path, {"/etc/pam.d/passwd": pam / "passwd"})
     sec = scriptlet("plinius-security", tmp_path, {
         "/etc/pam.d/passwd": pam / "passwd",
+        "/etc/pam.d/chpasswd": pam / "chpasswd",
         "d=/var/lib/plinius-security": f"d={tmp_path}/secstate"})
     guard = scriptlet("plinius-pinguard", tmp_path, {
         "/etc/pam.d/sudo": pam / "sudo",
@@ -79,6 +84,8 @@ def test_pam_lines_in_order_once_and_removed(tmp_path, fake_bin, pam):
         f"{CRYPT}\npassword\trequired\tpam_unix.so sha512 shadow nullok\n"
         # Last: it rates a password the others have set
         f"{SECSTATE}\n")
+    # The first PIN, set in the greeter, is rated as well; only plinius-security touches chpasswd
+    assert (pam / "chpasswd").read_text() == f"{CHPASSWD}{SECSTATE}\n"
     assert (pam / "sudo").read_text() == f"#%PAM-1.0\n{PINGUARD}\n" + SUDO.split("\n", 1)[1]
     for name in ("su", "su-l"):
         assert (pam / name).read_text() == SU.replace(
@@ -86,6 +93,7 @@ def test_pam_lines_in_order_once_and_removed(tmp_path, fake_bin, pam):
     for script in (crypt, sec, guard):
         call(script, "pre_remove", fake_bin)
     assert (pam / "passwd").read_text() == PASSWD
+    assert (pam / "chpasswd").read_text() == CHPASSWD
     assert (pam / "sudo").read_text() == SUDO
     assert (pam / "su").read_text() == SU
     assert (pam / "su-l").read_text() == SU
@@ -149,8 +157,7 @@ def test_pinguard_update_never_switches_the_wait_on(tmp_path, fake_bin, pam):
 
 
 def test_pam_without_files(tmp_path, fake_bin, pam):
-    (pam / "passwd").unlink()
-    for name in ("sudo", "su", "su-l"):
+    for name in ("passwd", "chpasswd", "sudo", "su", "su-l"):
         (pam / name).unlink()
     for script in pam_scripts(tmp_path, pam):
         call(script, "post_install", fake_bin)

@@ -668,7 +668,23 @@ msgid "The PIN is not rated yet. Set it again to rate it."
 msgstr ""
 
 #: cc-plinius-security.c
-msgid "PIN of at least 6 digits."
+msgid "Very good: at least 12 characters of at least three kinds (lower case, upper case, digits, symbols)."
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Good: digits and letters mixed, at least 8 characters."
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Minimum: as hard to guess as a PIN of 6 digits. Digits and letters mixed, from 8 characters, are good."
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Minimum: a PIN of at least 6 digits. Digits and letters mixed, from 8 characters, are good."
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "The password is easy to guess. Choose a longer one."
 msgstr ""
 
 #: cc-plinius-security.c

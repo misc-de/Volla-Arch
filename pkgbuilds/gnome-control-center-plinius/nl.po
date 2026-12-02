@@ -628,8 +628,20 @@ msgstr "Ontgrendelpatroon van minstens 6 punten."
 msgid "The PIN is not rated yet. Set it again to rate it."
 msgstr "De pincode is nog niet beoordeeld. Stel hem opnieuw in om hem te laten beoordelen."
 
-msgid "PIN of at least 6 digits."
-msgstr "Pincode van minstens 6 cijfers."
+msgid "Very good: at least 12 characters of at least three kinds (lower case, upper case, digits, symbols)."
+msgstr "Zeer goed: minstens 12 tekens van minstens drie soorten (kleine letters, hoofdletters, cijfers, symbolen)."
+
+msgid "Good: digits and letters mixed, at least 8 characters."
+msgstr "Goed: cijfers en letters gemengd, minstens 8 tekens."
+
+msgid "Minimum: as hard to guess as a PIN of 6 digits. Digits and letters mixed, from 8 characters, are good."
+msgstr "Minimum: even moeilijk te raden als een pincode van 6 cijfers. Cijfers en letters gemengd, vanaf 8 tekens, is goed."
+
+msgid "Minimum: a PIN of at least 6 digits. Digits and letters mixed, from 8 characters, are good."
+msgstr "Minimum: een pincode van minstens 6 cijfers. Cijfers en letters gemengd, vanaf 8 tekens, is goed."
+
+msgid "The password is easy to guess. Choose a longer one."
+msgstr "Het wachtwoord is makkelijk te raden. Kies een langer wachtwoord."
 
 msgid "The PIN is shorter than 6 digits. Choose a longer one."
 msgstr "De pincode heeft minder dan 6 cijfers. Kies een langere."

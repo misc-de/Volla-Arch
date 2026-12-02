@@ -8,7 +8,9 @@
  * - Security (the panel's own page): checks rated good / needs attention / at risk,
  *   from what the system keeps:
  *     screen lock     /var/lib/plinius-security/lock/<user> (pam_plinius_secstate.so, the PIN's
- *                     rating), ~/.config/plinius/unlock-pattern, plinius-pinguard in the lock
+ *                     rating: weak, minimum, strong or very-strong; "good" from before 0.1-24
+ *                     of plinius-security meant the minimum), ~/.config/plinius/unlock-pattern,
+ *                     plinius-pinguard in the lock
  *                     screen's PAM stack and switched on (growing wait after wrong tries)
  *     encryption      plinius-encrypt --status, /var/lib/plinius-crypt/strength (plinius-pwrate)
  *     boot chain      /run/plinius-bootcheck (plinius-bootcheck); after a change the row
@@ -279,6 +281,8 @@ check_screen_lock (Check *c)
                      file_contains ("/etc/pam.d/phosh", "pam_plinius_pinguard") &&
                      g_file_test (PINGUARD_ON, G_FILE_TEST_EXISTS);
     const char *level = rating ? g_hash_table_lookup (rating, "level") : NULL;
+    const char *kind = rating ? g_hash_table_lookup (rating, "kind") : NULL;
+    gboolean password = g_strcmp0 (kind, "password") == 0;
     const char *text;
 
     c->title = P_("Screen Lock");
@@ -291,12 +295,21 @@ check_screen_lock (Check *c)
     } else if (level == NULL) {
         c->level = LEVEL_WARNING;
         text = P_("The PIN is not rated yet. Set it again to rate it.");
-    } else if (g_str_equal (level, "good")) {
+    } else if (g_str_equal (level, "very-strong")) {
         c->level = LEVEL_GOOD;
-        text = P_("PIN of at least 6 digits.");
+        text = P_("Very good: at least 12 characters of at least three kinds (lower case, upper case, digits, symbols).");
+    } else if (g_str_equal (level, "strong")) {
+        c->level = LEVEL_GOOD;
+        text = P_("Good: digits and letters mixed, at least 8 characters.");
+    } else if (g_str_equal (level, "minimum") || g_str_equal (level, "good")) {
+        /* The lock screen's wait makes it enough, but no more: good needs letters */
+        c->level = LEVEL_GOOD;
+        text = password ? P_("Minimum: as hard to guess as a PIN of 6 digits. Digits and letters mixed, from 8 characters, are good.")
+                        : P_("Minimum: a PIN of at least 6 digits. Digits and letters mixed, from 8 characters, are good.");
     } else {
         c->level = LEVEL_BAD;
-        text = P_("The PIN is shorter than 6 digits. Choose a longer one.");
+        text = password ? P_("The password is easy to guess. Choose a longer one.")
+                        : P_("The PIN is shorter than 6 digits. Choose a longer one.");
     }
     if (waits) {
         c->subtitle = g_strdup (text);

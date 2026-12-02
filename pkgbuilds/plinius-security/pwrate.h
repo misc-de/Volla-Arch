@@ -12,8 +12,14 @@
  * Levels (GNOME Settings, Device Security):
  *   encryption password: good from 70 bits, fair from 50 bits, below that weak. Its LUKS header
  *     can be attacked offline without any wait, so it has to withstand that on its own.
- *   screen lock: good from the strength of a 6-digit PIN (19.9 bits): the lock screen makes
- *     every wrong try wait longer (plinius-pinguard), a short secret is enough there.
+ *   screen lock (pwrate_lock_level): the lock screen makes every wrong try wait longer
+ *     (plinius-pinguard), so a short secret is acceptable there, though not good:
+ *       minimum      as hard to guess as a PIN of 6 digits (19.9 bits); no PIN reaches more
+ *       strong       digits and other characters mixed, at least 8 characters and 35 bits
+ *       very strong  that with at least 12 characters of at least three classes (lower case,
+ *                    upper case, digits, symbols or other characters) and 60 bits
+ *       weak         below the minimum
+ *     The bits keep repeats and runs ("aaaa1111", "abcdefg1") out of the upper levels.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -28,12 +34,23 @@
 #define PWRATE_LUKS_GOOD 70.0
 #define PWRATE_LUKS_FAIR 50.0
 /* 6 * log2(10), slightly below so that six digits reach it */
-#define PWRATE_LOCK_GOOD 19.9
+#define PWRATE_LOCK_MINIMUM     19.9
+#define PWRATE_LOCK_STRONG      35.0
+#define PWRATE_LOCK_VERY_STRONG 60.0
+
+typedef enum {
+    PWRATE_LOCK_LEVEL_WEAK,
+    PWRATE_LOCK_LEVEL_MINIMUM,
+    PWRATE_LOCK_LEVEL_STRONG,
+    PWRATE_LOCK_LEVEL_VERY_STRONG,
+} PwRateLockLevel;
 
 typedef struct {
     double bits;
     unsigned length;     /* characters, not bytes */
     int    digits_only;
+    int    has_digit;    /* at least one digit */
+    unsigned classes;    /* lower case, upper case, digits, symbols, other characters: 0 to 5 */
 } PwRate;
 
 /* Decodes the next UTF-8 character of *s (advancing it); invalid bytes count one each */
@@ -69,7 +86,7 @@ pwrate_estimate (const char *password)
     int step = 0, have_prev = 0;
     double effective = 0;
     unsigned pool;
-    PwRate r = { 0, 0, 1 };
+    PwRate r = { .digits_only = 1 };
 
     while (*s) {
         uint32_t c = pwrate_next_char (&s);
@@ -99,12 +116,30 @@ pwrate_estimate (const char *password)
         r.length++;
     }
     pool = digit * 10 + lower * 26 + upper * 26 + symbol * 33 + other * 64;
+    r.has_digit = digit;
+    r.classes = (unsigned) (digit + lower + upper + symbol + other);
     if (r.length == 0) {
         r.digits_only = 0;
         return r;
     }
     r.bits = pool > 1 ? effective * log2 ((double) pool) : 0;
     return r;
+}
+
+/* The level of a screen lock secret (see the top of this file) */
+static inline PwRateLockLevel
+pwrate_lock_level (const PwRate *r)
+{
+    int mixed = r->has_digit && !r->digits_only;
+
+    if (mixed && r->length >= 12 && r->classes >= 3 && r->bits >= PWRATE_LOCK_VERY_STRONG)
+        return PWRATE_LOCK_LEVEL_VERY_STRONG;
+    if (mixed && r->length >= 8 && r->bits >= PWRATE_LOCK_STRONG)
+        return PWRATE_LOCK_LEVEL_STRONG;
+    /* Six digits always: their bits are the minimum itself */
+    if ((r->digits_only && r->length >= 6) || r->bits >= PWRATE_LOCK_MINIMUM)
+        return PWRATE_LOCK_LEVEL_MINIMUM;
+    return PWRATE_LOCK_LEVEL_WEAK;
 }
 
 #endif

@@ -814,6 +814,20 @@ def test_password_request_of_another_user(config_mod, root):
     assert not root.password.exists() and chpasswd_calls(root) == []
 
 
+def test_password_service_lets_the_first_pin_be_rated(tmp_path):
+    # chpasswd runs pam_plinius_secstate.so (plinius-security.install lists it in
+    # /etc/pam.d/chpasswd), which writes the rating to /var/lib/plinius-security/lock. With
+    # ProtectSystem=strict that directory must be writable, and StateDirectory= also makes it on
+    # a new system, where the first PIN is the first password ever set.
+    unit = (GREETER / "plinius-greeter-password.service").read_text()
+    service = unit.split("[Service]", 1)[1]
+    assert "ProtectSystem=strict" in service
+    dirs = [d for line in service.splitlines() if line.startswith("StateDirectory=")
+            for d in line.split("=", 1)[1].split()]
+    assert dirs == ["plinius-greeter", "plinius-security"]
+    assert "StateDirectoryMode=0755" in service  # GNOME Settings, as the user, reads the rating
+
+
 def test_main_password(config_mod, root, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["plinius-greeter-config", "password"])
     assert config_mod.main() == 0

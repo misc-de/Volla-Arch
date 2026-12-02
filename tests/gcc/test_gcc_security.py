@@ -97,7 +97,7 @@ class System:
     def good(self):
         """Everything rated good."""
         self.clear()
-        self.write(f"/var/lib/plinius-security/lock/{getpass.getuser()}", "level=good\n")
+        self.write(f"/var/lib/plinius-security/lock/{getpass.getuser()}", "level=very-strong\nkind=password\n")
         self.write("/usr/lib/security/pam_plinius_pinguard.so")
         self.write("/etc/pam.d/phosh", "auth required pam_plinius_pinguard.so\n")
         self.write("/etc/plinius-pinguard/enabled")
@@ -158,7 +158,7 @@ def test_all_good_is_protected(program, gcc_world, system):
     s = r.dump("main")
     assert overall(s) == ("Protected", "All checks below are fine.")
     assert checks(s) == {
-        "Screen Lock": ("PIN of at least 6 digits.", GOOD),
+        "Screen Lock": ("Very good: at least 12 characters of at least three kinds (lower case, upper case, digits, symbols).", GOOD),
         "Encryption": ("Encrypted with a strong password.", GOOD),
         "Boot Chain": ("Bootloader, kernel and ramdisk are unchanged since the last accepted state.", GOOD),
         "Software Sources": ("Updates are only installed with a valid signature.", GOOD),
@@ -177,22 +177,41 @@ def test_all_good_is_protected(program, gcc_world, system):
     assert not r.warnings()
 
 
+MIN_PIN = ("Minimum: a PIN of at least 6 digits. Digits and letters mixed, from 8 characters, are "
+           "good.")
+MIN_PASSWORD = ("Minimum: as hard to guess as a PIN of 6 digits. Digits and letters mixed, from 8 "
+                "characters, are good.")
+NO_WAIT = " Wrong tries do not make the lock screen wait, a short PIN can be guessed by trying."
+
+
 @pytest.mark.parametrize("files, subtitle, icon", [
     ({"pattern": True}, "Unlock pattern of at least 6 points.", GOOD),
     ({"level": None}, "The PIN is not rated yet. Set it again to rate it.", WARN),
     ({"level": "weak"}, "The PIN is shorter than 6 digits. Choose a longer one.", BAD),
-    ({"level": "good", "pinguard": False},
-     "PIN of at least 6 digits. Wrong tries do not make the lock screen wait, a short PIN can be "
-     "guessed by trying.", WARN),
+    ({"level": "weak", "kind": "pin"}, "The PIN is shorter than 6 digits. Choose a longer one.", BAD),
+    ({"level": "weak", "kind": "password"}, "The password is easy to guess. Choose a longer one.", BAD),
+    ({"level": "something-else"}, "The PIN is shorter than 6 digits. Choose a longer one.", BAD),
+    # Six digits are the minimum, not good: good needs digits and letters mixed
+    ({"level": "minimum", "kind": "pin"}, MIN_PIN, GOOD),
+    ({"level": "minimum", "kind": "password"}, MIN_PASSWORD, GOOD),
+    # "good" of plinius-security before 0.1-24 meant six digits or as hard to guess
+    ({"level": "good"}, MIN_PIN, GOOD),
+    ({"level": "good", "kind": "password"}, MIN_PASSWORD, GOOD),
+    ({"level": "strong", "kind": "password"}, "Good: digits and letters mixed, at least 8 characters.", GOOD),
+    ({"level": "very-strong", "kind": "password"},
+     "Very good: at least 12 characters of at least three kinds (lower case, upper case, digits, "
+     "symbols).", GOOD),
+    ({"level": "very-strong", "kind": "password", "pinguard": False},
+     "Very good: at least 12 characters of at least three kinds (lower case, upper case, digits, "
+     "symbols)." + NO_WAIT, WARN),
+    ({"level": "minimum", "pinguard": False}, MIN_PIN + NO_WAIT, WARN),
     ({"level": "weak", "pinguard": False},
      "The PIN is shorter than 6 digits. Choose a longer one. Wrong tries do not make the lock "
      "screen wait, a short PIN can be guessed by trying.", BAD),
     ({"level": "good", "phosh": "auth required pam_unix.so\n"},
-     "PIN of at least 6 digits. Wrong tries do not make the lock screen wait, a short PIN can be "
-     "guessed by trying.", WARN),
+     MIN_PIN + NO_WAIT, WARN),
     ({"level": "good", "enabled": False},
-     "PIN of at least 6 digits. Wrong tries do not make the lock screen wait, a short PIN can be "
-     "guessed by trying.", WARN),
+     MIN_PIN + NO_WAIT, WARN),
 ])
 def test_screen_lock(program, gcc_world, system, files, subtitle, icon):
     lock = f"/var/lib/plinius-security/lock/{getpass.getuser()}"
@@ -203,7 +222,8 @@ def test_screen_lock(program, gcc_world, system, files, subtitle, icon):
         if files["level"] is None:
             system.remove(lock)
         else:
-            system.write(lock, f"digits=6\nlevel={files['level']}\n")
+            kind = f"kind={files['kind']}\n" if "kind" in files else ""
+            system.write(lock, f"level={files['level']}\n{kind}")
     if files.get("pinguard") is False:
         system.remove("/usr/lib/security/pam_plinius_pinguard.so")
     if "phosh" in files:

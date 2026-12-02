@@ -1,18 +1,21 @@
 /*
  * pam_plinius_secstate.so: notes how strong a user's new login password is, for the
  * Device Security page of GNOME Settings. On the phone the login password is the PIN of the
- * screen lock; the page warns when it is shorter than 6 digits (or as weak as that).
+ * screen lock; the page warns when it is shorter than 6 digits (or as weak as that), and calls
+ * 6 digits the minimum: good takes digits and letters mixed (pwrate_lock_level in pwrate.h).
  *
- * For the end of the password stack of /etc/pam.d/passwd:
+ * For the end of the password stacks of /etc/pam.d/passwd (GNOME Settings) and
+ * /etc/pam.d/chpasswd (the first PIN, set in the greeter):
  *   password  optional  pam_plinius_secstate.so
  * In the update phase it rates PAM_AUTHTOK (pwrate.h) and writes
  * /var/lib/plinius-security/lock/<user>:
- *   level=good|weak
+ *   level=weak|minimum|strong|very-strong
  *   kind=pin|password
  *   rated=UNIX_TIME
  * Neither the password, its length nor its hash is stored. The file is written only when the
  * password in /etc/shadow really is the new one (an earlier module may have refused it), so
- * a refused change leaves the old rating. Runs as root (passwd is setuid).
+ * a refused change leaves the old rating. Runs as root (passwd is
+ * setuid, the greeter runs chpasswd in a root service).
  *
  * The modes are set, not left to the caller's umask: GNOME Settings changes the password through
  * passwd with a umask of 077, the directories became 0700 and Settings, running as the user,
@@ -111,8 +114,8 @@ pam_sm_chauthtok (pam_handle_t *pamh, int flags, int argc, const char **argv)
     const char *user = NULL;
     const void *item = NULL;
     const char *password;
+    static const char *const levels[] = { "weak", "minimum", "strong", "very-strong" };
     PwRate r;
-    int good;
 
     (void) argc;
     (void) argv;
@@ -127,9 +130,7 @@ pam_sm_chauthtok (pam_handle_t *pamh, int flags, int argc, const char **argv)
         return PAM_IGNORE;
 
     r = pwrate_estimate (password);
-    /* Six digits, or a password that is at least as hard to guess */
-    good = (r.digits_only && r.length >= 6) || r.bits >= PWRATE_LOCK_GOOD;
-    write_rating (pamh, user, good ? "good" : "weak", r.digits_only ? "pin" : "password");
+    write_rating (pamh, user, levels[pwrate_lock_level (&r)], r.digits_only ? "pin" : "password");
     /* Never stands in the way of the change itself */
     return PAM_IGNORE;
 }
