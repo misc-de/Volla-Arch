@@ -42,6 +42,8 @@ char       *pos_words_pick_language  (const char         *dir,
                                       const char         *lang,
                                       const char         *region,
                                       const char * const *session_languages);
+gboolean    pos_words_drop_auto_space (GString     *preedit,
+                                       const char  *symbol);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (PosWords, pos_words_free)
 

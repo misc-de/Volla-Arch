@@ -84,6 +84,12 @@ main (int argc, char **argv)
     } else if (!strcmp (a[0], "picknull")) {
       g_autofree char *lang = pos_words_pick_language (a[1], a[2], a[3], NULL);
       printf ("pick %s\n", lang ? lang : "(null)");
+    } else if (!strcmp (a[0], "space") && i + 2 < argc) {
+      /* space <preedit> <symbol>: separate arguments, a symbol may be ":" */
+      g_autoptr (GString) preedit = g_string_new (argv[i + 1]);
+      gboolean dropped = pos_words_drop_auto_space (preedit, argv[i + 2]);
+      printf ("space %d [%s]\n", dropped, preedit->str);
+      i += 2;
     }
   }
   return 0;
@@ -300,3 +306,38 @@ def test_the_language_of_a_layout(harness, lists, lang, region, session, picked)
 
 def test_the_language_without_session_languages(harness, lists):
     assert run(harness, f"picknull:{lists}:en:us") == ["pick en"]
+
+
+# ---- Punctuation stays as typed: no automatic space after it ----
+
+@pytest.mark.parametrize("preedit,symbol,dropped,result", [
+    ("plinius. ", ".", 1, "plinius."),        # an address goes on: plinius.cais.de
+    ("3. ", ".", 1, "3."),                    # 3.5
+    ("z. ", ".", 1, "z."),                    # z.B.
+    ("Hallo, ", ",", 1, "Hallo,"),
+    ("wie? ", "?", 1, "wie?"),
+    ("Uhr: ", ":", 1, "Uhr:"),
+    ("(", "(", 0, "("),                       # no space was added
+    ("Hallo ", " ", 0, "Hallo "),             # a space typed is no automatic one
+    ("Hallo\t", "\t", 0, "Hallo\t"),
+    ("a. ", ",", 0, "a. "),                   # the space follows another symbol
+    (" ", ".", 0, " "),                       # too short for symbol and space
+    ("x ", "", 0, "x "),
+    ("grüß… ", "…", 1, "grüß…"),              # a symbol of several bytes
+])
+def test_the_automatic_space_after_punctuation_is_dropped(harness, preedit, symbol, dropped,
+                                                          result):
+    assert run(harness, "space", preedit, symbol) == [f"space {dropped} [{result}]"]
+
+
+def test_the_completer_drops_it_unless_punctuation_follows_a_suggestion():
+    patch = (STEVIA / "0015-completers-Word-completion-from-frequency-lists.patch").read_text()
+    feed = patch[patch.index("+pos_completer_words_feed_symbol"):]
+    feed = feed[:feed.index("+}\n")]
+    # "word ." after a suggestion's space still becomes "word. ": only from an empty preedit
+    assert ("+    if (*preedit == '\\0' && pos_completer_base_wants_punctuation_swap (base, symbol))\n"
+            "+      before = 1;\n"
+            "+    else\n"
+            "+      pos_words_drop_auto_space (self->preedit, symbol);\n") in feed
+    # before the commit of what was typed
+    assert feed.index("pos_words_drop_auto_space") < feed.index('"commit-string"')

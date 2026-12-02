@@ -475,3 +475,24 @@ pos_words_pick_language (const char         *dir,
     return g_strdup (lang);
   return NULL;
 }
+
+
+/*
+ * Stevia's auto-space puts a space after every punctuation mark typed, which breaks addresses
+ * (plinius.cais.de), numbers (3.5) and abbreviations (e.g.). Completing words keeps punctuation
+ * as it was typed: drops the space after @symbol at the end of @preedit, if it is there.
+ * Returns whether one was dropped.
+ */
+gboolean
+pos_words_drop_auto_space (GString *preedit, const char *symbol)
+{
+  size_t n = strlen (symbol);
+
+  if (n == 0 || g_ascii_isspace (*symbol) || preedit->len < n + 1 ||
+      preedit->str[preedit->len - 1] != ' ' ||
+      memcmp (preedit->str + preedit->len - 1 - n, symbol, n) != 0)
+    return FALSE;
+
+  g_string_truncate (preedit, preedit->len - 1);
+  return TRUE;
+}

@@ -25,16 +25,23 @@ them too. The list loads in a thread: a layout switch never waits.
 The plain US layout says nothing about the language someone writes in,
 so it completes in the session's language when there is a list for it.
 
+Completing words is not punctuating them: Stevia's auto-space, which
+puts a space after every punctuation mark typed, broke addresses
+(plinius.cais.de), numbers (3.5) and abbreviations (e.g.) wherever
+completion now runs. The words completer keeps punctuation as typed and
+only moves it before the space a suggestion left ("word ." gives
+"word. ").
+
 With org.plinius.keyboard word-suggestions on (the default) completion
 is enabled in every field of purpose "normal" that is neither hidden
 nor sensitive; off, completion-mode decides as before.
 ---
  src/completers/meson.build           |  27 ++
- src/completers/pos-completer-words.c | 535 +++++++++++++++++++++++++++
+ src/completers/pos-completer-words.c | 537 +++++++++++++++++++++++++++
  src/completers/pos-completer-words.h |  23 ++
  src/pos-completer-manager.c          |   6 +
  src/pos-input-surface.c              |  56 +++
- 5 files changed, 647 insertions(+)
+ 5 files changed, 649 insertions(+)
  create mode 100644 src/completers/pos-completer-words.c
  create mode 100644 src/completers/pos-completer-words.h
 
@@ -98,10 +105,10 @@ index 7e0057d..4d19de6 100644
  )
 diff --git a/src/completers/pos-completer-words.c b/src/completers/pos-completer-words.c
 new file mode 100644
-index 0000000..e7ea1aa
+index 0000000..a02d9b6
 --- /dev/null
 +++ b/src/completers/pos-completer-words.c
-@@ -0,0 +1,535 @@
+@@ -0,0 +1,537 @@
 +/*
 + * Copyright (C) 2026 misc-de
 + *
@@ -321,9 +328,11 @@ index 0000000..e7ea1aa
 +    PosCompleterBase *base = POS_COMPLETER_BASE (self);
 +    int before = 0;
 +
-+    /* Only swap if preedit is 2 characters: symbol + space */
-+    if (pos_completer_base_wants_punctuation_swap (base, symbol) && self->preedit->len == 2)
++    /* Punctuation right after a suggestion's space goes before it: "word ." gives "word. " */
++    if (*preedit == '\0' && pos_completer_base_wants_punctuation_swap (base, symbol))
 +      before = 1;
++    else
++      pos_words_drop_auto_space (self->preedit, symbol);
 +
 +    /* The word ends here, as the user typed it */
 +    learn (self, preedit);
