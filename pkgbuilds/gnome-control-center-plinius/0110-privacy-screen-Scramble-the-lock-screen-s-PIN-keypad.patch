@@ -1,0 +1,56 @@
+From 0d6ddc54fb20aea506bc90c1f5251477f2cb66b9 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 16:52:20 +0100
+Subject: [PATCH] privacy/screen: Scramble the lock screen's PIN keypad
+
+Plinius: a switch "Scramble PIN Keypad" below the wait after wrong PINs
+on Lock & Unlock (cc-plinius-keypad.c, a file of its own). It is
+Phosh's own setting shuffle-keypad: the digits in a new order each
+time the keypad shows and after every wrong PIN. On by default through
+phosh-plinius; nothing shows without Phosh's schema.
+---
+ panels/privacy/meson.build             | 1 +
+ panels/privacy/screen/cc-screen-page.c | 8 ++++++--
+ 2 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/panels/privacy/meson.build b/panels/privacy/meson.build
+index f74943837..fa7c0da19 100644
+--- a/panels/privacy/meson.build
++++ b/panels/privacy/meson.build
+@@ -60,6 +60,7 @@ sources = files(
+   'cc-plinius-widevine.c',
+   'cc-privacy-panel.c',
+   'cc-security-panel.c',
++  'screen/cc-plinius-keypad.c',
+   'screen/cc-plinius-pinguard.c',
+   'screen/cc-screen-page.c',
+   'usage/cc-usage-page.c',
+diff --git a/panels/privacy/screen/cc-screen-page.c b/panels/privacy/screen/cc-screen-page.c
+index 6ad0a81e1..f109c90dc 100644
+--- a/panels/privacy/screen/cc-screen-page.c
++++ b/panels/privacy/screen/cc-screen-page.c
+@@ -22,6 +22,7 @@
+ 
+ #include "cc-screen-page.h"
+ #include "cc-number-row.h"
++#include "cc-plinius-keypad.h"
+ #include "cc-plinius-pinguard.h"
+ 
+ #include "panels/display/cc-display-config-manager.h"
+@@ -219,8 +220,11 @@ cc_screen_page_move_groups (CcScreenPage *self, AdwPreferencesPage *to)
+         adw_preferences_page_add (to, groups[i]);
+         g_object_unref (groups[i]);
+ 
+-        /* The wait after wrong PINs (plinius-pinguard), below the lock options */
+-        if (groups[i] == self->lock_group)
++        /* The wait after wrong PINs (plinius-pinguard) and the keypad's random order (Phosh),
++         * below the lock options */
++        if (groups[i] == self->lock_group) {
+             cc_plinius_pinguard_setup (to);
++            cc_plinius_keypad_setup (to);
++        }
+     }
+ }
+-- 
+2.56.1
+

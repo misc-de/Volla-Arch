@@ -6,3 +6,9 @@
 [mobi.phosh.shell.plugins:Phosh]
 quick-settings=['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', 'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', 'desktop-vnc-quick-setting', 'file-sharing-quick-setting']
 status-icons=['camera-status-icon', 'nfc-status-icon']
+
+# The digits of the lock screen's keypad in a random order, new each time it shows and after a
+# wrong PIN (0134), so whoever watches the finger does not learn the PIN; GNOME Settings ›
+# Lock & Unlock › Scramble PIN Keypad switches it off.
+[mobi.phosh.shell.lockscreen:Phosh]
+shuffle-keypad=true

@@ -1404,6 +1404,14 @@ msgstr "Attente après des codes PIN erronés"
 msgid "After 5 wrong PINs, every further try has to wait longer: 30 seconds, 1 minute, 5 and 15 minutes, then 1 hour."
 msgstr "Après 5 codes PIN erronés, chaque nouvel essai doit attendre plus longtemps : 30 secondes, 1 minute, 5 et 15 minutes, puis 1 heure."
 
+#: cc-plinius-keypad.c
+msgid "Scramble PIN Keypad"
+msgstr "Mélanger le pavé du code PIN"
+
+#: cc-plinius-keypad.c
+msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
+msgstr "Les chiffres de l’écran de verrouillage dans un nouvel ordre à chaque fois, pour que personne ne devine le code PIN d’après l’endroit où le doigt tape."
+
 #: cc-streaming-panel.c
 msgid "Resolution"
 msgstr "Résolution"
@@ -1611,8 +1619,8 @@ msgid "Allowed Networks"
 msgstr "Réseaux autorisés"
 
 #: cc-plinius-ssh.c
-msgid "Where logins over SSH are taken from. They need a key; allowing a network asks for the PIN."
-msgstr "D’où les connexions SSH sont acceptées. Elles nécessitent une clé ; autoriser un réseau demande le code PIN."
+msgid "Where logins over SSH are taken from. Allowing a network asks for the PIN."
+msgstr "D’où les connexions SSH sont acceptées. Autoriser un réseau demande le code PIN."
 
 #: cc-plinius-ssh.c
 msgid "USB Network"
@@ -1637,6 +1645,18 @@ msgstr "Tous les réseaux"
 #: cc-plinius-ssh.c
 msgid "Also mobile data, VPN and the internet"
 msgstr "Aussi les données mobiles, le VPN et Internet"
+
+#: cc-plinius-ssh.c
+msgid "A key always works. Allowing the password asks for the PIN."
+msgstr "Une clé fonctionne toujours. Autoriser le mot de passe demande le code PIN."
+
+#: cc-plinius-ssh.c
+msgid "Password Login"
+msgstr "Connexion par mot de passe"
+
+#: cc-plinius-ssh.c
+msgid "User name and PIN instead of a key, on the allowed networks; wrong PINs cost waiting time"
+msgstr "Nom d’utilisateur et code PIN au lieu d’une clé, sur les réseaux autorisés ; un code PIN erroné impose une attente"
 
 #: cc-desktop-vnc-panel.c
 msgid "USB"

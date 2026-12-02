@@ -1404,6 +1404,14 @@ msgstr "Espera tras PIN incorrectos"
 msgid "After 5 wrong PINs, every further try has to wait longer: 30 seconds, 1 minute, 5 and 15 minutes, then 1 hour."
 msgstr "Tras 5 PIN incorrectos, cada intento más debe esperar más tiempo: 30 segundos, 1 minuto, 5 y 15 minutos y después 1 hora."
 
+#: cc-plinius-keypad.c
+msgid "Scramble PIN Keypad"
+msgstr "Mezclar el teclado del PIN"
+
+#: cc-plinius-keypad.c
+msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
+msgstr "Las cifras de la pantalla de bloqueo en un orden nuevo cada vez, para que nadie averigüe el PIN por dónde toca el dedo."
+
 #: cc-streaming-panel.c
 msgid "Resolution"
 msgstr "Resolución"
@@ -1611,8 +1619,8 @@ msgid "Allowed Networks"
 msgstr "Redes permitidas"
 
 #: cc-plinius-ssh.c
-msgid "Where logins over SSH are taken from. They need a key; allowing a network asks for the PIN."
-msgstr "Desde dónde se aceptan inicios de sesión por SSH. Necesitan una clave; para permitir una red se pide el PIN."
+msgid "Where logins over SSH are taken from. Allowing a network asks for the PIN."
+msgstr "Desde dónde se aceptan inicios de sesión por SSH. Para permitir una red se pide el PIN."
 
 #: cc-plinius-ssh.c
 msgid "USB Network"
@@ -1637,6 +1645,18 @@ msgstr "Todas las redes"
 #: cc-plinius-ssh.c
 msgid "Also mobile data, VPN and the internet"
 msgstr "También datos móviles, VPN e internet"
+
+#: cc-plinius-ssh.c
+msgid "A key always works. Allowing the password asks for the PIN."
+msgstr "Una clave funciona siempre. Para permitir la contraseña se pide el PIN."
+
+#: cc-plinius-ssh.c
+msgid "Password Login"
+msgstr "Inicio de sesión con contraseña"
+
+#: cc-plinius-ssh.c
+msgid "User name and PIN instead of a key, on the allowed networks; wrong PINs cost waiting time"
+msgstr "Nombre de usuario y PIN en lugar de una clave, en las redes permitidas; un PIN incorrecto cuesta tiempo de espera"
 
 #: cc-desktop-vnc-panel.c
 msgid "USB"

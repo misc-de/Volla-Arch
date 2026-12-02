@@ -1546,6 +1546,14 @@ msgstr ""
 msgid "After 5 wrong PINs, every further try has to wait longer: 30 seconds, 1 minute, 5 and 15 minutes, then 1 hour."
 msgstr ""
 
+#: cc-plinius-keypad.c
+msgid "Scramble PIN Keypad"
+msgstr ""
+
+#: cc-plinius-keypad.c
+msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
+msgstr ""
+
 #: cc-streaming-panel.c
 msgid "Resolution"
 msgstr ""
@@ -1753,7 +1761,7 @@ msgid "Allowed Networks"
 msgstr ""
 
 #: cc-plinius-ssh.c
-msgid "Where logins over SSH are taken from. They need a key; allowing a network asks for the PIN."
+msgid "Where logins over SSH are taken from. Allowing a network asks for the PIN."
 msgstr ""
 
 #: cc-plinius-ssh.c
@@ -1778,6 +1786,18 @@ msgstr ""
 
 #: cc-plinius-ssh.c
 msgid "Also mobile data, VPN and the internet"
+msgstr ""
+
+#: cc-plinius-ssh.c
+msgid "A key always works. Allowing the password asks for the PIN."
+msgstr ""
+
+#: cc-plinius-ssh.c
+msgid "Password Login"
+msgstr ""
+
+#: cc-plinius-ssh.c
+msgid "User name and PIN instead of a key, on the allowed networks; wrong PINs cost waiting time"
 msgstr ""
 
 #: cc-desktop-vnc-panel.c

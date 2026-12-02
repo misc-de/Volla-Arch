@@ -1410,6 +1410,14 @@ msgstr "Ожидание после неверных PIN-кодов"
 msgid "After 5 wrong PINs, every further try has to wait longer: 30 seconds, 1 minute, 5 and 15 minutes, then 1 hour."
 msgstr "После 5 неверных PIN-кодов каждая следующая попытка ждёт дольше: 30 секунд, 1 минуту, 5 и 15 минут, затем 1 час."
 
+#: cc-plinius-keypad.c
+msgid "Scramble PIN Keypad"
+msgstr "Перемешивать цифры PIN-кода"
+
+#: cc-plinius-keypad.c
+msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
+msgstr "Цифры на экране блокировки каждый раз в новом порядке, чтобы никто не узнал PIN-код по тому, куда нажимает палец."
+
 #: cc-streaming-panel.c
 msgid "Resolution"
 msgstr "Разрешение"
@@ -1617,8 +1625,8 @@ msgid "Allowed Networks"
 msgstr "Разрешённые сети"
 
 #: cc-plinius-ssh.c
-msgid "Where logins over SSH are taken from. They need a key; allowing a network asks for the PIN."
-msgstr "Откуда принимаются входы по SSH. Нужен ключ; чтобы разрешить сеть, нужно ввести PIN-код."
+msgid "Where logins over SSH are taken from. Allowing a network asks for the PIN."
+msgstr "Откуда принимаются входы по SSH. Чтобы разрешить сеть, нужно ввести PIN-код."
 
 #: cc-plinius-ssh.c
 msgid "USB Network"
@@ -1643,6 +1651,18 @@ msgstr "Все сети"
 #: cc-plinius-ssh.c
 msgid "Also mobile data, VPN and the internet"
 msgstr "Также мобильные данные, VPN и интернет"
+
+#: cc-plinius-ssh.c
+msgid "A key always works. Allowing the password asks for the PIN."
+msgstr "Ключ работает всегда. Чтобы разрешить пароль, нужно ввести PIN-код."
+
+#: cc-plinius-ssh.c
+msgid "Password Login"
+msgstr "Вход по паролю"
+
+#: cc-plinius-ssh.c
+msgid "User name and PIN instead of a key, on the allowed networks; wrong PINs cost waiting time"
+msgstr "Имя пользователя и PIN-код вместо ключа, в разрешённых сетях; за неверный PIN-код приходится ждать"
 
 #: cc-desktop-vnc-panel.c
 msgid "USB"

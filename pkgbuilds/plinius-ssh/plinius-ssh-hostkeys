@@ -1,0 +1,47 @@
+#!/bin/bash
+# plinius-ssh-hostkeys: the SSH server's host keys, without RSA:
+#
+#   ssh_host_ed25519_key           Ed25519 (fixed size)
+#   ssh_host_ecdsa_key             ECDSA on the largest curve, NIST P-521
+#   ssh_host_mldsa44_ed25519_key   ML-DSA-44 with Ed25519 (post-quantum hybrid)
+#
+# Runs in place of "ssh-keygen -A" of sshdgenkeys.service (drop-in of this package), at every
+# start before sshd: it makes a key that is missing, incomplete or of another size (an ECDSA key
+# of P-256 from ssh-keygen -A), and removes the RSA key. Keys that are right stay untouched, so
+# the phone keeps its identity. The keys are made on the phone, never in the image
+# (tools/image-check.sh); 30-plinius-hostkeys.conf gives sshd exactly these three.
+#
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+
+dir=/etc/ssh
+
+# Bits of a public key as ssh-keygen -l reports them; empty if it cannot read the file
+bits() {
+	ssh-keygen -l -f "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
+
+# make TYPE NAME [BITS]: ssh_host_NAME_key of TYPE, BITS checked when given
+make() {
+	local type=$1 name=$2 want=${3:-} key=$dir/ssh_host_$2_key tmp
+	if [[ -s $key && -s $key.pub ]] && [[ -z $want || $(bits "$key.pub") == "$want" ]]; then
+		return 0
+	fi
+	# Made under another name and moved into place: an interrupted run leaves no half key
+	tmp=$(mktemp -u "$key.new.XXXXXX")
+	ssh-keygen -q -t "$type" ${want:+-b "$want"} -N '' -f "$tmp"
+	chmod 600 "$tmp"
+	chmod 644 "$tmp.pub"
+	mv -f "$tmp" "$key"
+	mv -f "$tmp.pub" "$key.pub"
+	echo "plinius-ssh-hostkeys: made $key"
+}
+
+make ed25519 ed25519
+make ecdsa ecdsa 521
+make mldsa44-ed25519 mldsa44_ed25519
+
+if [[ -e $dir/ssh_host_rsa_key || -e $dir/ssh_host_rsa_key.pub ]]; then
+	rm -f "$dir/ssh_host_rsa_key" "$dir/ssh_host_rsa_key.pub"
+	echo "plinius-ssh-hostkeys: removed the RSA host key"
+fi

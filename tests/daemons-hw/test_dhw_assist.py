@@ -263,13 +263,22 @@ def torch_led(d, brightness, maximum):
 def test_torch_toggle(assist):
     d, binary = assist
     torch_led(d, 0, 10)
-    # No org.plinius.torch schema here: the brightest level
+    # No org.plinius.torch schema here: a third of Phosh's slider, level 4 of 1 … 10
     assert actions(binary("torch").stdout) == [
-        "at 0 call org.freedesktop.login1.Session.SetBrightness('leds', 'white:torch', 10)"]
+        "at 0 call org.freedesktop.login1.Session.SetBrightness('leds', 'white:torch', 4)"]
     shutil.rmtree(d / "leds")
     torch_led(d, 4, 10)
     assert actions(binary("torch").stdout) == [
         "at 0 call org.freedesktop.login1.Session.SetBrightness('leds', 'white:torch', 0)"]
+
+
+@pytest.mark.parametrize("maximum, level", [(1, 1), (2, 1), (4, 2), (10, 4), (20, 7), (255, 92)])
+def test_torch_starts_at_a_third_of_phosh_s_slider(assist, maximum, level):
+    # Phosh (phosh-plinius 0136): round(min + 0.33 * (max - min)), min = 5 % of max, at least 1
+    d, binary = assist
+    phosh_min = max(int(maximum * 0.05), 1)
+    assert level == int(phosh_min + 0.33 * (maximum - phosh_min) + 0.5)
+    assert f"torch-level={level}" in binary(f"torch-level={maximum}").stdout.split()
 
 
 def test_torch_missing_led(assist):
@@ -703,11 +712,12 @@ def test_service_torch_from_a_press_uses_the_torch_level(service):
     d, start = service
     device(d, "event0")
     torch_led(d, 0, 20)
-    out = start("set:short-press='torch'", "torch-level=7", "press", "torch-level=0", "press",
+    out = start("set:short-press='torch'", "torch-level=5", "press", "torch-level=0", "press",
                 "torch-level=21", "press", "reply:SetBrightness=()", torch_schema=True).stdout
-    # The level picked in Phosh's slider; none (0) or one above the LED's maximum: the brightest
+    # The level picked in Phosh's slider; none (0): a third of the slider (7 of 1 … 20); one
+    # above the LED's maximum: the brightest
     assert [line.split("SetBrightness")[1] for line in bus_lines(out)] == [
-        "('leds', 'white:torch', 7)", "('leds', 'white:torch', 20)", "('leds', 'white:torch', 20)"]
+        "('leds', 'white:torch', 5)", "('leds', 'white:torch', 7)", "('leds', 'white:torch', 20)"]
     assert bus_lines(out)[0].startswith(
         "call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session ")
 

@@ -1404,6 +1404,14 @@ msgstr "Wachttijd na foute pincodes"
 msgid "After 5 wrong PINs, every further try has to wait longer: 30 seconds, 1 minute, 5 and 15 minutes, then 1 hour."
 msgstr "Na 5 foute pincodes moet elke volgende poging langer wachten: 30 seconden, 1 minuut, 5 en 15 minuten, daarna 1 uur."
 
+#: cc-plinius-keypad.c
+msgid "Scramble PIN Keypad"
+msgstr "Pincodetoetsen door elkaar"
+
+#: cc-plinius-keypad.c
+msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
+msgstr "De cijfers van het vergrendelscherm elke keer in een nieuwe volgorde, zodat niemand de pincode afleidt uit waar de vinger tikt."
+
 #: cc-streaming-panel.c
 msgid "Resolution"
 msgstr "Resolutie"
@@ -1611,8 +1619,8 @@ msgid "Allowed Networks"
 msgstr "Toegestane netwerken"
 
 #: cc-plinius-ssh.c
-msgid "Where logins over SSH are taken from. They need a key; allowing a network asks for the PIN."
-msgstr "Vanwaar aanmeldingen via SSH worden aangenomen. Ze vereisen een sleutel; een netwerk toestaan vraagt om de pincode."
+msgid "Where logins over SSH are taken from. Allowing a network asks for the PIN."
+msgstr "Vanwaar aanmeldingen via SSH worden aangenomen. Een netwerk toestaan vraagt om de pincode."
 
 #: cc-plinius-ssh.c
 msgid "USB Network"
@@ -1637,6 +1645,18 @@ msgstr "Alle netwerken"
 #: cc-plinius-ssh.c
 msgid "Also mobile data, VPN and the internet"
 msgstr "Ook mobiele data, VPN en het internet"
+
+#: cc-plinius-ssh.c
+msgid "A key always works. Allowing the password asks for the PIN."
+msgstr "Een sleutel werkt altijd. Het wachtwoord toestaan vraagt om de pincode."
+
+#: cc-plinius-ssh.c
+msgid "Password Login"
+msgstr "Aanmelden met wachtwoord"
+
+#: cc-plinius-ssh.c
+msgid "User name and PIN instead of a key, on the allowed networks; wrong PINs cost waiting time"
+msgstr "Gebruikersnaam en pincode in plaats van een sleutel, op de toegestane netwerken; een foute pincode kost wachttijd"
 
 #: cc-desktop-vnc-panel.c
 msgid "USB"

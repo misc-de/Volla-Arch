@@ -84,8 +84,20 @@ static int read_led(const char *attribute)
 }
 
 /*
+ * The level Phosh's torch slider gives at a third (33 %), as Phosh starts the torch until a
+ * brightness is picked (phosh-plinius patch 0136): its lowest level is 5 % of the LED's, at
+ * least 1
+ */
+static int torch_initial_brightness(int max)
+{
+	int min = MAX(max / 20, 1);
+
+	return min + (33 * (max - min) + 50) / 100;
+}
+
+/*
  * The brightness the user picked for the torch with Phosh's slider (org.plinius.torch from
- * plinius-torch >= 0.5); the brightest level without the schema or a choice
+ * plinius-torch >= 0.5); a third of the slider without the schema or a choice
  */
 static int torch_brightness(int max)
 {
@@ -95,10 +107,12 @@ static int torch_brightness(int max)
 	int level;
 
 	if (!schema)
-		return max;
+		return torch_initial_brightness(max);
 	settings = g_settings_new(TORCH_SCHEMA);
 	level = g_settings_get_int(settings, "brightness");
-	return level > 0 && level <= max ? level : max;
+	if (level <= 0)
+		return torch_initial_brightness(max);
+	return level <= max ? level : max;
 }
 
 /* Through logind, as Phosh's torch quick setting does: no root needed */

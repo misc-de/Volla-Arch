@@ -2,7 +2,7 @@
 
 pkgname=plinius-assist
 pkgver=0.3
-pkgrel=2
+pkgrel=3
 pkgdesc="Actions for the assistant button of the Volla Phone Plinius (short, double, long press), flip cover"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -18,7 +18,7 @@ source=(plinius-assist.c
 	plinius-assist.desktop
 	org.plinius.assistant-button.gschema.xml
 	LICENSE)
-sha256sums=('e3ede450127232805d76ca95055239646941cf0e191f48b0753212e0a5b6fbe2'
+sha256sums=('152a2e8bfb89e5d38761b43ff01a20a497929c70b7611e2cda530a91ee1c7b0a'
 	'efa5111bcb713c6e12a665bbef8ccbedca7020ea7f626da6ed75adef45dad31e'
 	'050a063fe2fdd9b16cb6f74a90cb7ea16a8324d4b0521004e54fbfe211bf1923'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

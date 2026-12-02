@@ -1,6 +1,12 @@
-# plinius-ssh-set: which networks the SSH server answers on (firewall chain + sshd Match blocks),
-# and the install script of plinius-ssh. The iptables tools, sshd and systemctl are stubs; the
-# configuration files live in tmp_path.
+# plinius-ssh-set: which networks the SSH server answers on (firewall chain + sshd Match blocks)
+# and whether it takes passwords there (with plinius-pinguard's line in /etc/pam.d/sshd);
+# plinius-ssh-hostkeys: host keys without RSA, ECDSA on P-521; and the install script of
+# plinius-ssh. The iptables tools, sshd and systemctl are stubs; the configuration files live in
+# tmp_path. The files sshd reads together (30-, 40-, 50-, 99-) are also checked with the real
+# sshd -T for single connections, and the host keys are made by the real ssh-keygen.
+
+import shutil
+import subprocess
 
 import pytest
 
@@ -8,7 +14,18 @@ from conftest import PKG
 from system_helpers import call_scriptlet, rewritten_copy, run, scriptlet
 
 SRC = PKG / "plinius-ssh" / "plinius-ssh-set"
+HOSTKEYS = PKG / "plinius-ssh" / "plinius-ssh-hostkeys"
 SHIPPED_CONF = (PKG / "plinius-ssh" / "plinius-ssh.conf").read_text()
+HOSTKEYS_CONF = (PKG / "plinius-ssh" / "30-plinius-hostkeys.conf").read_text()
+DEVICE_CONF = (PKG / "device-volla-ansuz" / "50-plinius.conf").read_text()
+# /etc/pam.d/sshd and /etc/ssh/sshd_config.d/99-archlinux.conf as openssh ships them
+ARCH_PAM = ("#%PAM-1.0\n\nauth      include   system-remote-login\n"
+            "account   include   system-remote-login\npassword  include   system-remote-login\n"
+            "session   include   system-remote-login\n")
+ARCH_99 = ("# sshd_config defaults on Arch Linux\nKbdInteractiveAuthentication no\nUsePAM yes\n"
+           "PrintMotd no\n")
+PAM_LINE = "auth      [success=done default=die]  pam_plinius_pinguard.so network"
+PAM_NOTE = "# plinius-ssh: passwords are counted by plinius-pinguard (removed with the package)"
 
 
 class Ssh:
@@ -18,12 +35,16 @@ class Ssh:
         self.conf = tmp_path / "etc" / "plinius-ssh.conf"
         self.sshd_dir = tmp_path / "etc" / "ssh"
         self.sshd_conf = self.sshd_dir / "sshd_config.d" / "40-plinius-ssh.conf"
+        self.pam = tmp_path / "etc" / "pam.d" / "sshd"
         self.sshd_conf.parent.mkdir(parents=True)
+        self.pam.parent.mkdir(parents=True)
+        self.pam.write_text(ARCH_PAM)
         self.conf.write_text(SHIPPED_CONF)
         self.script = rewritten_copy(SRC, tmp_path / "plinius-ssh-set", {
             "/etc/plinius-ssh.conf": self.conf,
             "/etc/ssh/sshd_config.d/40-plinius-ssh.conf": self.sshd_conf,
             "/etc/ssh/ssh_host_*_key": f"{self.sshd_dir}/ssh_host_*_key",
+            "/etc/pam.d/sshd": self.pam,
         }, check_left=("/etc/",))
         for tool in ("iptables-legacy", "ip6tables-legacy"):
             # The rules on stdin are kept per family; -C fails until -I added the jump
@@ -53,7 +74,7 @@ def ssh(tmp_path, fake_bin):
 
 @pytest.mark.parametrize("args", [[], ["allow"], ["allow", "wan"], ["deny", "../x"],
                                   ["allow", "usb; reboot"], ["allow", "USB"], ["open", "usb"],
-                                  ["allow", ""]])
+                                  ["allow", ""], ["allow", "passwords"], ["allow", "Password"]])
 def test_bad_arguments_change_nothing(ssh, args):
     r = ssh.run(*args)
     assert r.returncode == 2 and "Usage" in r.stderr
@@ -64,15 +85,15 @@ def test_bad_arguments_change_nothing(ssh, args):
 
 def test_status_of_the_shipped_file(ssh):
     r = ssh.run("status")
-    assert r.stdout == "usb=yes\nlocal=no\nall=no\n"
+    assert r.stdout == "usb=yes\nlocal=no\nall=no\npassword=no\n"
 
 
 def test_status_defaults_without_file_and_with_garbage(ssh):
     ssh.conf.unlink()
-    assert ssh.run("status").stdout == "usb=yes\nlocal=no\nall=no\n"
-    # Anything but yes/no is the default, so a typo never opens a network
-    ssh.conf.write_text("usb=maybe\nlocal=YES\nall=yesplease\n")
-    assert ssh.run("status").stdout == "usb=yes\nlocal=no\nall=no\n"
+    assert ssh.run("status").stdout == "usb=yes\nlocal=no\nall=no\npassword=no\n"
+    # Anything but yes/no is the default, so a typo never opens a network or passwords
+    ssh.conf.write_text("usb=maybe\nlocal=YES\nall=yesplease\npassword=Yes\n")
+    assert ssh.run("status").stdout == "usb=yes\nlocal=no\nall=no\npassword=no\n"
 
 
 def test_default_rules_only_usb(ssh):
@@ -85,8 +106,10 @@ def test_default_rules_only_usb(ssh):
     # Applied in one step, without flushing the other chains
     assert ssh.bin.calls("iptables-legacy-restore") == [["-w", "--noflush"]]
     sshd = ssh.sshd_conf.read_text()
-    assert "Match LocalAddress 10.15.19.82\n\tPubkeyAuthentication yes\n" in sshd
+    assert ("Match LocalAddress 10.15.19.82\n\tPubkeyAuthentication yes\n"
+            "\tPasswordAuthentication no\n") in sshd
     assert "Match Address" not in sshd and "Match all" not in sshd
+    assert "PasswordAuthentication yes" not in sshd
 
 
 def test_deny_usb_drops_everything_but_loopback(ssh):
@@ -97,8 +120,9 @@ def test_deny_usb_drops_everything_but_loopback(ssh):
     assert "-A plinius-ssh -i usb0 -j RETURN" not in rules
     assert rules[-2:] == ["-A plinius-ssh -j DROP", "COMMIT"]
     # The USB block still comes first and says no, so no later block can allow it
-    assert ssh.sshd_conf.read_text().split("\n")[2:4] == ["Match LocalAddress 10.15.19.82",
-                                                        "\tPubkeyAuthentication no"]
+    assert ssh.sshd_conf.read_text().split("\n")[2:5] == ["Match LocalAddress 10.15.19.82",
+                                                        "\tPubkeyAuthentication no",
+                                                        "\tPasswordAuthentication no"]
 
 
 def test_allow_local_only_from_local_addresses(ssh):
@@ -201,10 +225,11 @@ def test_firewall_failure_stops_before_sshd(ssh, fake_bin):
 def test_pre_remove_deletes_every_jump_and_the_chain(tmp_path, fake_bin):
     sshd_conf = tmp_path / "40-plinius-ssh.conf"
     sshd_conf.write_text("x")
-    script = scriptlet("plinius-ssh", tmp_path, {
-        "/etc/ssh/sshd_config.d/40-plinius-ssh.conf": sshd_conf,
-        "/usr/lib/plinius-ssh/plinius-ssh-set": fake_bin.stub("plinius-ssh-set"),
-    }, check_left=("rm -f /etc/",))
+    pam = tmp_path / "pam.sshd"
+    pam.write_text(ARCH_PAM.replace("\nauth ", f"\n{PAM_NOTE}\n{PAM_LINE}\nauth ", 1))
+    script = scriptlet("plinius-ssh", tmp_path, scriptlet_paths(tmp_path, fake_bin, {
+        "/etc/ssh/sshd_config.d/40-plinius-ssh.conf": sshd_conf, "/etc/pam.d/sshd": pam}),
+        check_left=("rm -f /etc/", "/etc/pam.d"))
     for tool in ("iptables-legacy", "ip6tables-legacy"):
         # Two jumps (ports 22 and 2222) and an unrelated rule; -D removes one per call
         state = tmp_path / f"{tool}.S"
@@ -218,6 +243,8 @@ def test_pre_remove_deletes_every_jump_and_the_chain(tmp_path, fake_bin):
     r = call_scriptlet(script, "pre_remove", fake_bin.env(isolated=True))
     assert r.returncode == 0, r.stderr
     assert not sshd_conf.exists()
+    # The PIN count line and its note go, openssh's own lines stay
+    assert pam.read_text() == ARCH_PAM
     for tool in ("iptables-legacy", "ip6tables-legacy"):
         calls = fake_bin.calls(tool)
         assert ["-w", "-D", "INPUT", "-p", "tcp", "--dport", "22", "-j", "plinius-ssh"] in calls
@@ -228,10 +255,7 @@ def test_pre_remove_deletes_every_jump_and_the_chain(tmp_path, fake_bin):
 
 
 def test_pre_remove_stops_if_a_jump_cannot_be_deleted(tmp_path, fake_bin):
-    script = scriptlet("plinius-ssh", tmp_path, {
-        "/etc/ssh/sshd_config.d/40-plinius-ssh.conf": tmp_path / "none.conf",
-        "/usr/lib/plinius-ssh/plinius-ssh-set": fake_bin.stub("plinius-ssh-set"),
-    })
+    script = scriptlet("plinius-ssh", tmp_path, scriptlet_paths(tmp_path, fake_bin))
     for tool in ("iptables-legacy", "ip6tables-legacy"):
         fake_bin.stub(tool, 'case $2 in -S) echo "-A INPUT -p tcp --dport 22 -j plinius-ssh" ;; '
                       '-D) exit 1 ;; esac')
@@ -241,14 +265,315 @@ def test_pre_remove_stops_if_a_jump_cannot_be_deleted(tmp_path, fake_bin):
     assert r.returncode == 0
 
 
-def test_post_install_applies_and_stops_the_local_socket(tmp_path, fake_bin):
-    tool = fake_bin.stub("plinius-ssh-set", "exit 1")
-    script = scriptlet("plinius-ssh", tmp_path, {
-        "/etc/ssh/sshd_config.d/40-plinius-ssh.conf": tmp_path / "none.conf",
-        "/usr/lib/plinius-ssh/plinius-ssh-set": tool,
-    })
+def scriptlet_paths(tmp_path, fake_bin, extra=None):
+    """Every path of plinius-ssh.install, in tmp_path or as stubs."""
+    (tmp_path / "ssh").mkdir(exist_ok=True)
+    return {"/etc/ssh/sshd_config.d/40-plinius-ssh.conf": tmp_path / "none.conf",
+            "/etc/pam.d/sshd": tmp_path / "none.pam",
+            "/etc/ssh/ssh_host_*_key": f"{tmp_path}/ssh/ssh_host_*_key",
+            "/usr/lib/plinius-ssh/plinius-ssh-hostkeys": fake_bin.stub("plinius-ssh-hostkeys"),
+            "/usr/lib/plinius-ssh/plinius-ssh-set": fake_bin.stub("plinius-ssh-set"),
+            **(extra or {})}
+
+
+@pytest.mark.parametrize("func", ["post_install", "post_upgrade"])
+def test_post_install_applies_and_stops_the_local_socket(tmp_path, fake_bin, func):
+    paths = scriptlet_paths(tmp_path, fake_bin)
+    fake_bin.stub("plinius-ssh-set", "exit 1")
+    script = scriptlet("plinius-ssh", tmp_path, paths)
     fake_bin.stub("systemctl")
-    r = call_scriptlet(script, "post_upgrade", fake_bin.env(isolated=True))
+    r = call_scriptlet(script, func, fake_bin.env(isolated=True))
     assert r.returncode == 0
     assert fake_bin.calls("plinius-ssh-set") == [["apply"]]
     assert ["stop", "sshd-unix-local.socket"] in fake_bin.calls("systemctl")
+    # An image being built has no host keys: none are made there
+    assert fake_bin.calls("plinius-ssh-hostkeys") == []
+
+
+def test_post_upgrade_brings_existing_host_keys_in_line(tmp_path, fake_bin):
+    paths = scriptlet_paths(tmp_path, fake_bin)
+    (tmp_path / "ssh" / "ssh_host_rsa_key").write_text("key")
+    order = tmp_path / "order"
+    # A failing key tool does not stop the update
+    fake_bin.stub("plinius-ssh-hostkeys", f'echo hostkeys >> "{order}"; exit 1')
+    fake_bin.stub("plinius-ssh-set", f'echo set >> "{order}"')
+    script = scriptlet("plinius-ssh", tmp_path, paths)
+    fake_bin.stub("systemctl")
+    r = call_scriptlet(script, "post_upgrade", fake_bin.env(isolated=True))
+    assert r.returncode == 0
+    # Before the apply, whose HUP makes sshd load the new keys
+    assert order.read_text().split() == ["hostkeys", "set"]
+    assert fake_bin.calls("plinius-ssh-set") == [["apply"]]
+
+
+# --- password login ---
+
+def test_password_only_where_keys_are_allowed(ssh):
+    assert ssh.run("allow", "password").returncode == 0
+    assert "password=yes" in ssh.conf.read_text().splitlines()
+    # Firewall unchanged: passwords open no network
+    assert ssh.rules(4)[-3:] == ["-A plinius-ssh -i usb0 -j RETURN", "-A plinius-ssh -j DROP",
+                                 "COMMIT"]
+    assert ssh.sshd_conf.read_text().splitlines()[2:] == [
+        "Match LocalAddress 10.15.19.82", "\tPubkeyAuthentication yes",
+        "\tPasswordAuthentication yes"]
+    # USB closed: its block says no to both, so no later block opens it
+    assert ssh.run("deny", "usb").returncode == 0
+    assert ssh.sshd_conf.read_text().splitlines()[2:] == [
+        "Match LocalAddress 10.15.19.82", "\tPubkeyAuthentication no",
+        "\tPasswordAuthentication no"]
+    assert ssh.run("allow", "local").returncode == 0
+    assert ssh.sshd_conf.read_text().splitlines()[4:] == [
+        "\tPasswordAuthentication no", "Match Address 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,"
+        "169.254.0.0/16,fe80::/10,fc00::/7", "\tPubkeyAuthentication yes",
+        "\tPasswordAuthentication yes"]
+    assert ssh.run("allow", "all").returncode == 0
+    assert ssh.sshd_conf.read_text().splitlines()[2:] == [
+        "Match all", "\tPubkeyAuthentication yes", "\tPasswordAuthentication yes"]
+    assert ssh.run("deny", "password").returncode == 0
+    assert ssh.sshd_conf.read_text().splitlines()[2:] == [
+        "Match all", "\tPubkeyAuthentication yes", "\tPasswordAuthentication no"]
+
+
+def test_pam_line_comes_first_and_once(ssh):
+    assert ssh.run("apply").returncode == 0
+    assert ssh.run("allow", "password").returncode == 0
+    assert ssh.pam.read_text() == ARCH_PAM.replace(
+        "\nauth ", f"\n{PAM_NOTE}\n{PAM_LINE}\nauth ", 1)
+    assert oct(ssh.pam.stat().st_mode & 0o777) == "0o644"
+    assert sorted(p.name for p in ssh.pam.parent.iterdir()) == ["sshd"]
+
+
+def test_pam_line_also_while_passwords_are_off(ssh):
+    # Key logins never use the auth stack; the line is there before a password can be allowed
+    assert ssh.run("apply").returncode == 0
+    assert PAM_LINE in ssh.pam.read_text().splitlines()
+
+
+def test_pam_line_already_there_is_kept(ssh):
+    text = f"#%PAM-1.0\nauth required pam_plinius_pinguard.so network\n{ARCH_PAM[10:]}"
+    ssh.pam.write_text(text)
+    assert ssh.run("apply").returncode == 0
+    assert ssh.pam.read_text() == text
+
+
+def test_pam_file_without_auth_or_missing(ssh):
+    ssh.pam.write_text("#%PAM-1.0\naccount include system-remote-login\n")
+    r = ssh.run("apply")
+    assert r.returncode == 0 and "has no auth line" in r.stderr
+    assert ssh.pam.read_text() == "#%PAM-1.0\naccount include system-remote-login\n"
+    ssh.pam.unlink()
+    assert ssh.run("apply").returncode == 0
+    assert not ssh.pam.exists()
+
+
+# --- what the real sshd makes of the files ---
+
+def sshd_for(conf_dir, **conn):
+    """{keyword: [values]} of sshd -T for one connection (lowercase keywords)."""
+    spec = ",".join(f"{k}={v}" for k, v in {"user": "plinius", "host": "pc", "lport": 22,
+                                              **conn}.items())
+    r = subprocess.run([shutil.which("sshd"), "-T", "-f", str(conf_dir / "sshd_config"), "-C", spec],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = {}
+    for line in r.stdout.splitlines():
+        k, _, v = line.partition(" ")
+        out.setdefault(k.lower(), []).append(v)
+    return out
+
+
+@pytest.fixture
+def real_sshd(ssh, tmp_path, fake_bin):
+    if shutil.which("sshd") is None or shutil.which("ssh-keygen") is None:
+        pytest.skip("no sshd/ssh-keygen on the host")
+    keys = Hostkeys(tmp_path / "keys", fake_bin)
+    if keys.run().returncode != 0:
+        pytest.skip("ssh-keygen of the host cannot make all three host keys")
+    d = ssh.sshd_conf.parent
+    (d / "30-plinius-hostkeys.conf").write_text(HOSTKEYS_CONF.replace("/etc/ssh/", f"{keys.dir}/"))
+    (d / "50-plinius.conf").write_text(DEVICE_CONF)
+    (d / "99-archlinux.conf").write_text(ARCH_99)
+    (d.parent / "sshd_config").write_text(f"Include {d}/*.conf\n")
+    return d.parent
+
+
+USB = {"laddr": "10.15.19.82", "addr": "10.15.19.100"}
+WLAN = {"laddr": "192.168.1.20", "addr": "192.168.1.30"}
+MOBILE = {"laddr": "100.64.7.1", "addr": "198.51.100.7"}
+
+
+@pytest.mark.parametrize("changes, expect", [
+    # (key, password) per connection: USB, Wi-Fi, mobile data from the internet
+    ([], {"usb": ("yes", "no"), "wlan": ("no", "no"), "mobile": ("no", "no")}),
+    ([("allow", "password")], {"usb": ("yes", "yes"), "wlan": ("no", "no"), "mobile": ("no", "no")}),
+    ([("allow", "password"), ("allow", "local")],
+     {"usb": ("yes", "yes"), "wlan": ("yes", "yes"), "mobile": ("no", "no")}),
+    ([("allow", "password"), ("deny", "usb")],
+     {"usb": ("no", "no"), "wlan": ("no", "no"), "mobile": ("no", "no")}),
+    ([("allow", "password"), ("allow", "all")],
+     {"usb": ("yes", "yes"), "wlan": ("yes", "yes"), "mobile": ("yes", "yes")}),
+    ([("allow", "all")], {"usb": ("yes", "no"), "wlan": ("yes", "no"), "mobile": ("yes", "no")}),
+])
+def test_real_sshd_takes_the_files(ssh, real_sshd, changes, expect):
+    for change in changes or [("apply",)]:
+        assert ssh.run(*change).returncode == 0
+    for name, conn in (("usb", USB), ("wlan", WLAN), ("mobile", MOBILE)):
+        t = sshd_for(real_sshd, **conn)
+        assert (t["pubkeyauthentication"], t["passwordauthentication"]) == (
+            [expect[name][0]], [expect[name][1]]), name
+        # Never another way in: no keyboard-interactive, root only with a key
+        assert t["kbdinteractiveauthentication"] == ["no"]
+        assert t["permitrootlogin"] == ["without-password"] or t["permitrootlogin"] == [
+            "prohibit-password"]
+
+
+def test_real_sshd_offers_no_rsa_host_key(ssh, real_sshd):
+    assert ssh.run("apply").returncode == 0
+    t = sshd_for(real_sshd, **USB)
+    assert [p.rsplit("/", 1)[1] for p in t["hostkey"]] == [
+        "ssh_host_ed25519_key", "ssh_host_mldsa44_ed25519_key", "ssh_host_ecdsa_key"]
+
+
+# --- host keys ---
+
+class Hostkeys:
+    def __init__(self, path, fake_bin):
+        self.dir = path / "ssh"
+        self.dir.mkdir(parents=True)
+        self.bin = fake_bin
+        self.script = rewritten_copy(HOSTKEYS, path / "plinius-ssh-hostkeys",
+                                     {"/etc/ssh": self.dir}, check_left=("/etc/",))
+        real = shutil.which("ssh-keygen")
+        if real and not (fake_bin.path / "ssh-keygen").exists():
+            (fake_bin.path / "ssh-keygen").symlink_to(real)
+        self.env = fake_bin.env(isolated=True)
+
+    def run(self):
+        return run([self.script], self.env)
+
+    def keygen(self, name, *args):
+        subprocess.run(["ssh-keygen", "-q", *args, "-N", "", "-f", str(self.dir / name)], check=True)
+
+    def info(self, name):
+        """(bits, type) of a public key."""
+        out = subprocess.run(["ssh-keygen", "-l", "-f", str(self.dir / (name + ".pub"))],
+                             capture_output=True, text=True, check=True).stdout.split()
+        return int(out[0]), out[-1]
+
+    def files(self):
+        return sorted(p.name for p in self.dir.iterdir())
+
+
+@pytest.fixture
+def hostkeys(tmp_path, fake_bin):
+    if shutil.which("ssh-keygen") is None:
+        pytest.skip("no ssh-keygen on the host")
+    keys = Hostkeys(tmp_path, fake_bin)
+    probe = subprocess.run(["ssh-keygen", "-q", "-t", "mldsa44-ed25519", "-N", "", "-f",
+                            str(tmp_path / "probe")], capture_output=True)
+    if probe.returncode != 0:
+        pytest.skip("ssh-keygen of the host knows no ML-DSA keys")
+    return keys
+
+
+KEYFILES = ["ssh_host_ecdsa_key", "ssh_host_ecdsa_key.pub", "ssh_host_ed25519_key",
+            "ssh_host_ed25519_key.pub", "ssh_host_mldsa44_ed25519_key",
+            "ssh_host_mldsa44_ed25519_key.pub"]
+
+
+def test_hostkeys_made_without_rsa(hostkeys):
+    r = hostkeys.run()
+    assert r.returncode == 0, r.stderr
+    assert hostkeys.files() == KEYFILES
+    assert hostkeys.info("ssh_host_ed25519_key") == (256, "(ED25519)")
+    assert hostkeys.info("ssh_host_ecdsa_key") == (521, "(ECDSA)")
+    assert hostkeys.info("ssh_host_mldsa44_ed25519_key")[1] == "(MLDSA44-ED25519)"
+    for name in KEYFILES:
+        mode = (hostkeys.dir / name).stat().st_mode & 0o777
+        assert mode == (0o644 if name.endswith(".pub") else 0o600), name
+    assert r.stdout.count("made ") == 3
+
+
+def test_hostkeys_that_are_right_stay(hostkeys):
+    assert hostkeys.run().returncode == 0
+    before = {n: (hostkeys.dir / n).read_bytes() for n in KEYFILES}
+    r = hostkeys.run()
+    assert r.returncode == 0 and r.stdout == ""
+    assert {n: (hostkeys.dir / n).read_bytes() for n in KEYFILES} == before
+
+
+def test_hostkeys_of_ssh_keygen_a_are_brought_in_line(hostkeys):
+    # What "ssh-keygen -A" left on a phone: RSA, ECDSA P-256, Ed25519
+    hostkeys.keygen("ssh_host_rsa_key", "-t", "rsa", "-b", "2048")
+    hostkeys.keygen("ssh_host_ecdsa_key", "-t", "ecdsa", "-b", "256")
+    hostkeys.keygen("ssh_host_ed25519_key", "-t", "ed25519")
+    ed25519 = (hostkeys.dir / "ssh_host_ed25519_key").read_bytes()
+    r = hostkeys.run()
+    assert r.returncode == 0, r.stderr
+    assert hostkeys.files() == KEYFILES
+    assert hostkeys.info("ssh_host_ecdsa_key") == (521, "(ECDSA)")
+    # The phone keeps its Ed25519 identity
+    assert (hostkeys.dir / "ssh_host_ed25519_key").read_bytes() == ed25519
+    assert "removed the RSA host key" in r.stdout
+
+
+@pytest.mark.parametrize("broken", ["no_pub", "empty", "only_rsa_pub"])
+def test_hostkeys_incomplete_are_made_again(hostkeys, broken):
+    if broken == "no_pub":
+        hostkeys.keygen("ssh_host_ed25519_key", "-t", "ed25519")
+        (hostkeys.dir / "ssh_host_ed25519_key.pub").unlink()
+    elif broken == "empty":
+        (hostkeys.dir / "ssh_host_ecdsa_key").write_text("")
+        (hostkeys.dir / "ssh_host_ecdsa_key.pub").write_text("")
+    else:
+        hostkeys.keygen("ssh_host_rsa_key", "-t", "rsa", "-b", "2048")
+        (hostkeys.dir / "ssh_host_rsa_key").unlink()
+    assert hostkeys.run().returncode == 0
+    assert hostkeys.files() == KEYFILES
+
+
+def test_hostkeys_failing_keygen_leaves_no_half_key(tmp_path, fake_bin):
+    fake_bin.stub("ssh-keygen", 'for a; do [ "$prev" = -f ] && : > "$a"; prev=$a; done; exit 1')
+    keys = Hostkeys(tmp_path, fake_bin)
+    r = keys.run()
+    assert r.returncode != 0
+    # The temporary file stays under its own name; sshd only ever sees complete keys
+    assert not [n for n in keys.files() if not n.startswith("ssh_host_ed25519_key.new.")]
+
+
+def test_sshdgenkeys_dropin_runs_the_script_every_start():
+    unit = unit_settings((PKG / "plinius-ssh" / "sshdgenkeys.conf").read_text())
+    # Empty first: the lists of openssh's unit are reset (its conditions ask for missing files only)
+    assert unit["Unit"]["ConditionPathExists"] == [""]
+    assert unit["Service"]["ExecStart"] == ["", "/usr/lib/plinius-ssh/plinius-ssh-hostkeys"]
+    pkgbuild = (PKG / "plinius-ssh" / "PKGBUILD").read_text()
+    assert ('"$pkgdir/usr/lib/systemd/system/sshdgenkeys.service.d/plinius-ssh.conf"'
+            in pkgbuild)
+    assert "plinius-ssh-set plinius-ssh-hostkeys -t \"$pkgdir/usr/lib/plinius-ssh\"" in pkgbuild
+
+
+def test_hostkey_file_names_what_the_script_makes():
+    names = [line.split()[1] for line in HOSTKEYS_CONF.splitlines() if line.startswith("HostKey")]
+    script = HOSTKEYS.read_text()
+    assert sorted(n.rsplit("/", 1)[1] for n in names) == [
+        "ssh_host_ecdsa_key", "ssh_host_ed25519_key", "ssh_host_mldsa44_ed25519_key"]
+    for n in names:
+        kind = n.rsplit("/", 1)[1][len("ssh_host_"):-len("_key")]
+        assert f" {kind}" in script
+    assert "rsa" not in HOSTKEYS_CONF.lower().replace("no rsa", "")
+
+
+def unit_settings(text):
+    """{section: {key: [values in order]}} of a unit file, as systemd reads repeated keys."""
+    out, section = {}, None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("["):
+            section = out.setdefault(line.strip("[]"), {})
+            continue
+        key, _, value = line.partition("=")
+        section.setdefault(key.strip(), []).append(value.strip())
+    return out

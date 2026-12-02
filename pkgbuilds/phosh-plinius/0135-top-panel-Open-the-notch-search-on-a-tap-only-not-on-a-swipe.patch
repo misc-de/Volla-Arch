@@ -1,0 +1,129 @@
+From 3a3331879ce158900fa749f712cded7ede7a66c9 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 16:55:50 +0100
+Subject: [PATCH] top-panel: Open the notch search on a tap only, not on a
+ swipe
+
+The folded bar follows the finger while it is pulled down, so the
+finger hardly moves within the bar and the click gesture took a swipe
+that started on the notch for a tap. A press now only counts as a tap
+on the notch while the compositor hasn't started to drag the bar and
+it is let go within half a second.
+---
+ src/top-panel.c | 55 +++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 53 insertions(+), 2 deletions(-)
+
+diff --git a/src/top-panel.c b/src/top-panel.c
+index cc32c5ba..4aa3c9ff 100644
+--- a/src/top-panel.c
++++ b/src/top-panel.c
+@@ -76,6 +76,9 @@ typedef struct _PhoshTopPanel {
+ 
+   PhoshTopPanelState state;
+   gboolean           on_lockscreen;
++  /* Plinius: a press on the notch that may still become a tap, not a swipe */
++  gboolean           notch_tap_armed;
++  gint64             notch_press_time;
+ 
+   GtkWidget *box;            /* main content box */
+ 
+@@ -597,6 +600,8 @@ on_input_setting_changed (PhoshTopPanel *self,
+ #define NOTCH_TAP_SLOP 32
+ /* Without a notch the middle of the bar takes its place */
+ #define NOTCH_TAP_FALLBACK_WIDTH 80
++/* A press held longer than this is no tap */
++#define NOTCH_TAP_MAX_USEC (500 * G_TIME_SPAN_MILLISECOND)
+ 
+ static gboolean
+ is_on_notch (PhoshTopPanel *self, double x)
+@@ -613,9 +618,47 @@ is_on_notch (PhoshTopPanel *self, double x)
+ }
+ 
+ 
++/*
++ * Plinius: the bar follows the finger while it is pulled down, so the
++ * finger hardly moves within it and a swipe looks like a tap to the
++ * gesture. A press only counts as a tap on the notch while the
++ * compositor hasn't started to drag the bar.
++ */
++static void
++on_click_gesture_pressed (PhoshTopPanel *self, int n_press, double x, double y)
++{
++  self->notch_tap_armed = n_press == 1 &&
++                          self->state == PHOSH_TOP_PANEL_STATE_FOLDED &&
++                          is_on_notch (self, x);
++  self->notch_press_time = g_get_monotonic_time ();
++}
++
++
++static gboolean
++is_notch_tap (PhoshTopPanel *self, double x)
++{
++  gboolean armed = self->notch_tap_armed;
++
++  self->notch_tap_armed = FALSE;
++
++  if (!armed || self->on_lockscreen || self->state != PHOSH_TOP_PANEL_STATE_FOLDED)
++    return FALSE;
++
++  if (phosh_drag_surface_get_drag_state (PHOSH_DRAG_SURFACE (self)) != PHOSH_DRAG_SURFACE_STATE_FOLDED)
++    return FALSE;
++
++  if (g_get_monotonic_time () - self->notch_press_time > NOTCH_TAP_MAX_USEC)
++    return FALSE;
++
++  return is_on_notch (self, x);
++}
++
++
+ static void
+ released_cb (PhoshTopPanel *self, int n_press, double x, double y, GtkGestureMultiPress *gesture)
+ {
++  gboolean notch_tap = is_notch_tap (self, x);
++
+   /*
+    * The popover has to be popdown manually as it doesn't happen
+    * automatically when the power button is tapped with touch
+@@ -630,8 +673,8 @@ released_cb (PhoshTopPanel *self, int n_press, double x, double y, GtkGestureMul
+     return;
+   }
+ 
+-  /* Plinius: a tap on the notch of the folded bar opens the search */
+-  if (self->state == PHOSH_TOP_PANEL_STATE_FOLDED && !self->on_lockscreen && is_on_notch (self, x))
++  /* Plinius: a tap (no swipe) on the notch of the folded bar opens the search */
++  if (notch_tap)
+     g_signal_emit (self, signals[NOTCH_TAPPED], 0);
+ }
+ 
+@@ -696,6 +739,9 @@ phosh_top_panel_dragged (PhoshDragSurface *drag_surface, int margin)
+   int width, height;
+   double progress, transparency;
+ 
++  /* Plinius: the bar moves with the finger, the press is a swipe */
++  self->notch_tap_armed = FALSE;
++
+   gtk_window_get_size (GTK_WINDOW (self), &width, &height);
+   progress = -margin / (double)(height - PHOSH_TOP_BAR_HEIGHT);
+   phosh_arrow_set_progress (PHOSH_ARROW (self->arrow), progress);
+@@ -734,6 +780,8 @@ on_drag_state_changed (PhoshTopPanel *self)
+     break;
+   case PHOSH_DRAG_SURFACE_STATE_ANIMATED:
+   case PHOSH_DRAG_SURFACE_STATE_DRAGGED:
++    /* Plinius: a swipe, not a tap on the notch */
++    self->notch_tap_armed = FALSE;
+     visible = "arrow";
+     progress = phosh_arrow_get_progress (PHOSH_ARROW (self->arrow));
+     break;
+@@ -1586,6 +1634,9 @@ phosh_top_panel_init (PhoshTopPanel *self)
+   const char *plugin_dirs[] = { PHOSH_PLUGINS_DIR, NULL};
+ 
+   gtk_widget_init_template (GTK_WIDGET (self));
++  g_signal_connect_object (self->click_gesture, "pressed",
++                           G_CALLBACK (on_click_gesture_pressed), self,
++                           G_CONNECT_SWAPPED);
+ 
+   self->cancel = g_cancellable_new ();
+   self->state = PHOSH_TOP_PANEL_STATE_UNFOLDED;
+-- 
+2.56.1
+

@@ -6,6 +6,13 @@
 #   local  Wi-Fi, the hotspot and Ethernet adapters, from local addresses only
 #   all    every network, also mobile data, VPN and the internet (includes the other two)
 #
+# One more choice says how logins go on the networks allowed:
+#
+#   password  user name and password (on the phone the PIN) besides a key. Every password is
+#             checked by plinius-pinguard with its counter for logins over a network, which
+#             always counts (pam_plinius_pinguard.so network, first auth line of
+#             /etc/pam.d/sshd); without the daemon nobody logs in with a password.
+#
 # Whether sshd runs at all stays the switch of GNOME Settings (sshd.service); this only decides
 # where it answers. The choices live in /etc/plinius-ssh.conf.
 #
@@ -14,10 +21,10 @@
 #      SSH from interfaces not allowed. Only the firewall knows interfaces: mobile data has a
 #      private address here too (ccmni2 10.x/8, measured), so addresses alone cannot tell it
 #      from a local network.
-#   2. sshd (/etc/ssh/sshd_config.d/40-plinius-ssh.conf): key login only from the addresses of
+#   2. sshd (/etc/ssh/sshd_config.d/40-plinius-ssh.conf): logins only from the addresses of
 #      the allowed choices, in case the firewall rules are gone (a flushed INPUT chain).
 #
-#   plinius-ssh-set allow|deny usb|local|all   change one choice and apply
+#   plinius-ssh-set allow|deny usb|local|all|password   change one choice and apply
 #   plinius-ssh-set apply                      apply the file (at boot, plinius-ssh.service)
 #   plinius-ssh-set status                     print the choices
 #
@@ -28,6 +35,7 @@ set -euo pipefail
 
 conf=/etc/plinius-ssh.conf
 sshd_conf=/etc/ssh/sshd_config.d/40-plinius-ssh.conf
+pam_sshd=/etc/pam.d/sshd
 chain=plinius-ssh
 
 # The device's address on the USB network (40-plinius-usb.network of plinius-usb)
@@ -97,25 +105,34 @@ apply_firewall() {
 	done
 }
 
-# sshd: 50-plinius.conf (device package) switches key login off globally; these Match blocks
-# switch it on again for allowed addresses. Of several matching blocks the first one counts, so
-# the USB block comes first and also says "no" when USB is not allowed.
+# sshd: 50-plinius.conf (device package) switches key and password login off globally; these
+# Match blocks switch them on again for allowed addresses. Of several matching blocks the first
+# one counts, so the USB block comes first and also says "no" when USB is not allowed.
 write_sshd() {
-	local usb=$1 lan=$2 all=$3 tmp list
+	local usb=$1 lan=$2 all=$3 pw=$4 tmp list
 	tmp=$(mktemp "$sshd_conf.XXXXXX")
+	# One block: key login as allowed, password login only where keys are allowed too
+	block() {
+		printf '\tPubkeyAuthentication %s\n' "$1"
+		if [[ $1 == yes ]]; then
+			printf '\tPasswordAuthentication %s\n' "$pw"
+		else
+			printf '\tPasswordAuthentication no\n'
+		fi
+	}
 	{
 		echo "# Written by plinius-ssh-set from $conf, changes here are overwritten."
-		echo "# GNOME Settings › System › Secure Shell › Allowed Networks."
+		echo "# GNOME Settings › System › Secure Shell › Allowed Networks and Login."
 		if [[ $all == yes ]]; then
 			echo 'Match all'
-			printf '\tPubkeyAuthentication yes\n'
+			block yes
 		else
 			echo "Match LocalAddress $usb_addr"
-			printf '\tPubkeyAuthentication %s\n' "$usb"
+			block "$usb"
 			if [[ $lan == yes ]]; then
 				list=$(IFS=,; echo "${local_v4[*]},${local_v6[*]}")
 				echo "Match Address $list"
-				printf '\tPubkeyAuthentication yes\n'
+				block yes
 			fi
 		fi
 	} >"$tmp"
@@ -123,18 +140,43 @@ write_sshd() {
 	mv -f "$tmp" "$sshd_conf"
 }
 
+# Passwords over SSH go through plinius-pinguard with the counter for network logins: its line
+# comes first in sshd's auth stack and ends it either way (no fallback to pam_unix, whose tries
+# nobody counts). Key logins do not use the auth stack. Added at every apply, so a pam.d/sshd
+# taken from a new openssh (.pacnew moved into place) gets it back at the next start.
+pam_line='auth      [success=done default=die]  pam_plinius_pinguard.so network'
+pam_note='# plinius-ssh: passwords are counted by plinius-pinguard (removed with the package)'
+
+ensure_pam() {
+	local tmp
+	[[ -f $pam_sshd ]] || return 0
+	grep -q 'pam_plinius_pinguard\.so' "$pam_sshd" && return 0
+	if ! grep -q '^auth' "$pam_sshd"; then
+		echo "plinius-ssh-set: $pam_sshd has no auth line, left as it is" >&2
+		return 0
+	fi
+	tmp=$(mktemp "$pam_sshd.XXXXXX")
+	sed "0,/^auth/s//${pam_note}\n${pam_line}\n&/" "$pam_sshd" >"$tmp"
+	chmod 644 "$tmp"
+	mv -f "$tmp" "$pam_sshd"
+}
+
 apply() {
-	local usb lan all old=
+	local usb lan all pw old=
 	usb=$(get usb yes)
 	lan=$(get local no)
 	all=$(get all no)
+	pw=$(get password no)
 
 	# The firewall first: it is the layer that knows interfaces
 	apply_firewall iptables-legacy "$usb" "$lan" "$all"
 	apply_firewall ip6tables-legacy "$usb" "$lan" "$all"
 
+	# Before sshd may take passwords
+	ensure_pam
+
 	[[ -f $sshd_conf ]] && old=$(mktemp) && cp "$sshd_conf" "$old"
-	write_sshd "$usb" "$lan" "$all"
+	write_sshd "$usb" "$lan" "$all" "$pw"
 	# A file sshd does not take would stop it from starting: back to the old one. sshd -t needs
 	# host keys, which sshdgenkeys.service makes on the first boot after this ran; the file is
 	# then checked on the next change.
@@ -154,9 +196,9 @@ apply() {
 case "${1:-}" in
 allow | deny)
 	case "${2:-}" in
-	usb | local | all) ;;
+	usb | local | all | password) ;;
 	*)
-		echo "Usage: plinius-ssh-set allow|deny usb|local|all" >&2
+		echo "Usage: plinius-ssh-set allow|deny usb|local|all|password" >&2
 		exit 2
 		;;
 	esac
@@ -170,9 +212,10 @@ status)
 	echo "usb=$(get usb yes)"
 	echo "local=$(get local no)"
 	echo "all=$(get all no)"
+	echo "password=$(get password no)"
 	;;
 *)
-	echo "Usage: plinius-ssh-set allow|deny usb|local|all | apply | status" >&2
+	echo "Usage: plinius-ssh-set allow|deny usb|local|all|password | apply | status" >&2
 	exit 2
 	;;
 esac

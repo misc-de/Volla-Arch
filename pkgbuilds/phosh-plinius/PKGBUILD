@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=47
+pkgrel=48
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -197,6 +197,9 @@ source=(
 	0131-plugins-File-Sharing-quick-setting.patch
 	0132-po-The-File-Sharing-quick-setting.patch
 	0133-emergency-menu-The-way-back-in-the-top-left-corner.patch
+	0134-lockscreen-A-new-order-of-the-digits-each-time-the-k.patch
+	0135-top-panel-Open-the-notch-search-on-a-tap-only-not-on-a-swipe.patch
+	0136-torch-manager-Start-at-a-third-of-the-slider-until-a-brightness-is-picked.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -284,7 +287,7 @@ sha256sums=('SKIP'
 	'1bd69a14176e1b6b7bdc5911fbf1058813c61cb07c3cdcaa496dafab2984c1df'
 	'9627add4a12e1a6082b038d0377c470edb45c21dd76c23a94e7b6b1aa3b7c84e'
 	'a8fcd469150acadd8dec4a6c7be4821db2c23edfd14c56d5813b25d00e85b1be'
-	'b79664a434e7bf4422be64bae7eddefc96bcb2448bb031a821036b9fd722ace1'
+	'e1c1c1d94b2e211f2aba55bcd4f5fa1369586047db5f173ff4966790d4510aba'
 	'bb14a4b48cfbad71b350f9191e76066139e5bda46ca5405de1de0becc39a27f4'
 	'2159b6fbebf5c7a153566898e0c4dc85449dad0f6f17b949654c874e9f4d1433'
 	'ed03b5628b57aa927b7568b78253afa3928ce158ce7ef41b1ee1d996bed7a26b'
@@ -338,6 +341,9 @@ sha256sums=('SKIP'
 	'14102616cc2e749ef2021cfef1a4e2b2fcf98c27d1ca0239cd25f0d95eeb330e'
 	'1a9be99f5a3cbf01c75bf8773ae361cc4c9f89204ed5a275c622178a1efede83'
 	'3a805319380c6783f36fb8093840f4de0326dd67b3d966005e6c21ce5181a6f4'
+	'46cebb56a25b0cd09a00ebab714698a115ca2d9287bba5b8bf74e649a205321b'
+	'bbc3367a340b258b48c772d504f899d581fcd7b20e609aad200c1256c30fd2b8'
+	'd5dd88f9cdbca2ca307bebfdc94bf7e18350b5216fca9b4d3860b670a014a681'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -676,6 +682,14 @@ prepare() {
 	# The emergency menu's way back right below the top bar in the top left corner, at the same
 	# place on the dial pad and on the contacts
 	patch -d phosh -Np1 -i "$srcdir/0133-emergency-menu-The-way-back-in-the-top-left-corner.patch"
+	# Lock screen: with shuffle-keypad (on through 91-phosh-plinius.gschema.override) a new order
+	# of the digits each time the unlock page is left, not only per lock screen and wrong PIN
+	patch -d phosh -Np1 -i "$srcdir/0134-lockscreen-A-new-order-of-the-digits-each-time-the-k.patch"
+	# Notch search: only a tap on and around the notch opens it, not a swipe down that starts
+	# there (the bar follows the finger, so the click gesture took the swipe for a tap)
+	patch -d phosh -Np1 -i "$srcdir/0135-top-panel-Open-the-notch-search-on-a-tap-only-not-on-a-swipe.patch"
+	# Torch: a third of the slider (33 %) until a brightness is picked, then the last one
+	patch -d phosh -Np1 -i "$srcdir/0136-torch-manager-Start-at-a-third-of-the-slider-until-a-brightness-is-picked.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

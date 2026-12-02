@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=23
+pkgrel=24
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -12,6 +12,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-pattern-dialog.*, cc-plinius-battery.*, cc-plinius-crypt.*, cc-plinius-dialog-pages.c,
 # cc-plinius-accent.*, cc-plinius-security.*, cc-plinius-ambient.*, cc-plinius-panorama.*, cc-face-dialog.*,
 # cc-plinius-hardware.*, cc-plinius-beacondb.*, cc-plinius-epo.*, cc-plinius-dictate.*, cc-plinius-pinguard.*,
+# cc-plinius-keypad.*,
 # cc-streaming-panel.*, cc-usb-panel.*, cc-plinius-osk-style.*, cc-plinius-ssh.*,
 # cc-desktop-vnc-panel.*, cc-plinius-text-focus.*, cc-plinius-swap.*, cc-plinius-hubs.*,
 # cc-plinius-hub-panels.c, cc-lock-panel.*, cc-security-panel.c, cc-plinius-software.*,
@@ -188,6 +189,7 @@ source=(
 	cc-plinius-beacondb.c cc-plinius-beacondb.h
 	cc-plinius-dictate.c cc-plinius-dictate.h
 	cc-plinius-pinguard.c cc-plinius-pinguard.h
+	cc-plinius-keypad.c cc-plinius-keypad.h
 	cc-plinius-osk-style.c cc-plinius-osk-style.h
 	cc-plinius-ssh.c cc-plinius-ssh.h
 	cc-desktop-vnc-panel.c cc-desktop-vnc-panel.h gnome-desktop-vnc-panel.desktop
@@ -266,6 +268,7 @@ source=(
 	# Mobile Network: data usage of each SIM card, with a data warning and a data limit
 	cc-plinius-datausage.c cc-plinius-datausage.h
 	0109-wwan-Data-usage-of-each-SIM-card-with-a-data-warning-and-a-data-limit.patch
+	0110-privacy-screen-Scramble-the-lock-screen-s-PIN-keypad.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -388,9 +391,11 @@ sha256sums=('SKIP'
 	'b4b5f01c038e7edd1b2669da5a6391630ec1d72c63bbf9dd9c9bbafcbcf0ff22'
 	'6138d627e7c93478b613f111ac9519a9896344fc24fc7af0a5702aad479b9b1d'
 	'66f3de2789dfd3bcbc8e4623357310020d29e187b935696bad9605683ea28c21'
+	'f5ca6e4fe7b632e19a1a3b0cc767370cc08c881658e29235068c88b6c720a5ad'
+	'844c1b711bf12999af2680c0c5f6ac2102871a90cf2ff49a68b94c348df619d7'
 	'b9a2728366e028e2efe8796d85eb72ca9ff1bd1737bf9607ce966e7bbc6527e3'
 	'18b307ae157592523e1a15aac55dabce8dffba3207ffd463ff1a1c60fdb5b0db'
-	'2d8885c72d7d4f320f7bf943b89806d2fe2fc9d74b6f7feddbd784a902dba506'
+	'78342d52682ae14b8050ff16960e6f7eca7e689fc753d72646e827efbffca8b7'
 	'7c4608483ed898959ad9d791851ff23239004af104a0e141b7791ad3eea57845'
 	'ba5e3deb81290667008507aa4471f898bcd4d235b174362d58ca445f76341898'
 	'545ff2502a03712b24e2cb18835be7316948b7794592c9f12d43e053e16e7791'
@@ -426,14 +431,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'7ce6ac85e5e806c3e8b8383ec742dc76a5bbc4ee2e9243df802a79e1c8e6c3d8'
-	'3c8ab8926f91ef0ada03f884527179f9b24e9b1c19c36114517c4011a8692143'
-	'24c5990568c44e2cee9cc5359516f20c29c6f6a732f409e96510d17f7eb00f92'
-	'acc2f380e16572e294177aa4418f6e89a95ac81dfd4438b7663841b436045fb6'
-	'ed23356e3c7efc64284d425fefeb88d54b381005d8aa97ee233debfe42b9ac5f'
-	'9ab0243b3992751dbf0d003d447355eaf429fa98b704a4089a9d958afbfd811d'
-	'448e3afec1c9b91a57f445e5f1987dbaae3608afb655455334f1a59b48b18455'
-	'971d86e48886b4d885673a3735ca7bd12d76977eb80a69e48d9457ce5f0ae971'
+	'8dc07cbfcfcc675d92689741795d73ced5b7b2431e2768b13f6141e8c81ece02'
+	'9fd07391e3495533cd99086f96cbb41fe33be357da5446d83525297fda661310'
+	'f39e378f1b3fbb6c796bc6c142b221a4a58e70ec32ce98e01f8a2b9da1233bcf'
+	'12d1fb312f8fab847a8d0185158b29f45111108e058a63296ed885a364825592'
+	'14a2326adfe63feb3263acad153a728dc5e85770cfeddfa381b427e66c2a7e86'
+	'064cca96997c007b02b2cfc2ae2f6b701fdb7acf908cb6265b1ea81b6a4a0e1a'
+	'c596de9b9ffe6770f2376db30e9fe31f80c3dfad3cb4f2199d91796380ddb81e'
+	'db79f2aebf1aaf5d2a61620ef926bef5d8400516188b27970a54d053cced20a4'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'bc2c639aab3b7ca1d3d1ecaf74b34e3fa1bd623122c7740d1130d51040b48936'
@@ -506,7 +511,8 @@ sha256sums=('SKIP'
 	'61817bc2afcc722efb13de42da4438afe0858b140a93a270a34d7de44b7b7c56'
 	'0ebb934b2a223b1b7380cfdd2314fb093c26f92a436d6eab4d2b4701b4bd9317'
 	'fb9e0579ba0373ec18161d4d1095db3fad120fe18bd6e835f90cf4ca2f349a89'
-	'a2d9c31fd9550fb4c39b4822fa1e496b42ba92552561eb29227e20b63483dae7')
+	'a2d9c31fd9550fb4c39b4822fa1e496b42ba92552561eb29227e20b63483dae7'
+	'5020cdd57814d06aee11bfc58ddcb6a3b3a861e59d17183ea3e432d6f86d579f')
 
 prepare() {
 	cd gnome-control-center
@@ -868,6 +874,10 @@ prepare() {
 	# plinius-datausage, the page as a file of its own
 	cp "$srcdir"/cc-plinius-datausage.{c,h} panels/wwan/
 	patch -Np1 -i "$srcdir/0109-wwan-Data-usage-of-each-SIM-card-with-a-data-warning-and-a-data-limit.patch"
+	# Lock & Unlock: "Scramble PIN Keypad" below the wait after wrong PINs, Phosh's own setting
+	# (shuffle-keypad); nothing shows without Phosh's schema
+	cp "$srcdir"/cc-plinius-keypad.{c,h} panels/privacy/screen/
+	patch -Np1 -i "$srcdir/0110-privacy-screen-Scramble-the-lock-screen-s-PIN-keypad.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po

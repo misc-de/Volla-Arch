@@ -2,30 +2,40 @@
 
 pkgname=plinius-ssh
 pkgver=0.1
-pkgrel=3
-pkgdesc="Networks the SSH server answers on: USB, local networks or all, with firewall rules"
+pkgrel=4
+pkgdesc="Networks the SSH server answers on (USB, local networks or all, with firewall rules), password login and host keys without RSA"
 arch=(any)
 license=(MIT)
 # The rules go through iptables-legacy (the kernel has no nftables); both Arch's iptables and
 # iptables-legacy (in the image) ship those tools, so "iptables" is enough. The switches are in
 # gnome-control-center-plinius (System › Secure Shell), the base sshd file (no passwords, key
-# login off) in the device package.
-depends=(bash openssh iptables systemd)
-backup=(etc/plinius-ssh.conf)
+# login off) in the device package. Passwords over SSH go through plinius-pinguard's counter for
+# network logins (a line in /etc/pam.d/sshd, written by plinius-ssh-set).
+depends=(bash openssh iptables systemd plinius-pinguard)
+backup=(etc/plinius-ssh.conf etc/ssh/sshd_config.d/30-plinius-hostkeys.conf)
 install=plinius-ssh.install
 source=(plinius-ssh-set
+	plinius-ssh-hostkeys
 	plinius-ssh.service
+	sshdgenkeys.conf
+	30-plinius-hostkeys.conf
 	plinius-ssh.conf
 	org.plinius.ssh.policy
 	LICENSE)
-sha256sums=('7c2038334406fdbf3d7794ee4305da69c022dcd82637e4ac96c11da722056795'
+sha256sums=('96cd0491b12143cb2ea2f038012acf91da05bf1e57790b27b612da059e2b02a0'
+	'fc08a27f8bfe9f0ab02db316b9b564f9bb9335aa834a72e99c1d93960bdd257a'
 	'8447f2a8d909d3162a3e49e573c950aab85a8debace5f3d4cd1addef799d8b42'
-	'6a4281c739a686cf4c89893b4cb153a022725600aeb8a2d484c78a385db2e0df'
-	'b1d81d3c550ee39c5503de37bc5f95abc75c3fcfec569f703cb15746d1a4ac5e'
+	'7cfacbd289e5abe3c6afcdea4f032d008090a3b327afccc72a5775160c264fe6'
+	'd5517546ef540bc4e1ce501382b0bb2363c0c9c4724f8ffc0f700bd01f6c6a1e'
+	'3be5f2b70f382a42c40fbccac7ba40f75d91d123eaabdc84f048e3c467e60ce5'
+	'f5d2ce50a2e4900a438bfef5a9bcf3a9d07b065c0c06066c43612354d84c7863'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
-	install -Dm755 plinius-ssh-set -t "$pkgdir/usr/lib/plinius-ssh"
+	install -Dm755 plinius-ssh-set plinius-ssh-hostkeys -t "$pkgdir/usr/lib/plinius-ssh"
+	# Host keys: Ed25519, ECDSA P-521 and ML-DSA-44 + Ed25519, no RSA (instead of ssh-keygen -A)
+	install -Dm644 sshdgenkeys.conf "$pkgdir/usr/lib/systemd/system/sshdgenkeys.service.d/plinius-ssh.conf"
+	install -Dm644 30-plinius-hostkeys.conf -t "$pkgdir/etc/ssh/sshd_config.d"
 	install -Dm644 plinius-ssh.service -t "$pkgdir/usr/lib/systemd/system"
 	# Enabled by the package: without it, a reboot would leave SSH without firewall rules
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"

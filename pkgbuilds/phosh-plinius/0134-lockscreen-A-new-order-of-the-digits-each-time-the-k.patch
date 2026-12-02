@@ -1,0 +1,34 @@
+From f5a484cb9691c325f6a47774fa947ccfa608d05b Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 16:53:39 +0100
+Subject: [PATCH] lockscreen: A new order of the digits each time the keypad
+ shows
+
+Plinius: with shuffle-keypad on, Phosh shuffles the digits when the
+lock screen is made and after a wrong PIN. A lock screen that stays
+(the screen blanks and wakes, the unlock page is left without a PIN)
+showed the same order again, so whoever watched once knew where each
+digit is. The keypad is shuffled again whenever the unlock page is
+left, while it is out of sight. With shuffle-keypad off the digits
+stay in their order.
+---
+ src/lockscreen.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index 6ed75f33..b2863837 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -870,6 +870,9 @@ carousel_page_changed_cb (PhoshLockscreen *self,
+   } else {
+     gtk_widget_set_sensitive (priv->entry_pin, FALSE);
+     clear_input (self, TRUE);
++    /* Plinius: with shuffle-keypad a new order for the next time the keypad shows, set while it
++     * is out of sight; whoever saw this one learns nothing from where the finger taps next time */
++    phosh_keypad_distribute (PHOSH_KEYPAD (priv->keypad));
+   }
+ 
+   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PAGE]);
+-- 
+2.56.1
+

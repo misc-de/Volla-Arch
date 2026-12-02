@@ -1,0 +1,46 @@
+From 0a3ffd943283839f01074ea7bb12bbb576e10fbe Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 17:22:56 +0100
+Subject: [PATCH] torch-manager: Start at a third of the slider until a
+ brightness is picked
+
+The torch came on at full brightness as long as no brightness was
+picked with the slider. Start it at a third of the slider instead (the
+level the slider gives at 33 %); once one is picked, the torch keeps
+coming on with the last one.
+---
+ src/torch-manager.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/torch-manager.c b/src/torch-manager.c
+index a9044f69..e8411e8e 100644
+--- a/src/torch-manager.c
++++ b/src/torch-manager.c
+@@ -362,7 +362,10 @@ phosh_torch_manager_init (PhoshTorchManager *self)
+ }
+ 
+ 
+-/* Plinius: the torch's own brightness, the brightest level when none was picked yet */
++/* Plinius: the slider's position the torch starts at as long as none was picked */
++#define TORCH_INITIAL_FRACTION 0.33
++
++/* Plinius: the torch's own brightness, a third of the slider when none was picked yet */
+ static int
+ get_torch_brightness (PhoshTorchManager *self)
+ {
+@@ -372,7 +375,11 @@ get_torch_brightness (PhoshTorchManager *self)
+   if (self->settings)
+     brightness = g_settings_get_int (self->settings, TORCH_KEY_BRIGHTNESS);
+ 
+-  if (brightness <= 0 || brightness > self->max_brightness)
++  /* The level phosh_torch_manager_set_scaled_brightness () gives the slider's position */
++  if (brightness <= 0)
++    brightness = round (self->min_brightness +
++                        TORCH_INITIAL_FRACTION * (self->max_brightness - self->min_brightness));
++  if (brightness > self->max_brightness)
+     brightness = self->max_brightness;
+ 
+   return MAX (brightness, self->min_brightness);
+-- 
+2.56.1
+

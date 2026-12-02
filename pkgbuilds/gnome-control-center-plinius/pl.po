@@ -1410,6 +1410,14 @@ msgstr "Oczekiwanie po błędnych PIN-ach"
 msgid "After 5 wrong PINs, every further try has to wait longer: 30 seconds, 1 minute, 5 and 15 minutes, then 1 hour."
 msgstr "Po 5 błędnych PIN-ach każda kolejna próba musi czekać dłużej: 30 sekund, 1 minutę, 5 i 15 minut, potem 1 godzinę."
 
+#: cc-plinius-keypad.c
+msgid "Scramble PIN Keypad"
+msgstr "Losowy układ klawiatury PIN"
+
+#: cc-plinius-keypad.c
+msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
+msgstr "Cyfry na ekranie blokady za każdym razem w nowej kolejności, aby nikt nie odgadł PIN-u z miejsc, w które stuka palec."
+
 #: cc-streaming-panel.c
 msgid "Resolution"
 msgstr "Rozdzielczość"
@@ -1617,8 +1625,8 @@ msgid "Allowed Networks"
 msgstr "Dozwolone sieci"
 
 #: cc-plinius-ssh.c
-msgid "Where logins over SSH are taken from. They need a key; allowing a network asks for the PIN."
-msgstr "Skąd przyjmowane są logowania przez SSH. Wymagają klucza; zezwolenie na sieć wymaga podania PIN-u."
+msgid "Where logins over SSH are taken from. Allowing a network asks for the PIN."
+msgstr "Skąd przyjmowane są logowania przez SSH. Zezwolenie na sieć wymaga podania PIN-u."
 
 #: cc-plinius-ssh.c
 msgid "USB Network"
@@ -1643,6 +1651,18 @@ msgstr "Wszystkie sieci"
 #: cc-plinius-ssh.c
 msgid "Also mobile data, VPN and the internet"
 msgstr "Także dane komórkowe, VPN i internet"
+
+#: cc-plinius-ssh.c
+msgid "A key always works. Allowing the password asks for the PIN."
+msgstr "Klucz działa zawsze. Zezwolenie na hasło wymaga podania PIN-u."
+
+#: cc-plinius-ssh.c
+msgid "Password Login"
+msgstr "Logowanie hasłem"
+
+#: cc-plinius-ssh.c
+msgid "User name and PIN instead of a key, on the allowed networks; wrong PINs cost waiting time"
+msgstr "Nazwa użytkownika i PIN zamiast klucza, w dozwolonych sieciach; błędny PIN oznacza czas oczekiwania"
 
 #: cc-desktop-vnc-panel.c
 msgid "USB"
