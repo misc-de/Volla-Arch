@@ -2,7 +2,7 @@
 
 pkgname=libhybris
 pkgver=0.1.0.20260624
-pkgrel=8
+pkgrel=9
 pkgdesc="Use Android (bionic) drivers from glibc userspace (upstream, glvnd vendor)"
 arch=(aarch64)
 url="https://github.com/libhybris/libhybris"
@@ -19,6 +19,7 @@ source=(
 	0004-wayland-hand-buffers-over-with-linux-dmabuf-without-.patch
 	0005-egl-route-eglSwapBuffersWithDamageKHR-through-the-wi.patch
 	0006-egl-the-driver-s-shader-cache-on-disk-as-Android-s-framework.patch
+	0007-egl-release-the-windows-of-surfaces-that-eglTerminat.patch
 	hybris-tls-padding.c
 )
 sha256sums=('SKIP'
@@ -28,6 +29,7 @@ sha256sums=('SKIP'
             'd7d4b541da575c741aee3dcca8d7a0e14b5b82646e1d44cfa5cea8612c5343be'
             'a1ca72f02368e0a390d95649c7959a565b89614c3662b0180138cf9f85541b45'
             '1c906a492001f7f916658d0f20de3b5756612270bffe233eb553b539bd6283d0'
+            '9595c2041ae37257fe7c83e707d44a60b2fc1e120654a9d96dfbebf79e7f94e4'
             '35b754c3be546de8cd1288a3bcabacb34853fe2eceee912edc3c91350347d0cd')
 
 prepare() {
@@ -44,6 +46,9 @@ prepare() {
 	# The driver's compiled shaders on disk per program (~/.cache/hybris/egl), as Android does for
 	# apps; otherwise every start compiles them again and the first frames stall
 	patch -Np1 -i ../0006-egl-the-driver-s-shader-cache-on-disk-as-Android-s-framework.patch
+	# A surface that eglTerminate ended kept its window mapping; when the driver reused its address,
+	# eglCreateWindowSurface aborted (SDL3 programs falling back from one renderer to another)
+	patch -Np1 -i ../0007-egl-release-the-windows-of-surfaces-that-eglTerminat.patch
 	cd hybris
 	# test_audio is built with -std=c99, where glibc hides strdup, which the
 	# Halium header system/audio.h uses. GCC >= 14 errors out on implicit

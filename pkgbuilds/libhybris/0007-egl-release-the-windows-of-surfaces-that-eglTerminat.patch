@@ -1,0 +1,181 @@
+From e3144f9192476fb72ce456e7da0a9e7f6c03c657 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 20:27:02 +0100
+Subject: [PATCH] egl: release the windows of surfaces that eglTerminate ends
+
+Android counts eglInitialize() calls: the last eglTerminate() ends the
+display and every surface still on it, without an eglDestroySurface().
+Their surface-to-window mappings stayed. When the driver handed out the
+address of such a freed surface again, eglCreateWindowSurface() hit the
+assertion in egl_helper_push_mapping(). SDL3 programs that try one
+renderer and fall back to another abort this way.
+
+Record the display of each mapping. After an eglTerminate() that ended
+the display (eglQueryString() returns NULL; the EGL_NOT_INITIALIZED it
+records is cleared), release the windows of its surfaces as
+eglDestroySurface() does. A mapping that is still found for a new
+surface (freed some other way) is forgotten with a warning instead of
+aborting; its window is not released, its display may be gone.
+---
+ hybris/egl/egl.c      | 37 +++++++++++++++++++++++++++++++++----
+ hybris/egl/helper.cpp | 34 +++++++++++++++++++++++++++-------
+ hybris/egl/helper.h   |  7 +++++--
+ 3 files changed, 65 insertions(+), 13 deletions(-)
+
+diff --git a/hybris/egl/egl.c b/hybris/egl/egl.c
+index 23c7514..84ae3e6 100644
+--- a/hybris/egl/egl.c
++++ b/hybris/egl/egl.c
+@@ -375,9 +375,29 @@ EGLBoolean eglTerminate(EGLDisplay dpy)
+ {
+ 	HYBRIS_DLSYSM(egl, &_eglTerminate, "eglTerminate");
+ 
++	HYBRIS_DLSYSM(egl, &_eglQueryString, "eglQueryString");
++	HYBRIS_DLSYSM(egl, &_eglGetError, "eglGetError");
++
+ 	struct _EGLDisplay *display = hybris_egl_display_get_mapping(dpy);
+ 	ws_Terminate(display);
+-	return (*_eglTerminate)(dpy);
++	EGLBoolean ret = (*_eglTerminate)(dpy);
++
++	/*
++	 * Android counts eglInitialize() calls: only the last eglTerminate()
++	 * ends the display, and with it every surface still on it, without an
++	 * eglDestroySurface(). Release the windows of those surfaces as
++	 * eglDestroySurface() does. Otherwise their mappings stay, and when the
++	 * driver hands out the address of a freed surface again,
++	 * eglCreateWindowSurface() finds it taken (SDL3 programs that try one
++	 * renderer and fall back to another abort there). Whether the display
++	 * has ended tells eglQueryString(): NULL once it is no longer
++	 * initialized; the EGL_NOT_INITIALIZED it records is not the caller's.
++	 */
++	if (ret == EGL_TRUE && (*_eglQueryString)(dpy, EGL_VENDOR) == NULL) {
++		(*_eglGetError)();
++		egl_helper_pop_display_mappings(dpy, ws_DestroyWindow);
++	}
++	return ret;
+ }
+ 
+ /*
+@@ -528,9 +548,18 @@ EGLSurface eglCreateWindowSurface(EGLDisplay dpy, EGLConfig config,
+ 
+ 	HYBRIS_TRACE_END("native-egl", "eglCreateWindowSurface", "");
+ 
+-	if (result != EGL_NO_SURFACE)
+-		egl_helper_push_mapping(result, win);
+-	else
++	if (result != EGL_NO_SURFACE) {
++		/*
++		 * The driver freed a surface behind our back and reuses its
++		 * address. Its old window cannot be released safely any more
++		 * (its display connection may be gone): forget it.
++		 */
++		if (egl_helper_has_mapping(result)) {
++			HYBRIS_WARN("EGL surface %p was freed without eglDestroySurface or eglTerminate, forgetting its old window", result);
++			egl_helper_pop_mapping(result);
++		}
++		egl_helper_push_mapping(result, win, dpy);
++	} else
+ 		ws_DestroyWindow(win);
+ 
+ 	HYBRIS_TRACE_END("hybris-egl", "eglCreateWindowSurface", "");
+diff --git a/hybris/egl/helper.cpp b/hybris/egl/helper.cpp
+index b1c84c2..0e60cf6 100644
+--- a/hybris/egl/helper.cpp
++++ b/hybris/egl/helper.cpp
+@@ -24,15 +24,20 @@
+ #include <map>
+ 
+ 
++struct surface_window {
++    EGLNativeWindowType window;
++    EGLDisplay display;
++};
++
+ /* Keep track of active EGL window surfaces */
+-static std::map<EGLSurface,EGLNativeWindowType> _surface_window_map;
++static std::map<EGLSurface,surface_window> _surface_window_map;
+ 
+ 
+-void egl_helper_push_mapping(EGLSurface surface, EGLNativeWindowType window)
++void egl_helper_push_mapping(EGLSurface surface, EGLNativeWindowType window, EGLDisplay display)
+ {
+     assert(!egl_helper_has_mapping(surface));
+ 
+-    _surface_window_map[surface] = window;
++    _surface_window_map[surface] = surface_window{window, display};
+ }
+ 
+ int egl_helper_has_mapping(EGLSurface surface)
+@@ -42,24 +47,39 @@ int egl_helper_has_mapping(EGLSurface surface)
+ 
+ EGLNativeWindowType egl_helper_get_mapping(EGLSurface surface)
+ {
+-    std::map<EGLSurface,EGLNativeWindowType>::iterator it;
++    std::map<EGLSurface,surface_window>::iterator it;
+     it = _surface_window_map.find(surface);
+ 
+     /* Caller must check with egl_helper_has_mapping() before */
+     assert(it != _surface_window_map.end());
+ 
+-    return it->second;
++    return it->second.window;
+ }
+ 
+ EGLNativeWindowType egl_helper_pop_mapping(EGLSurface surface)
+ {
+-    std::map<EGLSurface,EGLNativeWindowType>::iterator it;
++    std::map<EGLSurface,surface_window>::iterator it;
+     it = _surface_window_map.find(surface);
+ 
+     /* Caller must check with egl_helper_has_mapping() before */
+     assert(it != _surface_window_map.end());
+ 
+-    EGLNativeWindowType result = it->second;
++    EGLNativeWindowType result = it->second.window;
+     _surface_window_map.erase(it);
+     return result;
+ }
++
++void egl_helper_pop_display_mappings(EGLDisplay display, void (*release)(EGLNativeWindowType window))
++{
++    std::map<EGLSurface,surface_window>::iterator it = _surface_window_map.begin();
++
++    while (it != _surface_window_map.end()) {
++        if (it->second.display != display) {
++            ++it;
++            continue;
++        }
++        EGLNativeWindowType window = it->second.window;
++        it = _surface_window_map.erase(it);
++        release(window);
++    }
++}
+diff --git a/hybris/egl/helper.h b/hybris/egl/helper.h
+index 1b3144b..5bcb4d1 100644
+--- a/hybris/egl/helper.h
++++ b/hybris/egl/helper.h
+@@ -30,8 +30,8 @@ extern "C" {
+ #endif
+ 
+ 
+-/* Add new mapping from surface to window */
+-void egl_helper_push_mapping(EGLSurface surface, EGLNativeWindowType window);
++/* Add new mapping from surface (of display) to window */
++void egl_helper_push_mapping(EGLSurface surface, EGLNativeWindowType window, EGLDisplay display);
+ 
+ /* Check if a mapping for a surface exist */
+ int egl_helper_has_mapping(EGLSurface surface);
+@@ -42,6 +42,9 @@ EGLNativeWindowType egl_helper_get_mapping(EGLSurface surface);
+ /* Return and remove the mapping for a surface */
+ EGLNativeWindowType egl_helper_pop_mapping(EGLSurface surface);
+ 
++/* Remove the mappings of all surfaces of a display, handing each window to release */
++void egl_helper_pop_display_mappings(EGLDisplay display, void (*release)(EGLNativeWindowType window));
++
+ 
+ #ifdef __cplusplus
+ };
+-- 
+2.56.1
+
