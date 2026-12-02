@@ -354,6 +354,11 @@ msgstr "Het installatieprogramma loopt"
 msgid "The installer did not install anything."
 msgstr "Het installatieprogramma heeft niets geïnstalleerd."
 
+#: install.py:80
+#, python-brace-format
+msgid "No sandbox for the installation: {error}"
+msgstr "Geen sandbox voor de installatie: {error}"
+
 #: install.py:231
 msgid "Adding the game"
 msgstr "Spel toevoegen"

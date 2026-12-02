@@ -1,19 +1,32 @@
-"""Runs a DOS installer in DOSBox 0.74 with the phone's settings."""
+"""Runs a DOS installer in DOSBox 0.74 with the phone's settings.
+
+The installer comes with the game, nobody checked it: DOSBox runs it in the games' sandbox
+(sandbox.py), where it may change only drive C: (the game's new folder) and its own drive, A:
+(the floppies, in the work folder) or D: (an unpacked folder), and only read the CD image, the
+configuration and DOSBox's own settings; no network, no D-Bus, nothing else of the home folder.
+"""
 
 import contextlib
 import os
 import shutil
-import subprocess
 import tempfile
 import threading
+from pathlib import Path
 
-from . import keyboard, presets
+from . import keyboard, presets, sandbox, sources
 from .floppies import FloppySet
 
 # DOSBox's window gets a fixed app id, under which Stevia keeps the Terminal layout for it. ALARM's
 # SDL 1.2 is sdl12-compat on SDL 3 (Wayland), older stacks use SDL 2 or X11: one name for each.
 ENV = dict(os.environ, SDL_APP_ID=keyboard.APP_ID, SDL_VIDEO_WAYLAND_WMCLASS=keyboard.APP_ID,
            SDL_VIDEO_X11_WMCLASS=keyboard.APP_ID)
+# The installers' sandbox, for the compositor (its security context)
+SANDBOX_APP_ID = "org.plinius.DOSInstaller.Setup"
+
+
+def _userconf():
+    """DOSBox's own settings (-userconf), read-only in the sandbox."""
+    return Path.home() / ".dosbox"
 
 # Fullscreen in a 4:3 mode, the shape of the picture: sdl12-compat keeps the mode a fixed
 # logical size and scales it into the window, and does not tell DOSBox when the phone turns.
@@ -76,9 +89,13 @@ def install_from_floppies(images, target, program=None, log=print, work=None, st
     when None) and waits until DOSBox is closed. Returns DOSBox's exit code and the disks.
     started(disks) is called once DOSBox runs, so a disk can also be inserted by hand.
     plan (a presets.InstallPlan) prepares the drives first; with commands of its own they run
-    instead of the installer, without the keyboard."""
+    instead of the installer, without the keyboard. sandbox.SandboxError when DOSBox has no
+    sandbox: it does not run without one."""
     os.makedirs(target, exist_ok=True)
-    work = work or tempfile.mkdtemp(prefix="plinius-dos-installer-")
+    # Real paths: bound at the same place in the sandbox, where the watcher finds them again in
+    # DOSBox's open files
+    target = os.path.realpath(target)
+    work = os.path.realpath(work or tempfile.mkdtemp(prefix="plinius-dos-installer-"))
     drive = os.path.join(work, "a")
     disks = FloppySet(images, drive, log=log)
     automatic = bool(plan and plan.automatic)
@@ -100,25 +117,30 @@ def install_from_floppies(images, target, program=None, log=print, work=None, st
         mount_a += f" -label {disks.label[:11].replace(' ', '_')}"
     steps = plan.commands if automatic else ["a:", program]
     write_config(config, [
-        f"mount c {_quote(os.path.abspath(target))}",
+        f"mount c {_quote(target)}",
         mount_a,
         *steps,
         # Back to the app once the installer is done
         "exit",
     ], AUTOMATIC if automatic else None)
-    proc = subprocess.Popen(["dosbox", "-userconf", "-conf", config], env=ENV)
     stop = threading.Event()
-    watcher = threading.Thread(target=disks.watch, args=(stop, lambda: [proc.pid]),
-                               name="floppies", daemon=True)
-    watcher.start()
-    if started and not automatic:
-        started(disks)
+    watcher = None
     try:
-        with keyboard.ForDosbox(log) if not automatic else contextlib.nullcontext():
-            code = proc.wait()
+        with sandbox.started(["dosbox", "-userconf", "-conf", config], SANDBOX_APP_ID,
+                             rw=[target, drive], ro=[config, _userconf()], env=ENV) as proc:
+            # DOSBox runs below bubblewrap's processes
+            watcher = threading.Thread(target=disks.watch,
+                                       args=(stop, lambda: sandbox.descendants(proc.pid)),
+                                       name="floppies", daemon=True)
+            watcher.start()
+            if started and not automatic:
+                started(disks)
+            with keyboard.ForDosbox(log) if not automatic else contextlib.nullcontext():
+                code = proc.wait()
     finally:
         stop.set()
-        watcher.join(timeout=2)
+        if watcher:
+            watcher.join(timeout=2)
         shutil.rmtree(work, ignore_errors=True)
     log(f"DOSBox ended with {code}")
     return code, disks
@@ -126,8 +148,22 @@ def install_from_floppies(images, target, program=None, log=print, work=None, st
 
 def install_from_drive(target, program, cd=None, folder=None, log=print, plan=None):
     """Runs program from D:, which is the CD image cd or the folder, with target as C:.
-    Returns DOSBox's exit code once it is closed. plan as for install_from_floppies."""
+    Returns DOSBox's exit code once it is closed. plan as for install_from_floppies.
+    sandbox.SandboxError when DOSBox has no sandbox."""
     os.makedirs(target, exist_ok=True)
+    target = os.path.realpath(target)
+    rw, ro = [target], []
+    if cd:
+        # The image and a .cue's tracks only readable, where DOSBox looks for them
+        cd = os.path.abspath(cd)
+        for f in sources.cd_files(cd):
+            real = os.path.realpath(f)
+            if not os.path.isfile(real):
+                raise FileNotFoundError(f"no CD image at {f}")
+            ro.append((real, os.path.abspath(f)))
+    else:
+        folder = os.path.realpath(folder)
+        rw.append(folder)
     work = tempfile.mkdtemp(prefix="plinius-dos-installer-")
     if plan:
         presets.prepare_drive(plan, None, target, log=log)
@@ -137,11 +173,12 @@ def install_from_drive(target, program, cd=None, folder=None, log=print, plan=No
     if plan and plan.program:
         program = plan.program
     steps = plan.commands if automatic else ["d:", program]
-    write_config(config, [f"mount c {_quote(os.path.abspath(target))}", mount_d, *steps,
+    write_config(config, [f"mount c {_quote(target)}", mount_d, *steps,
                           "exit"], AUTOMATIC if automatic else None)
     try:
         with keyboard.ForDosbox(log) if not automatic else contextlib.nullcontext():
-            code = subprocess.run(["dosbox", "-userconf", "-conf", config], env=ENV).returncode
+            code = sandbox.run(["dosbox", "-userconf", "-conf", config], SANDBOX_APP_ID,
+                               rw=rw, ro=[config, _userconf(), *ro], env=ENV)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     log(f"DOSBox ended with {code}")

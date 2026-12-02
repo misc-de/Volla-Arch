@@ -369,6 +369,11 @@ msgstr ""
 msgid "The installer did not install anything."
 msgstr ""
 
+#: install.py:80
+#, python-brace-format
+msgid "No sandbox for the installation: {error}"
+msgstr ""
+
 #: install.py:231
 msgid "Adding the game"
 msgstr ""

@@ -81,16 +81,28 @@ class Home(types.SimpleNamespace):
 
 @pytest.fixture(autouse=True)
 def sandboxes(m, tmp_path, monkeypatch):
-    """DOSBox's sandbox (sandbox.run, tested in test_apps_game_sandbox.py) as a list of what it was
-    asked for; inside it the command runs through subprocess.run, which the tests fake. The home
-    folder is tmp_path, where the games lie."""
+    """The games' sandbox (sandbox.run, started and output, tested in test_apps_game_sandbox.py)
+    as a list of what it was asked for; inside it the command runs through subprocess, which the
+    tests fake. The home folder is tmp_path, where the games lie."""
     monkeypatch.setenv("HOME", str(tmp_path))
     calls = []
 
     def run(argv, app_id, rw=(), ro=(), env=None):
-        calls.append(types.SimpleNamespace(argv=argv, app_id=app_id, rw=rw, ro=ro))
+        calls.append(types.SimpleNamespace(how="run", argv=argv, app_id=app_id, rw=rw, ro=ro))
         return m.dosgames.subprocess.run(argv, env=env).returncode
+
+    @contextlib.contextmanager
+    def started(argv, app_id, rw=(), ro=(), env=None):
+        calls.append(types.SimpleNamespace(how="started", argv=argv, app_id=app_id, rw=rw, ro=ro))
+        yield m.dosgames.subprocess.Popen(argv, env=env)
+
+    def output(argv, rw=(), ro=(), env=None, timeout=None):
+        calls.append(types.SimpleNamespace(how="output", argv=argv, app_id=None, rw=rw, ro=ro))
+        return m.dosgames.subprocess.run(argv, env=env, capture_output=True, text=True,
+                                         timeout=timeout)
     monkeypatch.setattr(m.sandbox, "run", run)
+    monkeypatch.setattr(m.sandbox, "started", started)
+    monkeypatch.setattr(m.sandbox, "output", output)
     return calls
 
 
@@ -935,8 +947,10 @@ def dosbox_run(m, monkeypatch):
 
     monkeypatch.setattr(m.dosbox.keyboard, "ForDosbox", Keyboard)
     monkeypatch.setattr(m.floppies.FloppySet, "watch", watch)
-    monkeypatch.setattr(m.dosbox.subprocess, "Popen", Popen)
-    monkeypatch.setattr(m.dosbox.subprocess, "run", run)
+    # In the sandbox (fixture sandboxes) DOSBox runs below bubblewrap's processes
+    monkeypatch.setattr(m.sandbox, "descendants", lambda pid: [pid + 1, pid + 2])
+    monkeypatch.setattr(m.dosgames.subprocess, "Popen", Popen)
+    monkeypatch.setattr(m.dosgames.subprocess, "run", run)
     return state
 
 
@@ -944,7 +958,7 @@ def autoexec(config):
     return config.split("[autoexec]\n", 1)[1].splitlines()
 
 
-def test_install_from_floppies(m, tmp_path, dosbox_run, log):
+def test_install_from_floppies(m, tmp_path, dosbox_run, log, sandboxes):
     images = floppy_disks(tmp_path)
     target = tmp_path / "game/c"
     work = tmp_path / "work"
@@ -959,7 +973,15 @@ def test_install_from_floppies(m, tmp_path, dosbox_run, log):
                                   f'mount a "{work / "a"}" -t floppy -label DISK1',
                                   "a:", "INSTALL.EXE", "exit"]
     assert "[cpu]" not in p.config
-    assert dosbox_run.keyboard == ["enter", "exit"] and dosbox_run.watched == [[4242]]
+    # The installer in the sandbox: drive C: and the floppy drive writable, the configuration
+    # and DOSBox's settings only readable, nothing else
+    s, = sandboxes
+    assert s.how == "started" and s.app_id == "org.plinius.DOSInstaller.Setup"
+    assert s.argv == p.cmd
+    assert s.rw == [str(target), str(work / "a")]
+    assert s.ro == [p.cmd[-1], tmp_path / ".dosbox"]
+    # The watcher follows the processes below bubblewrap's, where DOSBox runs
+    assert dosbox_run.keyboard == ["enter", "exit"] and dosbox_run.watched == [[4243, 4244]]
     assert "installer: INSTALL.EXE" in log and log[-1] == "DOSBox ended with 0"
     assert target.is_dir() and not work.exists()
 
@@ -1012,31 +1034,65 @@ def test_install_from_floppies_cleans_up_when_dosbox_fails(m, tmp_path, dosbox_r
     class Broken(Popen):
         def wait(self):
             raise KeyboardInterrupt
-    monkeypatch.setattr(m.dosbox.subprocess, "Popen", Broken)
+    monkeypatch.setattr(m.dosgames.subprocess, "Popen", Broken)
     with pytest.raises(KeyboardInterrupt):
         m.dosbox.install_from_floppies([img], str(tmp_path / "c"), work=str(tmp_path / "w"))
     assert not (tmp_path / "w").exists() and dosbox_run.keyboard == ["enter", "exit"]
 
 
-def test_install_from_drive(m, tmp_path, dosbox_run, log):
+def test_install_from_drive(m, tmp_path, dosbox_run, log, sandboxes):
     dosbox_run.code = 3
-    code = m.dosbox.install_from_drive(str(tmp_path / "c"), "INSTALL.EXE", cd="/x/game.iso",
-                                       log=log)
+    iso = tmp_path / "Downloads/game.iso"
+    iso.parent.mkdir()
+    iso.write_bytes(b"CD001")
+    code = m.dosbox.install_from_drive(str(tmp_path / "c"), "INSTALL.EXE", cd=str(iso), log=log)
     assert code == 3 and log == ["DOSBox ended with 3"]
     cmd, config, env = dosbox_run.runs[0]
-    assert autoexec(config) == [f'mount c "{tmp_path / "c"}"', 'imgmount d "/x/game.iso" -t iso',
+    assert autoexec(config) == [f'mount c "{tmp_path / "c"}"', f'imgmount d "{iso}" -t iso',
                                 "d:", "INSTALL.EXE", "exit"]
     assert dosbox_run.keyboard == ["enter", "exit"] and env["SDL_APP_ID"] == "dosbox"
+    # In the sandbox: C: writable, the image only readable, nothing else of the home folder
+    s = sandboxes[0]
+    assert s.how == "run" and s.app_id == "org.plinius.DOSInstaller.Setup" and s.argv == cmd
+    assert s.rw == [str(tmp_path / "c")]
+    assert s.ro == [cmd[-1], tmp_path / ".dosbox", (str(iso), str(iso))]
     plan = m.presets.InstallPlan(commands=["d:", "COPY X C:\\"], files={"A/B": b"1"})
-    m.dosbox.install_from_drive(str(tmp_path / "c"), "SETUP.EXE", folder="/x/folder", plan=plan)
+    folder = tmp_path / "unpacked"
+    folder.mkdir()
+    m.dosbox.install_from_drive(str(tmp_path / "c"), "SETUP.EXE", folder=str(folder), plan=plan)
     _cmd, config, _env = dosbox_run.runs[1]
-    assert autoexec(config)[1:] == ['mount d "/x/folder"', "d:", "COPY X C:\\", "exit"]
+    assert autoexec(config)[1:] == [f'mount d "{folder}"', "d:", "COPY X C:\\", "exit"]
     assert "cycles=max" in config and dosbox_run.keyboard == ["enter", "exit"]
     assert (tmp_path / "c/A/B").read_bytes() == b"1"
-    m.dosbox.install_from_drive(str(tmp_path / "c"), "SETUP.EXE", folder="/x/f",
+    # An unpacked folder is D:, writable as the installer's own drive
+    assert sandboxes[1].rw == [str(tmp_path / "c"), str(folder)]
+    m.dosbox.install_from_drive(str(tmp_path / "c"), "SETUP.EXE", folder=str(folder),
                                 plan=m.presets.InstallPlan(program="GO.BAT"))
     assert autoexec(dosbox_run.runs[2][1])[2:] == ["d:", "GO.BAT", "exit"]
     assert list(Path(tempfile.gettempdir()).iterdir()) == []
+
+
+def test_install_from_a_cue_binds_its_tracks_where_dosbox_looks(m, tmp_path, dosbox_run,
+                                                                  sandboxes):
+    # The .cue lies behind a link: DOSBox finds the tracks beside the path it was given
+    real = tmp_path / "store"
+    real.mkdir()
+    (real / "game.bin").write_bytes(b"track")
+    (real / "game.cue").write_text('FILE "game.bin" BINARY\n  TRACK 01 MODE1/2352\n')
+    (tmp_path / "cds").symlink_to(real)
+    cue = tmp_path / "cds/game.cue"
+    m.dosbox.install_from_drive(str(tmp_path / "c"), "INSTALL.EXE", cd=str(cue))
+    assert autoexec(dosbox_run.runs[0][1])[1] == f'imgmount d "{cue}" -t iso'
+    assert sandboxes[0].ro[2:] == [(str(real / "game.cue"), str(cue)),
+                                   (str(real / "game.bin"), str(tmp_path / "cds/game.bin"))]
+
+
+def test_install_from_a_cd_that_is_no_file(m, tmp_path, dosbox_run, sandboxes):
+    (tmp_path / "dir.iso").mkdir()
+    for cd in (tmp_path / "missing.iso", tmp_path / "dir.iso"):
+        with pytest.raises(FileNotFoundError, match="no CD image"):
+            m.dosbox.install_from_drive(str(tmp_path / "c"), "INSTALL.EXE", cd=str(cd))
+    assert sandboxes == [] and dosbox_run.runs == []
 
 
 # ----- presets: the signed list -----
@@ -1568,16 +1624,20 @@ not a row
 """
 
 
-def test_detect_and_choose(m, monkeypatch):
+def test_detect_and_choose(m, monkeypatch, sandboxes):
     s = m.scummvm
     monkeypatch.setattr(s.shutil, "which", which())
     assert s.detect("/g") == []
     monkeypatch.setattr(s.shutil, "which", which("scummvm"))
     run = Run((0, DETECT, ""))
-    monkeypatch.setattr(s.subprocess, "run", run)
+    monkeypatch.setattr(m.dosgames.subprocess, "run", run)
     found = s.detect("/g")
     assert run.calls[0][0] == ["scummvm", "--detect", "--recursive", "--path=/g"]
     assert run.calls[0][1]["env"]["SDL_VIDEODRIVER"] == "dummy"
+    assert run.calls[0][1]["timeout"] == 300
+    # ScummVM looks at the files in a sandbox without a display that only reads them
+    sb, = sandboxes
+    assert sb.how == "output" and not sb.rw and sb.ro == [("/g", "/g")]
     assert found[0] == s.Detection("scumm", "tentacle", "Day of the Tentacle (DOS/English)", "/g/DOTT")
     assert len(found) == 4
     # One per game, the one in the deepest folder
@@ -1585,7 +1645,19 @@ def test_detect_and_choose(m, monkeypatch):
                                                               ("maniac", "/g/DOTT/MANIAC")]
 
 
-def test_add(m, home, monkeypatch):
+def test_detect_binds_the_real_folder_where_it_was_named(m, tmp_path, monkeypatch, sandboxes):
+    s = m.scummvm
+    (tmp_path / "real").mkdir()
+    (tmp_path / "games").symlink_to(tmp_path / "real")
+    monkeypatch.setattr(s.shutil, "which", which("scummvm"))
+    monkeypatch.setattr(m.dosgames.subprocess, "run", Run((0, "", "")))
+    monkeypatch.chdir(tmp_path)
+    assert s.detect("games") == []
+    assert sandboxes[0].ro == [(str(tmp_path / "real"), str(tmp_path / "games"))]
+    assert sandboxes[0].argv[-1] == f"--path={tmp_path / 'games'}"
+
+
+def test_add(m, home, monkeypatch, sandboxes):
     s = m.scummvm
     s.INI.parent.mkdir(parents=True)
     s.INI.write_text("[scummvm]\nversionLanguage=en\n\n[tentacle]\ngameid=tentacle\n"
@@ -1597,9 +1669,13 @@ def test_add(m, home, monkeypatch):
             with open(s.INI, "a") as f:
                 f.write("\n[tentacle-1]\ngameid=tentacle\nengineid=scumm\npath=/g/new\n")
     run = Run(effect=adds)
-    monkeypatch.setattr(s.subprocess, "run", run)
+    monkeypatch.setattr(m.dosgames.subprocess, "run", run)
     assert s.add(d) == ("tentacle", False)  # ScummVM skipped it: the entry it has
     assert run.calls[0][0] == ["scummvm", "--add", "--game=scumm:tentacle", "--path=/g/DOTT"]
+    # Only ScummVM's settings writable, the game only readable
+    assert sandboxes[0].how == "output"
+    assert sandboxes[0].rw == [(str(s.INI.parent), str(s.INI.parent))]
+    assert sandboxes[0].ro == [("/g/DOTT", "/g/DOTT")]
     assert s.add(s.Detection("scumm", "tentacle", "DOTT", "/g/new")) == ("tentacle-1", True)
     assert s.add(s.Detection("scumm", "monkey", "MI", "/g/mi")) == (None, False)
     s.INI.write_text("[broken\n")
@@ -2986,6 +3062,23 @@ def test_install_that_installed_nothing(m, home, flow, tmp_path):
     flow.installs_files = {}
     with pytest.raises(RuntimeError, match="did not install anything"):
         m.install.install(m.sources.classify([floppy_disks(tmp_path)[0]]), Ui())
+    assert list(home.games.iterdir()) == []
+
+
+@pytest.mark.parametrize("step", ["installer", "scummvm"])
+def test_install_without_a_sandbox_installs_nothing(m, home, flow, tmp_path, monkeypatch, step):
+    # Neither the installer nor ScummVM's look at the files runs outside a sandbox; the user
+    # reads why, and nothing of the half-done installation stays
+    def no_sandbox(*_a, **_kw):
+        raise m.sandbox.SandboxError("the compositor has no security contexts for sandboxes")
+    if step == "installer":
+        monkeypatch.setattr(m.dosbox, "install_from_floppies", no_sandbox)
+    else:
+        monkeypatch.setattr(m.scummvm, "detect", no_sandbox)
+    with pytest.raises(RuntimeError, match="^No sandbox for the installation: the compositor "
+                                           "has no security contexts") as e:
+        m.install.install(m.sources.classify([floppy_disks(tmp_path)[0]]), Ui())
+    assert isinstance(e.value.__cause__, m.sandbox.SandboxError)
     assert list(home.games.iterdir()) == []
 
 

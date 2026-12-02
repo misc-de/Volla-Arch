@@ -28,10 +28,16 @@ scaled up, the CPU does that easily.
 GNOME Settings shows these games as sandboxed (cc_plinius_appaccess_is_sandboxed_game): the
 launchers of plinius-scummvm-launchers start them through plinius-game-sandbox, those of DOS
 games through plinius-dos-installer --play, which starts DOSBox through run().
+
+Installing reads the same unchecked files and runs their installers: a DOS installer runs in
+DOSBox in such a sandbox too (started(); the floppy watcher finds DOSBox through descendants()),
+and ScummVM looks at a game's files and adds it in one without a display and without sound
+(output()), with nothing but ScummVM's settings writable.
 """
 
 import array
 import configparser
+import contextlib
 import json
 import os
 import shutil
@@ -299,7 +305,8 @@ def bwrap_args(argv, wayland, rw=(), ro=(), pulse=None):
     """bubblewrap's command line for argv. rw and ro are (real path, path in the sandbox) pairs,
     rw first, so a file of ro can lie read-only in a folder of rw; a path in ro that does not
     exist is left out. pulse: the socket of the game's pulse server, where PulseAudio's clients
-    look for it ($XDG_RUNTIME_DIR/pulse/native); None for no sound."""
+    look for it ($XDG_RUNTIME_DIR/pulse/native); None for no sound. wayland None: no display at
+    all."""
     run = runtime_dir()
     args = [BWRAP, "--unshare-all", "--die-with-parent", "--new-session",
             "--ro-bind", "/usr", "/usr", *_root_links(),
@@ -309,8 +316,9 @@ def bwrap_args(argv, wayland, rw=(), ro=(), pulse=None):
             # How many cores there are, for llvmpipe's threads
             "--ro-bind-try", "/sys/devices/system/cpu", "/sys/devices/system/cpu",
             "--tmpfs", "/tmp", "--tmpfs", str(home()),
-            "--perms", "0700", "--dir", str(run),
-            "--bind", str(wayland), str(run / "wayland-0")]
+            "--perms", "0700", "--dir", str(run)]
+    if wayland is not None:
+        args += ["--bind", str(wayland), str(run / "wayland-0")]
     if pulse is not None:
         args += ["--ro-bind", str(pulse), str(run / "pulse/native")]
     for real, inside in rw:
@@ -320,11 +328,18 @@ def bwrap_args(argv, wayland, rw=(), ro=(), pulse=None):
     return args + ["--chdir", str(home()), "--", *argv]
 
 
-def sandbox_env(env=None):
+def sandbox_env(env=None, display=True):
+    """The environment in the sandbox; display False: no window and no sound (SDL's dummy
+    drivers), for a program that only looks at files."""
     env = os.environ if env is None else env
     out = {k: v for k, v in env.items()
            if k in KEEP_ENV or k.startswith(("LC_", "SDL_"))}
     run = runtime_dir()
+    if not display:
+        out.update(HOME=str(home()), XDG_RUNTIME_DIR=str(run),
+                   SDL_VIDEODRIVER="dummy", SDL_VIDEO_DRIVER="dummy",
+                   SDL_AUDIODRIVER="dummy", SDL_AUDIO_DRIVER="dummy")
+        return out
     out.update(HOME=str(home()), XDG_RUNTIME_DIR=str(run), WAYLAND_DISPLAY="wayland-0",
                PULSE_SERVER=f"unix:{run / 'pulse/native'}",
                # SDL 2 (and sdl2-compat) and SDL 3 name these differently
@@ -352,9 +367,10 @@ def _pairs(paths):
     return [p if isinstance(p, tuple) else (p, p) for p in paths]
 
 
-def run(argv, app_id, rw=(), ro=(), env=None):
-    """Runs argv in the sandbox and returns its exit code. rw and ro: paths (or (real, inside)
-    pairs) the game may change or only read. SandboxError when the sandbox cannot be made."""
+@contextlib.contextmanager
+def _prepared(argv, app_id, rw, ro):
+    """bubblewrap's command line for argv with the game's Wayland socket and pulse server, which
+    last until the block ends. SandboxError when the sandbox cannot be made."""
     if not shutil.which(BWRAP):
         raise SandboxError("bubblewrap (bwrap) is missing")
     directory = _sockets_dir()
@@ -363,14 +379,72 @@ def run(argv, app_id, rw=(), ro=(), env=None):
     try:
         wayland, write_end = security_context(directory, app_id, str(os.getpid()))
         pulse = pulse_server(directory)
-        args = bwrap_args(argv, wayland, _pairs(rw), _pairs(ro), pulse and pulse[1])
-        return subprocess.run(args, env=sandbox_env(env)).returncode
+        yield bwrap_args(argv, wayland, _pairs(rw), _pairs(ro), pulse and pulse[1])
     finally:
         if pulse is not None:
             stop_pulse_server(pulse[0])
         if write_end is not None:
             os.close(write_end)
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def run(argv, app_id, rw=(), ro=(), env=None):
+    """Runs argv in the sandbox and returns its exit code. rw and ro: paths (or (real, inside)
+    pairs) the game may change or only read. SandboxError when the sandbox cannot be made."""
+    with _prepared(argv, app_id, rw, ro) as args:
+        return subprocess.run(args, env=sandbox_env(env)).returncode
+
+
+@contextlib.contextmanager
+def started(argv, app_id, rw=(), ro=(), env=None):
+    """As run(), but yields the running bubblewrap (a Popen) for the block, to follow it while
+    it runs (descendants); ended when the block leaves it running."""
+    with _prepared(argv, app_id, rw, ro) as args:
+        process = subprocess.Popen(args, env=sandbox_env(env))
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def output(argv, rw=(), ro=(), env=None, timeout=None):
+    """Runs argv in a sandbox without a display and without sound; returns its
+    subprocess.CompletedProcess with stdout and stderr as text. SandboxError without bubblewrap,
+    subprocess.TimeoutExpired after timeout seconds."""
+    if not shutil.which(BWRAP):
+        raise SandboxError("bubblewrap (bwrap) is missing")
+    return subprocess.run(bwrap_args(argv, None, _pairs(rw), _pairs(ro)),
+                          env=sandbox_env(env, display=False), capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def descendants(pid):
+    """The processes below pid, nearest first: a program in the sandbox runs below bubblewrap's
+    own processes (its pid namespace). Reads each process's parent from /proc."""
+    children = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as f:
+                stat = f.read()
+            # The name in parentheses may hold spaces and parentheses itself
+            ppid = int(stat[stat.rindex(b")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        children.setdefault(ppid, []).append(int(entry))
+    found, todo = [], [pid]
+    while todo:
+        for child in sorted(children.get(todo.pop(0), ())):
+            found.append(child)
+            todo.append(child)
+    return found
 
 
 # ----- ScummVM -----

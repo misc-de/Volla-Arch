@@ -354,6 +354,11 @@ msgstr "L'installateur est en cours"
 msgid "The installer did not install anything."
 msgstr "L'installateur n'a rien installé."
 
+#: install.py:80
+#, python-brace-format
+msgid "No sandbox for the installation: {error}"
+msgstr "Pas de bac à sable pour l'installation : {error}"
+
 #: install.py:231
 msgid "Adding the game"
 msgstr "Ajout du jeu"

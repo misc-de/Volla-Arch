@@ -354,6 +354,11 @@ msgstr "El instalador está en marcha"
 msgid "The installer did not install anything."
 msgstr "El instalador no instaló nada."
 
+#: install.py:80
+#, python-brace-format
+msgid "No sandbox for the installation: {error}"
+msgstr "No hay entorno aislado para la instalación: {error}"
+
 #: install.py:231
 msgid "Adding the game"
 msgstr "Añadiendo el juego"

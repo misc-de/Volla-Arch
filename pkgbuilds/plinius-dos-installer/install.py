@@ -18,7 +18,7 @@ from collections.abc import Mapping
 import shutil
 import time
 
-from . import dosbox, dosgames, library, presets, scummvm, sources
+from . import dosbox, dosgames, library, presets, sandbox, scummvm, sources
 from .finish import finish
 from .floppies import FloppySet
 
@@ -71,10 +71,14 @@ def install(source, ui=None, title=None):
     moved = []
     try:
         game = _install(source, ui, title or source.name, staging, tmp, moved)
-    except BaseException:
+    except BaseException as e:
         shutil.rmtree(staging, ignore_errors=True)
         for folder in moved:
             shutil.rmtree(folder, ignore_errors=True)
+        # Installers and ScummVM's look at the files run only in a sandbox (dosbox, scummvm)
+        if isinstance(e, sandbox.SandboxError):
+            raise RuntimeError(_("No sandbox for the installation: {error}").format(
+                error=e)) from e
         raise
     shutil.rmtree(tmp, ignore_errors=True)
     return game

@@ -1084,3 +1084,261 @@ def test_command_line_script(sb, monkeypatch):
         runpy.run_path(str(DOS / "plinius-game-sandbox"), run_name="__main__")
     sys.path[:] = path
     assert e.value.code == 42
+
+
+# ----- installing: a sandbox to follow (started), one without a display (output) -----
+
+def test_bwrap_args_without_a_display(sb, env, tmp_path):
+    args = sb.bwrap_args(["scummvm", "--detect"], None, rw=[(Path("/w"), Path("/w"))],
+                         ro=[(Path("/r"), Path("/i"))])
+    line = " ".join(args)
+    assert args[-3:] == ["--", "scummvm", "--detect"]
+    assert not any("wayland" in a or a.endswith("pulse/native") for a in args)
+    assert f"--perms 0700 --dir {env.run}" in line
+    assert "--bind /w /w" in line and "--ro-bind-try /r /i" in line
+
+
+def test_sandbox_env_without_a_display(sb, env):
+    out = sb.sandbox_env({"PATH": "/usr/bin", "SDL_APP_ID": "dosbox", "SDL_VIDEODRIVER": "x11",
+                          "WAYLAND_DISPLAY": "wayland-1", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/x",
+                          "PULSE_SERVER": "unix:/p"}, display=False)
+    assert out["PATH"] == "/usr/bin" and out["SDL_APP_ID"] == "dosbox"
+    assert out["HOME"] == str(env.home) and out["XDG_RUNTIME_DIR"] == str(env.run)
+    assert {out[k] for k in ("SDL_VIDEODRIVER", "SDL_VIDEO_DRIVER", "SDL_AUDIODRIVER",
+                             "SDL_AUDIO_DRIVER")} == {"dummy"}
+    for absent in ("WAYLAND_DISPLAY", "PULSE_SERVER", "DBUS_SESSION_BUS_ADDRESS",
+                   "__EGL_VENDOR_LIBRARY_FILENAMES"):
+        assert absent not in out
+
+
+def test_output_without_bubblewrap(sb, env, monkeypatch):
+    monkeypatch.setattr(sb.shutil, "which", lambda _name: None)
+    with pytest.raises(sb.SandboxError, match="bubblewrap"):
+        sb.output(["scummvm"])
+
+
+def test_output_needs_no_compositor(sb, env, monkeypatch):
+    seen = {}
+
+    def fake_run(args, **kw):
+        seen["args"], seen["kw"] = args, kw
+        return types.SimpleNamespace(returncode=0, stdout="found", stderr="")
+    monkeypatch.setattr(sb.subprocess, "run", fake_run)
+    monkeypatch.setattr(sb.shutil, "which", lambda name: "/usr/bin/bwrap")
+    r = sb.output(["scummvm", "--detect"], rw=[Path("/w")], ro=[(Path("/r"), Path("/i"))],
+                  env={"PATH": "/usr/bin"}, timeout=7)
+    assert r.stdout == "found"
+    assert seen["kw"]["capture_output"] and seen["kw"]["text"] and seen["kw"]["timeout"] == 7
+    assert seen["kw"]["env"]["SDL_VIDEODRIVER"] == "dummy"
+    line = " ".join(seen["args"])
+    assert "--bind /w /w" in line and "--ro-bind-try /r /i" in line and "wayland" not in line
+    # No socket folder: nothing was asked of a compositor or a pulse server
+    assert not (env.run / "plinius-game-sandbox").exists()
+
+
+class FakeBwrap:
+    """subprocess.Popen for bubblewrap in started(): stubborn ignores SIGTERM."""
+
+    def __init__(self, args, env=None, code=None, stubborn=False):
+        self.args, self.env, self.code, self.stubborn = args, env, code, stubborn
+        self.signals = []
+
+    def poll(self):
+        return self.code
+
+    def terminate(self):
+        self.signals.append("TERM")
+        if not self.stubborn:
+            self.code = -15
+
+    def kill(self):
+        self.signals.append("KILL")
+        self.code = -9
+
+    def wait(self, timeout=None):
+        if self.code is None and timeout is not None:
+            raise subprocess.TimeoutExpired("bwrap", timeout)
+        return self.code
+
+
+@pytest.mark.parametrize("code,stubborn,signals", [
+    (None, False, ["TERM"]),     # left running: ended
+    (None, True, ["TERM", "KILL"]),  # ignores SIGTERM: killed
+    (0, False, []),              # ended by itself: left alone
+])
+def test_started_yields_the_sandbox_and_ends_it(sb, env, monkeypatch, tmp_path, fake_pulse,
+                                                code, stubborn, signals):
+    comp = Compositor(env.run)
+    pids = tmp_path / "pulse-pids"
+    monkeypatch.setenv("FAKE_PULSE_PIDS", str(pids))
+    monkeypatch.setattr(sb, "TIMEOUT", 0.3)
+    which = shutil.which
+    monkeypatch.setattr(sb.shutil, "which", lambda name: "/usr/bin/bwrap" if name == "bwrap"
+                        else which(name))
+    made = []
+    popen = subprocess.Popen
+
+    def fake_popen(args, **kw):
+        # bubblewrap only; the game's pulse server starts for real
+        if args[0] != sb.BWRAP:
+            return popen(args, **kw)
+        made.append(FakeBwrap(args, kw["env"], code, stubborn))
+        return made[-1]
+    monkeypatch.setattr(sb.subprocess, "Popen", fake_popen)
+    with sb.started(["dosbox", "-conf", "c"], "org.plinius.DOSInstaller.Setup",
+                    rw=[Path("/c")], ro=[Path("/conf")], env={"SDL_APP_ID": "dosbox"}) as p:
+        assert p is made[0]
+        line = " ".join(p.args)
+        assert f"{env.run / 'wayland-0'}" in line and "--bind /c /c" in line
+        assert p.env["SDL_APP_ID"] == "dosbox" and p.env["WAYLAND_DISPLAY"] == "wayland-0"
+        # The game's pulse server runs while the sandbox does
+        assert not gone(int(pids.read_text()))
+    assert made[0].signals == signals
+    assert comp.strings[2] == "org.plinius.DOSInstaller.Setup"
+    assert comp.closed.wait(5) and gone(int(pids.read_text()))
+    assert list((env.run / "plinius-game-sandbox").iterdir()) == []
+
+
+def test_started_without_a_compositor_starts_nothing(sb, env, monkeypatch):
+    monkeypatch.setattr(sb.shutil, "which", lambda _name: "/usr/bin/bwrap")
+    monkeypatch.setattr(sb.subprocess, "Popen", lambda *_a, **_kw: pytest.fail("started"))
+    with pytest.raises(sb.SandboxError):
+        with sb.started(["x"], "a"):
+            pytest.fail("no sandbox, no block")
+
+
+# A process tree: the child names itself with parentheses and spaces, as /proc/<pid>/stat
+# then shows it, and starts a grandchild; both print their pids and wait for stdin to close
+TREE = r'''
+import ctypes, os, subprocess, sys
+ctypes.CDLL(None).prctl(15, b"a) 1 (b", 0, 0, 0)
+child = subprocess.Popen([sys.executable, "-I", "-c",
+                          "import os, sys; print(os.getpid(), flush=True); sys.stdin.read()"],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+print(os.getpid(), child.stdout.readline().strip(), flush=True)
+sys.stdin.read()
+child.stdin.close()
+child.wait()
+'''
+
+
+def test_descendants(sb, monkeypatch):
+    top = subprocess.Popen([sys.executable, "-I", "-c", TREE], stdin=subprocess.PIPE,
+                           stdout=subprocess.PIPE, text=True)
+    try:
+        me, below = (int(p) for p in top.stdout.readline().split())
+        assert top.pid == me
+        assert sb.descendants(me) == [below]
+        listdir = os.listdir
+        # Entries that are no process, and a process that ends while it is read
+        monkeypatch.setattr(sb.os, "listdir", lambda path: listdir(path) + ["self", "999999999"]
+                            if path == "/proc" else listdir(path))
+        # Nearest first: the child before its own child
+        mine = sb.descendants(os.getpid())
+        assert mine.index(me) < mine.index(below)
+        assert sb.descendants(below) == []
+    finally:
+        top.stdin.close()
+        top.wait(10)
+
+
+# An installer in its sandbox: reads part of a floppy file unbuffered and holds it open, writes
+# into drive C:, tries the configuration and the home folder, then waits for "stop" in C:
+INSTALLER_PROBE = r'''
+import json, os, sys, time
+drive, c, conf = sys.argv[1:4]
+fd = os.open(os.path.join(drive, "DISK.DAT"), os.O_RDONLY)
+os.read(fd, 4096)
+out = {"home": sorted(os.listdir(os.environ["HOME"]))}
+with open(os.path.join(c, "GAME.EXE"), "w") as f:
+    f.write("MZ")
+try:
+    open(conf, "a").close()
+    out["conf_writable"] = True
+except OSError:
+    out["conf_writable"] = False
+with open(os.path.join(c, "probe.json"), "w") as f:
+    json.dump(out, f)
+for _ in range(500):
+    if os.path.exists(os.path.join(c, "stop")):
+        break
+    time.sleep(0.02)
+'''
+
+
+@needs_bwrap
+def test_an_installer_in_its_sandbox_is_followed_from_outside(sb, env, tmp_path, fake_pulse):
+    # What the floppy watcher does: finds DOSBox below bubblewrap and reads how far it got in a
+    # file of the drive, at the path the drive has outside too
+    Compositor(env.run)
+    (env.home / "secret.txt").write_text("key")
+    work = env.home / "Games/dos/.installing-1/tmp"
+    drive, c = work / "a", env.home / "Games/dos/.installing-1/c"
+    drive.mkdir(parents=True)
+    c.mkdir()
+    (drive / "DISK.DAT").write_bytes(os.urandom(100000))
+    conf = work / "install.conf"
+    conf.write_text("[autoexec]\n")
+    probe = tmp_path / "installer-probe.py"
+    probe.write_text(INSTALLER_PROBE)
+    with sb.started(["/usr/bin/python3", "-I", str(probe), str(drive), str(c), str(conf)],
+                    "org.plinius.DOSInstaller.Setup", rw=[c, drive], ro=[conf, probe]) as p:
+        deadline = time.monotonic() + 20
+        while not (c / "probe.json").exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        reads = {}
+        for pid in sb.descendants(p.pid):
+            fd_dir = Path(f"/proc/{pid}/fd")
+            for fd in fd_dir.iterdir():
+                if os.readlink(fd) == str(drive / "DISK.DAT"):
+                    reads[pid] = int(Path(f"/proc/{pid}/fdinfo/{fd.name}").read_text()
+                                     .split()[1])
+        (c / "stop").touch()
+        assert p.wait(20) == 0
+    assert list(reads.values()) == [4096]
+    out = json.loads((c / "probe.json").read_text())
+    assert (c / "GAME.EXE").read_text() == "MZ" and not out["conf_writable"]
+    # Of the home folder only the way to its drives
+    assert out["home"] == ["Games"]
+
+
+SCUMMVM_LOOK_PROBE = r'''
+import json, os, sys
+game, settings = sys.argv[1:3]
+out = {"env": {k: os.environ.get(k) for k in ("WAYLAND_DISPLAY", "SDL_VIDEODRIVER",
+                                              "PULSE_SERVER")},
+       "run": sorted(os.listdir(os.environ["XDG_RUNTIME_DIR"])),
+       "home": sorted(os.listdir(os.environ["HOME"])),
+       "game": open(os.path.join(game, "TENTACLE.000")).read()}
+try:
+    open(os.path.join(game, "TENTACLE.000"), "a").close()
+    out["game_writable"] = True
+except OSError:
+    out["game_writable"] = False
+with open(os.path.join(settings, "scummvm.ini"), "w") as f:
+    f.write("[tentacle]\n")
+with open("/proc/net/dev") as f:
+    out["net"] = sorted(line.split(":")[0].strip() for line in f.readlines()[2:])
+print(json.dumps(out))
+'''
+
+
+@needs_bwrap
+def test_scummvm_looks_at_a_game_without_display_and_only_reads_it(sb, env, tmp_path):
+    (env.home / "secret.txt").write_text("key")
+    game = env.home / "Games/dos/.installing-1/c"
+    game.mkdir(parents=True)
+    (game / "TENTACLE.000").write_text("dott")
+    settings = env.home / ".config/scummvm"
+    settings.mkdir(parents=True)
+    probe = tmp_path / "look-probe.py"
+    probe.write_text(SCUMMVM_LOOK_PROBE)
+    r = sb.output(["/usr/bin/python3", "-I", str(probe), str(game), str(settings)],
+                  rw=[settings], ro=[game, probe], env={"PATH": "/usr/bin"}, timeout=60)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert out["game"] == "dott" and not out["game_writable"]
+    assert (settings / "scummvm.ini").read_text() == "[tentacle]\n"
+    assert out["env"] == {"WAYLAND_DISPLAY": None, "SDL_VIDEODRIVER": "dummy", "PULSE_SERVER": None}
+    assert out["run"] == [] and out["net"] == ["lo"]
+    assert out["home"] == [".config", "Games"]

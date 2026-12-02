@@ -354,6 +354,11 @@ msgstr "Instalator działa"
 msgid "The installer did not install anything."
 msgstr "Instalator niczego nie zainstalował."
 
+#: install.py:80
+#, python-brace-format
+msgid "No sandbox for the installation: {error}"
+msgstr "Brak piaskownicy dla instalacji: {error}"
+
 #: install.py:231
 msgid "Adding the game"
 msgstr "Dodawanie gry"

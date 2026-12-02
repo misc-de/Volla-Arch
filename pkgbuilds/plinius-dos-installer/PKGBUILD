@@ -2,7 +2,7 @@
 
 pkgname=plinius-dos-installer
 pkgver=0.1
-pkgrel=17
+pkgrel=18
 pkgdesc="Installs MS-DOS games from floppy disk images, CDs, archives or GOG installers, each with a launcher and the game's icon"
 arch=(any)
 license=(MIT)
@@ -66,7 +66,12 @@ license=(MIT)
 #   socket of a security context, so phoc keeps the privileged protocols (virtual keyboard,
 #   screencopy, layer shell ...) from it; sound through the pulse socket; drawing with Mesa in
 #   software. ScummVM's launchers start plinius-game-sandbox, DOS games' --play runs DOSBox in it;
-#   GNOME Settings shows them as sandboxed. Installers and ScummVM's detection still run outside.
+#   GNOME Settings shows them as sandboxed.
+# - Installing runs in the same sandbox (0.1-18): a DOS installer in DOSBox may change only its
+#   C: (the new game's folder) and its own drive, A: or D: in the work folder, and only read the
+#   CD image, its configuration and ~/.dosbox; ScummVM looks at the files (--detect) without a
+#   display and adds a game (--add) with only its settings folder writable. The floppy watcher
+#   finds DOSBox below bubblewrap's processes. Without a sandbox nothing is installed.
 # - ScummVM's sandbox takes no folder from scummvm.ini, which ScummVM writes inside it: a game
 #   that took over an engine could otherwise name ~/Documents as its savepath there and find it
 #   writable from the next start on. Writable are only its own folders (settings, saved games,
@@ -120,18 +125,18 @@ sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
 	'a9d41717ac6d8ac4bcf6bb38300350453720199add4d7afa6b8dbde326ceebe2'
 	'fe723610d30ad277d4c78829f194481b4ccd598d5fd9ecfff3491c21769de6fd'
 	'cd30265b61c93e4a48cedc9b4d4aa5f65c096b5adf5d2047ff3e24a90695b122'
-	'378fd8c13440126b78a275fe72537cc8357f7b02e9d996a3221c853f0fbf95d0'
+	'f6f879e4fd6ade352a1c4792ff336712f0dbfed91ffaf70546c6587b854ddf08'
 	'9082a8c74c85fac329845b2f7da003de4808482f0fcfdc1386c412219d71b588'
 	'fa7193b8e7d2dd0d4dacb143dee318014936b0ddc5207351e9f493a60e784061'
 	'7edfbdd60453edbcdc345ff848b26b10ee4ef72b41d8a48507579de61545fd32'
 	'0c94470cbe1ab1e2030122d89a381cb660cd7dae5acbf6fc270030feb362a252'
 	'ab03ec80a2a46494c7b8b7df5e963013f767c2f22209d37329b69a9a012bf05d'
-	'fba02c864f6ffaef5d1df5aa00d85c2061b4128c465e4d4adb55f51eb3fcac1f'
+	'4ecfeb7c72553202d88b18587ab2b877a93bed33f15b17d31c770f10cb700dec'
 	'7a0dd02e01fd7d3a14813aff47921060df8ec4351ec21429f9709cf5dada1499'
 	'9539c5955843d40560530d80e74069d58189a53a3481a2b1ac9af44f3e291004'
 	'8a89014d91426934facba8dbcad2f8967a91daeff406253bbe683d85f7e00c1a'
-	'52bf0620378d26903a523e073e14833a04ee174dd49c99cce5337bf14967c1cc'
-	'a8214bd4e060cb3c7df5a73e39024350d5a2ac65c4408897b55de3cd086eb31f'
+	'bc89e0848dcd546da6f5cf67171a606074e8b31eaefeb97b8ac7429d5de7161f'
+	'9cfab4d1d7b889d7a7ed63048be60d5c7cde59f4077802ad6ecc6fde8131f56d'
 	'621326e1c3031b6801e968da478ac1956bc5f31d8c89b8869b0a2fbaf10f0e30'
 	'a351ae17b518a6e916ceb760685563e13a51c72d408aa91804863a93b720f53f'
 	'2c3fe004e8059fbc30acf24befaa79910d531b40c6c2e3d39b473119558a28c3'
@@ -141,14 +146,14 @@ sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
 	'e1aeac62cd18452235992aaaff0f281622b6a2c82d2add8d930dc9374dd19e15'
 	'fb0ac3fdf3a1b2b05dfe93f29328afb0e3a124a32d1d26bb43dd62939d1c3a3d'
 	'e4078bdef3914aff7cbcef4e32f38da036544ccd7e51293700d6a5d39ff009ec'
-	'67ff78bb766b98596a35131f67e870c5b0a71f0e075b8a76e4a380d6acf182f0'
-	'dc39e65afca05e5ec514042e01b09614747298a21ecec8b536ecbdd89ce5b8de'
-	'20a70f7d1c2f1c8e8cd56a529d023abb4b4a7f2a66ba2285eafafd0e054dd1fa'
-	'1208b543d6c58311680bb8a90909b247108ad66983726da905b3d40c969ec68f'
-	'ce07dd4b107463f6cd1f850455d8dac4089a0cf3eefbc60a74043b36aea78ef4'
-	'd00bd350653ee910af2d8c712eb8471e1aa93c07ff8e68fcbee1125a44fb0b08'
-	'53b6ce026371e5ae599819e5952781ff82a732107ddf0f362d40102f4855ab34'
-	'bced6d9e2aa6eb9ea9091cedaf4a0f1211cb32c9f98cd817b8978a17544bfa56'
+	'760043a1e091ceeb4c68f09e35806b434b0303ee7425aee66854688f92c1e202'
+	'7463e491efb63c9031668be2424364ba595cbb801a6a8cbc228e9cfc904efd7f'
+	'53066a44af0553d56152db339fac4cdb2ccf3432eced6c0f372afec4e1ecff54'
+	'02936cb470eac8a6ca3dcfad05b79c6cbf0dd98e242fd5f99edd71633e38e585'
+	'5482358a59dfe91ef8013d69775f1bb3af82acb3a38db13ead3361b903c1d76f'
+	'11436cc61497ea1e83e5a1daa6eedd52b2616ac9ba4420b100e931ff016664b2'
+	'1a618f7a755e8df154f58963471ab05345ea0f80cbca36a121cf4e75630aa7a8'
+	'f7418437087821936591a0e1e80eea4abd29f0628005aa5869a52378febd7a34'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {

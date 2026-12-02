@@ -4,11 +4,12 @@ import configparser
 import os
 import re
 import shutil
-import subprocess
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+
+from . import sandbox
 
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -35,11 +36,21 @@ class Detection:
     path: str
 
 
+def _bound(path):
+    """path for the sandbox: its real path bound where path names it."""
+    path = os.path.abspath(path)
+    return os.path.realpath(path), path
+
+
 def detect(path):
+    """ScummVM's games in path. ScummVM reads files nobody checked with its many engines: in a
+    sandbox (sandbox.output) that sees path only readable and nothing else of the home folder.
+    sandbox.SandboxError without one."""
     if not shutil.which("scummvm"):
         return []
-    out = subprocess.run(["scummvm", "--detect", "--recursive", f"--path={path}"],
-                         env=ENV, capture_output=True, text=True, timeout=300).stdout
+    real, path = _bound(path)
+    out = sandbox.output(["scummvm", "--detect", "--recursive", f"--path={path}"],
+                         ro=[(real, path)], env=ENV, timeout=300).stdout
     found = []
     for line in out.splitlines():
         m = ROW_RE.match(line.rstrip())
@@ -72,10 +83,12 @@ def _targets():
 def add(d):
     """Adds the game to ScummVM. Returns (target, new): new is False when the game was there
     already. ScummVM takes a game in one version only once, wherever its files are, and then
-    skips it; target is the existing entry in that case, None if there is none."""
+    skips it; target is the existing entry in that case, None if there is none. ScummVM looks
+    at the files again: in a sandbox where only its settings folder is writable."""
     before = _targets()
-    subprocess.run(["scummvm", "--add", f"--game={d.engine}:{d.gameid}", f"--path={d.path}"],
-                   env=ENV, capture_output=True, timeout=300)
+    INI.parent.mkdir(parents=True, exist_ok=True)
+    sandbox.output(["scummvm", "--add", f"--game={d.engine}:{d.gameid}", f"--path={d.path}"],
+                   rw=[_bound(INI.parent)], ro=[_bound(d.path)], env=ENV, timeout=300)
     new = [t for t in _targets() if t not in before]
     if new:
         return new[0], True
