@@ -4151,8 +4151,8 @@ msgid "Faster GPS Fix"
 msgstr "Szybsze ustalanie pozycji GPS"
 
 #: cc-plinius-epo.c
-msgid "Downloads satellite orbit predictions from MediaTek every 6 hours, about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
-msgstr "Co 6 godzin pobiera z MediaTek prognozy orbit satelitów, około 80 KB. GPS ustala wtedy pozycję w kilka sekund zamiast w około minutę. Żadne dane nie są przesyłane."
+msgid "Downloads satellite orbit predictions from MediaTek every 6 hours (once a day on mobile data), about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
+msgstr "Co 6 godzin (przez dane komórkowe raz dziennie) pobiera z MediaTek prognozy orbit satelitów, około 80 KB. GPS ustala wtedy pozycję w kilka sekund zamiast w około minutę. Żadne dane nie są przesyłane."
 
 #: cc-plinius-epo.c
 msgid "Last Download"
@@ -5322,3 +5322,123 @@ msgstr "Zapytanie o hasło"
 #: cc-plinius-security.c
 msgid "Check data of the password prompt"
 msgstr "Dane kontrolne zapytania o hasło"
+
+#. Translators: a day of the year, strftime format, e.g. "Dec 1" (German "1. Dez.")
+#: cc-plinius-datausage.c
+#, no-c-format
+msgid "%b %-d"
+msgstr "%-d %b"
+
+#. Translators: a period from one day to another
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s – %s"
+msgstr "%s – %s"
+
+#: cc-plinius-datausage.c
+msgid "Paused, the data limit is reached"
+msgstr "Wstrzymano, osiągnięto limit danych"
+
+#. Translators: an amount of data and a day, e.g. "1.2 GB since Dec 1"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s since %s"
+msgstr "%s od %s"
+
+#. Translators: the data limit, e.g. "of 5.0 GB"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "of %s"
+msgstr "z %s"
+
+#: cc-plinius-datausage.c
+msgid "Gigabytes"
+msgstr "Gigabajty"
+
+#: cc-plinius-datausage.c
+msgid "Data Usage"
+msgstr "Użycie danych"
+
+#: cc-plinius-datausage.c
+msgid "This Billing Period"
+msgstr "Ten okres rozliczeniowy"
+
+#: cc-plinius-datausage.c
+msgid "Used"
+msgstr "Zużyto"
+
+#: cc-plinius-datausage.c
+msgid "Mobile Data Paused"
+msgstr "Dane komórkowe wstrzymane"
+
+#: cc-plinius-datausage.c
+msgid "The data limit is reached."
+msgstr "Osiągnięto limit danych."
+
+#: cc-plinius-datausage.c
+msgid "_Turn On Again"
+msgstr "_Włącz ponownie"
+
+#: cc-plinius-datausage.c
+msgid "Previous Period"
+msgstr "Poprzedni okres"
+
+#: cc-plinius-datausage.c
+msgid "Plan"
+msgstr "Taryfa"
+
+#: cc-plinius-datausage.c
+msgid "The phone counts the data itself, the provider may count a little differently. Set the limit somewhat below the one of the contract."
+msgstr "Telefon sam liczy dane, operator może liczyć nieco inaczej. Ustaw limit trochę poniżej tego z umowy."
+
+#: cc-plinius-datausage.c
+msgid "Period Starts On Day"
+msgstr "Okres zaczyna się dnia"
+
+#: cc-plinius-datausage.c
+msgid "Of each month; in shorter months on their last day"
+msgstr "Każdego miesiąca; w krótszych miesiącach w ich ostatni dzień"
+
+#: cc-plinius-datausage.c
+msgid "Data Warning"
+msgstr "Ostrzeżenie o danych"
+
+#: cc-plinius-datausage.c
+msgid "A notification when reached"
+msgstr "Powiadomienie po osiągnięciu"
+
+#: cc-plinius-datausage.c
+msgid "Warn At"
+msgstr "Ostrzegaj przy"
+
+#: cc-plinius-datausage.c
+msgid "Data Limit"
+msgstr "Limit danych"
+
+#: cc-plinius-datausage.c
+msgid "Mobile data pauses when reached"
+msgstr "Dane komórkowe wstrzymują się po osiągnięciu"
+
+#: cc-plinius-datausage.c
+msgid "Limit"
+msgstr "Limit"
+
+#: cc-plinius-datausage.c
+msgid "Data _Usage"
+msgstr "_Użycie danych"
+
+#: cc-plinius-datausage.c
+msgid "Android Apps"
+msgstr "Aplikacje Android"
+
+#: cc-plinius-datausage.c
+msgid "Hotspot and USB Tethering"
+msgstr "Hotspot i tethering USB"
+
+#: cc-plinius-datausage.c
+msgid "System and Other"
+msgstr "System i inne"
+
+#: cc-plinius-datausage.c
+msgid "This billing period. Android apps and the hotspot count as a whole."
+msgstr "Ten okres rozliczeniowy. Aplikacje Android i hotspot liczą się jako całość."

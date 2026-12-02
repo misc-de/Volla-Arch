@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=20
+pkgrel=21
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -19,7 +19,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-webapps.*, cc-plinius-widevine.*, cc-plinius-appearance.*, cc-plinius-bgcolor.*,
 # cc-plinius-connections.*, cc-plinius-file-sharing.*,
 # cc-plinius-bt-contacts.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
-# cc-speech-panel.*, cc-android-panel.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
+# cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
 license=(GPL-2.0-or-later MIT)
 # Why a custom build: GNOME Settings has no plugins, all pages are compiled in.
 # Our own settings should still live here, not in separate apps.
@@ -263,6 +263,9 @@ source=(
 	# Android apps: Android's icon after the name, Android's sandbox instead of "not sandboxed"
 	plinius-android-app-symbolic.svg
 	0108-applications-Android-apps-marked-in-the-list-in-Android-s-sandbox.patch
+	# Mobile Network: data usage of each SIM card, with a data warning and a data limit
+	cc-plinius-datausage.c cc-plinius-datausage.h
+	0109-wwan-Data-usage-of-each-SIM-card-with-a-data-warning-and-a-data-limit.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -423,14 +426,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'd50d320bfe9c78829c008d9ac72ff87455cbf947a61ace5ad21227890163d204'
-	'c2c43c574fcc8a472322afbceda7133e63276f78d490c99ecfd24f0fa78fb69f'
-	'54d090be73a1a8e2ae123b0b27fe26711967649ec4617f400ce15812cd6ef46d'
-	'7705575a22fb30a1e527633d529ae41f019568df050069db11b83b53cd3decce'
-	'fec8688225cf0c103ff476668292cfe86dfd980b4ddbbef1ae427de06390be34'
-	'c98bd10c9db1816cf7af87a562fca739e4c72d27274943d76978ce475e0156a9'
-	'7a1d3b124256cd7dd507529b567d350729e39fc39bce446ad49f3de30a024505'
-	'69a0076ce89cc7540e5f8f59d9e03adf9b11f527cd6708ea1395c4c8e19b1b4b'
+	'128a087c519e2fbccde2a86ac05c3aa0ae541898f8ae591a914fc863581dd9f9'
+	'e0466dee4a002a94e1392e5e7b3e692091edbfbd434e6a24b28c147c0c71defd'
+	'2285ad6627bba7a32df7af0fad82e50f604028926fe7f702063eb446456b4514'
+	'75206b209e0aef2adbc47c582277137dfd644fd5d02fb321a0fa11ac65ae89dd'
+	'787618aeede31c44ca262c64708a24bdbe112149c51fdda9eb5f29911de8688b'
+	'de6218f7eabb143f952e78e94a1843b2f7f070733b9254571aede6b9f3074760'
+	'4da0db617f060f35c9719437bdb8c3f6c384d51cefd7d31ccc9b10fff977c859'
+	'ac5afc6a5781c7e45784c675ca5de21e76ea7fc66a0fe3b4ef3ba17b5ea523d2'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'bc2c639aab3b7ca1d3d1ecaf74b34e3fa1bd623122c7740d1130d51040b48936'
@@ -473,7 +476,7 @@ sha256sums=('SKIP'
 	'19c147d8d01187ec7866293d3399502d0da0a6df38afefec33c20f3606f0d36d'
 	'dfa332fb9e1ff6373bf5c998dc6946ea0cda054cd207e67a5a4b5c1dd76e4a24'
 	'f4b87990d23454ce08927d2096b4e95767ae97158a731e5afb65db72a94f7f4f'
-	'5849a9d62002d8fd24714389d8d851747b4cb133845752ed9d3f471c64bd3c16'
+	'c87dd37e312b73e86920f1738a5d1bec9b289a268db66f358a672ddc1d4eddd6'
 	'f3ef819f9b737d4592840881c55ab0b0fdf91f7b670d32b36b105f54543d520e'
 	'ede9cd65a24d15d9180d02b47a8fd34e63323610fc4902da423061a51131f7e2'
 	'06b07846e85ed5f795f9dc857766c2743b27c83fe2250989a1dcbb09edc34943'
@@ -500,7 +503,10 @@ sha256sums=('SKIP'
 	'745ba26eb5a6f7a97e0906833864a106e09a8960c71f0ad2d18e4826fcdc547d'
 	'5ec9b0c28914998c8a26a567dc440f4f6501ee7bafbf1438042fae563167c380'
 	'c8cb14ee24632b177e586ccc5ba4111243d59e878fda261f3742981144495d17'
-	'61817bc2afcc722efb13de42da4438afe0858b140a93a270a34d7de44b7b7c56')
+	'61817bc2afcc722efb13de42da4438afe0858b140a93a270a34d7de44b7b7c56'
+	'0ebb934b2a223b1b7380cfdd2314fb093c26f92a436d6eab4d2b4701b4bd9317'
+	'fb9e0579ba0373ec18161d4d1095db3fad120fe18bd6e835f90cf4ca2f349a89'
+	'a2d9c31fd9550fb4c39b4822fa1e496b42ba92552561eb29227e20b63483dae7')
 
 prepare() {
 	cd gnome-control-center
@@ -858,6 +864,10 @@ prepare() {
 	cp "$srcdir"/cc-android-panel.{c,h} "$srcdir/gnome-android-panel.desktop" panels/android/
 	# Android apps in the list with Android's icon, on their page in Android's sandbox
 	patch -Np1 -i "$srcdir/0108-applications-Android-apps-marked-in-the-list-in-Android-s-sandbox.patch"
+	# Mobile Network: data usage of each SIM card with the data warning and the data limit of
+	# plinius-datausage, the page as a file of its own
+	cp "$srcdir"/cc-plinius-datausage.{c,h} panels/wwan/
+	patch -Np1 -i "$srcdir/0109-wwan-Data-usage-of-each-SIM-card-with-a-data-warning-and-a-data-limit.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po

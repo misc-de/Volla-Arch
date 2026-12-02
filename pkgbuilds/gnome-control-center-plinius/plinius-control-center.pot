@@ -4491,7 +4491,7 @@ msgid "Faster GPS Fix"
 msgstr ""
 
 #: cc-plinius-epo.c
-msgid "Downloads satellite orbit predictions from MediaTek every 6 hours, about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
+msgid "Downloads satellite orbit predictions from MediaTek every 6 hours (once a day on mobile data), about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
 msgstr ""
 
 #: cc-plinius-epo.c
@@ -5712,4 +5712,124 @@ msgstr ""
 
 #: cc-plinius-security.c
 msgid "Check data of the password prompt"
+msgstr ""
+
+#. Translators: a day of the year, strftime format, e.g. "Dec 1" (German "1. Dez.")
+#: cc-plinius-datausage.c
+#, no-c-format
+msgid "%b %-d"
+msgstr ""
+
+#. Translators: a period from one day to another
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s – %s"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Paused, the data limit is reached"
+msgstr ""
+
+#. Translators: an amount of data and a day, e.g. "1.2 GB since Dec 1"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s since %s"
+msgstr ""
+
+#. Translators: the data limit, e.g. "of 5.0 GB"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "of %s"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Gigabytes"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Data Usage"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "This Billing Period"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Used"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Mobile Data Paused"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "The data limit is reached."
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "_Turn On Again"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Previous Period"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Plan"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "The phone counts the data itself, the provider may count a little differently. Set the limit somewhat below the one of the contract."
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Period Starts On Day"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Of each month; in shorter months on their last day"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Data Warning"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "A notification when reached"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Warn At"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Data Limit"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Mobile data pauses when reached"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Limit"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Data _Usage"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Android Apps"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "Hotspot and USB Tethering"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "System and Other"
+msgstr ""
+
+#: cc-plinius-datausage.c
+msgid "This billing period. Android apps and the hotspot count as a whole."
 msgstr ""

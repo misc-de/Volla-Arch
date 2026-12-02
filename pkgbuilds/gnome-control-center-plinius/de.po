@@ -4131,8 +4131,8 @@ msgid "Faster GPS Fix"
 msgstr "Schnellere GPS-Ortung"
 
 #: cc-plinius-epo.c
-msgid "Downloads satellite orbit predictions from MediaTek every 6 hours, about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
-msgstr "Lädt alle 6 Stunden Bahnvorhersagen der Satelliten von MediaTek, etwa 80 KB. Das GPS findet die Position dann in Sekunden statt in etwa einer Minute. Es werden keine Daten übertragen."
+msgid "Downloads satellite orbit predictions from MediaTek every 6 hours (once a day on mobile data), about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
+msgstr "Lädt alle 6 Stunden (über mobile Daten einmal am Tag) Bahnvorhersagen der Satelliten von MediaTek, etwa 80 KB. Das GPS findet die Position dann in Sekunden statt in etwa einer Minute. Es werden keine Daten übertragen."
 
 #: cc-plinius-epo.c
 msgid "Last Download"
@@ -5297,3 +5297,123 @@ msgstr "Passwortabfrage"
 #: cc-plinius-security.c
 msgid "Check data of the password prompt"
 msgstr "Prüfdaten der Passwortabfrage"
+
+#. Translators: a day of the year, strftime format, e.g. "Dec 1" (German "1. Dez.")
+#: cc-plinius-datausage.c
+#, no-c-format
+msgid "%b %-d"
+msgstr "%-d. %b"
+
+#. Translators: a period from one day to another
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s – %s"
+msgstr "%s – %s"
+
+#: cc-plinius-datausage.c
+msgid "Paused, the data limit is reached"
+msgstr "Pausiert, das Datenlimit ist erreicht"
+
+#. Translators: an amount of data and a day, e.g. "1.2 GB since Dec 1"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s since %s"
+msgstr "%s seit %s"
+
+#. Translators: the data limit, e.g. "of 5.0 GB"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "of %s"
+msgstr "von %s"
+
+#: cc-plinius-datausage.c
+msgid "Gigabytes"
+msgstr "Gigabyte"
+
+#: cc-plinius-datausage.c
+msgid "Data Usage"
+msgstr "Datenverbrauch"
+
+#: cc-plinius-datausage.c
+msgid "This Billing Period"
+msgstr "Dieser Abrechnungszeitraum"
+
+#: cc-plinius-datausage.c
+msgid "Used"
+msgstr "Verbraucht"
+
+#: cc-plinius-datausage.c
+msgid "Mobile Data Paused"
+msgstr "Mobile Daten pausiert"
+
+#: cc-plinius-datausage.c
+msgid "The data limit is reached."
+msgstr "Das Datenlimit ist erreicht."
+
+#: cc-plinius-datausage.c
+msgid "_Turn On Again"
+msgstr "_Wieder einschalten"
+
+#: cc-plinius-datausage.c
+msgid "Previous Period"
+msgstr "Vorheriger Zeitraum"
+
+#: cc-plinius-datausage.c
+msgid "Plan"
+msgstr "Tarif"
+
+#: cc-plinius-datausage.c
+msgid "The phone counts the data itself, the provider may count a little differently. Set the limit somewhat below the one of the contract."
+msgstr "Das Telefon zählt die Daten selbst, der Anbieter zählt vielleicht etwas anders. Stell das Limit etwas unter das deines Vertrags."
+
+#: cc-plinius-datausage.c
+msgid "Period Starts On Day"
+msgstr "Zeitraum beginnt am Tag"
+
+#: cc-plinius-datausage.c
+msgid "Of each month; in shorter months on their last day"
+msgstr "Jedes Monats; in kürzeren Monaten an deren letztem Tag"
+
+#: cc-plinius-datausage.c
+msgid "Data Warning"
+msgstr "Datenwarnung"
+
+#: cc-plinius-datausage.c
+msgid "A notification when reached"
+msgstr "Eine Mitteilung, wenn erreicht"
+
+#: cc-plinius-datausage.c
+msgid "Warn At"
+msgstr "Warnen bei"
+
+#: cc-plinius-datausage.c
+msgid "Data Limit"
+msgstr "Datenlimit"
+
+#: cc-plinius-datausage.c
+msgid "Mobile data pauses when reached"
+msgstr "Mobile Daten pausieren, wenn erreicht"
+
+#: cc-plinius-datausage.c
+msgid "Limit"
+msgstr "Limit"
+
+#: cc-plinius-datausage.c
+msgid "Data _Usage"
+msgstr "Daten_verbrauch"
+
+#: cc-plinius-datausage.c
+msgid "Android Apps"
+msgstr "Android-Apps"
+
+#: cc-plinius-datausage.c
+msgid "Hotspot and USB Tethering"
+msgstr "Hotspot und USB-Tethering"
+
+#: cc-plinius-datausage.c
+msgid "System and Other"
+msgstr "System und Sonstiges"
+
+#: cc-plinius-datausage.c
+msgid "This billing period. Android apps and the hotspot count as a whole."
+msgstr "Dieser Abrechnungszeitraum. Android-Apps und der Hotspot zählen jeweils als Ganzes."

@@ -172,9 +172,9 @@ cc_plinius_epo_setup (AdwPreferencesPage *page)
     row = adw_switch_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Faster GPS Fix"));
     adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
-                                 P_("Downloads satellite orbit predictions from MediaTek every 6 hours, about "
-                                    "80 KB. The GPS then finds the position in seconds instead of about a "
-                                    "minute. No data is sent."));
+                                 P_("Downloads satellite orbit predictions from MediaTek every 6 hours (once a "
+                                    "day on mobile data), about 80 KB. The GPS then finds the position in "
+                                    "seconds instead of about a minute. No data is sent."));
     adw_preferences_group_add (group, row);
 
     last_row = adw_action_row_new ();

@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 09:00:00 +0100
+Subject: [PATCH] wwan: Data usage of each SIM card, with a data warning and a
+ data limit
+
+Below Data Roaming (and MMS), a row "Data Usage" tells how much mobile data
+the SIM card of the page used in this billing period. It opens a page with
+the period, the one before, and the plan: the day the period starts, a data
+warning and a data limit at which plinius-datausage pauses mobile data. The
+page is cc-plinius-datausage.c; this patch only hooks it in.
+
+The row is only there with plinius-datausage and a card with an ICCID.
+---
+diff --git a/panels/wwan/cc-wwan-device-page.c b/panels/wwan/cc-wwan-device-page.c
+--- a/panels/wwan/cc-wwan-device-page.c
++++ b/panels/wwan/cc-wwan-device-page.c
+@@ -33,6 +33,7 @@
+ 
+ #include "cc-esim-dialog.h"
+ #include "cc-list-row.h"
++#include "cc-plinius-datausage.h"
+ #include "cc-wwan-apn-dialog.h"
+ #include "cc-wwan-data.h"
+ #include "cc-wwan-details-dialog.h"
+@@ -629,6 +630,8 @@
+                          wwan_esim_probe_cb, g_object_ref (self));
+ 
+     wwan_mms_setup (self);
++    /* Plinius: data usage of this SIM card, with the data warning and the data limit */
++    cc_plinius_datausage_setup (self->data_settings_list, cc_wwan_device_get_sim_identifier (self->device));
+ }
+ 
+ static void
+diff --git a/panels/wwan/meson.build b/panels/wwan/meson.build
+--- a/panels/wwan/meson.build
++++ b/panels/wwan/meson.build
+@@ -45,6 +45,7 @@
+   'cc-wwan-details-dialog.c',
+   'cc-wwan-sim-lock-dialog.c',
+   'cc-wwan-apn-dialog.c',
++  'cc-plinius-datausage.c',
+ )
+ 
+ sources += gnome.compile_resources(

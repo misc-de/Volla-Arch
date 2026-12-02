@@ -4131,8 +4131,8 @@ msgid "Faster GPS Fix"
 msgstr "Posizione GPS più rapida"
 
 #: cc-plinius-epo.c
-msgid "Downloads satellite orbit predictions from MediaTek every 6 hours, about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
-msgstr "Scarica ogni 6 ore le previsioni orbitali dei satelliti da MediaTek, circa 80 KB. Il GPS trova così la posizione in pochi secondi invece che in circa un minuto. Non viene trasmesso alcun dato."
+msgid "Downloads satellite orbit predictions from MediaTek every 6 hours (once a day on mobile data), about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
+msgstr "Scarica ogni 6 ore (una volta al giorno con i dati mobili) le previsioni orbitali dei satelliti da MediaTek, circa 80 KB. Il GPS trova così la posizione in pochi secondi invece che in circa un minuto. Non viene trasmesso alcun dato."
 
 #: cc-plinius-epo.c
 msgid "Last Download"
@@ -5297,3 +5297,123 @@ msgstr "Richiesta della password"
 #: cc-plinius-security.c
 msgid "Check data of the password prompt"
 msgstr "Dati di controllo della richiesta della password"
+
+#. Translators: a day of the year, strftime format, e.g. "Dec 1" (German "1. Dez.")
+#: cc-plinius-datausage.c
+#, no-c-format
+msgid "%b %-d"
+msgstr "%-d %b"
+
+#. Translators: a period from one day to another
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s – %s"
+msgstr "%s – %s"
+
+#: cc-plinius-datausage.c
+msgid "Paused, the data limit is reached"
+msgstr "In pausa, il limite dati è stato raggiunto"
+
+#. Translators: an amount of data and a day, e.g. "1.2 GB since Dec 1"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s since %s"
+msgstr "%s dal %s"
+
+#. Translators: the data limit, e.g. "of 5.0 GB"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "of %s"
+msgstr "di %s"
+
+#: cc-plinius-datausage.c
+msgid "Gigabytes"
+msgstr "Gigabyte"
+
+#: cc-plinius-datausage.c
+msgid "Data Usage"
+msgstr "Utilizzo dati"
+
+#: cc-plinius-datausage.c
+msgid "This Billing Period"
+msgstr "Questo periodo di fatturazione"
+
+#: cc-plinius-datausage.c
+msgid "Used"
+msgstr "Utilizzati"
+
+#: cc-plinius-datausage.c
+msgid "Mobile Data Paused"
+msgstr "Dati mobili in pausa"
+
+#: cc-plinius-datausage.c
+msgid "The data limit is reached."
+msgstr "Il limite dati è stato raggiunto."
+
+#: cc-plinius-datausage.c
+msgid "_Turn On Again"
+msgstr "_Riattiva"
+
+#: cc-plinius-datausage.c
+msgid "Previous Period"
+msgstr "Periodo precedente"
+
+#: cc-plinius-datausage.c
+msgid "Plan"
+msgstr "Piano"
+
+#: cc-plinius-datausage.c
+msgid "The phone counts the data itself, the provider may count a little differently. Set the limit somewhat below the one of the contract."
+msgstr "Il telefono conta i dati da sé, l’operatore può contarli in modo un po’ diverso. Imposta il limite un po’ sotto quello del tuo contratto."
+
+#: cc-plinius-datausage.c
+msgid "Period Starts On Day"
+msgstr "Il periodo inizia il giorno"
+
+#: cc-plinius-datausage.c
+msgid "Of each month; in shorter months on their last day"
+msgstr "Di ogni mese; nei mesi più brevi, il loro ultimo giorno"
+
+#: cc-plinius-datausage.c
+msgid "Data Warning"
+msgstr "Avviso dati"
+
+#: cc-plinius-datausage.c
+msgid "A notification when reached"
+msgstr "Una notifica al raggiungimento"
+
+#: cc-plinius-datausage.c
+msgid "Warn At"
+msgstr "Avvisa a"
+
+#: cc-plinius-datausage.c
+msgid "Data Limit"
+msgstr "Limite dati"
+
+#: cc-plinius-datausage.c
+msgid "Mobile data pauses when reached"
+msgstr "I dati mobili si mettono in pausa al raggiungimento"
+
+#: cc-plinius-datausage.c
+msgid "Limit"
+msgstr "Limite"
+
+#: cc-plinius-datausage.c
+msgid "Data _Usage"
+msgstr "_Utilizzo dati"
+
+#: cc-plinius-datausage.c
+msgid "Android Apps"
+msgstr "App Android"
+
+#: cc-plinius-datausage.c
+msgid "Hotspot and USB Tethering"
+msgstr "Hotspot e tethering USB"
+
+#: cc-plinius-datausage.c
+msgid "System and Other"
+msgstr "Sistema e altro"
+
+#: cc-plinius-datausage.c
+msgid "This billing period. Android apps and the hotspot count as a whole."
+msgstr "Questo periodo di fatturazione. Le app Android e l’hotspot contano come un insieme."

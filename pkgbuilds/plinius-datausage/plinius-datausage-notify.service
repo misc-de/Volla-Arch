@@ -1,0 +1,12 @@
+[Unit]
+Description=Tell about the data warning and the data limit of mobile data
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/plinius-datausage-notify
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

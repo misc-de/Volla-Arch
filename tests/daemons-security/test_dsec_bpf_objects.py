@@ -1,11 +1,12 @@
-# The BPF objects of plinius-netlog (netlog.bpf.c) and plinius-appaccess (appaccess.bpf.c), built
+# The BPF objects of plinius-netlog (netlog.bpf.c), plinius-appaccess (appaccess.bpf.c) and
+# plinius-datausage (datausage.bpf.c), built
 # as their PKGBUILDs build them (clang -target bpf -O2 -g). Loading and running them needs the
 # phone's kernel (and root); what can be checked here is what the daemons rely on when they load
 # the object: it compiles without warnings, every program is a cgroup program (the daemons attach
 # each one with bpf_program__attach_cgroup), the maps they look up by name exist with the type,
 # size and flags the code expects (read from the BTF that libbpf reads them from), the records
-# and keys have the layout the daemon (compiled for the host here) reads, and netlog's programs
-# never refuse anything.
+# and keys have the layout the daemon (compiled for the host here) reads, and netlog's and
+# datausage's programs never refuse anything.
 
 import re
 import shutil
@@ -18,6 +19,7 @@ from conftest import PKG, compile_c
 
 NETLOG = PKG / "plinius-netlog"
 APPACCESS = PKG / "plinius-appaccess"
+DATAUSAGE = PKG / "plinius-datausage"
 
 HASH, LRU_HASH, SK_STORAGE, RINGBUF = 1, 9, 24, 27
 BPF_F_NO_PREALLOC = 1
@@ -187,6 +189,11 @@ def appaccess(tmp_path_factory):
     return build(APPACCESS / "appaccess.bpf.c", tmp_path_factory.mktemp("bpf") / "appaccess.bpf.o")
 
 
+@pytest.fixture(scope="module")
+def datausage(tmp_path_factory):
+    return build(DATAUSAGE / "datausage.bpf.c", tmp_path_factory.mktemp("bpf") / "datausage.bpf.o")
+
+
 # --- plinius-netlog -------------------------------------------------------------------------------
 
 def test_netlog_programs_are_cgroup_programs(netlog):
@@ -279,4 +286,41 @@ def test_appaccess_license_is_gpl(appaccess, tmp_path):
 def test_netlog_license_is_gpl(netlog, tmp_path):
     dump = tmp_path / "license"
     subprocess.run(["llvm-objcopy", f"--dump-section=license={dump}", str(netlog)], check=True)
+    assert dump.read_bytes() == b"GPL\0"
+
+
+# --- plinius-datausage ----------------------------------------------------------------------------
+
+def test_datausage_programs_count_both_ways(datausage):
+    progs = [s for s in sections(datausage) if not s.startswith((".", "license"))]
+    assert progs == ["cgroup_skb/ingress", "cgroup_skb/egress"]
+
+
+def test_datausage_maps_as_the_daemon_uses_them(datausage, tmp_path):
+    b = btf(datausage, tmp_path)
+    maps = b.maps()
+    # Looked up by name in plinius-datausage (bpf_start)
+    assert set(maps) == {"mobile", "usage"}
+    host = host_layout(tmp_path, DATAUSAGE / "datausage.h", {"du_bytes": ["rx", "tx"]})
+    # mobile: the daemon writes a __u32 interface index and a __u8
+    assert maps["mobile"] == {"type": HASH, "max_entries": 8, "key": 4, "value": 1}
+    # usage: keyed by the 64-bit cgroup id, the least recently used one goes when it is full
+    assert maps["usage"] == {"type": LRU_HASH, "max_entries": 4096, "key": 8, "value": host["du_bytes"][0]}
+    assert b.layout("du_bytes") == host["du_bytes"] == (16, {"rx": 0, "tx": 8})
+
+
+def test_datausage_never_refuses(datausage):
+    progs = programs(datausage)
+    assert set(progs) == {"datausage_in", "datausage_out"}
+    for name, insns in progs.items():
+        exits = [i for i, ins in enumerate(insns) if ins == "exit"]
+        # One way out, and it returns 1 (let the packet pass)
+        assert len(exits) == 1, name
+        assert insns[exits[0] - 1] in ("w0 = 0x1", "r0 = 0x1"), (name, insns[exits[0] - 1])
+
+
+def test_datausage_license_is_gpl(datausage, tmp_path):
+    # bpf_skb_cgroup_id is a GPL-only helper
+    dump = tmp_path / "license"
+    subprocess.run(["llvm-objcopy", f"--dump-section=license={dump}", str(datausage)], check=True)
     assert dump.read_bytes() == b"GPL\0"

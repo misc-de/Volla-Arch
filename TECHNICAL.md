@@ -110,6 +110,12 @@ image to download yet.
   (by network and the SIM's provider name), with roaming off, once per SIM (plinius-mobile-data)
 - the kernel log in the journal without the vendor drivers' status lines: a sixth of the lines remain
   (plinius-kmsg; all of them stay in dmesg)
+- mobile data per SIM card and billing period, per app and service (Android apps and the hotspot each
+  as a whole), with a data warning and a data limit that pauses mobile data until the next period or
+  "Turn On Again" (plinius-datausage, Settings > Mobile Network > Data Usage)
+- background downloads on a metered connection (mobile data): the update check once a week, the
+  vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
+  unless it was just switched on
 
 ### Open
 

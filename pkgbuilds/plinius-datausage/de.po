@@ -1,0 +1,30 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-datausage\n"
+"POT-Creation-Date: 2026-12-02 10:00+0100\n"
+"PO-Revision-Date: 2026-12-02 10:00+0100\n"
+"Last-Translator: plinius-datausage\n"
+"Language-Team: none\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Mobile Network"
+msgstr "Mobiles Netzwerk"
+
+msgid "%s of mobile data used in this billing period."
+msgstr "%s mobile Daten in diesem Abrechnungszeitraum verbraucht."
+
+msgid "Data Warning"
+msgstr "Datenwarnung"
+
+msgid "The data limit of %s is reached. Mobile data stays off until %s."
+msgstr "Das Datenlimit von %s ist erreicht. Mobile Daten bleiben bis %s aus."
+
+msgid "Mobile Data Paused"
+msgstr "Mobile Daten pausiert"
+
+msgid "Turn On Again"
+msgstr "Wieder einschalten"

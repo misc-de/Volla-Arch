@@ -224,6 +224,7 @@ check_host
 # plinius-assist: actions for the assistant button (chosen in Settings > Power).
 # plinius-sar: SAR back-off, lowers the modem's transmit power while a body is near (docs/MTKRADIOEX.md).
 # plinius-datawatch: reconnects mobile data that is up but carries nothing (after a cell change).
+# plinius-datausage: mobile data per SIM card and billing period, data warning and data limit.
 # plinius-kmsg: the kernel log into the journal without the vendor drivers' status lines
 #   (journald itself does not read it, ReadKMsg=no in device-volla-ansuz).
 # cups-plinius: printing (Settings > Printers), Arch's cups with the fix for printers found on the
@@ -341,7 +342,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge snapshot-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring rtkit gnome-control-center-plinius
 	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius
-	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-kmsg cups-plinius
+	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg cups-plinius
 	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps plinius-charge
 	ofono-binder-plugin-ext-mtk plinius-pinguard plinius-software schwupp plinius-send-to-tv xdg-desktop-portal-wlr-plinius
 	networkmanager-openvpn plinius-usb umtp-responder furios-gps-contribute

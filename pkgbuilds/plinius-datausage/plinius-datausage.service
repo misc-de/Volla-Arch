@@ -1,0 +1,48 @@
+[Unit]
+Description=Mobile data usage per SIM card, with a data warning and a data limit
+# NetworkManager and ModemManager come when they come, the daemon follows them on the bus
+After=dbus.service
+
+[Service]
+Type=dbus
+BusName=org.plinius.DataUsage
+ExecStart=/usr/bin/plinius-datausage
+Restart=on-failure
+RestartSec=5
+# The totals of each SIM card and the last counter readings
+StateDirectory=plinius-datausage
+StateDirectoryMode=0700
+
+# Sandbox (docs/DIENSTE-HAERTEN.md): reads the interface counters in /sys/class/net and talks over
+# the system bus. Root for NetworkManager's bus policy (pausing and resuming mobile data); BPF
+# and NET_ADMIN only to load its counting programs and attach them to the root cgroup (they
+# count, they never refuse anything; they go when the service stops). No PrivateNetwork: the
+# counters it reads are those of the phone's own network namespace.
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service bpf
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

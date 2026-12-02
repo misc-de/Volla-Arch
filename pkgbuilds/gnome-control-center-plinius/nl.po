@@ -4131,8 +4131,8 @@ msgid "Faster GPS Fix"
 msgstr "Snellere GPS-positie"
 
 #: cc-plinius-epo.c
-msgid "Downloads satellite orbit predictions from MediaTek every 6 hours, about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
-msgstr "Downloadt elke 6 uur baanvoorspellingen van de satellieten van MediaTek, ongeveer 80 KB. De GPS vindt de positie dan in seconden in plaats van in ongeveer een minuut. Er worden geen gegevens verzonden."
+msgid "Downloads satellite orbit predictions from MediaTek every 6 hours (once a day on mobile data), about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
+msgstr "Downloadt elke 6 uur (via mobiele data eenmaal per dag) baanvoorspellingen van de satellieten van MediaTek, ongeveer 80 KB. De GPS vindt de positie dan in seconden in plaats van in ongeveer een minuut. Er worden geen gegevens verzonden."
 
 #: cc-plinius-epo.c
 msgid "Last Download"
@@ -5297,3 +5297,123 @@ msgstr "Wachtwoordvraag"
 #: cc-plinius-security.c
 msgid "Check data of the password prompt"
 msgstr "Controlegegevens van de wachtwoordvraag"
+
+#. Translators: a day of the year, strftime format, e.g. "Dec 1" (German "1. Dez.")
+#: cc-plinius-datausage.c
+#, no-c-format
+msgid "%b %-d"
+msgstr "%-d %b"
+
+#. Translators: a period from one day to another
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s – %s"
+msgstr "%s – %s"
+
+#: cc-plinius-datausage.c
+msgid "Paused, the data limit is reached"
+msgstr "Gepauzeerd, de datalimiet is bereikt"
+
+#. Translators: an amount of data and a day, e.g. "1.2 GB since Dec 1"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s since %s"
+msgstr "%s sinds %s"
+
+#. Translators: the data limit, e.g. "of 5.0 GB"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "of %s"
+msgstr "van %s"
+
+#: cc-plinius-datausage.c
+msgid "Gigabytes"
+msgstr "Gigabyte"
+
+#: cc-plinius-datausage.c
+msgid "Data Usage"
+msgstr "Datagebruik"
+
+#: cc-plinius-datausage.c
+msgid "This Billing Period"
+msgstr "Deze factuurperiode"
+
+#: cc-plinius-datausage.c
+msgid "Used"
+msgstr "Gebruikt"
+
+#: cc-plinius-datausage.c
+msgid "Mobile Data Paused"
+msgstr "Mobiele data gepauzeerd"
+
+#: cc-plinius-datausage.c
+msgid "The data limit is reached."
+msgstr "De datalimiet is bereikt."
+
+#: cc-plinius-datausage.c
+msgid "_Turn On Again"
+msgstr "_Weer inschakelen"
+
+#: cc-plinius-datausage.c
+msgid "Previous Period"
+msgstr "Vorige periode"
+
+#: cc-plinius-datausage.c
+msgid "Plan"
+msgstr "Abonnement"
+
+#: cc-plinius-datausage.c
+msgid "The phone counts the data itself, the provider may count a little differently. Set the limit somewhat below the one of the contract."
+msgstr "De telefoon telt de data zelf, de provider telt misschien iets anders. Stel de limiet iets lager in dan die van je contract."
+
+#: cc-plinius-datausage.c
+msgid "Period Starts On Day"
+msgstr "Periode begint op dag"
+
+#: cc-plinius-datausage.c
+msgid "Of each month; in shorter months on their last day"
+msgstr "Van elke maand; in kortere maanden op hun laatste dag"
+
+#: cc-plinius-datausage.c
+msgid "Data Warning"
+msgstr "Datawaarschuwing"
+
+#: cc-plinius-datausage.c
+msgid "A notification when reached"
+msgstr "Een melding bij het bereiken"
+
+#: cc-plinius-datausage.c
+msgid "Warn At"
+msgstr "Waarschuwen bij"
+
+#: cc-plinius-datausage.c
+msgid "Data Limit"
+msgstr "Datalimiet"
+
+#: cc-plinius-datausage.c
+msgid "Mobile data pauses when reached"
+msgstr "Mobiele data pauzeert bij het bereiken"
+
+#: cc-plinius-datausage.c
+msgid "Limit"
+msgstr "Limiet"
+
+#: cc-plinius-datausage.c
+msgid "Data _Usage"
+msgstr "Data_gebruik"
+
+#: cc-plinius-datausage.c
+msgid "Android Apps"
+msgstr "Android-apps"
+
+#: cc-plinius-datausage.c
+msgid "Hotspot and USB Tethering"
+msgstr "Hotspot en USB-tethering"
+
+#: cc-plinius-datausage.c
+msgid "System and Other"
+msgstr "Systeem en overig"
+
+#: cc-plinius-datausage.c
+msgid "This billing period. Android apps and the hotspot count as a whole."
+msgstr "Deze factuurperiode. Android-apps en de hotspot tellen elk als geheel."

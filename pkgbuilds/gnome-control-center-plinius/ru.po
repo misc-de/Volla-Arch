@@ -4151,8 +4151,8 @@ msgid "Faster GPS Fix"
 msgstr "Быстрое определение GPS"
 
 #: cc-plinius-epo.c
-msgid "Downloads satellite orbit predictions from MediaTek every 6 hours, about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
-msgstr "Каждые 6 часов загружает с MediaTek прогнозы орбит спутников, около 80 КБ. Тогда GPS находит местоположение за секунды, а не примерно за минуту. Никакие данные не передаются."
+msgid "Downloads satellite orbit predictions from MediaTek every 6 hours (once a day on mobile data), about 80 KB. The GPS then finds the position in seconds instead of about a minute. No data is sent."
+msgstr "Каждые 6 часов (через мобильные данные раз в день) загружает с MediaTek прогнозы орбит спутников, около 80 КБ. Тогда GPS находит местоположение за секунды, а не примерно за минуту. Никакие данные не передаются."
 
 #: cc-plinius-epo.c
 msgid "Last Download"
@@ -5322,3 +5322,123 @@ msgstr "Запрос пароля"
 #: cc-plinius-security.c
 msgid "Check data of the password prompt"
 msgstr "Контрольные данные запроса пароля"
+
+#. Translators: a day of the year, strftime format, e.g. "Dec 1" (German "1. Dez.")
+#: cc-plinius-datausage.c
+#, no-c-format
+msgid "%b %-d"
+msgstr "%-d %b"
+
+#. Translators: a period from one day to another
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s – %s"
+msgstr "%s – %s"
+
+#: cc-plinius-datausage.c
+msgid "Paused, the data limit is reached"
+msgstr "Приостановлено, достигнут лимит трафика"
+
+#. Translators: an amount of data and a day, e.g. "1.2 GB since Dec 1"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "%s since %s"
+msgstr "%s с %s"
+
+#. Translators: the data limit, e.g. "of 5.0 GB"
+#: cc-plinius-datausage.c
+#, c-format
+msgid "of %s"
+msgstr "из %s"
+
+#: cc-plinius-datausage.c
+msgid "Gigabytes"
+msgstr "Гигабайты"
+
+#: cc-plinius-datausage.c
+msgid "Data Usage"
+msgstr "Использование трафика"
+
+#: cc-plinius-datausage.c
+msgid "This Billing Period"
+msgstr "Текущий расчётный период"
+
+#: cc-plinius-datausage.c
+msgid "Used"
+msgstr "Использовано"
+
+#: cc-plinius-datausage.c
+msgid "Mobile Data Paused"
+msgstr "Мобильные данные приостановлены"
+
+#: cc-plinius-datausage.c
+msgid "The data limit is reached."
+msgstr "Достигнут лимит трафика."
+
+#: cc-plinius-datausage.c
+msgid "_Turn On Again"
+msgstr "_Включить снова"
+
+#: cc-plinius-datausage.c
+msgid "Previous Period"
+msgstr "Предыдущий период"
+
+#: cc-plinius-datausage.c
+msgid "Plan"
+msgstr "Тариф"
+
+#: cc-plinius-datausage.c
+msgid "The phone counts the data itself, the provider may count a little differently. Set the limit somewhat below the one of the contract."
+msgstr "Телефон сам считает трафик, оператор может считать немного иначе. Установи лимит чуть ниже, чем в договоре."
+
+#: cc-plinius-datausage.c
+msgid "Period Starts On Day"
+msgstr "Период начинается в день"
+
+#: cc-plinius-datausage.c
+msgid "Of each month; in shorter months on their last day"
+msgstr "Каждого месяца; в более коротких месяцах — в их последний день"
+
+#: cc-plinius-datausage.c
+msgid "Data Warning"
+msgstr "Предупреждение о трафике"
+
+#: cc-plinius-datausage.c
+msgid "A notification when reached"
+msgstr "Уведомление при достижении"
+
+#: cc-plinius-datausage.c
+msgid "Warn At"
+msgstr "Предупреждать при"
+
+#: cc-plinius-datausage.c
+msgid "Data Limit"
+msgstr "Лимит трафика"
+
+#: cc-plinius-datausage.c
+msgid "Mobile data pauses when reached"
+msgstr "Мобильные данные приостанавливаются при достижении"
+
+#: cc-plinius-datausage.c
+msgid "Limit"
+msgstr "Лимит"
+
+#: cc-plinius-datausage.c
+msgid "Data _Usage"
+msgstr "_Использование трафика"
+
+#: cc-plinius-datausage.c
+msgid "Android Apps"
+msgstr "Приложения Android"
+
+#: cc-plinius-datausage.c
+msgid "Hotspot and USB Tethering"
+msgstr "Точка доступа и USB-модем"
+
+#: cc-plinius-datausage.c
+msgid "System and Other"
+msgstr "Система и прочее"
+
+#: cc-plinius-datausage.c
+msgid "This billing period. Android apps and the hotspot count as a whole."
+msgstr "Текущий расчётный период. Приложения Android и точка доступа учитываются целиком."
