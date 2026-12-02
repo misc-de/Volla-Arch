@@ -295,6 +295,31 @@ def test_epo_fetch_only_every_six_hours(epo, last, age_ok):
     assert ((epo.gps / "EPO.DAT").read_bytes() == b"old" * 24) == age_ok
 
 
+@pytest.mark.parametrize("reply, metered", [
+    ("u 1", True),                    # metered: yes
+    ("u 3", True),                    # guessed yes: mobile data
+    ("u 2", False),                   # no
+    ("u 4", False),                   # guessed no: Wi-Fi
+    ("u 0", False),                   # unknown
+    (None, False),                    # NetworkManager not there
+])
+@pytest.mark.parametrize("age", [SIX_HOURS, 24 * 3600 - 1, 24 * 3600])
+def test_epo_fetch_once_a_day_on_a_metered_connection(epo, reply, metered, age):
+    if reply is None:
+        epo.bin.stub("busctl", "exit 1")
+    else:
+        epo.bin.stub("busctl", f'echo "{reply}"')
+    epo.serve_all()
+    (epo.gps / "EPO.DAT").write_bytes(b"old" * 24)
+    (epo.state / "last").write_text(f"{NOW - age}\n")
+    r = epo.run("fetch")
+    assert r.returncode == 0, r.stderr
+    fetched = epo.bin.calls("curl") != []
+    assert fetched == (not metered or age >= 24 * 3600)
+    assert epo.bin.calls("busctl")[0][-4:] == ["org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+                                               "org.freedesktop.NetworkManager", "Metered"]
+
+
 def test_epo_fetch_again_when_the_three_day_file_is_gone_or_empty(epo):
     epo.serve_all()
     (epo.state / "last").write_text(f"{NOW - 60}\n")

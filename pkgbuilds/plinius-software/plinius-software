@@ -56,6 +56,10 @@ RATINGS = "/usr/share/plinius-software/apps.conf"
 SETTINGS = os.path.join(GLib.get_user_config_dir(), "plinius-software", "settings.ini")
 # Time of the last successful update check (also written by the timer, --check-updates)
 LAST_CHECK = os.path.join(GLib.get_user_state_dir(), "plinius-software", "last-check")
+# The timer on a metered connection (mobile data): a check fetches the package databases again
+# (extra alone about 11 MB) whenever they changed, every 4 hours up to 2 GB a month. There it
+# checks only when the last check is a week old; Settings' Updates page always checks.
+METERED_CHECK_INTERVAL = 7 * 24 * 3600
 # Freshness stamp of [plinius] (tools/lib.sh write_stamp): channel, time and the SHA-256 of the
 # database, signed with the repo key. STAMP_CHECK compares it with the database checkupdates just
 # fetched (the same helper checks it as root in plinius-pkg upgrade). The newest stamp seen is
@@ -196,6 +200,21 @@ def when_text(timestamp):
     if same_year and days == 1:
         return _("yesterday at {time}").format(time=time)
     return _("on {date} at {time}").format(date=when.format("%x"), time=time)
+
+
+def metered():
+    """True when the network in use is metered (GLib's network monitor; with NetworkManager:
+    its Metered is yes or guessed yes, as it says for mobile data)."""
+    return Gio.NetworkMonitor.get_default().get_network_metered()
+
+
+def checked_within(seconds):
+    """True when the last successful check (LAST_CHECK) is less than SECONDS ago."""
+    try:
+        age = time.time() - os.path.getmtime(LAST_CHECK)
+    except OSError:
+        return False
+    return 0 <= age < seconds
 
 
 def touch_last_check():
@@ -799,7 +818,11 @@ def notify_hold(hold):
 def notify_updates():
     """Timer (plinius-software --check-updates): notifies once per new set of updates (packages
     waiting for approval are not among them, see find_updates; notify_hold tells about them),
-    and about a warning on the update server."""
+    and about a warning on the update server. On a metered connection only once a week
+    (METERED_CHECK_INTERVAL)."""
+    if metered() and checked_within(METERED_CHECK_INTERVAL):
+        print("plinius-software: metered connection, the last check is less than a week old")
+        return 0
     code, packages, flatpaks, hold, warning = check_all()
     state = os.path.join(GLib.get_user_state_dir(), "plinius-software", "notified")
     items = [f"{n} {new}" for n, _old, new in packages] + [f"{n} {v}" for n, v, _r in flatpaks]

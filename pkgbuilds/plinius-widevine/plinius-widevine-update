@@ -26,6 +26,10 @@ MOZ_GMP_PATH (environment.d, profile.d) points Firefox at gmp-widevinecdm/system
 A newer version replaces the link "current" in one step; the one before stays as a fallback.
 It runs only while GNOME Settings > Privacy > Protected Content is on (the marker
 /etc/plinius-widevine/enabled, ConditionPathExists of the service).
+
+On a metered connection (mobile data) a download waits for another network: the run ends with
+status 75 and the service tries again within an hour (Restart=on-failure). Not when the owner
+has just switched it on: plinius-widevine-set marks that run with REQUESTED.
 """
 
 import base64
@@ -55,6 +59,10 @@ TIMEOUT = 60
 USER_AGENT = "Plinius Arch Linux"  # every request says who asks
 VERSION_RE = re.compile(r"^[0-9]{1,6}(\.[0-9]{1,6}){3}$")
 KEEP_VERSIONS = 2
+# Made by plinius-widevine-set for the run it starts itself: the owner asked for the download now
+REQUESTED = Path("/run/plinius-widevine-now")
+# Exit status of a download deferred on a metered connection (EX_TEMPFAIL)
+DEFERRED = 75
 
 # arm64: the LaCrOS image with the CDM (the one Asahi Linux's widevine-installer uses)
 LACROS_URL = ("https://commondatastorage.googleapis.com/chromeos-localmirror/distfiles/"
@@ -130,6 +138,29 @@ def ask_server(current, arch):
     if not bases:
         raise RuntimeError("update server: no HTTPS download address")
     return version, name, digest, size, bases
+
+
+class Deferred(Exception):
+    """A download that waits for a network that is not metered."""
+
+
+def metered():
+    """True when NetworkManager calls the connection in use metered: Metered 1 (yes) or 3
+    (guessed yes, what it says for mobile data). Without NetworkManager it is not."""
+    try:
+        reply = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager",
+                                "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager",
+                                "Metered"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return reply.returncode == 0 and reply.stdout.strip() in ("u 1", "u 3")
+
+
+def may_download(size):
+    """Raises Deferred on a metered connection, unless the owner asked for this run."""
+    if metered() and not REQUESTED.exists():
+        raise Deferred(f"metered connection: the download ({size} bytes) waits for another "
+                       "network, next try within an hour")
 
 
 def request(url):
@@ -333,6 +364,7 @@ def fetch_cros(work):
     WidevineCdm/ out of the squashfs, fix the library up, compare everything with FIXED_FILES."""
     if os.sysconf("SC_PAGE_SIZE") != 4096:
         raise RuntimeError("the ChromeOS CDM is only known to work with 4 KiB pages")
+    may_download(LACROS_SIZE)
     image = work / "lacros.squashfs"
     log(f"Downloading Google's LaCrOS image ({LACROS_SIZE} bytes) for the Widevine CDM of ChromeOS")
     received = 0
@@ -398,6 +430,7 @@ def main():
         offer = None
     if offer:
         version, name, digest, size, bases = offer
+        may_download(size)
         log(f"Downloading Widevine CDM {version} ({size} bytes) from Google")
         files = unpack(download(bases, name, digest, size), version, arch, machine)
         install(version, files)
@@ -415,6 +448,9 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except Deferred as deferred:
+        log(f"plinius-widevine-update: {deferred}")
+        sys.exit(DEFERRED)
     except (OSError, ValueError, KeyError, IndexError, RuntimeError, zipfile.BadZipFile,
             struct.error, subprocess.SubprocessError) as error:
         log(f"plinius-widevine-update: {error}")

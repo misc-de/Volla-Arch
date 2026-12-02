@@ -2,7 +2,7 @@
 
 pkgname=plinius-software
 pkgver=0.12
-pkgrel=32
+pkgrel=33
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -78,7 +78,7 @@ source=(plinius-software
 	"org.plinius.Software-symbolic.svg::https://gitlab.gnome.org/GNOME/gnome-software/-/raw/$_gs/data/icons/hicolor/symbolic/org.gnome.Software-symbolic.svg"
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
-sha256sums=('7e20658b971e8e51cc516e301f8518a1e192c06dfc75e31c31962884451986fe'
+sha256sums=('b6d2f47d1eebb1ccd2189e4e12b08b0402ac5ab435744d415d99513ef3d5ff5a'
 	'0b0bb40ca66e9f3b23651b2b727f24e3c7ff78292b09079e60ba575c1e83338b'
 	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
 	'55b7a7e072599f23c658f3e8aab0d222245086bf1ae60d749067b564f5837835'

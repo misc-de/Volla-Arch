@@ -7,6 +7,7 @@
 import io
 import json
 import shutil
+import subprocess
 import sys
 import urllib.error
 
@@ -64,6 +65,8 @@ def env(mod, tmp_path, monkeypatch):
     net = FakeNet()
     monkeypatch.setattr(mod.urllib.request, "urlopen", net)
     monkeypatch.setattr(mod, "NETWORK_RETRY_DELAY", 0)
+    # Never the PC's own NetworkManager: not metered unless a test says so
+    monkeypatch.setattr(mod, "metered", lambda: False)
     return tmp_path, net
 
 
@@ -515,6 +518,68 @@ def test_main_offline_uses_kept_data_and_never_downloads(mod, env, run):
     assert net.calls == []
     assert result["downloaded"] == 42 and result["error"] is None
     assert "CVE-A" in {i["cve"] for i in result["issues"]}
+
+
+@needs_vercmp
+@pytest.mark.parametrize("age, downloads", [
+    (60, False),                      # downloaded a minute ago: kept
+    (24 * 3600 - 1, False),
+    (24 * 3600, True),                # a day: again
+    (-3600, True),                    # stamp from the future (clock was wrong): again
+    (None, True),                     # nothing kept yet
+])
+def test_main_on_a_metered_connection_downloads_once_a_day(mod, env, run, monkeypatch, capsys, age, downloads):
+    tmp, net = env
+    monkeypatch.setattr(mod, "metered", lambda: True)
+    now = mod.time.time()
+    if age is not None:
+        (tmp / "state" / "arch-issues.json").write_text(
+            json.dumps({"downloaded": int(now - age), "issues": TRACKER}))
+    net.answers[TRACKER_URL] = json.dumps(TRACKER).encode()
+    result = run()
+    assert (TRACKER_URL in net.calls) == downloads
+    assert (MOD_URL in net.calls) == downloads
+    assert (kernel_url(RELEASE) in net.calls) == downloads
+    assert ("metered connection" in capsys.readouterr().out) != downloads
+    assert "CVE-A" in {i["cve"] for i in result["issues"]}
+
+
+@needs_vercmp
+def test_main_not_metered_downloads_every_run(mod, env, run):
+    tmp, net = env
+    (tmp / "state" / "arch-issues.json").write_text(
+        json.dumps({"downloaded": int(mod.time.time()) - 60, "issues": TRACKER}))
+    run()
+    assert TRACKER_URL in net.calls
+
+
+class Busctl:
+    def __init__(self, stdout="", returncode=0, error=None):
+        self.stdout, self.returncode, self.error, self.args = stdout, returncode, error, None
+
+    def __call__(self, args, **kwargs):
+        self.args = args
+        if self.error:
+            raise self.error
+        return subprocess.CompletedProcess(args, self.returncode, self.stdout, "")
+
+
+@pytest.mark.parametrize("stdout, code, error, expected", [
+    ("u 1\n", 0, None, True),
+    ("u 3\n", 0, None, True),         # guessed yes: mobile data
+    ("u 2\n", 0, None, False),
+    ("u 4\n", 0, None, False),        # guessed no: Wi-Fi
+    ("u 0\n", 0, None, False),
+    ("", 1, None, False),             # NetworkManager not running
+    ("", 0, FileNotFoundError(), False),
+    ("", 0, subprocess.TimeoutExpired("busctl", 10), False),
+])
+def test_metered_asks_networkmanager(mod, monkeypatch, stdout, code, error, expected):
+    fake = Busctl(stdout, code, error)
+    monkeypatch.setattr(mod.subprocess, "run", fake)
+    assert mod.metered() is expected
+    assert fake.args[:2] == ["busctl", "get-property"]
+    assert fake.args[-1] == "Metered" and "org.freedesktop.NetworkManager" in fake.args
 
 
 @needs_vercmp

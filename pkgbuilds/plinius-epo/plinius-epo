@@ -9,8 +9,8 @@
 #
 #   apply   (root) write /data/vendor/gps/mnl.prop as /etc/plinius-epo.conf says; mnld reads
 #           it only when it starts, so it is restarted when the file changed
-#   fetch   (user aid_gps) download the files when they are older than 6 hours; with the
-#           setting off, remove them instead
+#   fetch   (user aid_gps) download the files when they are older than 6 hours (24 hours on a
+#           metered connection such as mobile data); with the setting off, remove them instead
 #   clear   (root) remove the files and switch EPO off in mnl.prop (package removal)
 #
 # Root never works in mnld's directory itself. It belongs to the gps user, and whoever runs as
@@ -38,6 +38,9 @@ CHANGED=3
 # MediaTek renews the files every hour; EPO_GR_3_1 covers three days from 00:00 UTC of its
 # day, the Q* files six hours. Every 6 hours keeps the three-day file fresh with a large margin.
 MAX_AGE=$((6 * 3600))
+# On a metered connection (mobile data, or a network the owner marked so) once a day is enough:
+# the three-day file still covers two days ahead, and it saves three of every four downloads
+MAX_AGE_METERED=$((24 * 3600))
 
 # Remote name, local name (as mnld looks for them), remote checksum, host (epo or nav)
 FILES=(
@@ -53,6 +56,15 @@ KEEP_MD5=(EPO_GR_3_1.MD5 MTKNAV.MD5)
 # Journal priorities through systemd's <N> prefix (the journal keeps notice and above)
 notice() { printf '<5>%s\n' "$*"; }
 warn() { printf '<4>%s\n' "$*"; }
+
+# True when NetworkManager calls the connection in use metered: Metered 1 (yes) or 3 (guessed
+# yes, what it says for mobile data). Without NetworkManager (or its answer) it is not.
+metered() {
+	local reply
+	reply=$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+		org.freedesktop.NetworkManager Metered 2>/dev/null) || return 1
+	[[ $reply == "u 1" || $reply == "u 3" ]]
+}
 
 # Value of KEY in the config file, or DEFAULT
 conf_get() {
@@ -174,7 +186,7 @@ cmd_clear() {
 
 cmd_fetch() {
 	local now last=0 entry remote local_name md5 host url why keep got=0 failed=()
-	local epo_url nav_url
+	local epo_url nav_url max_age=$MAX_AGE
 
 	if ! enabled; then
 		remove_files
@@ -184,7 +196,8 @@ cmd_fetch() {
 
 	now=$(date +%s)
 	[[ -r $STATE_DIR/last ]] && read -r last <"$STATE_DIR/last" || true
-	if [[ $last =~ ^[0-9]+$ ]] && ((now - last < MAX_AGE && now >= last)) && [[ -s $GPS_DIR/EPO.DAT ]]; then
+	if metered; then max_age=$MAX_AGE_METERED; fi
+	if [[ $last =~ ^[0-9]+$ ]] && ((now - last < max_age && now >= last)) && [[ -s $GPS_DIR/EPO.DAT ]]; then
 		return 0
 	fi
 

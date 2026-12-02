@@ -46,6 +46,8 @@ def sw(mod, tmp_path, monkeypatch):
     for name in ("SETTINGS", "LAST_CHECK", "STAMP_STATE", "HELD_SINCE", "RATINGS", "RECOMMENDED",
                  "RESTART_RESULT", "STAMP_CHECK"):
         monkeypatch.setattr(mod, name, str(tmp_path / name.lower()))
+    # Never the PC's own network: not metered unless a test says so
+    monkeypatch.setattr(mod, "metered", lambda: False)
 
     real_glib = mod.GLib
 
@@ -655,6 +657,38 @@ def test_notify_updates_once_per_set(mod, timer):
     timer["result"] = (0, [("glibc", "1", "3")], [], None)
     mod.notify_updates()
     assert len(timer["sent"]) == 3
+
+
+@pytest.mark.parametrize("metered, age, checks", [
+    (False, 60, True),                # not metered: every timer run checks
+    (True, 60, False),                # metered: not again within a week
+    (True, 7 * 86400 - 1, False),
+    (True, 7 * 86400, True),          # a week old: checks
+    (True, -3600, True),              # a check "in the future" (clock was wrong): checks
+    (True, None, True),               # never checked
+])
+def test_notify_updates_on_a_metered_connection_once_a_week(mod, timer, clock, monkeypatch, capsys,
+                                                             metered, age, checks):
+    monkeypatch.setattr(mod, "metered", lambda: metered)
+    if age is not None:
+        with open(mod.LAST_CHECK, "w"):
+            pass
+        os.utime(mod.LAST_CHECK, (clock["now"] - age, clock["now"] - age))
+    asked = []
+    monkeypatch.setattr(mod, "find_updates", lambda: asked.append(1) or (0, [("glibc", "1", "2")], [], None))
+    assert mod.notify_updates() == 0
+    assert bool(asked) == checks
+    assert bool(timer["sent"]) == checks
+    assert ("metered connection" in capsys.readouterr().out) != checks
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_metered_asks_glib_s_network_monitor(mod, monkeypatch, value):
+    class Monitor:
+        def get_network_metered(self):
+            return value
+    monkeypatch.setattr(mod.Gio.NetworkMonitor, "get_default", staticmethod(lambda: Monitor()))
+    assert mod.metered() is value
 
 
 def test_notify_updates_failed_check_is_silent(mod, timer, monkeypatch):

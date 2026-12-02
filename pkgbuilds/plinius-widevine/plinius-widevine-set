@@ -2,7 +2,8 @@
 # plinius-widevine-set: switches Protected Content (DRM) on or off; GNOME Settings > Privacy
 # runs it through pkexec.
 #
-#   on   writes the marker and fetches the CDM from Google now (waits for the download). Exit 3:
+#   on   writes the marker and fetches the CDM from Google now (waits for the download), also on
+#        a metered connection (the timer's runs wait for another network there). Exit 3:
 #        the download failed (offline?); the marker stays, the service tries again in an hour
 #        and the daily timer keeps it current.
 #   off  removes the marker and the CDM; Google is not asked any more.
@@ -16,11 +17,16 @@ set -eu
 marker=/etc/plinius-widevine/enabled
 state=/var/lib/plinius-widevine
 service=plinius-widevine-update.service
+# Read by plinius-widevine-update: this run was asked for, not one of the timer
+requested=/run/plinius-widevine-now
 
 case "${1:-}" in
 on)
 	mkdir -p "${marker%/*}"
 	: >"$marker"
+	# The owner asks for it now: the download also runs on a metered connection
+	: >"$requested"
+	trap 'rm -f "$requested"' EXIT
 	systemctl start "$service" || exit 3
 	;;
 off)

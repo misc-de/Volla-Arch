@@ -36,6 +36,9 @@ def state(mod, tmp_path, monkeypatch):
     s = tmp_path / "state"
     s.mkdir()
     monkeypatch.setattr(mod, "STATE", s)
+    # Never the PC's own NetworkManager: not metered unless a test says so
+    monkeypatch.setattr(mod, "metered", lambda: False)
+    monkeypatch.setattr(mod, "REQUESTED", tmp_path / "requested")
     return s
 
 
@@ -545,13 +548,19 @@ def test_fixed_files_are_real_digests(mod):
 def setter(tmp_path, fake_bin):
     """plinius-widevine-set as a copy whose marker and state point into tmp_path."""
     text = (DIR / "plinius-widevine-set").read_text()
-    for old in ("/etc/plinius-widevine/enabled", "/var/lib/plinius-widevine"):
+    for old in ("/etc/plinius-widevine/enabled", "/var/lib/plinius-widevine", "/run/plinius-widevine-now"):
         assert old in text
     text = (text.replace("/etc/plinius-widevine/enabled", str(tmp_path / "etc" / "enabled"))
-                .replace("/var/lib/plinius-widevine", str(tmp_path / "state")))
+                .replace("/var/lib/plinius-widevine", str(tmp_path / "state"))
+                .replace("/run/plinius-widevine-now", str(tmp_path / "now")))
     script = tmp_path / "plinius-widevine-set"
     script.write_text(text)
-    fake_bin.stub("systemctl", '[ "$1" = start ] && exit "${START_RC:-0}"; exit 0')
+    # systemctl start notes whether the run was marked as asked for
+    fake_bin.stub("systemctl", f'''if [ "$1" = start ]; then
+	[ -e "{tmp_path / 'now'}" ] && echo asked >"{tmp_path / 'seen'}"
+	exit "${{START_RC:-0}}"
+fi
+exit 0''')
 
     def run(*args, **env):
         return subprocess.run(["sh", str(script), *args], env=fake_bin.env(isolated=True, **env),
@@ -563,6 +572,15 @@ def test_set_on_writes_the_marker_and_starts_the_download(setter, tmp_path, fake
     assert setter("on").returncode == 0
     assert (tmp_path / "etc" / "enabled").exists()
     assert fake_bin.calls("systemctl") == [["start", "plinius-widevine-update.service"]]
+    # The run it started was marked as asked for, and the mark is gone afterwards
+    assert (tmp_path / "seen").read_text() == "asked\n"
+    assert not (tmp_path / "now").exists()
+
+
+def test_set_on_removes_the_mark_also_when_the_download_fails(setter, tmp_path):
+    assert setter("on", START_RC=1).returncode == 3
+    assert (tmp_path / "seen").read_text() == "asked\n"
+    assert not (tmp_path / "now").exists()
 
 
 def test_set_on_failed_download_exits_3_and_keeps_the_marker(setter, tmp_path):
@@ -676,6 +694,80 @@ def test_main_on_arm64_takes_the_chromeos_cdm(mod, state, monkeypatch):
     monkeypatch.setattr(mod, "ask_server", lambda *a: pytest.fail("not the update server"))
     monkeypatch.setattr(mod, "main_cros", lambda: 0)
     assert mod.main() == 0
+
+
+@pytest.mark.parametrize("requested", [False, True])
+def test_main_cros_waits_on_a_metered_connection_unless_asked(mod, state, cros, monkeypatch, tmp_path, requested):
+    monkeypatch.setattr(mod, "metered", lambda: True)
+    if requested:
+        (tmp_path / "requested").write_text("")
+        assert mod.main_cros() == 0
+        assert mod.installed_version() == mod.CROS_VERSION
+    else:
+        with pytest.raises(mod.Deferred, match="metered connection: the download \\(1000 bytes\\)"):
+            mod.main_cros()
+        assert cros["calls"] == [] and mod.installed_version() is None
+        assert not (state / ".work").exists()
+
+
+def test_main_cros_installed_needs_no_network_even_when_metered(mod, state, cros, monkeypatch):
+    mod.main_cros()
+    cros["calls"].clear()
+    monkeypatch.setattr(mod, "metered", lambda: pytest.fail("nothing to download"))
+    assert mod.main_cros() == 0
+
+
+def test_main_x64_newer_offer_waits_on_a_metered_connection(mod, state, x64, monkeypatch):
+    mod.install("4.10.5.0", FILES)
+    monkeypatch.setattr(mod, "metered", lambda: True)
+    monkeypatch.setattr(mod, "ask_server", lambda current, arch:
+                        ("4.10.6.0", "c.crx3", "0" * 64, 7, ["https://x/"]))
+    monkeypatch.setattr(mod, "download", lambda *a: pytest.fail("must wait"))
+    with pytest.raises(mod.Deferred, match="7 bytes"):
+        mod.main()
+    assert mod.installed_version() == "4.10.5.0"
+
+
+class Busctl:
+    def __init__(self, stdout="", returncode=0, error=None):
+        self.stdout, self.returncode, self.error, self.args = stdout, returncode, error, None
+
+    def __call__(self, args, **kwargs):
+        self.args = args
+        if self.error:
+            raise self.error
+        return subprocess.CompletedProcess(args, self.returncode, self.stdout, "")
+
+
+@pytest.mark.parametrize("stdout, code, error, expected", [
+    ("u 1\n", 0, None, True),
+    ("u 3\n", 0, None, True),         # guessed yes: mobile data
+    ("u 4\n", 0, None, False),        # guessed no: Wi-Fi
+    ("", 1, None, False),             # NetworkManager not running
+    ("", 0, FileNotFoundError(), False),
+    ("", 0, subprocess.TimeoutExpired("busctl", 10), False),
+])
+def test_metered_asks_networkmanager(stdout, code, error, expected, monkeypatch):
+    mod = load_script(SCRIPT)
+    fake = Busctl(stdout, code, error)
+    monkeypatch.setattr(mod.subprocess, "run", fake)
+    assert mod.metered() is expected
+    assert fake.args[:2] == ["busctl", "get-property"] and fake.args[-1] == "Metered"
+
+
+def test_as_a_program_metered_waits_with_status_75(tmp_path, monkeypatch, capsys, fake_bin):
+    import runpy
+    fake_bin.stub("busctl", 'echo "u 3"')
+    monkeypatch.setenv("PATH", fake_bin.env()["PATH"])
+    monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path / "state"))
+    (tmp_path / "state").mkdir()
+    monkeypatch.setattr(os, "uname", lambda: uname("aarch64"))
+    monkeypatch.setattr(os, "sysconf", lambda name: 4096)
+    with pytest.raises(SystemExit) as exit_:
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert exit_.value.code == 75
+    assert "waits for another network, next try within an hour" in capsys.readouterr().out
+    assert list((tmp_path / "state").iterdir()) == []
 
 
 @pytest.mark.parametrize("machine, page, code, message", [
