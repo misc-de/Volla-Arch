@@ -131,6 +131,26 @@ db_file() {
 		/^%NAME%$/ { getline m; if (m == n) { print f; exit } }'
 }
 
+# check_ours NAME...: dies unless every NAME that is one of ours (a directory in pkgbuilds/) is in
+# the local repo. The tree on main is ahead of stable: a package new in the tree is in beta first,
+# in stable only after tools/release.sh. Without this check pacman would stop with "target not
+# found" only after the chroot is set up, and without a word about the channel.
+check_ours() {
+	local names name
+	local -a missing=()
+	names=$(bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" '*/desc' 2>/dev/null |
+		awk '/^%NAME%$/ { getline; print }')
+	for name in "$@"; do
+		[[ -d $PKGBUILDS/$name ]] || continue
+		grep -qxF -- "$name" <<< "$names" || missing+=("$name")
+	done
+	((${#missing[@]} == 0)) && return 0
+	die "not in $LOCALREPO: ${missing[*]}
+  This tree is newer than the packages there. The tree on main matches the beta channel:
+    CHANNEL=beta tools/repo-fetch.sh, and -r https://plinius.cais.de/repo/beta/aarch64
+  or build what is missing yourself: tools/build.sh NAME (one package per call)"
+}
+
 # fallback_kernel: the package file pinned in image/fallback-kernel.sha256, checked; nothing if it
 # is not in the local repo
 fallback_kernel() {
@@ -393,6 +413,7 @@ if [[ -n $repo_url ]]; then
 		die "plinius-keyring missing in the local repo (-r): run tools/keygen.sh, then tools/build.sh plinius-keyring"
 	packages+=(plinius-keyring)
 fi
+check_ours "${packages[@]}"
 
 work=$(mktemp -d "$BUILD/work-image.XXXXXX")
 trap 'ns_rm "$work"' EXIT

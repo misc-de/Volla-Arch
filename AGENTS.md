@@ -17,11 +17,19 @@ user needs a range in `/etc/subuid` and `/etc/subgid`. Plan for about 30 GB in `
 ```
 tools/chroot-init.sh       # aarch64 build chroot from the ALARM tarball → build/chroot
 tools/ut-fetch.sh          # UT build 04112026 from abm.volla.tech → build/ut/04112026 (5 GB download)
-tools/repo-fetch.sh        # our ~100 signed packages from plinius.cais.de → build/repo/local
+CHANNEL=beta tools/repo-fetch.sh   # our ~150 signed packages from plinius.cais.de → build/repo/local
 image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id_ed25519.pub \
-    -r https://plinius.cais.de/repo/aarch64 -o build/my-plinius.img
+    -r https://plinius.cais.de/repo/beta/aarch64 -o build/my-plinius.img
 ```
 
+- The tree on `main` matches the **beta** channel, not stable: a new package or a new dependency
+  goes into beta with its commit and reaches stable only later (`tools/release.sh`), and no commit
+  marks stable's state. `mkimage.sh` takes its package list from the tree, so with stable's
+  packages it would miss whatever is newer. It checks this before setting anything up: a package
+  of ours (a directory in `pkgbuilds/`) missing from `build/repo/local` stops the run with its
+  name. Fetch beta then, or build the missing package yourself (`tools/build.sh NAME`, one package
+  per call; it lands in `build/repo/local` next to the fetched ones). Keep `-r` on the same
+  channel as the packages: the phone then receives the updates of the state it was built from.
 - `-P` asks for the PIN of the user `plinius` (4 to 12 digits, stored as a yescrypt hash); without
   it the password stays locked and the lock screen cannot be passed. `-k` gives root your SSH key;
   without it nobody can log in over SSH. `-r` keeps the phone receiving updates of our packages.
@@ -39,7 +47,7 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
 - `tools/repo-fetch.sh` checks every file against `pkgbuilds/plinius-keyring`, the channel's
   signed stamp as a phone does (channel, at most 30 days old, SHA-256 of the database) and each
   package, also one already in `build/repo/local`, against name, version and SHA-256 of its
-  database entry. `CHANNEL=beta` takes the beta channel instead of stable.
+  database entry. Without `CHANNEL` it takes stable.
 - `mkimage.sh` installs ALARM packages at the versions approved by `plinius-freigabe`. If ALARM has
   moved past an approved version, the run stops with a version conflict; that needs a new approval
   (`tools/candidate.sh`, `tools/freigabe.py`, rebuild `plinius-freigabe`), not a forced install.

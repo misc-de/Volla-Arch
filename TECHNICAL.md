@@ -211,10 +211,15 @@ find a short guide to the repository in [AGENTS.md](AGENTS.md).
 ```
 tools/chroot-init.sh       # aarch64 build chroot from Arch Linux ARM (build/chroot)
 tools/ut-fetch.sh          # vendor images and boot images of the matching UT build → build/ut/04112026
-tools/repo-fetch.sh        # our signed packages from the published repository → build/repo/local
+CHANNEL=beta tools/repo-fetch.sh   # our signed packages from the published repository → build/repo/local
 image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id_ed25519.pub \
-    -r https://plinius.cais.de/repo/aarch64 -o build/my-plinius.img
+    -r https://plinius.cais.de/repo/beta/aarch64 -o build/my-plinius.img
 ```
+
+The tree on `main` matches the beta channel: new packages and dependencies reach beta with their
+commit and stable only with the next release. `mkimage.sh` takes its package list from the tree
+and stops before setting anything up when a package of ours is missing from `build/repo/local`,
+naming it; fetch beta then, or build it with `tools/build.sh`. `-r` names the same channel.
 
 `-P` asks for the PIN of the user `plinius` (4 to 12 digits, as the greeter takes it), `-k` puts
 your SSH key in for root, and `-r` keeps the phone receiving updates from the repository. The PIN

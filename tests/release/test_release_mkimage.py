@@ -468,3 +468,49 @@ def test_channel_db_comes_before_the_installs_and_into_the_image():
     block = part[part.index("# The sync database of [plinius]"):part.index('"$t/var/lib/pacman/sync/"\n')]
     assert "'" not in block, "inside the single-quoted script of ns_run"
     assert subprocess.run(["bash", "-n", str(MKIMAGE)]).returncode == 0
+
+
+# check_ours: a package of ours that the local repo lacks stops the run before the chroot is set
+# up, and says which channel matches the tree (main is ahead of stable)
+def check_ours(tmp_path, fake_bin, entries, *names):
+    pkgbuilds = tmp_path / "pkgbuilds"
+    for name in ("plinius-new", "plinius-old", "biomd"):
+        (pkgbuilds / name).mkdir(parents=True, exist_ok=True)
+    repo = tmp_path / "repo"
+    local_repo(repo, entries)
+    script = (f'set -euo pipefail\n. "{TOOLS / "lib.sh"}"\n'
+              f'LOCALREPO="{repo}" PKGBUILDS="{pkgbuilds}"\n'
+              + bash_functions(MKIMAGE, "check_ours")
+              + "check_ours " + " ".join(names) + "\necho passed\n")
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=fake_bin.env())
+
+
+def test_check_ours_passes_when_the_repo_has_all_of_ours(tmp_path, fake_bin):
+    # base and biomd-fprintd have no directory of their own: ALARM's, or a part of a split package
+    r = check_ours(tmp_path, fake_bin, [("plinius-new", "a.pkg"), ("plinius-old", "b.pkg")],
+                   "base", "plinius-new", "plinius-old", "biomd-fprintd")
+    assert r.returncode == 0 and "passed" in r.stdout
+
+
+def test_check_ours_names_every_missing_package_and_the_channel(tmp_path, fake_bin):
+    r = check_ours(tmp_path, fake_bin, [("plinius-old", "b.pkg")],
+                   "base", "plinius-new", "plinius-old", "biomd")
+    assert r.returncode != 0 and "passed" not in r.stdout
+    first = r.stderr.splitlines()[0]
+    assert first.endswith(": plinius-new biomd") and "plinius-old" not in first
+    assert "CHANNEL=beta tools/repo-fetch.sh" in r.stderr
+    assert "https://plinius.cais.de/repo/beta/aarch64" in r.stderr
+    assert "tools/build.sh NAME" in r.stderr
+
+
+def test_check_ours_takes_whole_names_only(tmp_path, fake_bin):
+    # plinius-new-extra in the repo is not plinius-new
+    r = check_ours(tmp_path, fake_bin, [("plinius-new-extra", "a.pkg")], "plinius-new")
+    assert r.returncode != 0 and "plinius-new" in r.stderr
+
+
+def test_check_ours_runs_on_the_whole_list_before_the_work_starts():
+    text = MKIMAGE.read_text()
+    call = text.index('check_ours "${packages[@]}"')
+    assert text.index("packages+=(plinius-keyring)") < call
+    assert call < text.index('work=$(mktemp -d "$BUILD/work-image.XXXXXX")')
