@@ -148,7 +148,9 @@ exec "{real_dd}" "$@"''')
                         PLINIUS_CRYPT_PARTS=self.offered, PLINIUS_CRYPT_PARTITIONS=self.parts,
                         PLINIUS_CRYPT_CMDLINE=self.cmdline,
                         PLINIUS_CRYPT_KERNEL_INSTALLED=self.t / "kernel/installed",
-                        PLINIUS_CRYPT_UP="yes", TMPDIR=self.t / "tmp")
+                        PLINIUS_CRYPT_UP="yes", TMPDIR=self.t / "tmp",
+                        # Filling the ramdisk up to some 20 MB only where a test asks for it
+                        PLINIUS_CRYPT_RAMDISK_FILL=0)
         settings.update(env)
         e = self.fake_bin.env(isolated=True, **settings)
         r = subprocess.run(["bash", str(self.lib / "halium-rebuild"), *map(str, args)], env=e,
@@ -601,9 +603,20 @@ def test_bad_card_target_is_refused(rig):
 CARD_TARGET = b"card 01234567-89ab-cdef-0123-456789abcdef rom3\n"
 
 
+def internal_ramdisks(rig, vendor, init=0, slots=("_a", "_b")):
+    """The phone's own partitions with ramdisks of VENDOR and INIT bytes: the room lk gives a start
+    from the card."""
+    for s in slots:
+        rig.set_part("vendor_boot" + s, vendor_boot([(b"V" * vendor, 1)]), VENDOR_PART)
+        rig.set_part("init_boot" + s, init_boot(b"I" * init, total=INIT_PART - 64 * 1024), INIT_PART)
+    rig.before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
+
+
 def card_rig(rig):
     write(rig.conf / "target", CARD_TARGET)
     shutil.copytree(rig.offered, rig.conf / "confirmed")
+    # The phone's own storage holds a ramdisk larger than the card's
+    internal_ramdisks(rig, 400 * 1024)
 
 
 def test_card_entry_is_one_zstd_archive_of_the_same_content(rig):
@@ -767,3 +780,197 @@ def test_bootcheck_left_out_with_test_partitions_or_when_it_fails(tmp_path, fake
     assert all(not s.startswith("forget") for s in steps)
     _, _, r = drop_trial(tmp_path / "b", fake_bin, bootcheck="exit 1")
     assert "did not forget the removed entries" in r.stderr
+
+
+# --- the room lk gives a start: what vendor_boot and init_boot hold ------------------------------
+
+def page_up(n):
+    return (n + 4095) // 4096 * 4096
+
+
+def test_card_entry_gets_the_room_of_the_phones_own_ramdisks(rig):
+    card_rig(rig)
+    out = rig.t / "card-initrd"
+    rig.run("--output", out, check=True)
+    need_room = out.stat().st_size + 1024
+    # One slot holds less than the card's ramdisk needs with the bootconfig: the smaller one counts
+    internal_ramdisks(rig, need_room - 4096 - 200, init=100, slots=("_b",))
+    assert page_up(need_room - 4096 - 100) < need_room
+    out.unlink()
+    rig.run("--output", out, check=False)
+    assert "is larger than" in rig.last.stderr and not out.exists()
+    # One byte short of a page more: it fits
+    internal_ramdisks(rig, need_room - 200, init=100, slots=("_b",))
+    rig.run("--output", out, check=True)
+    # Without the phone's partitions (not images there): CARD_MAX_RAMDISK
+    for p in rig.parts.iterdir():
+        p.write_bytes(b"\0" * 4096)
+    rig.run("--output", out, check=True)
+    rig.run("--output", out, check=False, PLINIUS_CRYPT_MAX_RAMDISK=2000)
+    assert "is larger than 976 bytes" in rig.last.stderr
+
+
+def test_card_base_gets_the_room_of_the_phones_own_ramdisks(rig):
+    write(rig.conf / "target", CARD_TARGET)
+    base = write(rig.conf / "base", lz4_legacy(newc([("old", 0o100644, random.Random(5).randbytes(4000))])))
+    internal_ramdisks(rig, 100)
+    out = rig.t / "card-initrd"
+    rig.run("--output", out, check=False)
+    assert "it is not written" in rig.last.stderr and not out.exists()
+    internal_ramdisks(rig, base.stat().st_size + 8192)
+    rig.run("--output", out, check=True)
+
+
+# A fill size as the built-in one: 2 KiB below a page, room for the bootconfig behind it
+FILL = 49 * 4096 - 2048
+
+
+def filled(data):
+    """What the kernel finds in a vendor_boot image DATA filled up with zeros: one zstd frame, then
+    only zeros."""
+    from compression import zstd
+    rd = vendor_ramdisk(data)
+    d = zstd.ZstdDecompressor()
+    raw = d.decompress(rd)
+    assert d.eof and d.unused_data.strip(b"\0") == b"" and len(d.unused_data) > 1000
+    return raw
+
+
+def test_ramdisk_in_the_phones_storage_is_filled_up(rig):
+    rig.run("--update", check=True)
+    plain = rig.part("vendor_boot_b")
+    raw = unpacked(plain)
+    rig.set_part("vendor_boot_b", rig.old_vendor, VENDOR_PART)
+    rig.set_part("init_boot_b", rig.ut_init.read_bytes(), INIT_PART)
+    shutil.rmtree(rig.conf / "confirmed")
+    rig.run("--update", check=True, PLINIUS_CRYPT_RAMDISK_FILL=FILL + 3)
+    vb, ib = rig.part("vendor_boot_b"), rig.part("init_boot_b")
+    # Both ramdisks together as large as asked, to a multiple of 4; the same content
+    total = len(vendor_ramdisk(vb)) + len(init_ramdisk(ib))
+    assert total == FILL and init_ramdisk(ib) == EMPTY
+    assert filled(vb) == raw
+    m = re.search(r"ramdisk (\d+) bytes \(look \d+, parts \w+, one zstd archive of (\d+) bytes\)",
+                  rig.last.stderr)
+    assert int(m.group(1)) == FILL and int(m.group(2)) < 100000
+    # A ramdisk larger than that is not cut: it stays as it is
+    rig.run("--output", rig.t / "dry.img", check=True, PLINIUS_CRYPT_RAMDISK_FILL=1000)
+    assert unpacked((rig.t / "dry.img").read_bytes()) == raw
+    # The fill size from the environment only lowers the built-in one
+    rig.run("--output", rig.t / "dry.img", check=False, PLINIUS_CRYPT_RAMDISK_FILL=10 ** 12,
+            PLINIUS_CRYPT_MAX_RAMDISK=1000)
+    assert f"ramdisk {20000768 - 2048} bytes" in rig.last.stderr and "is larger than" in rig.last.stderr
+
+
+# A phone with a card: trials. The real have_card and card_trial_entry go to the card (debugfs,
+# mount); here a card is there and the trial entry is the file trial-initrd.
+
+def card_phone(rig):
+    text = (rig.lib / "halium-rebuild").read_text()
+    stubs = (f'have_card() {{ :; }}\n'
+             f'card_trial_entry() {{ cp "$2" "{rig.t}/trial-initrd"; echo "$1" > "{rig.t}/trial-slot"; }}\n')
+    assert text.count("\ncase $mode in\n") == 1
+    (rig.lib / "halium-rebuild").write_text(text.replace("\ncase $mode in\n", "\n" + stubs + "case $mode in\n"))
+
+
+def old_confirmed(rig):
+    """Confirmed parts with older, smaller programs than the offered ones."""
+    shutil.copytree(rig.offered, rig.conf / "confirmed")
+    shutil.copy(rig.lib / "boot-image", rig.conf / "confirmed/boot-image")
+    small = zstd_pipe(b"confirmed programs " * 300)
+    write(rig.conf / "confirmed/programs.zst", small)
+    return small
+
+
+def test_trial_larger_than_the_room_makes_room_with_the_confirmed_parts(rig):
+    card_phone(rig)
+    small = old_confirmed(rig)
+    # The partitions hold the small old ramdisk: no room for the new one from the card
+    rig.run("--update", check=True, PLINIUS_CRYPT_RAMDISK_FILL=FILL)
+    assert "the confirmed" in rig.last.stderr and f"filled up to {FILL} bytes" in rig.last.stderr
+    # vendor_boot_b: the confirmed parts, filled up; the trial set up with the offered ones
+    vb = rig.part("vendor_boot_b")
+    raw = filled(vb)
+    from compression import zstd
+    assert raw.startswith(zstd.decompress(small))
+    assert len(vendor_ramdisk(vb)) + len(init_ramdisk(rig.part("init_boot_b"))) == FILL
+    trial = rig.conf / "trial"
+    assert (trial / "programs.zst").read_bytes() == rig.programs.read_bytes()
+    assert filled((trial / "vendor_boot.img").read_bytes()).startswith(
+        zstd.decompress(rig.programs.read_bytes()))
+    initrd = (rig.t / "trial-initrd").read_bytes()
+    assert len(initrd) == FILL and (rig.t / "trial-slot").read_text() == "_b\n"
+    # The confirmed parts stay the confirmed ones
+    assert (rig.conf / "confirmed/programs.zst").read_bytes() == small
+
+    # The next trial fits into that room: the partitions stay as they are
+    (rig.t / "trial-initrd").unlink()
+    shutil.rmtree(trial)
+    write(rig.offered / "programs.zst", zstd_pipe(random.Random(3).randbytes(30000)))
+    before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
+    rig.run("--update", check=True, PLINIUS_CRYPT_RAMDISK_FILL=FILL)
+    assert "the confirmed" not in rig.last.stderr
+    assert {p.name: p.read_bytes() for p in rig.parts.iterdir()} == before
+    assert (rig.t / "trial-initrd").stat().st_size == FILL and trial.is_dir()
+
+
+def test_trial_without_room_and_without_confirmed_parts_is_not_tried(rig):
+    card_phone(rig)
+    rig.run("--update", check=False, PLINIUS_CRYPT_RAMDISK_FILL=FILL)
+    assert "no confirmed parts can make room; it is not tried" in rig.last.stderr
+    assert rig.unchanged() and rig.writes() == []
+    assert not (rig.conf / "trial").exists() and not (rig.t / "trial-initrd").exists()
+
+
+def test_trial_larger_than_the_filled_room_is_not_tried(rig):
+    card_phone(rig)
+    old_confirmed(rig)
+    # Nothing filled up: the room made is only the confirmed ramdisk's, smaller than the new one
+    rig.run("--update", check=False)
+    assert "the confirmed" in rig.last.stderr
+    assert rig.last.stderr.rstrip().endswith("it is not tried")
+    assert not (rig.conf / "trial").exists() and not (rig.t / "trial-initrd").exists()
+
+
+def test_trial_needs_the_images_in_the_partitions(rig):
+    card_phone(rig)
+    old_confirmed(rig)
+    # vendor_boot_b passes the check of the UT build, but its room cannot be read: not tried
+    text = (rig.lib / "halium-rebuild").read_text()
+    (rig.lib / "halium-rebuild").write_text(
+        text.replace("\ncase $mode in\n", "\ninternal_room() { return 1; }\ncase $mode in\n"))
+    rig.run("--update", check=False, PLINIUS_CRYPT_RAMDISK_FILL=FILL)
+    assert "hold no images, nothing is tried" in rig.last.stderr
+    assert rig.unchanged() and not (rig.conf / "trial").exists()
+
+
+# --- plinius-crypt.install: parts whose trial failed for want of room get another one ------------
+
+INSTALL = PKG / "plinius-crypt" / "plinius-crypt.install"
+
+
+def scriptlet(tmp_path, fake_bin, old):
+    conf = tmp_path / "halium"
+    write(conf / "failed", b"bcfe827acb0febd3\n")
+    pam = write(tmp_path / "passwd", b"password required pam_unix.so\n")
+    text = INSTALL.read_text().replace("/var/lib/plinius-crypt/halium", str(conf)) \
+        .replace("/etc/pam.d/passwd", str(pam))
+    script = write(tmp_path / "install.sh", text.encode())
+    vercmp = shutil.which("vercmp")
+    if vercmp is None:
+        pytest.skip("vercmp (pacman) missing")
+    r = subprocess.run(["bash", "-c", f'source "{script}"; post_upgrade 0.13-24 {old}'],
+                       env=fake_bin.env(), capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and r.stderr == "", r.stderr
+    assert b"pam_plinius_crypt.so" in pam.read_bytes()
+    return (conf / "failed").exists()
+
+
+def test_upgrade_from_before_the_room_fix_forgets_the_failed_parts(tmp_path, fake_bin):
+    assert not scriptlet(tmp_path / "a", fake_bin, "0.13-23")
+    assert scriptlet(tmp_path / "b", fake_bin, "0.13-24")
+
+
+def test_scripts_hook_also_follows_halium_rebuild():
+    hook = (PKG / "plinius-crypt" / "96-plinius-crypt-scripts.hook").read_text()
+    targets = re.findall(r"^Target = (\S+)$", hook, re.M)
+    assert targets == ["usr/lib/plinius-crypt/boot-image", "usr/lib/plinius-crypt/halium-rebuild"]

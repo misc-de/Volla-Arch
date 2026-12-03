@@ -15,14 +15,16 @@
 #  - an archive with what look-files takes from the system (wallpaper, look and accent of the
 #    keyboard, layout, language). The kernel unpacks the archives in a row, so later files replace
 #    the defaults of the same names.
-# All of it, in that order, goes into vendor_boot as one zstd archive; init_boot keeps only an empty
-# one (pack). lk has less room for the ramdisk with every larger kernel (MAX_RAMDISK).
+# All of it, in that order, goes into vendor_boot as one zstd archive, with zeros behind it up to
+# RAMDISK_FILL; init_boot keeps only an empty one (pack). lk maps for the ramdisk of every start,
+# one from the card too, only as much room as vendor_boot and init_boot hold (RAMDISK_FILL).
 # The parts last known to start are kept in /var/lib/plinius-crypt/halium/confirmed, and a change of
 # the look uses those. New parts from the package first start from the memory card as a trial:
 # the entry "plinius-crypt-trial" in the boot menu runs the installed kernel with the new ramdisk.
 # Once the system is up, the same images go into vendor_boot and init_boot; if it does not come up,
 # choosing "Arch Linux" in the menu starts the old ramdisk, and the next start drops the trial.
-# Without the card the new parts are written at once.
+# Without the card the new parts are written at once. A trial larger than what the partitions hold
+# would not fit (RAMDISK_FILL): the confirmed parts go there first, filled up (make_room).
 # A system with the base of the earlier versions (below) and no confirmed parts keeps using that base
 # for a change of the look until its first trial is confirmed.
 #
@@ -53,7 +55,8 @@
 # result equals what is there.
 #
 # Usage: halium-rebuild                 renew the look in the ramdisk at the target
-#        halium-rebuild --update        new parts of plinius-crypt-ramdisk: trial or write
+#        halium-rebuild --update        new parts of plinius-crypt-ramdisk (or a new halium-rebuild):
+#                                       trial or write
 #        halium-rebuild --retry         the same, also for parts whose trial failed before
 #        halium-rebuild --boot          confirm or drop a trial (plinius-crypt-halium.service)
 #        halium-rebuild --status        what is confirmed, on trial, failed
@@ -66,7 +69,8 @@
 # slot's partition (base only), PLINIUS_CRYPT_PARTITIONS a directory of files that stand in for
 # /dev/disk/by-partlabel (no card then), PLINIUS_CRYPT_CMDLINE instead of /proc/cmdline,
 # PLINIUS_CRYPT_KERNEL_INSTALLED instead of plinius-kernel's note of its kernel,
-# PLINIUS_CRYPT_UP=yes|no instead of asking systemd whether the system is up, PLINIUS_CRYPT_MAX_RAMDISK a lower limit than lk's
+# PLINIUS_CRYPT_UP=yes|no instead of asking systemd whether the system is up, PLINIUS_CRYPT_MAX_RAMDISK a lower limit than lk's,
+# PLINIUS_CRYPT_RAMDISK_FILL a lower size to fill the ramdisk up to (0: none)
 set -euo pipefail
 
 conf=${PLINIUS_CRYPT_HALIUM:-/var/lib/plinius-crypt/halium}
@@ -74,18 +78,16 @@ conf=${PLINIUS_CRYPT_HALIUM:-/var/lib/plinius-crypt/halium}
 lib=$(dirname "$(readlink -f "$0")")
 boot_files=${PLINIUS_CRYPT_BOOT_FILES:-/usr/share/plinius-boot}
 offered=${PLINIUS_CRYPT_PARTS:-/usr/lib/plinius-crypt/ramdisk}
-# The largest ramdisk (vendor_boot's and init_boot's together) lk loads with plinius-kernel's
-# 6.1.192: it copies the ramdisk to 0x66f00000 and has only 0x1500000 bytes mapped there, a larger
-# one ends in "data fault ... FAR 0x68400000" before the kernel (09.11.2026, expdb: 22,090,524
-# bytes from the card failed, 22,018,783 bytes from the phone's own storage started). With UT's
-# 6.1.145 lk loaded more (25,397,680 bytes from the card on 07.11., 30,218,566 bytes from the
-# phone's storage on 09.11.), so the limit follows the kernel. With 6.1.192-plinius17 the room
-# ended earlier: the trial of 0.1-3 of plinius-crypt-ramdisk (22,014,601 bytes from the card) ended
-# in "data fault: Write access ... FAR 0x683fd000" (13.11.2026, expdb), 0x14fd000 bytes behind the
-# start; 22,003,452 bytes start. With 6.1.193-plinius107 it ended at 0x14ed000 (01.12.2026, expdb:
-# "FAR 0x683ed000" twice, the trial of 0.13-19 with 21,943,575 bytes; 21,940,939 bytes start), 64 KiB
-# less again. So the limit keeps 64 KiB below that, bootconfig included, and the ramdisk is packed
-# as one zstd archive (pack), some 16.4 MB instead of 21.9 MB: room for kernels to come.
+# How much room lk gives the ramdisk: it copies the ramdisk to 0x66f00000 and maps there only as much
+# as vendor_boot's and init_boot's headers of the slot name, to the next 4 KiB page, for a start
+# from a boot entry on the card as well (03.12.2026, expdb and the headers: "data fault ... FAR
+# 0x67e9d000" six times for a trial of 16,402,720 bytes from the card, with 16,369,148 bytes in
+# vendor_boot_b and init_boot_b, that is 0xf9d000 behind the start; on 01.12. FAR 0x683ed000 for
+# 21,943,575 bytes with 21,940,939 in the partitions, on 13.11. 0x683fd000 with 22,003,452). So a
+# ramdisk from the card must not be larger than what the partitions hold (internal_room), and the
+# room seemed to shrink with each kernel only because the partitions held a smaller ramdisk each
+# time. The phone's own storage started 21,940,939 bytes (01.12.2026), which is what MAX_RAMDISK
+# keeps below, bootconfig included.
 MAX_RAMDISK=21876736
 # Tests only lower it (a ramdisk that fits only without the wallpaper)
 if [[ -n ${PLINIUS_CRYPT_MAX_RAMDISK:-} ]] && ((PLINIUS_CRYPT_MAX_RAMDISK < MAX_RAMDISK)); then
@@ -97,12 +99,19 @@ fi
 # missing and Android's boot control service aborts again and again (the trial of 0.13-7 with a
 # ramdisk of 22,019,589 bytes). So the ramdisk keeps this much free.
 BOOTCONFIG_ROOM=1024
-# A boot entry on the card has less room: lk copies its ramdisk elsewhere than vendor_boot's, and the
-# room depends on the kernel. 21,981,472 bytes (the look behind the lz4 base of an image of
-# 25.11.2026, kernel 6.1.193) ended in lk's data fault, the same content as one zstd archive (16.4 MB)
-# starts. So the card's ramdisk is always packed that way (card-initrd, tools/card-initrd.py of the
-# Volla project) and has to stay below this, some 2 MB under the size that failed; a larger one is
-# not written: the old ramdisk keeps starting.
+# The ramdisk in the phone's storage is filled up with zeros to this size (the kernel skips zeros
+# between archives): the room it gives a trial from the card, for new parts of up to this size
+# (16.4 MB in 12.2026). 2 KiB below a page, so a ramdisk of this size keeps BOOTCONFIG_ROOM within
+# the room lk maps for it.
+RAMDISK_FILL=$((4883 * 4096 - 2048))
+if [[ -n ${PLINIUS_CRYPT_RAMDISK_FILL:-} ]] && ((PLINIUS_CRYPT_RAMDISK_FILL < RAMDISK_FILL)); then
+	RAMDISK_FILL=$PLINIUS_CRYPT_RAMDISK_FILL
+fi
+# A boot entry of a system on the card: lk gives its ramdisk the room of what the phone's own
+# vendor_boot and init_boot hold (internal_room, the other system's); without those partitions
+# this much. 21,981,472 bytes (the look behind the lz4 base of an image of 25.11.2026) ended in lk's
+# data fault, the same content as one zstd archive (16.4 MB) starts; the card's ramdisk is always
+# packed that way (card-initrd, tools/card-initrd.py of the Volla project).
 CARD_MAX_RAMDISK=20000000
 if [[ -n ${PLINIUS_CRYPT_MAX_RAMDISK:-} ]] && ((PLINIUS_CRYPT_MAX_RAMDISK < CARD_MAX_RAMDISK)); then
 	CARD_MAX_RAMDISK=$PLINIUS_CRYPT_MAX_RAMDISK
@@ -201,6 +210,29 @@ vbmeta_offset() {
 	    footer = f.read(64)
 	print(struct.unpack_from('>Q', footer, 20)[0] if footer[:4] == b'AVBf' else size)
 	EOF
+}
+# internal_room SLOT: the room lk maps for the ramdisk of a start (one from the card too): what the
+# headers of vendor_boot<SLOT> and init_boot<SLOT> name, to the next 4 KiB page (RAMDISK_FILL); fails
+# without the two images
+internal_room() {
+	local vpart ipart v i
+	vpart=$(part "vendor_boot$1")
+	ipart=$(part "init_boot$1")
+	is_part "$vpart" && is_part "$ipart" || return 1
+	[[ $(head -c 8 "$vpart") == VNDRBOOT && $(head -c 8 "$ipart") == 'ANDROID!' ]] || return 1
+	v=$(od -An -t u4 -j 24 -N 4 "$vpart")
+	i=$(od -An -t u4 -j 12 -N 4 "$ipart")
+	echo $(((v + i + 4095) / 4096 * 4096))
+}
+# card_room: the room of a boot entry on the card: the smaller one of both slots' (internal_room),
+# CARD_MAX_RAMDISK if smaller or without them
+card_room() {
+	local room=$CARD_MAX_RAMDISK r s
+	for s in _a _b; do
+		r=$(internal_room "$s") || continue
+		((r >= room)) || room=$r
+	done
+	echo "$room"
 }
 
 if [[ $mode == status ]]; then
@@ -346,21 +378,26 @@ empty_cpio() {
 
 # pack: the ramdisks of $tmp/vendor.raw and $tmp/init.raw (vendor_boot's and init_boot's in the
 # earlier layout, the archives in the order the kernel reads them) as one zstd archive in
-# $tmp/initrd (card-initrd); its size in size. For the phone's own storage, also
-# $tmp/vendor_boot.img with that archive as its ramdisk and $tmp/init_boot.img with an empty one,
+# $tmp/initrd (card-initrd); its size in size and packed. For the phone's own storage, also
+# $tmp/vendor_boot.img with that archive as its ramdisk (zeros behind it up to RAMDISK_FILL; size
+# then counts them) and $tmp/init_boot.img with an empty one,
 # and $tmp/initrd the bytes lk puts together from both, for the trial entry on the card: the trial
 # starts what the partitions will hold.
 pack() {
-	local vsize isize
+	local vsize isize fill
 	"$lib/boot-image" ramdisk "$tmp/vendor.raw" "$tmp/initrd.raw"
 	"$lib/boot-image" init-ramdisk "$tmp/init.raw" "$tmp/init-ramdisk"
 	cat "$tmp/init-ramdisk" >> "$tmp/initrd.raw"
 	python3 -I "$lib/card-initrd" "$tmp/initrd.raw" "$tmp/initrd" || die "the ramdisk could not be packed"
 	size=$(stat -c %s "$tmp/initrd")
+	packed=$size
 	[[ $kind != card ]] || return 0
 	empty_cpio
-	vsize=$("$lib/boot-image" set-ramdisk "$tmp/vendor.raw" "$tmp/initrd" "$tmp/vendor_boot.img")
 	isize=$("$lib/boot-image" set-init-ramdisk "$tmp/init.raw" "$tmp/empty.cpio" "$tmp/init_boot.img")
+	# Zeros behind the archive up to RAMDISK_FILL, to a multiple of 4 (init_boot's archive follows)
+	fill=$(((RAMDISK_FILL - isize) / 4 * 4))
+	((fill <= size)) || truncate -s "$fill" "$tmp/initrd"
+	vsize=$("$lib/boot-image" set-ramdisk "$tmp/vendor.raw" "$tmp/initrd" "$tmp/vendor_boot.img")
 	"$lib/boot-image" ramdisk "$tmp/vendor_boot.img" "$tmp/initrd"
 	cat "$tmp/empty.cpio" >> "$tmp/initrd"
 	size=$((vsize + isize))
@@ -368,11 +405,16 @@ pack() {
 
 # assemble PARTS_DIR: the ramdisk from UT's images, the parts, the phone's files and the look,
 # packed (pack): $tmp/initrd for a boot entry on the card, and for the phone's own storage
-# $tmp/vendor_boot.img and $tmp/init_boot.img. Both have to fit into the smaller room, the card's:
-# a new ramdisk for the phone's storage is tried from the card first.
+# $tmp/vendor_boot.img and $tmp/init_boot.img. A boot entry of a system on the card has the room
+# the phone's own partitions give it (card_room); for the phone's storage, a trial from the card is
+# made to fit at the update (make_room).
 assemble() {
 	local parts=$1 archives max=$MAX_RAMDISK
-	((CARD_MAX_RAMDISK >= max)) || max=$CARD_MAX_RAMDISK
+	if [[ $kind == card ]]; then
+		max=$(card_room)
+	elif ((CARD_MAX_RAMDISK < max)); then
+		max=$CARD_MAX_RAMDISK
+	fi
 	ut_files
 	phone_archives "$parts"
 	look_archive
@@ -388,7 +430,7 @@ assemble() {
 		"$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor.raw" "$parts/programs.zst" "${archives[@]}" > /dev/null
 		pack
 	fi
-	log "ramdisk $size bytes (look $(stat -c %s "$tmp/look.lz4"), parts $(parts_id "$parts"), one zstd archive)"
+	log "ramdisk $size bytes (look $(stat -c %s "$tmp/look.lz4"), parts $(parts_id "$parts"), one zstd archive of $packed bytes)"
 	((size + BOOTCONFIG_ROOM <= max)) || die "the ramdisk ($size bytes) is larger than $((max - BOOTCONFIG_ROOM)) bytes: lk loads $max with the bootconfig, it is not written"
 }
 
@@ -668,6 +710,26 @@ card_drop_trial() {
 	bootcheck_forget
 }
 
+# make_room SLOT: the ramdisk $tmp/initrd of a trial (size bytes) fits into the room lk gives a start
+# from the card (internal_room of SLOT); if not, the confirmed parts go into vendor_boot<SLOT> and
+# init_boot<SLOT> first, filled up to RAMDISK_FILL (pack): what starts now, with zeros behind it, and
+# the trial is put together again. Not tried at all when it does not fit then either.
+make_room() {
+	local s=$1 room
+	room=$(internal_room "$s") || die "vendor_boot$s and init_boot$s hold no images, nothing is tried"
+	((size + BOOTCONFIG_ROOM > room)) || return 0
+	[[ -f $conf/confirmed/programs.zst ]] ||
+		die "the new ramdisk ($size bytes) is larger than a start from the card has room for ($room bytes with the bootconfig), and no confirmed parts can make room; it is not tried"
+	log "a start from the card has room for $room bytes, the new ramdisk takes $size: the confirmed"
+	log "password prompt goes into vendor_boot$s and init_boot$s first, filled up to $RAMDISK_FILL bytes"
+	assemble "$conf/confirmed"
+	write_internal "$s" "$tmp/vendor_boot.img" "$tmp/init_boot.img"
+	assemble "$offered"
+	room=$(internal_room "$s") || die "vendor_boot$s and init_boot$s hold no images, nothing is tried"
+	((size + BOOTCONFIG_ROOM <= room)) ||
+		die "the new ramdisk ($size bytes) is larger than a start from the card has room for ($room bytes with the bootconfig); it is not tried"
+}
+
 # confirm_parts DIR: DIR's parts are known to start now; the base of the earlier way is not needed
 # any more
 confirm_parts() {
@@ -713,6 +775,7 @@ cmd_update() {
 		assemble "$offered"
 		check_parts_target "$(part "vendor_boot$s")" "$(part "init_boot$s")"
 		if have_card; then
+			make_room "$s"
 			rm -rf "$conf/trial.new"
 			copy_parts "$offered" "$conf/trial.new"
 			cp "$tmp/vendor_boot.img" "$tmp/init_boot.img" "$conf/trial.new/"
@@ -870,11 +933,12 @@ look_base() {
 	esac
 
 	look_archive
-	# The room: a card entry has less (CARD_MAX_RAMDISK). The look stays behind the base there, as the
-	# entry has to start with it; a base too large for the card is the earlier lz4 one, which the
-	# programs of plinius-crypt-ramdisk replace with one zstd archive (--update).
+	# The room: a card entry has what the phone's own partitions hold (card_room). The look stays
+	# behind the base there, as the entry has to start with it; a base too large for the card is the
+	# earlier lz4 one, which the programs of plinius-crypt-ramdisk replace with one zstd archive
+	# (--update).
 	local max=$MAX_RAMDISK
-	[[ $kind != card ]] || max=$CARD_MAX_RAMDISK
+	[[ $kind != card ]] || max=$(card_room)
 	with_look
 	if ((size + BOOTCONFIG_ROOM > max)) && plain_look; then
 		with_look

@@ -22,6 +22,12 @@ post_install() {
 
 post_upgrade() {
 	_add_pam_line
+	# Up to 0.13-23 halium-rebuild set up trials larger than the room lk gives a start from the card
+	# (the parts of plinius-crypt-ramdisk 0.1-10 ended in lk's data fault): parts that failed then
+	# get their trial again, from the scripts hook that follows
+	if (($(vercmp "$2" 0.13-24) < 0)); then
+		rm -f /var/lib/plinius-crypt/halium/failed
+	fi
 }
 
 pre_remove() {

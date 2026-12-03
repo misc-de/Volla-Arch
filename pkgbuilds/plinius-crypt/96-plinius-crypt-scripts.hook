@@ -1,11 +1,14 @@
 # New ramdisk scripts of plinius-crypt (boot-image makes scripts/halium and init-top): halium-rebuild
 # tries them like new programs, through a trial start from the memory card where the phone has one.
-# Only where the Halium ramdisk is in use (plinius-crypt-ramdisk brings the parts).
+# A new halium-rebuild puts the ramdisk together anew as well (parts in use: only what changed in
+# the way it is written, such as filling it up). Only where the Halium ramdisk is in use
+# (plinius-crypt-ramdisk brings the parts).
 [Trigger]
 Type = Path
 Operation = Install
 Operation = Upgrade
 Target = usr/lib/plinius-crypt/boot-image
+Target = usr/lib/plinius-crypt/halium-rebuild
 
 [Action]
 Description = Setting up the scripts of the password prompt...
