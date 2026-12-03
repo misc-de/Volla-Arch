@@ -1,0 +1,13 @@
+[Unit]
+Description=SSH folder and Ed25519 key of the user
+# Not for root and the greeter: only people who log in on the phone
+ConditionUser=!@system
+ConditionPathExists=|!%h/.ssh/authorized_keys
+ConditionPathExists=|!%h/.ssh/id_ed25519
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/plinius-ssh/plinius-ssh-userkey
+
+[Install]
+WantedBy=default.target

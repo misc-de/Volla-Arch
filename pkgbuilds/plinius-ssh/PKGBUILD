@@ -2,8 +2,8 @@
 
 pkgname=plinius-ssh
 pkgver=0.1
-pkgrel=4
-pkgdesc="Networks the SSH server answers on (USB, local networks or all, with firewall rules), password login and host keys without RSA"
+pkgrel=5
+pkgdesc="Networks the SSH server answers on (USB, local networks or all, with firewall rules), password login, host keys without RSA and a key for every user"
 arch=(any)
 license=(MIT)
 # The rules go through iptables-legacy (the kernel has no nftables); both Arch's iptables and
@@ -16,6 +16,8 @@ backup=(etc/plinius-ssh.conf etc/ssh/sshd_config.d/30-plinius-hostkeys.conf)
 install=plinius-ssh.install
 source=(plinius-ssh-set
 	plinius-ssh-hostkeys
+	plinius-ssh-userkey
+	plinius-ssh-userkey.service
 	plinius-ssh.service
 	sshdgenkeys.conf
 	30-plinius-hostkeys.conf
@@ -24,6 +26,8 @@ source=(plinius-ssh-set
 	LICENSE)
 sha256sums=('96cd0491b12143cb2ea2f038012acf91da05bf1e57790b27b612da059e2b02a0'
 	'fc08a27f8bfe9f0ab02db316b9b564f9bb9335aa834a72e99c1d93960bdd257a'
+	'fc2689cb8df8b3714fded070add7febc124a57d2ca06cbc06951840568029b71'
+	'0446ae4816ec485d4fcebcc91782d970157e2d1b63c4cac033850b5d89ee3a73'
 	'8447f2a8d909d3162a3e49e573c950aab85a8debace5f3d4cd1addef799d8b42'
 	'7cfacbd289e5abe3c6afcdea4f032d008090a3b327afccc72a5775160c264fe6'
 	'd5517546ef540bc4e1ce501382b0bb2363c0c9c4724f8ffc0f700bd01f6c6a1e'
@@ -32,7 +36,12 @@ sha256sums=('96cd0491b12143cb2ea2f038012acf91da05bf1e57790b27b612da059e2b02a0'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
-	install -Dm755 plinius-ssh-set plinius-ssh-hostkeys -t "$pkgdir/usr/lib/plinius-ssh"
+	install -Dm755 plinius-ssh-set plinius-ssh-hostkeys plinius-ssh-userkey -t "$pkgdir/usr/lib/plinius-ssh"
+	# ~/.ssh/authorized_keys and an Ed25519 key for every user, made at the first login on the
+	# phone (an image's build would give every downloaded image the same key)
+	install -Dm644 plinius-ssh-userkey.service -t "$pkgdir/usr/lib/systemd/user"
+	install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
+	ln -s ../plinius-ssh-userkey.service "$pkgdir/usr/lib/systemd/user/default.target.wants/"
 	# Host keys: Ed25519, ECDSA P-521 and ML-DSA-44 + Ed25519, no RSA (instead of ssh-keygen -A)
 	install -Dm644 sshdgenkeys.conf "$pkgdir/usr/lib/systemd/system/sshdgenkeys.service.d/plinius-ssh.conf"
 	install -Dm644 30-plinius-hostkeys.conf -t "$pkgdir/etc/ssh/sshd_config.d"

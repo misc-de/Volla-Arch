@@ -550,7 +550,8 @@ def test_sshdgenkeys_dropin_runs_the_script_every_start():
     pkgbuild = (PKG / "plinius-ssh" / "PKGBUILD").read_text()
     assert ('"$pkgdir/usr/lib/systemd/system/sshdgenkeys.service.d/plinius-ssh.conf"'
             in pkgbuild)
-    assert "plinius-ssh-set plinius-ssh-hostkeys -t \"$pkgdir/usr/lib/plinius-ssh\"" in pkgbuild
+    assert ("plinius-ssh-set plinius-ssh-hostkeys plinius-ssh-userkey"
+            " -t \"$pkgdir/usr/lib/plinius-ssh\"" in pkgbuild)
 
 
 def test_hostkey_file_names_what_the_script_makes():
@@ -577,3 +578,93 @@ def unit_settings(text):
         key, _, value = line.partition("=")
         section.setdefault(key.strip(), []).append(value.strip())
     return out
+
+
+# ---- plinius-ssh-userkey: ~/.ssh/authorized_keys and an Ed25519 key for every user ----
+
+USERKEY = PKG / "plinius-ssh" / "plinius-ssh-userkey"
+USERKEY_UNIT = PKG / "plinius-ssh" / "plinius-ssh-userkey.service"
+
+
+@pytest.fixture
+def home(tmp_path):
+    if shutil.which("ssh-keygen") is None:
+        pytest.skip("no ssh-keygen on the host")
+    h = tmp_path / "home"
+    h.mkdir()
+    return h
+
+
+def userkey(home):
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home)}
+    return subprocess.run(["bash", str(USERKEY)], env=env, capture_output=True, text=True)
+
+
+def mode(path):
+    return path.stat().st_mode & 0o777
+
+
+def test_userkey_makes_folder_authorized_keys_and_key(home):
+    r = userkey(home)
+    assert r.returncode == 0, r.stderr
+    ssh = home / ".ssh"
+    assert sorted(p.name for p in ssh.iterdir()) == ["authorized_keys", "id_ed25519",
+                                                     "id_ed25519.pub"]
+    assert mode(ssh) == 0o700
+    assert (ssh / "authorized_keys").read_bytes() == b""
+    assert mode(ssh / "authorized_keys") == mode(ssh / "id_ed25519") == 0o600
+    info = subprocess.run(["ssh-keygen", "-lf", str(ssh / "id_ed25519.pub")],
+                          capture_output=True, text=True, check=True).stdout.split()
+    assert info[0] == "256" and info[-1] == "(ED25519)"
+    # The comment names user and phone, so a computer's authorized_keys shows where it came from
+    assert "@" in info[2]
+    # No passphrase: the key works without anyone typing one on the phone
+    check = subprocess.run(["ssh-keygen", "-y", "-P", "", "-f", str(ssh / "id_ed25519")],
+                           capture_output=True, text=True)
+    assert check.returncode == 0, check.stderr
+
+
+def test_userkey_keeps_what_is_there(home):
+    assert userkey(home).returncode == 0
+    ssh = home / ".ssh"
+    (ssh / "authorized_keys").write_text("ssh-ed25519 AAAA computer\n")
+    before = {p.name: p.read_bytes() for p in ssh.iterdir()}
+    assert userkey(home).returncode == 0
+    assert {p.name: p.read_bytes() for p in ssh.iterdir()} == before
+
+
+def test_userkey_fills_in_only_what_is_missing(home):
+    ssh = home / ".ssh"
+    ssh.mkdir(mode=0o775)
+    ssh.chmod(0o775)
+    (ssh / "id_ed25519.pub").write_text("ssh-ed25519 AAAA own\n")
+    assert userkey(home).returncode == 0
+    # A public key of its own name is kept, no second key is made next to it
+    assert sorted(p.name for p in ssh.iterdir()) == ["authorized_keys", "id_ed25519.pub"]
+    assert (ssh / "id_ed25519.pub").read_text() == "ssh-ed25519 AAAA own\n"
+    # sshd ignores authorized_keys in a folder others may write to
+    assert mode(ssh) == 0o700
+
+
+def test_userkey_needs_a_home(tmp_path):
+    r = subprocess.run(["bash", str(USERKEY)], env={"PATH": "/usr/bin:/bin"},
+                       capture_output=True, text=True)
+    assert r.returncode != 0
+    assert not (tmp_path / ".ssh").exists()
+
+
+def test_userkey_unit_runs_for_people_only_and_while_something_is_missing():
+    unit = unit_settings(USERKEY_UNIT.read_text())
+    assert unit["Unit"]["ConditionUser"] == ["!@system"]
+    # Triggering conditions: one missing file is enough
+    assert sorted(unit["Unit"]["ConditionPathExists"]) == ["|!%h/.ssh/authorized_keys",
+                                                           "|!%h/.ssh/id_ed25519"]
+    assert unit["Service"] == {"Type": ["oneshot"],
+                               "ExecStart": ["/usr/lib/plinius-ssh/plinius-ssh-userkey"]}
+    assert unit["Install"]["WantedBy"] == ["default.target"]
+    pkgbuild = (PKG / "plinius-ssh" / "PKGBUILD").read_text()
+    assert ('install -Dm644 plinius-ssh-userkey.service -t "$pkgdir/usr/lib/systemd/user"'
+            in pkgbuild)
+    # Enabled by the package, for every user at once
+    assert ('ln -s ../plinius-ssh-userkey.service '
+            '"$pkgdir/usr/lib/systemd/user/default.target.wants/"' in pkgbuild)
