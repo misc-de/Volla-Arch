@@ -2,8 +2,8 @@
 
 pkgname=plinius-ssh
 pkgver=0.1
-pkgrel=5
-pkgdesc="Networks the SSH server answers on (USB, local networks or all, with firewall rules), password login, host and user keys without RSA and ECDSA, a key for every user"
+pkgrel=6
+pkgdesc="Networks the SSH server answers on (USB, local networks or all, with firewall rules), password login, host and user keys without RSA and ECDSA, post-quantum key exchange only, a key for every user"
 arch=(any)
 license=(MIT)
 # The rules go through iptables-legacy (the kernel has no nftables); both Arch's iptables and
@@ -30,7 +30,7 @@ sha256sums=('96cd0491b12143cb2ea2f038012acf91da05bf1e57790b27b612da059e2b02a0'
 	'0446ae4816ec485d4fcebcc91782d970157e2d1b63c4cac033850b5d89ee3a73'
 	'8447f2a8d909d3162a3e49e573c950aab85a8debace5f3d4cd1addef799d8b42'
 	'a518dc65d12928b58fc21e2cb5b9c5d7a6921ab83b5f39767726d96d6271e8ef'
-	'd6f59f38638e402645418a85a20969e7d3d873552d61b6b062d175fd96a0a262'
+	'0adcea58448bde1d66f8d0a54b0b35b64cab1cc1d47eeb73d84557cb8cd71af0'
 	'3be5f2b70f382a42c40fbccac7ba40f75d91d123eaabdc84f048e3c467e60ce5'
 	'f5d2ce50a2e4900a438bfef5a9bcf3a9d07b065c0c06066c43612354d84c7863'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

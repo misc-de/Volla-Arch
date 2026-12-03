@@ -438,6 +438,9 @@ def test_real_sshd_offers_neither_rsa_nor_ecdsa(ssh, real_sshd):
         # Logins: Ed25519, also on a FIDO stick, and the post-quantum hybrid; no certificates
         assert t["pubkeyacceptedalgorithms"] == [
             "ssh-ed25519,sk-ssh-ed25519@openssh.com,ssh-mldsa44-ed25519"]
+        # Key exchange only with a post-quantum part, ML-KEM first
+        assert t["kexalgorithms"] == [
+            "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com"]
 
 
 # --- host keys ---
