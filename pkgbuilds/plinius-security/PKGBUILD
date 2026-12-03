@@ -2,7 +2,7 @@
 
 pkgname=plinius-security
 pkgver=0.1
-pkgrel=25
+pkgrel=26
 pkgdesc="Data for the Device Security page: password ratings, known vulnerabilities of the installed packages and the kernel; post-quantum key exchange first in GnuTLS"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -37,7 +37,7 @@ sha256sums=('7ab2f668824978e0cd66daab7e91b566be8d0d4370902ed9325c3849b519e189'
 	'724d713dcbb66fc0f40b65bb70968d10bd573d7784e79ca36138e1262b51c473'
 	'356b96dab912feb6dc27f1fe40771774c9c2455b8b7df26174171b2265c09fd6'
 	'b7fc619d41302b39eac6e90821766f3a59291b6bda514bca1061cc76bc8864a6'
-	'a76fe2b8c6577d08e30f5ce229eeb5d1ca89833972d9d525d5d39986cbbcabee'
+	'703b8ef8d563ec3b6beafa2c6de010885bc5f05256fb48ba226306515c55f127'
 	'ed59809ff3f5cd902f21394a95cd3b750c25b530c33061dbb49eb78f406b7cbd'
 	'e6d1f04267c1033eebc6316aaf9b48f1cd6d582aae02dd5df4aff5e3a9b5e7ca'
 	'ab79dafd62651a4815455021a47088fc2b1b629683599a2dc09c904c45ae72ed'

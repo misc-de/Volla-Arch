@@ -859,6 +859,426 @@
         "https://git.kernel.org/stable/c/c09cb28772494bba45a0c9066aeb5e5df47d17f8",
         "https://www.cve.org/CVERecord?id=CVE-2024-27005"
       ]
+    },
+    "CVE-2023-52920": {
+      "status": "mitigated",
+      "note": "A gap in the BPF verifier's precision tracking. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/e4da60feca4d35e1a9b03dc0affa3354f9ff45e4",
+        "https://git.kernel.org/stable/c/41f6f64e6999a837048b1bd13a2f8742964eca6b",
+        "https://www.cve.org/CVERecord?id=CVE-2023-52920"
+      ]
+    },
+    "CVE-2024-58098": {
+      "status": "mitigated",
+      "note": "The BPF verifier keeps packet pointers valid after global functions that change packet data. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/1d572c60488b52882b719ed273767ee3b280413d",
+        "https://git.kernel.org/stable/c/51081a3f25c742da5a659d7fc6fd77ebfdd555be",
+        "https://www.cve.org/CVERecord?id=CVE-2024-58098"
+      ]
+    },
+    "CVE-2024-58100": {
+      "status": "mitigated",
+      "note": "The BPF verifier does not check extension programs against the packet-data property of the function they replace. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/3846e2bea565ee1c5195dcc625fda9868fb0e3b3",
+        "https://git.kernel.org/stable/c/81f6d0530ba031b5f038a091619bf2ff29568852",
+        "https://www.cve.org/CVERecord?id=CVE-2024-58100"
+      ]
+    },
+    "CVE-2024-58237": {
+      "status": "mitigated",
+      "note": "The BPF verifier keeps packet pointers valid across tail calls. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/1c2244437f9ad3dd91215f920401a14f2542dbfc",
+        "https://git.kernel.org/stable/c/1a4607ffba35bf2a630aab299e34dd3f6e658d70",
+        "https://www.cve.org/CVERecord?id=CVE-2024-58237"
+      ]
+    },
+    "CVE-2025-39990": {
+      "status": "mitigated",
+      "note": "The BPF verifier can call a helper whose function is compiled out. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/6233715b4b714068d6c831d214a4e8792109875a",
+        "https://git.kernel.org/stable/c/e4414b01c1cd9887bbde92f946c1ba94e40d6d64",
+        "https://www.cve.org/CVERecord?id=CVE-2025-39990"
+      ]
+    },
+    "CVE-2026-139293": {
+      "status": "mitigated",
+      "note": "A use-after-free of a network device in the BPF cpumap queue. It needs an XDP program that redirects to a cpumap. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/0bb45ba23b0e03a68964fafb65b03b8e964a6069",
+        "https://git.kernel.org/stable/c/f99351272933ba2e1221484a5e53b7a5d2c035f0",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139293"
+      ]
+    },
+    "CVE-2026-139326": {
+      "status": "mitigated",
+      "note": "A page-pool leak in devmap egress XDP programs. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/f014c65f9de79122e818a977af7261127ee0e98c",
+        "https://git.kernel.org/stable/c/b3ca872947ef322c475ceaa7a76a9ebb3356152e",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139326"
+      ]
+    },
+    "CVE-2026-74314": {
+      "status": "mitigated",
+      "note": "Special fields of BPF map values are freed in NMI context. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/9ea734e2cc0143d7429ab7dc0b20c85e5836183c",
+        "https://git.kernel.org/stable/c/a3a81d247651218e47153f2d2afd7aee236726fd",
+        "https://www.cve.org/CVERecord?id=CVE-2026-74314"
+      ]
+    },
+    "CVE-2026-98041": {
+      "status": "mitigated",
+      "note": "The BPF verifier predicts 32-bit pointer comparisons wrongly. The bug is in the BPF verifier or BPF maps, so it needs a loaded BPF program. Only root can load one: kernel.unprivileged_bpf_disabled is 2 (device-volla-ansuz), so bpf() needs CAP_BPF or CAP_SYS_ADMIN in the host namespace, and a user namespace does not grant it.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/a4d7f94c1ca914469ced665ec2f98be669aef462",
+        "https://git.kernel.org/stable/c/e51179a4e09846f8fd0f26a05068520de2b301bf",
+        "https://www.cve.org/CVERecord?id=CVE-2026-98041"
+      ]
+    },
+    "CVE-2024-47703": {
+      "status": "not_affected",
+      "note": "The panic needs a BPF LSM program, and this kernel does not build the BPF LSM (CONFIG_BPF_LSM is not set).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/27ca3e20fe80be85a92b10064dfeb56cb2564b1c",
+        "https://git.kernel.org/stable/c/5d99e198be279045e6ecefe220f5c52f8ce9bfd5",
+        "https://www.cve.org/CVERecord?id=CVE-2024-47703"
+      ]
+    },
+    "CVE-2025-21825": {
+      "status": "not_affected",
+      "note": "The fix only changes how bpf_timer is cancelled on PREEMPT_RT kernels. This kernel is not a PREEMPT_RT kernel (6.1 has no PREEMPT_RT), and only root can load BPF programs.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/fbeda3d939ca10063aafa7a77cc0f409d82cda88",
+        "https://git.kernel.org/stable/c/58f038e6d209d2dd862fcf5de55407855856794d",
+        "https://www.cve.org/CVERecord?id=CVE-2025-21825"
+      ]
+    },
+    "CVE-2026-139320": {
+      "status": "not_affected",
+      "note": "The wrong verifier result only happens on 32-bit kernels (is_power_of_2() sees half of the mask). This kernel is 64-bit (arm64).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/a2c98b2a86b0f7011c9debf249208074bfb9c7f8",
+        "https://git.kernel.org/stable/c/ee4f44e0e3c8125eebe9ac967b6984bc9253d489",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139320"
+      ]
+    },
+    "CVE-2024-39508": {
+      "status": "mitigated",
+      "note": "A data race in the io_uring worker flags. io_uring is switched off for every program, root included: kernel.io_uring_disabled is 2 in this kernel's source (measured on the phone 2026-12-03).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/1cbb0affb15470a9621267fe0a8568007553a4bf",
+        "https://git.kernel.org/stable/c/8a565304927fbd28c9f028c492b5c1714002cbab",
+        "https://www.cve.org/CVERecord?id=CVE-2024-39508"
+      ]
+    },
+    "CVE-2025-21836": {
+      "status": "mitigated",
+      "note": "A reused io_uring buffer list. io_uring is switched off for every program, root included: kernel.io_uring_disabled is 2 in this kernel's source (measured on the phone 2026-12-03).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/8802766324e1f5d414a81ac43365c20142e85603",
+        "https://u1f383.github.io/slides/talks/2025_Hexacon-Deja_Vu_in_Linux_io_uring_Breaking_Memory_Sharing_Again_After_Generations_of_Fixes.pdf",
+        "https://www.cve.org/CVERecord?id=CVE-2025-21836"
+      ]
+    },
+    "CVE-2026-46274": {
+      "status": "mitigated",
+      "note": "A dangling pointer in the io_uring work queue. io_uring is switched off for every program, root included: kernel.io_uring_disabled is 2 in this kernel's source (measured on the phone 2026-12-03).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/d376c131af7c7739a87ff037ed2fdb67c2542c8a",
+        "https://git.kernel.org/stable/c/d6a2d7b04b5a093021a7a0e2e69e9d5237dfa8cc",
+        "https://www.cve.org/CVERecord?id=CVE-2026-46274"
+      ]
+    },
+    "CVE-2026-139120": {
+      "status": "not_affected",
+      "note": "The race needs a change of the number of hardware queues while a queue is being set up. In this kernel only the NVMe PCI driver makes that change at run time (nbd, null_blk, Xen and NVMe over TCP, FC or RDMA are not built, and no vendor module calls blk_mq_update_nr_hw_queues). The phone has no NVMe controller (its storage is UFS, no /dev/nvme*), so the NVMe driver never binds.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/515e211124113b4faecf3b0cb20087965286ee0c",
+        "https://git.kernel.org/stable/c/4fcc499ea9bc31b02393904a1903e794d146f5f7",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139120"
+      ]
+    },
+    "CVE-2026-139121": {
+      "status": "not_affected",
+      "note": "The race needs a change of the number of hardware queues while a queue is being removed. In this kernel only the NVMe PCI driver makes that change at run time (nbd, null_blk, Xen and NVMe over TCP, FC or RDMA are not built, and no vendor module calls blk_mq_update_nr_hw_queues). The phone has no NVMe controller (its storage is UFS, no /dev/nvme*), so the NVMe driver never binds.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/b11079315bcbe2bd947e5e819e5f5c03451afc61",
+        "https://git.kernel.org/stable/c/89a2381482d8ff8e4fe0b7d32797bb4f77503b89",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139121"
+      ]
+    },
+    "CVE-2026-139126": {
+      "status": "not_affected",
+      "note": "blk_mq_poll() is only reached for a queue with poll queues (QUEUE_FLAG_POLL). Only NVMe sets them up, and the phone has none: UFS, MMC, loop, zram and device-mapper queues do not poll. Zone write plugging, the main trigger, is not in 6.1.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/f6d85fc206d58ac6d91e73e865329124ba57be60",
+        "https://git.kernel.org/stable/c/24974185999fd80b676fbe2a6c7a97bbd38aaf3a",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139126"
+      ]
+    },
+    "CVE-2026-139145": {
+      "status": "not_affected",
+      "note": "Only btrfs submits bios that are punted to the cgroup worker (REQ_CGROUP_PUNT) in 6.1, and this kernel does not build btrfs (CONFIG_BTRFS_FS is not set).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/3933c871982c626571671e4d4929d046c26da50b",
+        "https://git.kernel.org/stable/c/4def096314cf29fb6940b74c087a0b923185580e",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139145"
+      ]
+    },
+    "CVE-2026-90227": {
+      "status": "not_affected",
+      "note": "A missing check in the NVMe SUBMIT_IO ioctl. The phone has no NVMe controller (its storage is UFS, no /dev/nvme*), so the NVMe driver never binds.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/b116e9dae433ff631f94c36c61a7a78fe400ed1e",
+        "https://git.kernel.org/stable/c/b53d495c7f0db46b6748b5ade48371a10dd5d3bc",
+        "https://www.cve.org/CVERecord?id=CVE-2026-90227"
+      ]
+    },
+    "CVE-2026-98056": {
+      "status": "not_affected",
+      "note": "A soft lockup in the NVMe namespace scan. The phone has no NVMe controller (its storage is UFS, no /dev/nvme*), so the NVMe driver never binds.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/52200fc41a79da430ccf7c126ed837535b087ea2",
+        "https://git.kernel.org/stable/c/4ed7f3d7d435bf5b63da2814dc9270f5ba896011",
+        "https://www.cve.org/CVERecord?id=CVE-2026-98056"
+      ]
+    },
+    "CVE-2026-90401": {
+      "status": "not_affected",
+      "note": "This kernel does not build the md RAID driver (CONFIG_BLK_DEV_MD is not set).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/9bb9504e2d8f3d22ef12d51c333dd499f402dc8f",
+        "https://git.kernel.org/stable/c/3fe5b7c9fb72ccc29bfd0f955b124892af7e3674",
+        "https://www.cve.org/CVERecord?id=CVE-2026-90401"
+      ]
+    },
+    "CVE-2026-89913": {
+      "status": "not_affected",
+      "note": "A use-after-free in the KVM vGIC. KVM does not start on this phone (no /dev/kvm), so no virtual machine can exist.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/d3a2d20b7248ea67465af1cf79c79f90ff70926c",
+        "https://git.kernel.org/stable/c/f5b8f203bfc07a5a257dff859e66d2c500f9f509",
+        "https://www.cve.org/CVERecord?id=CVE-2026-89913"
+      ]
+    },
+    "CVE-2026-90237": {
+      "status": "not_affected",
+      "note": "The bug is in nf_tables' ct expectation support (nft_ct). This kernel does not build nf_tables (CONFIG_NF_TABLES is not set); the phone's firewall uses iptables.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/af3fe52fd108fd38235e4813df62442ed0f1d8ff",
+        "https://git.kernel.org/stable/c/3679da4ad8be84cddaf40bc307fef1fe13e051ff",
+        "https://www.cve.org/CVERecord?id=CVE-2026-90237"
+      ]
+    },
+    "CVE-2026-139657": {
+      "status": "not_affected",
+      "note": "The bug is in the NOMMU variant of get_user_pages. This kernel has an MMU (CONFIG_MMU=y) and does not build that code.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/4dc46f3c9a44bd1a6ab41d7626abb0992283afb4",
+        "https://git.kernel.org/stable/c/da01399b90a73cd00b502f7903fa5acbfac4a103",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139657"
+      ]
+    },
+    "CVE-2026-46054": {
+      "status": "not_affected",
+      "note": "SELinux is built but never starts: AppArmor holds the single exclusive LSM slot (active LSMs: capability, landlock, yama, apparmor; checked 2026-12-03).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/cd0e707a927a70cdfd8bc5a512a9719a87f5ed51",
+        "https://git.kernel.org/stable/c/82544d36b1729153c8aeb179e84750f0c085d3b1",
+        "https://www.cve.org/CVERecord?id=CVE-2026-46054"
+      ]
+    },
+    "CVE-2026-53185": {
+      "status": "not_affected",
+      "note": "The use-after-free needs zram slots written back to a backing device (ZRAM_WB). This kernel does not build zram writeback (CONFIG_ZRAM_WRITEBACK is not set).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/198b5a14cca27263b9c14b20114c8092de15dfcb",
+        "https://git.kernel.org/stable/c/732fd9f0b9c1cdc6dfd77162ded60df005182cc0",
+        "https://www.cve.org/CVERecord?id=CVE-2026-53185"
+      ]
+    },
+    "CVE-2026-89899": {
+      "status": "not_affected",
+      "note": "The phone has no CEC adapter: no /dev/cec*, and the USB and GPIO CEC drivers are not built (checked 2026-12-03).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/9c6ceb0949227c1f0cf0e19393daec72d9889871",
+        "https://git.kernel.org/stable/c/0fbd5c2327020858c45b2d1c65775d64cdeca523",
+        "https://www.cve.org/CVERecord?id=CVE-2026-89899"
+      ]
+    },
+    "CVE-2024-50028": {
+      "status": "mitigated",
+      "note": "A thermal zone can go away while thermal netlink uses it. The phone's thermal zones are only removed when a driver is unbound or unloaded, which needs root.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/c95538b286efc6109c987e97a051bc7844ede802",
+        "https://git.kernel.org/stable/c/a42a5839f400e929c489bb1b58f54596c4535167",
+        "https://www.cve.org/CVERecord?id=CVE-2024-50028"
+      ]
+    },
+    "CVE-2024-53079": {
+      "status": "mitigated",
+      "note": "Races on the queue of transparent huge pages waiting to be split. Transparent huge pages are switched off on the phone (enabled = never, measured 2026-12-03), and only root can switch them on.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/afb1352d06b1b6b2cfd1f901c766a430c87078b3",
+        "https://git.kernel.org/stable/c/f8f931bba0f92052cf842b7e30917b1afcc77d5a",
+        "https://www.cve.org/CVERecord?id=CVE-2024-53079"
+      ]
+    },
+    "CVE-2025-38449": {
+      "status": "mitigated",
+      "note": "A framebuffer can outlive the GEM handle of its buffer. Only the DRM master can set a mode with a framebuffer; on the phone that is the compositor (phoc), which keeps its handles. Another program can open the display device but cannot put its own framebuffer on the screen.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/3cf520d9860d4ec9f7f32068825da31f18dd3f25",
+        "https://git.kernel.org/stable/c/5307dce878d4126e1b375587318955bd019c3741",
+        "https://www.cve.org/CVERecord?id=CVE-2025-38449"
+      ]
+    },
+    "CVE-2025-39981": {
+      "status": "mitigated",
+      "note": "Use-after-free in Bluetooth management commands. The management socket needs CAP_NET_ADMIN; only bluetoothd (root) uses it, and no remote device can send these commands.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/87a1f16f07c6c43771754075e08f45b41d237421",
+        "https://git.kernel.org/stable/c/302a1f674c00dd5581ab8e493ef44767c5101aab",
+        "https://www.cve.org/CVERecord?id=CVE-2025-39981"
+      ]
+    },
+    "CVE-2026-100053": {
+      "status": "mitigated",
+      "note": "A race in ublk between stopping and starting a device. Only root can open /dev/ublk-control (0600), and nothing on the phone uses ublk.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/301e34ccf9a63705a197904ccc03e9eaaf442a37",
+        "https://git.kernel.org/stable/c/c8b349f9daf6d88ff21033028167d00e819dafb6",
+        "https://www.cve.org/CVERecord?id=CVE-2026-100053"
+      ]
+    },
+    "CVE-2026-64078": {
+      "status": "mitigated",
+      "note": "The bug needs an iptables table module to be removed. The iptables and ip6tables tables are built into this kernel and cannot be removed.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/8026e5163cca1d1db436c7bfb89ddea8b5e8c2cf",
+        "https://git.kernel.org/stable/c/b4597d5fd7d2f8cebfffd40dffb5e003cc78964c",
+        "https://www.cve.org/CVERecord?id=CVE-2026-64078"
+      ]
+    },
+    "CVE-2026-98073": {
+      "status": "mitigated",
+      "note": "A warning when a network namespace with a Wi-Fi device dies. Moving the Wi-Fi device into another namespace needs CAP_NET_ADMIN in the host namespace, so only root can create the situation. Its effect is a warning, not memory corruption.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/ac6631843269e6a9b2164e393b7f729328711d78",
+        "https://git.kernel.org/stable/c/debac3a20dec524a59625cf10fa2f18571127824",
+        "https://www.cve.org/CVERecord?id=CVE-2026-98073"
+      ]
+    },
+    "CVE-2026-53091": {
+      "status": "mitigated",
+      "note": "Drivers can receive malformed GSO packets whose headers are not in skb->head. Such packets have to be built with a packet or tun socket. A program without root can only open these inside its own user and network namespace, where they reach only that namespace's devices (tun, veth, dummy, loopback), none of which copies headers through net/core/tso.c. The phone's physical network devices can only be reached this way by root.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/9d4f5c68f5ad4ab425f3ce1500c97c9f9743999a",
+        "https://git.kernel.org/stable/c/7fb4c19670110f052c04e1ec1d2b953b9f4f57e4",
+        "https://www.cve.org/CVERecord?id=CVE-2026-53091"
+      ]
+    },
+    "CVE-2026-99676": {
+      "status": "affected",
+      "note": "On arm64, refcount_inc_not_zero() gives no acquire ordering, so the lockless TCP/IPv6 established lookup can read a socket that is being freed and reused. No 6.1 fix exists upstream; it needs refcount_inc_not_zero_acquire(), which 6.1 does not have. The race is in the network receive path; it is hard to hit, but packets from the network can reach it. Fixed in plinius-kernel 6.1.193-109 (the fix backported, with the refcount helpers it needs).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/52f5a5ab318f5b120eb686069fbd0108016c02b2",
+        "https://git.kernel.org/stable/c/5b5d8f351dd96f56a58bb516a80e2d4d742fe4e2",
+        "https://www.cve.org/CVERecord?id=CVE-2026-99676"
+      ]
+    },
+    "CVE-2026-64109": {
+      "status": "affected",
+      "note": "unix_stream_data_wait() reads tail->len without a lock that keeps the skb from being freed (present in the source of plinius-kernel 6.1.193-108). Any local program can reach it with splice() on a Unix stream socket racing a recv(). No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.193-109 with a fix for 6.1: the upstream fix drops the length check, which 6.1 still needs, so the tail and its length are read under the receive queue lock instead.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/5f162f95a95834f06a8ec6140889272ad12e842f",
+        "https://git.kernel.org/stable/c/be309f8eae8b474a4a617eaae01324da996fc719",
+        "https://www.cve.org/CVERecord?id=CVE-2026-64109"
+      ]
+    },
+    "CVE-2026-139098": {
+      "status": "affected",
+      "note": "tcp_abort() does not check TCP_CLOSE again after taking the BH lock (present in the source of plinius-kernel 6.1.193-108), so it can destroy a socket twice. It needs SOCK_DESTROY, which needs CAP_NET_ADMIN in the socket's network namespace; a program without root gets that inside its own user and network namespace (unprivileged user namespaces are on). No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.193-109 (the fix backported).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/92f78b000427f5705171497135fe4f0d202c0a88",
+        "https://git.kernel.org/stable/c/dbd62ad55a4c898f5a4c9edb20c0c062afb799df",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139098"
+      ]
+    },
+    "CVE-2026-98980": {
+      "status": "affected",
+      "note": "A lookup that is not RCU-based can show the file under a mount point while the mount point is unlinked. This is a narrow race; programs without root can use it inside their own user and mount namespaces. It reveals files, it does not corrupt memory. No 6.1 fix exists yet.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/b43ff2deef48260bfbdc0dcb520f7929bd3e4007",
+        "https://git.kernel.org/stable/c/8189ab688f5a2c745dc90b63374da02f213d6994",
+        "https://www.cve.org/CVERecord?id=CVE-2026-98980"
+      ]
+    },
+    "CVE-2024-56591": {
+      "status": "affected",
+      "note": "hci_conn cancels its delayed work with cancel_delayed_work_sync(), so work queued again afterwards can run on a freed connection. The fix uses disable_delayed_work_sync(), which 6.1 does not have. Bluetooth connections are created and closed by nearby devices, but the race is narrow.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/c55a4c5a04bae40dcdc1e1c19d8eb79a06fb3397",
+        "https://git.kernel.org/stable/c/2b0f2fc9ed62e73c95df1fa8ed2ba3dac54699df",
+        "https://www.cve.org/CVERecord?id=CVE-2024-56591"
+      ]
+    },
+    "CVE-2026-99932": {
+      "status": "affected",
+      "note": "The UFS core can complete a command twice if it times out at the moment the controller finishes it. The phone stores its data on UFS. No program can trigger this; it needs a hardware timeout at the wrong moment.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/2edb62384a06a9efcafc2c47135d4cdb948b2085",
+        "https://git.kernel.org/stable/c/7cfdfdd6557906fd09cf0a9a564a07012e7fb0c1",
+        "https://www.cve.org/CVERecord?id=CVE-2026-99932"
+      ]
     }
   },
   "extra": [
@@ -875,6 +1295,22 @@
       "sources": [
         "https://access.redhat.com/security/cve/cve-2026-98432",
         "https://ma.ttias.be/linux-cve-2026-98432-vulnerable-kernels/"
+      ]
+    },
+    {
+      "cve": "CVE-2026-31516",
+      "package": "kernel",
+      "installed": "6.1.145",
+      "fixed": "6.1.192",
+      "severity": "High",
+      "type": "use-after-free",
+      "status": "affected",
+      "note": "A XFRM_MSG_NEWSPDINFO request queues a hash rebuild that can run after its network namespace is freed. A program without root can send it inside its own user and network namespace. The vendor kernel 6.1.145 and plinius-kernel 6.1.177 do not have the fix; plinius-kernel from 6.1.192 on does: xfrm_policy_fini() disables the work under the hthresh seqlock and then cancels it (checked in the source of 6.1.192-plinius1 and 6.1.193-plinius108).",
+      "date": "2026-12-03",
+      "sources": [
+        "https://git.kernel.org/stable/c/4e2e77843fef473ef47e322d52436d8308582a96",
+        "https://git.kernel.org/stable/c/29fe3a61bcdce398ee3955101c39f89c01a8a77e",
+        "https://www.cve.org/CVERecord?id=CVE-2026-31516"
       ]
     }
   ]
