@@ -163,6 +163,16 @@ def test_the_verdict_of_a_client(who, verdict):
     assert lua(f"print (W.json ({{mic.decide (mic.parse ({lua_table(VERDICTS)}), {lua_table(who)})}}))") == [verdict]
 
 
+
+@pytest.mark.parametrize("verdict,access", [
+    ("allow", "all"), ("service", "all"), ("off", "all"),
+    # Asked, or not published yet: it lists the sources, its recording waits
+    ("ask", "see"), ("pending", "see"),
+    ("deny", "none"), ("unknown", "none"),
+])
+def test_what_a_client_gets_on_the_sources(verdict, access):
+    assert lua(f'print (W.json ({{ mic.access ("{verdict}") }}))') == [access]
+
 def test_without_verdicts_nothing_is_refused_or_counted():
     out = lua('local v = mic.decide (nil, { pid = 5000, cgroup = "' + SNAP + '" })\n'
               'print (W.json ({ v, mic.allowed (v), mic.report (v, {}) == nil }))')
@@ -279,18 +289,24 @@ print (W.json ({ #default_pm.matches, #flatpak_pm.matches, W.calls }))''')
 
 
 def test_only_the_audio_sources_of_clients_that_may_not_record_are_taken():
-    out = hook(WORLD, '''
+    out = hook(WORLD + '''
+denied = W.object ("clients", 46, { ["pipewire.sec.pid"] = "5000", ["pipewire.sec.flatpak"] = "true",
+                                     ["pipewire.access.portal.app_id"] = "org.example.Denied" })
+''', '''
 W.select_access (snap, default_pm)
 W.select_access (flat, flatpak_pm)
 print (W.json ({ snap = perms (snap, default_pm), recorder = perms (recorder, default_pm),
                  bridge = perms (bridge, default_pm), new = perms (new, default_pm),
-                 flat = perms (flat, flatpak_pm) }))''')
+                 flat = perms (flat, flatpak_pm), denied = perms (denied, default_pm),
+                 limited = flatpak_pm:permissions (snap, mic_node) }))''')
     assert out == {
-        "snap": {"mic": 0, "sink": 510, "cam": 510},        # asks: no microphone, the rest as it was
+        "snap": {"mic": 500, "sink": 510, "cam": 510},      # asks: sees the microphone, the rest as it was
         "recorder": {"mic": 510, "sink": 510, "cam": 510},  # allowed
         "bridge": {"mic": 510, "sink": 510, "cam": 510},    # a user service
-        "new": {"mic": 0, "sink": 510, "cam": 510},         # not published yet
+        "new": {"mic": 500, "sink": 510, "cam": 510},       # not published yet: as one that asks
         "flat": {"mic": 500, "sink": 500, "cam": 500},      # allowed: never more than its manager gives
+        "denied": {"mic": 0, "sink": 510, "cam": 510},      # refused: no microphone
+        "limited": 500,                                     # seen: never more than its manager gives
     }
 
 
@@ -309,7 +325,7 @@ W.files[FILE] = "unreadable"
 fm.handlers.changed (fm, FILE, nil, "changed")
 W.run_idle ()
 print (W.json ({ perms (snap, default_pm).mic, W.log }))'''.replace("FILE", f'"{FILE}"'))
-    assert out == [0, [f"W cannot read {FILE}: Permission denied"]]
+    assert out == [500, [f"W cannot read {FILE}: Permission denied"]]
 
 
 def test_without_an_account_or_a_file_monitor():
@@ -320,7 +336,7 @@ print (W.json ({ perms (snap, default_pm).mic, W.log }))''', env={"XDG_RUNTIME_D
     out = hook(WORLD, '''
 W.select_access (snap, default_pm)
 print (W.json ({ perms (snap, default_pm).mic, W.log }))''', monitor=False)
-    assert out == [0, ["W no file-monitor-api: the microphone's verdicts are read only at start"]]
+    assert out == [500, ["W no file-monitor-api: the microphone's verdicts are read only at start"]]
 
 
 def test_new_recordings_are_reported_once_and_level_meters_not_at_all():
@@ -367,7 +383,7 @@ W.run_idle ()
 local texts = {{}}
 for _, v in pairs (W.saved["plinius-appaccess-microphone"]) do table.insert (texts, v) end
 print (W.json ({{ before, waiting, default_pm.updates, texts, W.calls }}))''')
-    assert out == [[0, "none"], 1, 1, ["refused 5003 -"],
+    assert out == [[500, "none"], 1, 1, ["refused 5003 -"],
                    ["file-monitor-api add-watch /run/plinius-appaccess m",
                     "standard-event-source schedule-rescan linking"]]
 
@@ -380,7 +396,7 @@ W.files["{FILE}"].cgroups["{SNAP}"] = "allow"
 fm.handlers.changed (fm, "{FILE}", nil, "created")
 W.run_idle ()
 print (W.json ({{ before, perms (snap, default_pm).mic, W.calls[2] }}))''')
-    assert out == [0, 510, "standard-event-source schedule-rescan linking"]
+    assert out == [500, 510, "standard-event-source schedule-rescan linking"]
 
 
 def test_a_recording_that_loses_the_microphone_is_ended():
@@ -403,6 +419,50 @@ print (W.json ({{ W.destroyed, perms (recorder, default_pm).mic }}))''', rescan=
     assert out == [[300], 0]
 
 
+
+def test_a_stream_of_an_app_that_may_not_record_waits_unlinked():
+    out = hook(WORLD + f'''
+fm_node = W.object ("nodes", 80, {{ ["media.class"] = "Audio/Source", ["node.name"] = "hal_fm_input" }})
+virtual = W.object ("nodes", 82, {{ ["media.class"] = "Audio/Source/Virtual", ["node.name"] = "echo-cancel" }})
+''', f'''
+local s, r, n, g = stream (150, snap), stream (151, recorder), stream (152, new), stream (153, {{ ["bound-id"] = 99 }})
+local before = {{ snap = W.select_target (s, mic_node), virtual = W.select_target (s, virtual),
+                 recorder = W.select_target (r, mic_node), new = W.select_target (n, mic_node),
+                 stranger = W.select_target (g, mic_node), radio = W.select_target (s, fm_node),
+                 monitor = W.select_target (s, sink), none = W.select_target (s, nil) }}
+W.files["{FILE}"].cgroups["{SNAP}"] = "allow"
+fm.handlers.changed (fm, "{FILE}", nil, "created")
+W.run_idle ()
+print (W.json ({{ before = before, after = W.select_target (s, mic_node), log = W.log }}))''')
+    # Asked or not published yet (or a client not seen yet): no link to a microphone, also not to a
+    # virtual source on top of it; the radio and a sink's monitor link; allowed, the stream's next
+    # rescan links it
+    assert out == {
+        "before": {"snap": False, "virtual": False, "recorder": True, "new": False, "stranger": False,
+                   "radio": True, "monitor": True, "none": False},
+        "after": True,
+        "log": ["I microphone held back from stream 150 until its app may record",
+                "I microphone held back from stream 150 until its app may record",
+                "I microphone held back from stream 152 until its app may record",
+                "I microphone held back from stream 153 until its app may record",
+                # With the new file the waiting recordings count as uses
+                "I microphone used for client 40", "I microphone used for client 41"],
+    }
+
+
+def test_a_link_an_app_that_may_not_record_makes_itself_ends():
+    out = hook(WORLD + '''
+s1 = stream (150, snap)
+s2 = stream (151, recorder)
+''', '''
+W.link_added (W.object ("links", 300, { ["link.output.node"] = "79", ["link.input.node"] = "150" }))
+W.link_added (W.object ("links", 301, { ["link.output.node"] = "79", ["link.input.node"] = "151" }))
+W.link_added (W.object ("links", 302, { ["link.output.node"] = "81", ["link.input.node"] = "150" }))
+print (W.json ({ W.destroyed, W.log }))''')
+    # It sees the microphone while it is asked, so it could link to it with link-factory itself:
+    # that link ends at once; the allowed one and the sink's monitor stay
+    assert out == [[300], ["I microphone taken back: link 300 destroyed"]]
+
 def test_the_radio_is_no_microphone():
     out = hook(WORLD + f'''
 fm_node = W.object ("nodes", 80, {{ ["media.class"] = "Audio/Source", ["node.name"] = "hal_fm_input" }})
@@ -423,7 +483,7 @@ print (W.json ({{ snap = {{ default_pm:permissions (snap, fm_node), default_pm:p
                  destroyed = W.destroyed, saved = W.saved }}))''', rescan=False)
     # Every app sees the tuner, listening is no recording (only the microphone's recording of the
     # app that lost it is reported), and losing the microphone ends only the microphone's link
-    assert out == {"snap": [510, 0], "flat": 500, "recorder": 510, "destroyed": [300],
+    assert out == {"snap": [510, 500], "flat": 500, "recorder": 510, "destroyed": [300],
                    "saved": {"plinius-appaccess-microphone": {"110": "refused 5001 -"}}}
 
 
@@ -441,7 +501,7 @@ default_pm.handlers["client-properties-changed"] (default_pm, late)
 local after = default_pm.updates
 default_pm.handlers["client-properties-changed"] (default_pm, W.object ("clients", 46, {}))
 print (W.json ({ before, same, after, perms (late, default_pm).mic, default_pm.updates }))''')
-    assert out == [510, 0, 1, 0, 1]
+    assert out == [510, 0, 1, 500, 1]
 
 
 def test_a_client_gets_no_microphone_by_what_it_says_of_itself():
@@ -450,10 +510,10 @@ for _, c in ipairs ({ forger, renamed, inner, recorder, flat, android }) do W.se
 print (W.json ({ forger = perms (forger, default_pm).mic, renamed = perms (renamed, default_pm).mic,
                  inner = perms (inner, default_pm).mic, recorder = perms (recorder, default_pm).mic,
                  flat = perms (flat, default_pm).mic, android = perms (android, default_pm).mic, log = W.log }))''')
-    # The app that asks stays the app that asks, whichever app's pid or id it gives; a pid of a
-    # pid namespace of its own is nobody's; the honest Pulse client, the Flatpak app and Android
-    # record
-    assert out == {"forger": 0, "renamed": 0, "inner": 0, "recorder": 510, "flat": 510, "android": 510,
+    # The app that asks stays the app that asks (it sees, does not record), whichever app's pid
+    # or id it gives; a pid of a pid namespace of its own is nobody's; the honest Pulse client,
+    # the Flatpak app and Android record
+    assert out == {"forger": 500, "renamed": 500, "inner": 0, "recorder": 510, "flat": 510, "android": 510,
                    "log": ["I microphone withheld from client 50, not told who it is: "
                            "a Pulse client naming 2, no process of this account"]}
 
@@ -495,4 +555,4 @@ W.node_added (s)
 W.remove ("clients", W.object ("clients", 47, {{}}))
 print (W.json ({{ before, cached, fresh, #report_list }}))''')
     # The process's cgroup is read once per client; a stream gone and come again is new
-    assert out == [0, 0, 510, 2]
+    assert out == [500, 500, 510, 2]

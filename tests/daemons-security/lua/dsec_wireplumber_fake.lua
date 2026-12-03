@@ -6,7 +6,8 @@
 -- properties }), W.files (path -> the section's table, "unreadable", or nil for none),
 -- W.cgroups (pid -> the first line of its cgroup file), W.env, W.plugins. What the hook does is
 -- recorded: W.log, W.saved (state name -> what it saved), W.destroyed (bound-ids), W.calls
--- (plugin calls), W.idle (functions waiting for the idle loop).
+-- (plugin calls), W.idle (functions waiting for the idle loop). W.select_target runs the linking
+-- hook on a stream and its target, W.link_added announces a link.
 
 W = {
   clients = {}, nodes = {}, links = {}, files = {}, cgroups = {}, env = {}, plugins = {},
@@ -179,6 +180,34 @@ function W.select_access (client, pm)
       return pm
     end,
   })
+end
+
+-- The "select-target" event of the stream @node (its session item) with the target node @target
+-- the other hooks chose (nil: none); whether a target is left for linking/link-target
+function W.select_target (node, target)
+  local data = {}
+  if target then
+    data.target = { get_associated_proxy = function (_, kind)
+      assert (kind == "node")
+      return target
+    end }
+  end
+  local si = { get_associated_proxy = function (_, kind)
+    assert (kind == "node")
+    return node
+  end }
+  W.hooks["linking/plinius-microphone-hold"].execute ({
+    get_data = function (_, key) return data[key] end,
+    set_data = function (_, key, v) data[key] = v end,
+    get_subject = function () return si end,
+  })
+  return data.target ~= nil
+end
+
+-- A link PipeWire announced (made by anyone): the links' object manager hears of it
+function W.link_added (link)
+  local om = W.oms.links
+  om.handlers["object-added"] (om, link)
 end
 
 function W.node_added (node)

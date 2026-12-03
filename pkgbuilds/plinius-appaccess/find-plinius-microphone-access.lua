@@ -1,10 +1,16 @@
 -- Volla Phone Plinius (plinius-appaccess): the microphone per app, as plinius-appaccessd decides.
 -- SPDX-License-Identifier: MIT
 --
--- A client of an app whose verdict is not "allow" gets no permissions on the audio sources (hal_input
--- of audio-hal-bridge, a headset's microphone): it does not see them, and PipeWire links no stream
--- of it to one (measured on the phone, WirePlumber 0.5.19: a link of a client without permissions
--- on the source fails). The verdicts come from the daemon's file for this account
+-- A client of an app that may not record (its verdict is not "allow") gets no recording from the
+-- audio sources (hal_input of audio-hal-bridge, a headset's microphone). One that asks, or whose
+-- verdict the daemon has not published yet, sees them (read and call, never more than its
+-- permission manager gives): an app looks for a microphone first (a browser's "no devices found"),
+-- and only a recording brings the question. Its capture stream is not linked to a source until it
+-- is allowed: the hook after linking/prepare-link takes the target away, so the stream waits
+-- (no error to the client, WirePlumber tries again on its next rescan). One refused ("deny") or
+-- not told who it is gets no permissions on the sources: it does not see them, and PipeWire links
+-- no stream of it to one (measured on the phone, WirePlumber 0.5.19: a link of a client without
+-- permissions on the source fails). The verdicts come from the daemon's file for this account
 -- (plinius-appaccess-microphone.lua says how a client is matched to its app, only by what the
 -- client cannot set itself; one that cannot be told gets no sources); without the file
 -- (the daemon is not running) nothing is refused. When the file changes, every client is decided
@@ -92,9 +98,11 @@ function extend (pm)
   end
   managers[key] = pm
   pm:add_interest_match (function (m, client, _)
-    local c = decide (client)
-    if mic.allowed (c.verdict) then
+    local access = mic.access (decide (client).verdict)
+    if access == "all" then
       return m:get_default_permissions ()
+    elseif access == "see" then
+      return m:get_default_permissions () & Perm.RX
     end
     return Perm.NONE
   end, SOURCES)
@@ -106,7 +114,7 @@ function extend (pm)
       return
     end
     clients[serial] = nil
-    if not mic.allowed (old.verdict) ~= not mic.allowed (decide (client).verdict) then
+    if mic.access (old.verdict) ~= mic.access (decide (client).verdict) then
       m:update_permissions ()
     end
   end)
@@ -121,6 +129,9 @@ clients_om:connect ("object-removed", function (_, client)
   if serial then
     clients[serial] = nil
   end
+end)
+links_om:connect ("object-added", function (_, link)
+  check_link (link)
 end)
 nodes_om:connect ("object-removed", function (_, node)
   local serial = node.properties["object.serial"]
@@ -155,18 +166,24 @@ function consider (node)
   end
 end
 
--- Recordings of clients that lost the sources: their links end
+-- A link from an audio source to a stream of a client that may not record ends: one of a recording
+-- whose app lost the microphone (taking the permissions back does not stop a running stream), or
+-- one the client made itself (link-factory) with a source it sees while it is asked
+function check_link (link)
+  local out = by_id (nodes_om, link.properties["link.output.node"])
+  local input = by_id (nodes_om, link.properties["link.input.node"])
+  local client = input and by_id (clients_om, input.properties["client.id"])
+
+  if out and client and (out.properties["media.class"] or ""):find ("^Audio/Source") and
+      out.properties["node.name"] ~= mic.FM_SOURCE and not mic.allowed (decide (client).verdict) then
+    log:info (client, "microphone taken back: link " .. tostring (link["bound-id"]) .. " destroyed")
+    link:request_destroy ()
+  end
+end
+
 function revoke ()
   for link in links_om:iterate () do
-    local out = by_id (nodes_om, link.properties["link.output.node"])
-    local input = by_id (nodes_om, link.properties["link.input.node"])
-    local client = input and by_id (clients_om, input.properties["client.id"])
-
-    if out and client and (out.properties["media.class"] or ""):find ("^Audio/Source") and
-        out.properties["node.name"] ~= mic.FM_SOURCE and not mic.allowed (decide (client).verdict) then
-      log:info (client, "microphone taken back: link " .. tostring (link["bound-id"]) .. " destroyed")
-      link:request_destroy ()
-    end
+    check_link (link)
   end
 end
 
@@ -204,6 +221,42 @@ SimpleEventHook {
       extend (pm)
     end
   end
+}:register ()
+
+-- A capture stream of a client that may not record is not linked to a source (see the top): the
+-- target the other hooks chose is taken away after linking/prepare-link (which sends an error
+-- to a client without a target) and before linking/link-target. Monitors of sinks and the radio
+-- are no microphone.
+function hold (event)
+  local target = event:get_data ("target")
+  local tnode = target and target:get_associated_proxy ("node")
+  local tprops = tnode and tnode.properties or {}
+
+  if not (tprops["media.class"] or ""):find ("^Audio/Source") or tprops["node.name"] == mic.FM_SOURCE then
+    return
+  end
+  local si = event:get_subject ()
+  local node = si:get_associated_proxy ("node")
+  local client = node and by_id (clients_om, node.properties["client.id"])
+  -- A stream of a client not seen yet waits for the next rescan
+  if client and mic.allowed (decide (client).verdict) then
+    return
+  end
+  log:info (si, "microphone held back from stream " .. tostring (node and node["bound-id"]) ..
+            " until its app may record")
+  event:set_data ("target", nil)
+end
+
+SimpleEventHook {
+  name = "linking/plinius-microphone-hold",
+  after = "linking/prepare-link",
+  before = "linking/link-target",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "select-target" },
+    },
+  },
+  execute = hold
 }:register ()
 
 SimpleEventHook {

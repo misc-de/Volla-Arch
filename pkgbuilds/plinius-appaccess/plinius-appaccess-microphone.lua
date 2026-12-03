@@ -172,9 +172,23 @@ function M.decide (state, who)
   return "pending"
 end
 
--- Whether a client with @verdict may see the audio sources
+-- Whether a client with @verdict may record from the audio sources
 function M.allowed (verdict)
   return verdict == "allow" or verdict == "service" or verdict == "off"
+end
+
+-- What a client with @verdict gets on the audio sources: "all" (it records), "see" (it lists
+-- them, its recording waits unlinked until it is allowed: an app that asks first looks for a
+-- microphone, a browser shows "no devices" and never records without one, so it would never be
+-- asked) or "none" (refused, or nobody to ask)
+function M.access (verdict)
+  if M.allowed (verdict) then
+    return "all"
+  end
+  if verdict == "ask" or verdict == "pending" then
+    return "see"
+  end
+  return "none"
 end
 
 -- What to tell the agent about a new capture stream (properties @props) of a client with
