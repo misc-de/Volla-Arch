@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from conftest import PKG, FakeBin
-from system_helpers import call_scriptlet, scriptlet
+from system_helpers import call_scriptlet, rewritten_copy, scriptlet
 
 
 def call(script, func, fake_bin, *args, **env):
@@ -60,10 +60,15 @@ def pam(tmp_path):
 def pam_scripts(tmp_path, pam):
     crypt = scriptlet("plinius-crypt", tmp_path, {"/etc/pam.d/passwd": pam / "passwd",
                                                   "/var/lib/plinius-crypt/halium": tmp_path / "halium"})
+    # plinius-security also runs plinius-gnutls-pq (tested in test_system_gnutls_pq.py), here
+    # on tmp_path/gnutls/config
+    gnutls_pq = rewritten_copy(PKG / "plinius-security" / "plinius-gnutls-pq", tmp_path / "plinius-gnutls-pq",
+                               {"/etc/gnutls/config": tmp_path / "gnutls" / "config"})
     sec = scriptlet("plinius-security", tmp_path, {
         "/etc/pam.d/passwd": pam / "passwd",
         "/etc/pam.d/chpasswd": pam / "chpasswd",
-        "d=/var/lib/plinius-security": f"d={tmp_path}/secstate"})
+        "d=/var/lib/plinius-security": f"d={tmp_path}/secstate",
+        "/usr/lib/plinius-security/plinius-gnutls-pq": gnutls_pq})
     guard = scriptlet("plinius-pinguard", tmp_path, {
         "/etc/pam.d/sudo": pam / "sudo",
         "/etc/pam.d/su-l": pam / "su-l",  # before su: it is a prefix
@@ -175,6 +180,19 @@ def test_pam_stack_without_module_lines(tmp_path, fake_bin, pam):
     assert (pam / "passwd").read_text() == f"#%PAM-1.0\n{CRYPT}\n"
     # sudo without an auth line is left alone: nothing to go in front of
     assert (pam / "sudo").read_text() == "#%PAM-1.0\n"
+
+
+def test_security_gnutls_pq_at_install_upgrade_and_removal(tmp_path, fake_bin, pam):
+    _, sec, _ = pam_scripts(tmp_path, pam)
+    conf = tmp_path / "gnutls" / "config"
+    conf.parent.mkdir()
+    conf.write_text("[global]\nktls = false\n")
+    call(sec, "post_install", fake_bin)
+    assert "default-priority-string = NORMAL:-GROUP-ALL:+GROUP-X25519-MLKEM768:" in conf.read_text()
+    call(sec, "post_upgrade", fake_bin)
+    assert conf.read_text().count("default-priority-string") == 1
+    call(sec, "pre_remove", fake_bin)
+    assert conf.read_text() == "[global]\nktls = false\n"
 
 
 def test_security_rating_modes_on_upgrade(tmp_path, fake_bin, pam):

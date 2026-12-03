@@ -2,14 +2,15 @@
 
 pkgname=plinius-security
 pkgver=0.1
-pkgrel=24
-pkgdesc="Data for the Device Security page: password ratings, known vulnerabilities of the installed packages and the kernel"
+pkgrel=25
+pkgdesc="Data for the Device Security page: password ratings, known vulnerabilities of the installed packages and the kernel; post-quantum key exchange first in GnuTLS"
 arch=(aarch64 x86_64)
 license=(MIT)
 # libxcrypt: the PAM module checks that the rated password is the one in /etc/shadow.
 # cracklib is loaded at run time by plinius-pwrate (also usable in the initramfs without it).
 # python, pacman (vercmp): plinius-cve-update; gnupg (gpgv) and plinius-keyring: it checks the
-# signature of the central assessments with the repository key.
+# signature of the central assessments with the repository key; python also runs
+# plinius-gnutls-pq.
 depends=(pam libxcrypt cracklib python pacman systemd gnupg plinius-keyring)
 # Lists pam_plinius_secstate.so in /etc/pam.d/passwd and /etc/pam.d/chpasswd
 install=plinius-security.install
@@ -24,6 +25,8 @@ source=(pwrate.h
 	plinius-cve.hook
 	assessments.json
 	plinius-security.sysusers
+	plinius-gnutls-pq
+	plinius-gnutls-pq.hook
 	LICENSE)
 sha256sums=('7ab2f668824978e0cd66daab7e91b566be8d0d4370902ed9325c3849b519e189'
 	'899daeb730c4e1743e01b5f7f232838037873c8c41801a30929a4885fe27a47d'
@@ -36,6 +39,8 @@ sha256sums=('7ab2f668824978e0cd66daab7e91b566be8d0d4370902ed9325c3849b519e189'
 	'b7fc619d41302b39eac6e90821766f3a59291b6bda514bca1061cc76bc8864a6'
 	'a76fe2b8c6577d08e30f5ce229eeb5d1ca89833972d9d525d5d39986cbbcabee'
 	'ed59809ff3f5cd902f21394a95cd3b750c25b530c33061dbb49eb78f406b7cbd'
+	'e6d1f04267c1033eebc6316aaf9b48f1cd6d582aae02dd5df4aff5e3a9b5e7ca'
+	'ab79dafd62651a4815455021a47088fc2b1b629683599a2dc09c904c45ae72ed'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -52,18 +57,19 @@ check() {
 	[[ $(printf '%s\n' 'kX9#mQ2$vL7!' | ./plinius-pwrate | head -1) == level=good ]]
 	[[ $(printf '%s\n' 'qwmzktbxplrv' | ./plinius-pwrate | head -1) == level=fair ]]
 	python3 -m py_compile plinius-cve-update
+	python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' plinius-gnutls-pq
 }
 
 package() {
 	# Due at the first connection, not only by the timer
 	install -Dm755 90-plinius-cve -t "$pkgdir/usr/lib/NetworkManager/dispatcher.d"
-	install -Dm755 plinius-pwrate plinius-cve-update -t "$pkgdir/usr/lib/plinius-security"
+	install -Dm755 plinius-pwrate plinius-cve-update plinius-gnutls-pq -t "$pkgdir/usr/lib/plinius-security"
 	install -Dm755 pam_plinius_secstate.so -t "$pkgdir/usr/lib/security"
 	install -Dm644 plinius-cve-update.service plinius-cve-update.timer plinius-cve-match.service \
 		-t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/timers.target.wants"
 	ln -s ../plinius-cve-update.timer "$pkgdir/usr/lib/systemd/system/timers.target.wants/"
-	install -Dm644 plinius-cve.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	install -Dm644 plinius-cve.hook plinius-gnutls-pq.hook -t "$pkgdir/usr/share/libalpm/hooks"
 	install -Dm644 assessments.json -t "$pkgdir/usr/share/plinius-security"
 	# User of plinius-cve-update; its state directory stays readable for GNOME Settings
 	install -Dm644 plinius-security.sysusers "$pkgdir/usr/lib/sysusers.d/plinius-security.conf"

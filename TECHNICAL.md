@@ -68,7 +68,8 @@ image to download yet.
   unless switched on in Settings (hotspot, USB network and Android have rules of their own); SSH
   over the USB network with a key, more networks and login with the PIN switched on in Settings;
   SSH host and login keys only Ed25519 and ML-DSA-44, neither RSA nor ECDSA, key exchange only
-  post-quantum (ML-KEM, NTRU Prime); every user gets an Ed25519 key of their own
+  post-quantum (ML-KEM, NTRU Prime); every user gets an Ed25519 key of their own; TLS of the
+  GNOME programs (GnuTLS) and of OpenSSL offers X25519 with ML-KEM-768 first
 - **Location and sensors:** GPS outdoors; rotation, light, proximity, compass, wake on pick up;
   vibration
 - **Battery:** charging limit; wireless charging with Qi

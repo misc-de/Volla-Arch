@@ -2,6 +2,8 @@
 # password stacks of /etc/pam.d/passwd and /etc/pam.d/chpasswd (backup files of the shadow
 # package), so a new login password (the screen lock PIN) gets rated for GNOME Settings: passwd
 # for changes in Settings, chpasswd for the first PIN the greeter sets. Removed with the package.
+# Also puts the post-quantum key exchange first in GnuTLS's default priority (plinius-gnutls-pq,
+# /etc/gnutls/config), and takes it out again on removal.
 
 _pam_line='password	optional	pam_plinius_secstate.so'
 _pam_files=(/etc/pam.d/passwd /etc/pam.d/chpasswd)
@@ -29,17 +31,22 @@ _fix_rating_modes() {
 	done
 }
 
+_gnutls_pq=/usr/lib/plinius-security/plinius-gnutls-pq
+
 post_install() {
 	_add_pam_line
+	"$_gnutls_pq" add
 }
 
 post_upgrade() {
 	_add_pam_line
 	_fix_rating_modes
+	"$_gnutls_pq" add
 }
 
 pre_remove() {
 	local f
+	"$_gnutls_pq" remove || true
 	for f in "${_pam_files[@]}"; do
 		sed -i '/pam_plinius_secstate\.so/d' "$f" 2>/dev/null || true
 	done

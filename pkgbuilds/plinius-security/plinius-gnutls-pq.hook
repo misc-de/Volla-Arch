@@ -1,0 +1,13 @@
+# GnuTLS's default priority with the post-quantum key exchange first (plinius-gnutls-pq): sets it
+# again after gnutls is installed or upgraded, e.g. in a new image, where gnutls can come after
+# plinius-security, or when its /etc/gnutls/config was replaced by a .pacnew.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = gnutls
+
+[Action]
+Description = Putting the post-quantum key exchange first in GnuTLS...
+When = PostTransaction
+Exec = /usr/lib/plinius-security/plinius-gnutls-pq add
