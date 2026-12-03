@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=emilia
-pkgver=0.8.66
+pkgver=0.8.67
 pkgrel=1
 pkgdesc="Music, podcast, audiobook and radio player, the music player of the Plinius"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -18,7 +18,7 @@ optdepends=(
 	'gst-libav: WMA and other formats GStreamer has no plugin of its own for'
 )
 # Commit of the release: a tag can be moved later, a commit hash cannot.
-_commit=7a02f1b24ce3b02f44a4eafaf958fbf77edbe261
+_commit=b24b4b743c959caef363f3ad5c5c34a7ce28b072
 source=("git+$url.git#commit=$_commit"
 	de.cais.Emilia.desktop
 	gnome-mimeapps.list)
