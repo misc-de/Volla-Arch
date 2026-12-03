@@ -683,12 +683,34 @@ def test_epo_image_build_without_systemd(tmp_path, fake_bin):
         call(script, func, fake_bin)
 
 
+# --- pipewire-pulse-plinius: Arch's socket for every user, as pipewire-pulse.install ---
+
+def test_pipewire_pulse_socket_for_every_user(tmp_path, fake_bin):
+    # In place of pipewire-pulse: pacman runs its pre_remove (socket off), then this post_install
+    # (socket on again), so the socket stays on
+    script = scriptlet("pipewire-pulse-plinius", tmp_path, {})
+    fake_bin.stub("systemctl")
+    call(script, "post_install", fake_bin)
+    call(script, "pre_remove", fake_bin)
+    assert fake_bin.calls("systemctl") == [["--global", "enable", "pipewire-pulse.socket"],
+                                           ["--global", "disable", "pipewire-pulse.socket"]]
+
+
+def test_pipewire_pulse_upgrade_leaves_the_socket(tmp_path, fake_bin):
+    # The user's choice stays: an upgrade does not enable the socket again
+    # (pacman runs only the functions a script defines)
+    script = scriptlet("pipewire-pulse-plinius", tmp_path, {})
+    r = call(script, "declare -F", fake_bin)
+    assert r.stdout.split() == ["declare", "-f", "post_install", "declare", "-f", "pre_remove"]
+
+
 def test_every_install_script_is_tested():
     tested = {"cups-plinius", "device-volla-ansuz", "hybris-tls-relocate", "mmsd4ofono",
               "plinius-apparmor", "plinius-crypt", "plinius-desktop", "plinius-dnsfilter",
               "plinius-keyring", "plinius-pdf-printer", "plinius-pinguard", "plinius-security",
               "plinius-ssh", "plinius-swap", "plinius-vdec", "plinius-widevine",
               "plinius-account", "plinius-games", "plinius-dos-installer", "plinius-epo",
+              "pipewire-pulse-plinius",
               # tests/system/test_system_forward.py
               "plinius-forward",
               # tests/apps/test_apps_waydroid_units.py
