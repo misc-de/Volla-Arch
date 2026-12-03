@@ -28,10 +28,11 @@
 #       and MediaTek's to pass on). Plinius Boot copies them from Volla OS on the phone, from super,
 #       and says so if they differ from vendor.sha256; without a copy mount-android-partitions takes
 #       them from super as the phone starts. The image keeps room for them.
-#   -k  public SSH key for root, e.g. ~/.ssh/id_ed25519.pub for a phone of your own. Without -k
-#       root has no key in the image: an image for others must not carry the builder's root access
-#       (attack review 2026-11-12, supply chain L10). sshd takes keys only, so without -k nobody
-#       logs in over SSH until a key is added on the phone (~/.ssh/authorized_keys of plinius).
+#   -k  public Ed25519 SSH key for root, e.g. ~/.ssh/id_ed25519.pub for a phone of your own (sshd
+#       takes neither RSA nor ECDSA). Without -k root has no key in the image: an image for others
+#       must not carry the builder's root access (attack review 2026-11-12, supply chain L10). sshd
+#       takes keys only, so without -k nobody logs in over SSH until a key is added on the phone
+#       (~/.ssh/authorized_keys of plinius).
 #   -P  ask for the PIN of the user "plinius" (Phosh unlocks with it): 4 to 12 digits, as the
 #       greeter takes it. It is hashed with yescrypt like every password on the phone and reaches
 #       the image through a file only the builder can read, never on a command line. Without -P
@@ -215,6 +216,15 @@ while getopts a:Vk:Pr:s:o: opt; do
 	esac
 done
 [[ -z $ssh_key || -f $ssh_key ]] || die "SSH key $ssh_key missing (-k)"
+# sshd on the phone takes neither RSA nor ECDSA keys (30-plinius-hostkeys.conf of plinius-ssh):
+# with one of them nobody could log in to the image
+if [[ -n $ssh_key ]]; then
+	while read -r type _; do
+		[[ -z $type || $type == \#* ]] && continue
+		[[ $type =~ ^(ssh-ed25519|sk-ssh-ed25519@openssh\.com|ssh-mldsa44-ed25519)$ ]] ||
+			die "SSH key $ssh_key is $type (-k): the phone takes Ed25519 keys only (ssh-keygen -t ed25519)"
+	done < "$ssh_key"
+fi
 [[ -z $repo_url || $repo_url =~ ^https?://[A-Za-z0-9._:/-]+$ ]] || die "invalid repo URL: $repo_url"
 [[ -z $android_img || -f $android_img ]] || die "$android_img missing"
 for img in vendor vendor_dlkm system_dlkm; do

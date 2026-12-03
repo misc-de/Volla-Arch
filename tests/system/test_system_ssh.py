@@ -1,6 +1,6 @@
 # plinius-ssh-set: which networks the SSH server answers on (firewall chain + sshd Match blocks)
 # and whether it takes passwords there (with plinius-pinguard's line in /etc/pam.d/sshd);
-# plinius-ssh-hostkeys: host keys without RSA, ECDSA on P-521; and the install script of
+# plinius-ssh-hostkeys: host keys neither RSA nor ECDSA; and the install script of
 # plinius-ssh. The iptables tools, sshd and systemctl are stubs; the configuration files live in
 # tmp_path. The files sshd reads together (30-, 40-, 50-, 99-) are also checked with the real
 # sshd -T for single connections, and the host keys are made by the real ssh-keygen.
@@ -389,7 +389,7 @@ def real_sshd(ssh, tmp_path, fake_bin):
         pytest.skip("no sshd/ssh-keygen on the host")
     keys = Hostkeys(tmp_path / "keys", fake_bin)
     if keys.run().returncode != 0:
-        pytest.skip("ssh-keygen of the host cannot make all three host keys")
+        pytest.skip("ssh-keygen of the host cannot make both host keys")
     d = ssh.sshd_conf.parent
     (d / "30-plinius-hostkeys.conf").write_text(HOSTKEYS_CONF.replace("/etc/ssh/", f"{keys.dir}/"))
     (d / "50-plinius.conf").write_text(DEVICE_CONF)
@@ -428,11 +428,16 @@ def test_real_sshd_takes_the_files(ssh, real_sshd, changes, expect):
             "prohibit-password"]
 
 
-def test_real_sshd_offers_no_rsa_host_key(ssh, real_sshd):
+def test_real_sshd_offers_neither_rsa_nor_ecdsa(ssh, real_sshd):
     assert ssh.run("apply").returncode == 0
-    t = sshd_for(real_sshd, **USB)
-    assert [p.rsplit("/", 1)[1] for p in t["hostkey"]] == [
-        "ssh_host_ed25519_key", "ssh_host_mldsa44_ed25519_key", "ssh_host_ecdsa_key"]
+    for conn in (USB, WLAN, MOBILE):
+        t = sshd_for(real_sshd, **conn)
+        assert sorted(p.rsplit("/", 1)[1] for p in t["hostkey"]) == [
+            "ssh_host_ed25519_key", "ssh_host_mldsa44_ed25519_key"]
+        assert t["hostkeyalgorithms"] == ["ssh-ed25519,ssh-mldsa44-ed25519"]
+        # Logins: Ed25519, also on a FIDO stick, and the post-quantum hybrid; no certificates
+        assert t["pubkeyacceptedalgorithms"] == [
+            "ssh-ed25519,sk-ssh-ed25519@openssh.com,ssh-mldsa44-ed25519"]
 
 
 # --- host keys ---
@@ -477,22 +482,21 @@ def hostkeys(tmp_path, fake_bin):
     return keys
 
 
-KEYFILES = ["ssh_host_ecdsa_key", "ssh_host_ecdsa_key.pub", "ssh_host_ed25519_key",
-            "ssh_host_ed25519_key.pub", "ssh_host_mldsa44_ed25519_key",
+KEYFILES = ["ssh_host_ed25519_key", "ssh_host_ed25519_key.pub", "ssh_host_mldsa44_ed25519_key",
             "ssh_host_mldsa44_ed25519_key.pub"]
 
 
-def test_hostkeys_made_without_rsa(hostkeys):
+def test_hostkeys_made_neither_rsa_nor_ecdsa(hostkeys):
     r = hostkeys.run()
     assert r.returncode == 0, r.stderr
     assert hostkeys.files() == KEYFILES
     assert hostkeys.info("ssh_host_ed25519_key") == (256, "(ED25519)")
-    assert hostkeys.info("ssh_host_ecdsa_key") == (521, "(ECDSA)")
     assert hostkeys.info("ssh_host_mldsa44_ed25519_key")[1] == "(MLDSA44-ED25519)"
     for name in KEYFILES:
         mode = (hostkeys.dir / name).stat().st_mode & 0o777
         assert mode == (0o644 if name.endswith(".pub") else 0o600), name
-    assert r.stdout.count("made ") == 3
+    assert r.stdout.count("made ") == 2
+    assert "removed" not in r.stdout
 
 
 def test_hostkeys_that_are_right_stay(hostkeys):
@@ -503,19 +507,22 @@ def test_hostkeys_that_are_right_stay(hostkeys):
     assert {n: (hostkeys.dir / n).read_bytes() for n in KEYFILES} == before
 
 
-def test_hostkeys_of_ssh_keygen_a_are_brought_in_line(hostkeys):
-    # What "ssh-keygen -A" left on a phone: RSA, ECDSA P-256, Ed25519
+@pytest.mark.parametrize("ecdsa_bits", ["256", "521"])
+def test_hostkeys_of_earlier_versions_are_brought_in_line(hostkeys, ecdsa_bits):
+    # "ssh-keygen -A" left RSA and ECDSA P-256, plinius-ssh before 0.1-5 ECDSA P-521; DSA of old
     hostkeys.keygen("ssh_host_rsa_key", "-t", "rsa", "-b", "2048")
-    hostkeys.keygen("ssh_host_ecdsa_key", "-t", "ecdsa", "-b", "256")
+    hostkeys.keygen("ssh_host_ecdsa_key", "-t", "ecdsa", "-b", ecdsa_bits)
+    (hostkeys.dir / "ssh_host_dsa_key.pub").write_text("ssh-dss AAAA\n")
     hostkeys.keygen("ssh_host_ed25519_key", "-t", "ed25519")
     ed25519 = (hostkeys.dir / "ssh_host_ed25519_key").read_bytes()
     r = hostkeys.run()
     assert r.returncode == 0, r.stderr
     assert hostkeys.files() == KEYFILES
-    assert hostkeys.info("ssh_host_ecdsa_key") == (521, "(ECDSA)")
     # The phone keeps its Ed25519 identity
     assert (hostkeys.dir / "ssh_host_ed25519_key").read_bytes() == ed25519
-    assert "removed the RSA host key" in r.stdout
+    for kind in ("RSA", "ECDSA", "DSA"):
+        assert f"removed the {kind} host key" in r.stdout
+    assert r.stdout.count("made ") == 1
 
 
 @pytest.mark.parametrize("broken", ["no_pub", "empty", "only_rsa_pub"])
@@ -524,8 +531,8 @@ def test_hostkeys_incomplete_are_made_again(hostkeys, broken):
         hostkeys.keygen("ssh_host_ed25519_key", "-t", "ed25519")
         (hostkeys.dir / "ssh_host_ed25519_key.pub").unlink()
     elif broken == "empty":
-        (hostkeys.dir / "ssh_host_ecdsa_key").write_text("")
-        (hostkeys.dir / "ssh_host_ecdsa_key.pub").write_text("")
+        (hostkeys.dir / "ssh_host_mldsa44_ed25519_key").write_text("")
+        (hostkeys.dir / "ssh_host_mldsa44_ed25519_key.pub").write_text("")
     else:
         hostkeys.keygen("ssh_host_rsa_key", "-t", "rsa", "-b", "2048")
         (hostkeys.dir / "ssh_host_rsa_key").unlink()
@@ -555,14 +562,15 @@ def test_sshdgenkeys_dropin_runs_the_script_every_start():
 
 
 def test_hostkey_file_names_what_the_script_makes():
-    names = [line.split()[1] for line in HOSTKEYS_CONF.splitlines() if line.startswith("HostKey")]
+    names = [line.split()[1] for line in HOSTKEYS_CONF.splitlines() if line.startswith("HostKey ")]
     script = HOSTKEYS.read_text()
     assert sorted(n.rsplit("/", 1)[1] for n in names) == [
-        "ssh_host_ecdsa_key", "ssh_host_ed25519_key", "ssh_host_mldsa44_ed25519_key"]
+        "ssh_host_ed25519_key", "ssh_host_mldsa44_ed25519_key"]
     for n in names:
         kind = n.rsplit("/", 1)[1][len("ssh_host_"):-len("_key")]
         assert f" {kind}" in script
-    assert "rsa" not in HOSTKEYS_CONF.lower().replace("no rsa", "")
+    settings = [line for line in HOSTKEYS_CONF.lower().splitlines() if not line.startswith("#")]
+    assert not [line for line in settings if "rsa" in line or "ecdsa" in line]
 
 
 def unit_settings(text):

@@ -1,7 +1,7 @@
 # pacman install script of plinius-ssh: applies /etc/plinius-ssh.conf right away (firewall rules,
 # sshd file, the PIN count line in /etc/pam.d/sshd), so an update never leaves the rules of an
 # older version in place. On a phone that has host keys already, they are brought to this
-# package's set at once (no RSA, ECDSA P-521; plinius-ssh-hostkeys) and sshd reloads them with the
+# package's set at once (no RSA, no ECDSA; plinius-ssh-hostkeys) and sshd reloads them with the
 # apply; in an image being built there are none, and none are made: the phone makes its own at
 # the first start. On removal the firewall chain, the generated sshd file and the PAM line go;
 # SSH is then as the device package sets it (USB only, keys only), and the local socket of

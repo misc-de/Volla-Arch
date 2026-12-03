@@ -67,7 +67,8 @@ image to download yet.
   against ads, trackers and malware with rules per app; no forwarding between the phone's networks
   unless switched on in Settings (hotspot, USB network and Android have rules of their own); SSH
   over the USB network with a key, more networks and login with the PIN switched on in Settings;
-  SSH host keys Ed25519, ECDSA P-521 and ML-DSA-44, no RSA
+  SSH host and login keys only Ed25519 and ML-DSA-44, neither RSA nor ECDSA; every user gets an
+  Ed25519 key of their own
 - **Location and sensors:** GPS outdoors; rotation, light, proximity, compass, wake on pick up;
   vibration
 - **Battery:** charging limit; wireless charging with Qi

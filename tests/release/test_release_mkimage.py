@@ -244,6 +244,30 @@ def test_mkimage_vendor_from_the_phone_goes_on_with_the_ut_build(tree, fake_bin)
     assert r.returncode != 0 and "build chroot missing" in r.stderr
 
 
+@pytest.mark.parametrize("line", [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 pc",
+    "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5 stick",
+    "ssh-mldsa44-ed25519 AAAA pc",
+    "# a comment\n\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5 pc",
+])
+def test_mkimage_takes_an_ed25519_key(tree, fake_bin, tmp_path, line):
+    key = tmp_path / "key.pub"
+    key.write_text(line + "\n")
+    r = mkimage(tree, fake_bin, "-k", str(key))
+    assert r.returncode != 0 and "build chroot missing" in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize("kind", ["ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp521",
+                                  "sk-ecdsa-sha2-nistp256@openssh.com"])
+def test_mkimage_refuses_rsa_and_ecdsa_keys(tree, fake_bin, tmp_path, kind):
+    key = tmp_path / "key.pub"
+    # One such line is enough, also after a good one
+    key.write_text(f"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 pc\n{kind} AAAA old\n")
+    r = mkimage(tree, fake_bin, "-k", str(key))
+    assert r.returncode != 0 and f"is {kind} (-k)" in r.stderr
+    assert "build chroot missing" not in r.stderr
+
+
 # --- the kernel of the image and its fallback ---------------------------------------------------
 
 from release_sim import avb_partition, boot_img, kernel_blob, read_avb  # noqa: E402
