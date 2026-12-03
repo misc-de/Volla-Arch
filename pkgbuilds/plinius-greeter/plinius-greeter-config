@@ -32,7 +32,10 @@ wants a PIN or a password, the one the lock screen, Settings and every other que
 password ask from then on. The greeter hands it to root in its own directory (password); root
 reads and removes it at once, sets it only for an account that still has none, never the same as
 the password of the encryption (that one is typed at every start, the PIN many times a day in
-view of others), and logs the account in.
+view of others), and logs the account in. With it come the language, the keyboard and the time
+zone chosen on the greeter's pages after the PIN: root sets those for the whole system (through
+systemd-localed and systemd-timedated, as Settings does) before the login, each only if it is one
+that can be offered; one that cannot be set is noted in the journal and the login goes on.
 
 SPDX-License-Identifier: MIT
 """
@@ -73,6 +76,11 @@ NO_PASSWORD = {"!", "!!", "*", "!*"}
 # The mappings of plinius-crypt (pam_plinius_crypt.c): the root of a system with its own initramfs,
 # the data partition of the phone's Halium system
 CRYPT_MAPPINGS = ("plinius-root", "plinius-data")
+# The languages the greeter offers (Plinius Boot's): code -> LANG
+LANGUAGES = {"en": "en_US.UTF-8", "de": "de_DE.UTF-8", "es": "es_ES.UTF-8", "fr": "fr_FR.UTF-8",
+             "it": "it_IT.UTF-8", "nl": "nl_NL.UTF-8", "pl": "pl_PL.UTF-8", "pt": "pt_PT.UTF-8",
+             "ru": "ru_RU.UTF-8"}
+ZONEINFO = "/usr/share/zoneinfo"
 GREETER_USER = "greeter"
 GREETER_COMMAND = "/usr/lib/plinius-greeter/plinius-greeter-session"
 # As image/mkimage.sh writes it, for a configuration without an initial_session
@@ -340,8 +348,52 @@ def password_result(result):
     return 0 if result == "ok" else 1
 
 
+def keyboard_args(keyboard):
+    """localectl's arguments for a layout as Stevia names it ("de", "ch+fr"), None if it is none.
+    Russian keeps US English beside it, as Plinius Boot sets it: Latin letters on a hardware keyboard."""
+    match = re.fullmatch(r"([a-z]{2,8})(?:\+([A-Za-z0-9_-]{1,32}))?", keyboard) if isinstance(keyboard, str) else None
+    if match is None:
+        return None
+    layout, variant = match.group(1), match.group(2) or ""
+    if layout == "ru":
+        layout, variant = "ru,us", variant + "," if variant else ""
+    return ["set-x11-keymap", layout] + (["", variant] if variant else [])
+
+
+def timezone_valid(zone):
+    """Whether zone names a time zone of tzdata ("Europe/Berlin"), never a path outside of it."""
+    return isinstance(zone, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}", zone) is not None \
+        and os.path.isfile(os.path.join(ZONEINFO, zone))
+
+
+def apply_setup(request):
+    """The language, keyboard and time zone of the first start for the whole system; each one that
+    is there and can be offered. A failing one is logged: the account starts all the same."""
+    commands = []
+    lang = LANGUAGES.get(request.get("language")) if isinstance(request.get("language"), str) else None
+    if lang:
+        commands.append(["localectl", "set-locale", f"LANG={lang}"])
+    elif "language" in request:
+        log(f"ignoring the language {request['language']!r}")
+    keyboard = keyboard_args(request.get("keyboard"))
+    if keyboard:
+        # localed converts it to the console's keymap as well (vconsole.conf)
+        commands.append(["localectl"] + keyboard)
+    elif "keyboard" in request:
+        log(f"ignoring the keyboard {request['keyboard']!r}")
+    if timezone_valid(request.get("timezone")):
+        commands.append(["timedatectl", "set-timezone", request["timezone"]])
+    elif "timezone" in request:
+        log(f"ignoring the time zone {request['timezone']!r}")
+    for command in commands:
+        done = subprocess.run(command, capture_output=True, text=True)
+        if done.returncode != 0:
+            log(f"{' '.join(command)} failed: {done.stderr.strip()}")
+
+
 def password():
-    """The first password or PIN the greeter asked for: {"user": NAME, "secret": TEXT}."""
+    """The first password or PIN the greeter asked for: {"user": NAME, "secret": TEXT}, with the
+    language, keyboard and time zone chosen after it (see apply_setup)."""
     if not os.path.lexists(PASSWORD):
         return 0
     text = read_request(PASSWORD, 4096)
@@ -373,6 +425,7 @@ def password():
         os.unlink(FIRST_START)
     except FileNotFoundError:
         pass
+    apply_setup(request)
     password_result("ok")
     return start_session(name)
 

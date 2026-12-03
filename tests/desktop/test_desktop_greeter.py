@@ -226,9 +226,10 @@ class Commands:
         self.inputs = []
         self.sessions = []
         self.loginctl_out = None
-        # The open encryption: mapping -> (device, password); chpasswd's exit code
+        # The open encryption: mapping -> (device, password); chpasswd's exit code; programs that fail
         self.crypt = {}
         self.chpasswd_rc = 0
+        self.failing = set()
 
     def run(self, cmd, **kw):
         self.calls.append(list(cmd))
@@ -246,6 +247,8 @@ class Commands:
             return types.SimpleNamespace(returncode=0 if right else 2, stdout="", stderr="")
         if cmd[0] == "chpasswd":
             return types.SimpleNamespace(returncode=self.chpasswd_rc, stdout="", stderr="chpasswd: PAM failure")
+        if cmd[0] in self.failing:
+            return types.SimpleNamespace(returncode=1, stdout="", stderr=f"{cmd[0]}: Access denied")
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
 
@@ -977,6 +980,49 @@ class Entry(Widget):
         self.sensitive = value
 
 
+class ListBox(Widget):
+    def remove_all(self):
+        self.children = []
+
+
+class Row(Widget):
+    def set_child(self, child):
+        self.children = [child]
+
+
+class Stack(Widget):
+    """Gtk.Stack: its pages by name and the one shown."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.pages = {}
+        self.shown = None
+
+    def add_named(self, child, name):
+        self.pages[name] = child
+        self.shown = self.shown or name
+
+    def set_visible_child_name(self, name):
+        self.shown = name
+
+
+class Proc:
+    """A started on-screen keyboard."""
+
+    def __init__(self, hang=False):
+        self.hang, self.signals = hang, []
+
+    def terminate(self):
+        self.signals.append("term")
+
+    def wait(self, timeout=None):
+        if self.hang:
+            raise subprocess.TimeoutExpired("stevia", timeout)
+
+    def kill(self):
+        self.signals.append("kill")
+
+
 class FakeLfb:
     """libfeedback: init, and the events triggered (each finished at once)."""
 
@@ -1062,8 +1108,16 @@ def ui(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "Lfb", lfb)
     look = mod.Look()
     monkeypatch.setattr(mod, "installation_look", lambda: look)
-    for name in ("Box", "PasswordEntry", "ToggleButton"):
+    for name in ("Box", "PasswordEntry", "ToggleButton", "SearchEntry", "Entry"):
         monkeypatch.setattr(mod.Gtk, name, Entry)
+    for name in ("Image", "EventControllerFocus"):
+        monkeypatch.setattr(mod.Gtk, name, Widget)
+    monkeypatch.setattr(mod.Gtk, "ListBoxRow", Row)
+    monkeypatch.setattr(mod.Gtk, "ListBox", ListBox)
+    monkeypatch.setattr(mod.Gtk, "Stack", Stack)
+    # The system as Plinius Boot left it (German), the lists of the pages after the PIN
+    setup_data(mod, tmp_path, monkeypatch)
+    monkeypatch.setenv("LANGUAGE", "en")
     monkeypatch.setattr(mod.Adw, "Spinner", Widget)
     monkeypatch.setattr(mod.Adw, "Avatar", Widget)
     monkeypatch.setattr(mod.Gdk, "Texture", Texture)
@@ -1109,6 +1163,70 @@ def ui(mod, tmp_path, monkeypatch):
 def rows(g):
     return [[tile.props["child"].children[1].label for tile in row.children]
             for row in g.rows.children]
+
+
+ZONE_TAB = """\
+# comment
+AT\t+4813+01620\tEurope/Vienna
+CA\t+4339-07923\tAmerica/Toronto
+CA\t+5125-05707\tAmerica/Blanc-Sablon\tAST - QC (Lower North Shore)
+CH\t+4723+00832\tEurope/Zurich
+DE\t+5230+01322\tEurope/Berlin\tmost of Germany
+FR\t+4852+00220\tEurope/Paris
+GB\t+513030-0000731\tEurope/London
+US\t+404251-0740023\tAmerica/New_York\tEastern (most areas)
+short line
+"""
+LAYOUTS = {"layouts": [
+    {"type": "xkb", "layout-id": "us", "language": "en", "name": "English United States"},
+    {"type": "xkb", "layout-id": "de", "language": "de", "name": "German"},
+    {"type": "xkb", "layout-id": "ch", "language": "de-CH", "name": "Swiss German"},
+    {"type": "xkb", "layout-id": "ch+fr", "language": "fr-CH", "name": "Swiss French"},
+    {"type": "xkb", "layout-id": "fr", "language": "fr", "name": "French"},
+    {"type": "xkb", "layout-id": "ru", "language": "ru", "name": "Russian"},
+    {"type": "xkb", "layout-id": "epo", "language": "eo", "name": "Esperanto"},
+    {"type": "terminal", "layout-id": "terminal", "name": "Terminal"},
+    {"type": "xkb", "name": "without an id"}]}
+EVDEV = """<?xml version="1.0"?>
+<xkbConfigRegistry><layoutList>
+<layout><configItem><name>us</name><description>English (US)</description></configItem></layout>
+<layout><configItem><name>de</name><description>German</description></configItem></layout>
+<layout><configItem><name>ch</name><description>German (Switzerland)</description></configItem>
+<variantList><variant><configItem><name>fr</name><description>French (Switzerland)</description></configItem></variant>
+</variantList></layout>
+<layout><configItem><name>fr</name><description>French</description></configItem></layout>
+<layout><configItem><name>ru</name><description>Russian</description></configItem></layout>
+</layoutList></xkbConfigRegistry>
+"""
+COUNTRIES = {"3166-1": [{"alpha_2": "AT", "name": "Austria"}, {"alpha_2": "CA", "name": "Canada"},
+                        {"alpha_2": "CH", "name": "Switzerland"}, {"alpha_2": "DE", "name": "Germany"},
+                        {"alpha_2": "FR", "name": "France"}, {"alpha_2": "GB", "name": "United Kingdom of Great "
+                                                               "Britain and Northern Ireland",
+                                                               "common_name": "United Kingdom"},
+                        {"alpha_2": "US", "name": "United States"}, {"name": "no code"}]}
+
+
+def setup_data(mod, tmp_path, monkeypatch, lang="de_DE.UTF-8", layout='"de"', zone="UTC"):
+    """locale.conf, 00-keyboard.conf and /etc/localtime of the system, Stevia's layouts,
+    xkeyboard-config's names, zone.tab and the countries of iso-codes, all in tmp_path."""
+    data = tmp_path / "setup"
+    data.mkdir(exist_ok=True)
+    (data / "locale.conf").write_text(f"# set by Plinius Boot\nLANG={lang}\nnot a setting\n")
+    (data / "00-keyboard.conf").write_text('Section "InputClass"\n        Identifier "system-keyboard"\n'
+                                           f'        Option "XkbLayout" {layout}\nEndSection\n')
+    localtime = data / "localtime"
+    if localtime.is_symlink():
+        localtime.unlink()
+    localtime.symlink_to(f"/usr/share/zoneinfo/{zone}")
+    (data / "layouts.json").write_text(json.dumps(LAYOUTS))
+    (data / "evdev.xml").write_text(EVDEV)
+    (data / "zone.tab").write_text(ZONE_TAB)
+    (data / "iso_3166-1.json").write_text(json.dumps(COUNTRIES))
+    for name, file in (("LOCALE_CONF", "locale.conf"), ("X11_KEYBOARD", "00-keyboard.conf"),
+                       ("LOCALTIME", "localtime"), ("STEVIA_LAYOUTS", "layouts.json"), ("XKB_RULES", "evdev.xml"),
+                       ("ZONE_TAB", "zone.tab"), ("ISO_COUNTRIES", "iso_3166-1.json")):
+        monkeypatch.setattr(mod, name, str(data / file))
+    return data
 
 
 def sources(glib, kind, interval=None):
@@ -1218,6 +1336,15 @@ def test_test_mode_writes_no_request(mod, ui, monkeypatch, capsys):
 def keys(g, text):
     for k in text:
         g.keys[{"<": "back", ">": "next"}.get(k, k)].emit("clicked")
+
+
+def pages(g):
+    """Language, keyboard and time zone as they are: Continue, Continue, Done."""
+    for _ in range(3):
+        g.setup_next.emit("clicked")
+
+
+CHOICE = {"language": "de", "keyboard": "de", "timezone": "Europe/Berlin"}
 
 
 def answer(ui, result):
@@ -1425,7 +1552,10 @@ def test_first_pin_typed_twice_goes_to_root(mod, ui):
     keys(g, ">")
     assert g.first_prompt.label == "Repeat the PIN." and g.dots.label == ""
     keys(g, "2580>")
-    assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580"}
+    # First the pages after the PIN; only Done hands everything to root
+    assert g.step == "language" and not ui.password.exists()
+    pages(g)
+    assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580", **CHOICE}
     assert stat.S_IMODE(ui.password.stat().st_mode) == 0o600
     assert not g.first_box.sensitive and g.spinner.visible and g.status_label.label == "Setting it up…"
     # More keys while root works change nothing
@@ -1459,15 +1589,19 @@ def test_first_pin_refused_by_root(mod, ui, result, text):
     g = ui.make("alice", first="alice")
     ui.result.write_text("old\n")
     keys(g, "2580>2580>")
+    pages(g)
     assert answer(ui, result) is False
     assert text in g.status_label.label and "error" in g.status_label.css
     assert g.first_box.sensitive and g.digits == "" and g.first_pin is None
+    # Back to the PIN, the pages keep what was chosen
+    assert g.step == "pin" and g.stack.shown == "pin" and g.kind == "pin" and g.choice == CHOICE
     assert g.password_timeout == 0 and g.choosing is None
 
 
 def test_first_pin_without_an_answer(mod, ui):
     g = ui.make("alice", first="alice")
     keys(g, "2580>2580>")
+    pages(g)
     (sid,) = sources(ui.glib, "timeout", 500)
     for _ in range(mod.PASSWORD_TIMEOUT_SECONDS * 2 - 1):
         assert ui.glib.fire(sid) is not False
@@ -1479,6 +1613,7 @@ def test_first_pin_cannot_be_handed_over(mod, ui, capsys):
     g = ui.make("alice", first="alice")
     ui.run.rmdir()
     keys(g, "2580>2580>")
+    pages(g)
     assert "could not be set" in g.status_label.label
     assert "cannot hand over the password" in capsys.readouterr().err
 
@@ -1486,7 +1621,9 @@ def test_first_pin_cannot_be_handed_over(mod, ui, capsys):
 def test_first_password_with_the_keyboard(mod, ui, monkeypatch):
     started = []
     monkeypatch.setattr(mod.os, "access", lambda path, mode: path == mod.KEYBOARD)
-    monkeypatch.setattr(mod.subprocess, "Popen", lambda argv, **kw: started.append((argv, kw)) or "proc")
+    procs = []
+    monkeypatch.setattr(mod.subprocess, "Popen",
+                        lambda argv, **kw: started.append((argv, kw)) or procs.append(Proc()) or procs[-1])
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(ui.tmp))
     g = ui.make("alice", first="alice")
     # The keyboard bottom left of the keypad, as on the lock screen
@@ -1495,7 +1632,8 @@ def test_first_password_with_the_keyboard(mod, ui, monkeypatch):
     ((argv, kw),) = started
     assert argv == [mod.KEYBOARD] and kw["env"]["GSETTINGS_BACKEND"] == "keyfile"
     keyfile = ui.tmp / "plinius-greeter-keyboard/glib-2.0/settings/keyfile"
-    assert "screen-keyboard-enabled=true" in keyfile.read_text()
+    # In the system's layout (German, from Plinius Boot)
+    assert "screen-keyboard-enabled=true" in keyfile.read_text() and "sources=[('xkb', 'de')]" in keyfile.read_text()
     g.set_kind("password")
     g.start_keyboard()
     assert len(started) == 1
@@ -1506,11 +1644,15 @@ def test_first_password_with_the_keyboard(mod, ui, monkeypatch):
         assert text in g.status_label.label
     g.secret.text = g.again.text = "Seven Seas"
     g.again.emit("activate")
+    # The keyboard goes with the password to the pages after it
+    assert g.step == "language" and procs[0].signals == ["term"] and g.keyboard is None
+    pages(g)
     assert json.loads(ui.password.read_text())["secret"] == "Seven Seas"
     g.submit_password()  # while root works
     g.secret.emit("activate")
     answer(ui, "same")
-    assert g.secret.text == "" and g.again.text == ""
+    # Back to the password, typed anew, with the keyboard again
+    assert g.secret.text == "" and g.again.text == "" and g.kind == "password" and len(started) == 2
     # Back to the PIN with the keypad button beside Continue
     g.pin_mode.emit("clicked")
     assert g.kind == "pin" and g.pin_box.visible and not g.password_box.visible
@@ -1539,13 +1681,15 @@ def test_first_start_test_mode(mod, ui, monkeypatch, capsys):
     g.start_keyboard()
     assert g.keyboard is None
     keys(g, "2580>2580>")
-    assert "first pin for alice" in capsys.readouterr().out
+    pages(g)
+    assert "first pin for alice, {'language': 'de'" in capsys.readouterr().out
     assert not ui.password.exists()
 
 
 def test_first_start_failed_login_shows_the_account(mod, ui):
     g = ui.make("alice", first="alice")
     keys(g, "2580>2580>")
+    pages(g)
     answer(ui, "ok")
     (ui.login / "first-start").unlink()  # root set the password
     (sid,) = sources(ui.glib, "seconds", mod.START_TIMEOUT_SECONDS)
@@ -2218,3 +2362,324 @@ def test_removed_password_is_no_first_start(config_mod, root):
     config = config_mod.make_config()
     assert config["initial_session"]["user"] == "alice"
     assert not root.first.exists()
+
+
+# ----- the first start's pages after the PIN: language, keyboard, time zone -----
+
+def setup_rows(g, step):
+    return [row.value for row in g.setup_pages[step]["rows"]]
+
+
+def chosen(g, step):
+    return [row.value for row in g.setup_pages[step]["rows"] if row.check.opacity == 1 and "chosen" in row.css]
+
+
+def tap(g, step, value):
+    (row,) = [r for r in g.setup_pages[step]["rows"] if r.value == value]
+    g.setup_pages[step]["list"].emit("row-activated", row)
+
+
+def search(g, step, text):
+    g.setup_pages[step]["search"].text = text
+    g.setup_pages[step]["search"].emit("search-changed")
+
+
+def test_pages_follow_the_pin(mod, ui):
+    g = ui.make("alice", first="alice")
+    assert g.step == "pin" and g.stack.shown == "pin" and not g.setup_nav.visible
+    assert ["current" in d.css for d in g.dots_of_steps] == [True, False, False, False] and g.step_dots.visible
+    keys(g, "2580>2580>")
+    # The language page: the list takes the room, back and Continue below it
+    assert g.step == "language" and g.stack.shown == "language" and g.setup_nav.visible
+    assert not any(s.visible for s in g.spacers) and not g.rows_scroller.visible
+    assert [("current" in d.css, "done" in d.css) for d in g.dots_of_steps] == [
+        (False, True), (True, False), (False, False), (False, False)]
+    assert g.title.label == "Language" and g.setup_next.label == "Continue"
+    g.setup_next.emit("clicked")
+    assert g.step == "keyboard" and g.title.label == "Keyboard"
+    g.setup_next.emit("clicked")
+    assert g.step == "timezone" and g.title.label == "Time Zone" and g.setup_next.label == "Done"
+    # Back, page by page, to the PIN typed anew
+    for step in ("keyboard", "language", "pin"):
+        g.setup_back.emit("clicked")
+        assert g.step == step
+    assert g.digits == "" and g.first_pin is None and g.pin_box.visible and g.title.label == "Protect your phone"
+    assert all(s.visible for s in g.spacers) and not g.setup_nav.visible
+    g.go_back()
+    assert g.step == "pin"
+    assert ui.lfb.events.count("button-pressed") >= 13
+    # The account picker has no dots
+    (ui.login / "first-start").unlink()
+    assert not ui.make("alice", "bob").step_dots.visible
+
+
+def test_language_page(mod, ui, monkeypatch):
+    g = ui.make("alice", first="alice")
+    g.go_to("language")
+    assert setup_rows(g, "language") == ["en", "de", "es", "fr", "it", "nl", "pl", "pt", "ru"]
+    assert chosen(g, "language") == ["de"] and "search" not in g.setup_pages["language"]
+    # Each in its own name, below it the name in the language shown (none where both are the same)
+    titles = [(r.children[0].children[0].children[0].label, len(r.children[0].children[0].children))
+              for r in g.setup_pages["language"]["rows"]]
+    assert titles[0] == ("English", 1) and titles[1] == ("Deutsch", 2)
+    # Another language: the greeter speaks it at once, keyboard and time zone go with it
+    tap(g, "language", "fr")
+    assert os.environ["LANGUAGE"] == "fr" and chosen(g, "language") == ["fr"]
+    assert g.choice == {"language": "fr", "keyboard": "fr", "timezone": "Europe/Paris"}
+    # Chosen by hand, they stay
+    g.go_to("keyboard")
+    tap(g, "keyboard", "ch+fr")
+    g.go_to("timezone")
+    tap(g, "timezone", "Europe/Paris")
+    g.go_to("language")
+    tap(g, "language", "en")
+    assert g.choice == {"language": "en", "keyboard": "ch+fr", "timezone": "Europe/Paris"}
+    # A tap beside the rows changes nothing
+    g.setup_pages["language"]["list"].emit("row-activated", g.section_row("x"))
+    assert g.choice["language"] == "en"
+
+
+def test_keyboard_page(mod, ui, monkeypatch):
+    g = ui.make("alice", first="alice")
+    g.go_to("keyboard")
+    # The language's layouts, its own first, US English last
+    assert setup_rows(g, "keyboard") == ["de", "ch", "us"] and chosen(g, "keyboard") == ["de"]
+    names = [r.children[0].children[0].children[0].label for r in g.setup_pages["keyboard"]["rows"]]
+    assert names == ["German", "German (Switzerland)", "English (US)"]
+    # The search goes through every layout of Stevia, by name or id
+    search(g, "keyboard", "french")
+    assert setup_rows(g, "keyboard") == ["fr", "ch+fr"]
+    search(g, "keyboard", "epo")
+    assert setup_rows(g, "keyboard") == ["epo"]
+    search(g, "keyboard", "klingon")
+    assert setup_rows(g, "keyboard") == [] and g.setup_pages["keyboard"]["list"].children[0].value is None
+    search(g, "keyboard", "")
+    tap(g, "keyboard", "ch")
+    assert g.choice["keyboard"] == "ch" and "keyboard" in g.touched
+
+
+def test_keyboard_tried_in_the_chosen_layout(mod, ui, monkeypatch):
+    started, procs = [], []
+    monkeypatch.setattr(mod.os, "access", lambda path, mode: path == mod.KEYBOARD)
+    monkeypatch.setattr(mod.subprocess, "Popen",
+                        lambda argv, **kw: started.append(argv) or procs.append(Proc(hang=bool(procs))) or procs[-1])
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(ui.tmp))
+    keyfile = ui.tmp / "plinius-greeter-keyboard/glib-2.0/settings/keyfile"
+    g = ui.make("alice", first="alice")
+    g.go_to("keyboard")
+    assert g.setup_pages["keyboard"]["try"].props["css_classes"] == ["setup-try"]
+    # A tap in the field to try it (or in a search) starts Stevia in the chosen layout
+    (focus,) = g.setup_pages["keyboard"]["try"].controllers
+    focus.emit("enter")
+    assert len(started) == 1 and "sources=[('xkb', 'de')]" in keyfile.read_text()
+    # Another layout: the keyboard starts anew with it
+    tap(g, "keyboard", "ch")
+    assert procs[0].signals == ["term"] and "sources=[('xkb', 'ch')]" in keyfile.read_text()
+    # It ends with the page, also when it does not end at once
+    g.go_to("timezone")
+    assert procs[1].signals == ["term", "kill"] and g.keyboard is None
+    (focus,) = g.setup_pages["timezone"]["search"].controllers
+    focus.emit("enter")
+    assert len(started) == 3
+    # A layout that is no layout never goes into the settings
+    g.stop_keyboard()
+    g.start_keyboard("de']\n[evil")
+    assert "evil" not in keyfile.read_text() and "input-sources" not in keyfile.read_text()
+
+
+def test_time_zone_page(mod, ui):
+    g = ui.make("alice", first="alice")
+    g.go_to("timezone")
+    # No time zone yet: the main one of each country of the language, the first chosen
+    assert setup_rows(g, "timezone") == ["Europe/Berlin", "Europe/Vienna", "Europe/Zurich"]
+    assert chosen(g, "timezone") == ["Europe/Berlin"]
+    texts = g.setup_pages["timezone"]["rows"][0].children[0]
+    title, subtitle = texts.children[0].children
+    assert title.label == "Berlin" and subtitle.label.startswith("Germany · UTC+0")
+    assert texts.children[1].label == GLib.DateTime.new_now(GLib.TimeZone.new_identifier("Europe/Berlin")) \
+        .format(g.time_format).strip() or texts.children[1].label
+    # The search: cities that begin with it first, then the others, and countries
+    search(g, "timezone", "lon")
+    assert setup_rows(g, "timezone") == ["Europe/London", "America/Blanc-Sablon"]
+    search(g, "timezone", "canada")
+    assert setup_rows(g, "timezone") == ["America/Blanc-Sablon", "America/Toronto"]
+    search(g, "timezone", "new y")
+    tap(g, "timezone", "America/New_York")
+    assert g.choice["timezone"] == "America/New_York"
+    search(g, "timezone", "")
+    assert setup_rows(g, "timezone")[0] == "America/New_York"
+
+
+def test_time_zone_of_the_system_and_without_countries(mod, ui, monkeypatch):
+    setup_data(mod, ui.tmp, monkeypatch, lang="ru_RU.UTF-8", layout='"ru,us"', zone="Europe/Moscow")
+    monkeypatch.setattr(mod, "ISO_COUNTRIES", str(ui.tmp / "missing.json"))
+    g = ui.make("alice", first="alice")
+    assert g.choice == {"language": "ru", "keyboard": "ru", "timezone": "Europe/Moscow"}
+    g.go_to("timezone")
+    # Not in zone.tab, no country: the zone with its offset
+    assert setup_rows(g, "timezone") == ["Europe/Moscow"]
+    subtitle = g.setup_pages["timezone"]["rows"][0].children[0].children[0].children[1]
+    assert subtitle.label.startswith("UTC+03")
+
+
+def test_done_hands_everything_to_root(mod, ui):
+    g = ui.make("alice", first="alice")
+    keys(g, "2580>2580>")
+    tap(g, "language", "it")
+    g.setup_next.emit("clicked")
+    tap(g, "keyboard", "us")
+    g.setup_next.emit("clicked")
+    tap(g, "timezone", "Europe/Zurich")
+    g.setup_next.emit("clicked")
+    assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580", "language": "it",
+                                                   "keyboard": "us", "timezone": "Europe/Zurich"}
+
+
+def test_page_for_screenshots(mod, ui, monkeypatch):
+    monkeypatch.setattr(mod, "TEST", True)
+    monkeypatch.setenv("PLINIUS_GREETER_FIRST", "alice")
+    monkeypatch.setenv("PLINIUS_GREETER_STEP", "timezone")
+    g = ui.make("alice")
+    assert g.step == "timezone" and g.pending_secret == "0000"
+    monkeypatch.setenv("PLINIUS_GREETER_STEP", "nonsense")
+    assert ui.make("alice").step == "pin"
+
+
+def test_read_the_system(mod, tmp_path, monkeypatch):
+    data = setup_data(mod, tmp_path, monkeypatch, lang='"pt_PT.UTF-8"', layout='"ch,us"\n        Option '
+                      '"XkbVariant" "fr,"', zone="America/Argentina/Buenos_Aires")
+    assert mod.read_language() == "pt" and mod.read_keyboard() == "ch+fr"
+    assert mod.read_timezone() == "America/Argentina/Buenos_Aires"
+    # What Plinius does not speak or cannot use: English, US, UTC
+    (data / "locale.conf").write_text("LANG=tr_TR.UTF-8\n")
+    (data / "00-keyboard.conf").write_text('Option "XkbLayout" "../x"\n')
+    (data / "localtime").unlink()
+    (data / "localtime").symlink_to("/somewhere/else")
+    assert (mod.read_language(), mod.read_keyboard(), mod.read_timezone()) == ("en", "us", "UTC")
+    (data / "00-keyboard.conf").write_text('Option "XkbLayout" "de"\nOption "XkbVariant" "a b"\n')
+    assert mod.read_keyboard() == "de"
+    for name in ("locale.conf", "00-keyboard.conf", "localtime"):
+        (data / name).unlink()
+    assert (mod.read_language(), mod.read_keyboard(), mod.read_timezone()) == ("en", "us", "UTC")
+
+
+def test_lists_without_their_files(mod, tmp_path, monkeypatch):
+    setup_data(mod, tmp_path, monkeypatch)
+    missing = str(tmp_path / "missing")
+    assert mod.stevia_layouts(missing) == [("us", "en", "English (US)")]
+    (tmp_path / "bad.json").write_text("{")
+    assert mod.stevia_layouts(str(tmp_path / "bad.json")) == [("us", "en", "English (US)")]
+    assert mod.read_zones(missing) == [] and mod.read_countries(missing) == {}
+    assert mod.xkb_descriptions(missing) == {} and mod.xkb_descriptions(str(tmp_path / "bad.json")) == {}
+    assert mod.read_countries()["GB"] == "United Kingdom" and len(mod.read_countries()) == 7
+    # Stevia's layouts with xkeyboard-config's names, Stevia's where it has none
+    named = dict((layout, name) for layout, _l, name in mod.stevia_layouts_named())
+    assert named["ch+fr"] == "French (Switzerland)" and named["epo"] == "Esperanto"
+    assert "terminal" not in named
+
+
+def test_keyboard_and_time_zone_choices(mod, tmp_path, monkeypatch):
+    setup_data(mod, tmp_path, monkeypatch)
+    layouts = mod.stevia_layouts()
+    suggested, others = mod.keyboard_choices("fr", layouts, "ru")
+    assert [i[0] for i in suggested] == ["ru", "fr", "ch+fr", "us"]
+    assert [i[0] for i in others] == ["epo", "de", "ch"]
+    assert [i[0] for i in mod.keyboard_choices("en", layouts, None)[0]] == ["us"]
+    zones = mod.read_zones()
+    assert ("CA", "America/Blanc-Sablon") in zones and len(zones) == 8
+    assert mod.timezone_choices("en", zones, "UTC") == ["America/New_York", "Europe/London", "America/Toronto"]
+    assert mod.timezone_choices("fr", zones, "Europe/Zurich") == ["Europe/Zurich", "Europe/Paris", "America/Toronto"]
+    assert mod.timezone_choices("xx", zones, "UTC") == []
+    assert mod.city_of("America/Argentina/Buenos_Aires") == "Buenos Aires"
+
+
+def test_zone_time(mod):
+    offset, now = mod.zone_time("Asia/Kolkata", "%H:%M")
+    assert offset == "UTC+05:30" and len(now) == 5
+    assert mod.zone_time("America/St_Johns", "%H:%M")[0].startswith("UTC−0")
+    assert mod.zone_time("UTC", "%H:%M")[0] == "UTC+00:00"
+
+
+def test_city_names_in_the_language_shown(mod, monkeypatch):
+    monkeypatch.setattr(mod.gettext, "dgettext", lambda domain, text: {"Vienna": "Wien"}.get(text, text)
+                        if domain == "gweather-locations" else text)
+    assert mod.city_of("Europe/Vienna") == "Wien" and mod.city_of("Europe/Zurich") == "Zurich"
+
+
+# ----- plinius-greeter-config: language, keyboard and time zone of the first start -----
+
+@pytest.fixture
+def zoneinfo(config_mod, tmp_path, monkeypatch):
+    base = tmp_path / "zoneinfo"
+    for zone in ("Europe/Berlin", "America/Argentina/Buenos_Aires", "UTC"):
+        (base / zone).parent.mkdir(parents=True, exist_ok=True)
+        (base / zone).write_bytes(b"TZif")
+    (base / "Europe/Nowhere").mkdir()
+    monkeypatch.setattr(config_mod, "ZONEINFO", str(base))
+    return base
+
+
+def setup_calls(root):
+    return [c for c in root.cmds.calls if c[0] in ("localectl", "timedatectl")]
+
+
+def test_password_sets_language_keyboard_and_time_zone(config_mod, root, zoneinfo):
+    without_password(root)
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", "language": "de",
+                                         "keyboard": "ch+fr", "timezone": "Europe/Berlin"}))
+    assert config_mod.password() == 0
+    assert setup_calls(root) == [["localectl", "set-locale", "LANG=de_DE.UTF-8"],
+                                 ["localectl", "set-x11-keymap", "ch", "", "fr"],
+                                 ["timedatectl", "set-timezone", "Europe/Berlin"]]
+    # Before the login, so the session starts with them
+    calls = [c[0] for c in root.cmds.calls]
+    assert calls.index("timedatectl") < calls.index("systemctl")
+
+
+def test_password_without_choices_sets_none(config_mod, root, zoneinfo):
+    without_password(root)
+    ask(root)
+    assert config_mod.password() == 0 and setup_calls(root) == []
+
+
+@pytest.mark.parametrize("field, value", [("language", "tr"), ("language", 1), ("keyboard", "../evil"),
+                                          ("keyboard", "de+x y"), ("keyboard", None), ("timezone", "../../etc/passwd"),
+                                          ("timezone", "/etc/shadow"), ("timezone", "Europe/Nowhere"),
+                                          ("timezone", "Europe/Atlantis"), ("timezone", ["UTC"])])
+def test_password_ignores_what_cannot_be_offered(config_mod, root, zoneinfo, field, value, capsys):
+    without_password(root)
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", field: value}))
+    assert config_mod.password() == 0
+    assert setup_calls(root) == [] and root.result.read_text() == "ok\n"
+    assert f"ignoring the {field.replace('timezone', 'time zone')}" in capsys.readouterr().err
+
+
+def test_password_never_sets_them_without_the_password(config_mod, root, zoneinfo):
+    # An account that has one: nothing changes the system
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", **CHOICE}))
+    assert config_mod.password() == 1 and setup_calls(root) == []
+
+
+def test_password_goes_on_when_they_cannot_be_set(config_mod, root, zoneinfo, capsys):
+    without_password(root)
+    root.cmds.failing = {"localectl", "timedatectl"}
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", **CHOICE}))
+    assert config_mod.password() == 0 and root.result.read_text() == "ok\n"
+    err = capsys.readouterr().err
+    assert "localectl set-locale LANG=de_DE.UTF-8 failed: localectl: Access denied" in err
+    assert "timedatectl set-timezone Europe/Berlin failed" in err
+
+
+@pytest.mark.parametrize("keyboard, args", [("de", ["set-x11-keymap", "de"]), ("us+colemak", ["set-x11-keymap", "us", "",
+                                                                                              "colemak"]),
+                                            ("ru", ["set-x11-keymap", "ru,us"]),
+                                            ("ru+phonetic", ["set-x11-keymap", "ru,us", "", "phonetic,"]),
+                                            ("in+bolnagri", ["set-x11-keymap", "in", "", "bolnagri"]),
+                                            ("", None), ("DE", None), (7, None), ("de+", None)])
+def test_keyboard_args(config_mod, keyboard, args):
+    assert config_mod.keyboard_args(keyboard) == args
+
+
+def test_timezone_valid(config_mod, zoneinfo):
+    assert config_mod.timezone_valid("America/Argentina/Buenos_Aires") and config_mod.timezone_valid("UTC")
+    assert not config_mod.timezone_valid("Europe/Nowhere") and not config_mod.timezone_valid("Europe/../UTC")

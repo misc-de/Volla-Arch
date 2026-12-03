@@ -248,7 +248,8 @@ is meant for your own phone, not for passing on.
 ### Image and Plinius Boot for download
 
 An image for download is built without `-k` and `-P`, but with `-r` and `-V`: the phone asks for
-its PIN at the first start, and `vendor.img` and `vendor_dlkm.img` stay out. Plinius Boot copies
+its PIN at the first start, then for its language, keyboard and time zone, and `vendor.img` and
+`vendor_dlkm.img` stay out. Plinius Boot copies
 them from Volla OS on the phone (the active slot in `super`) and notes, without stopping, if they
 differ from the pins in `/usr/share/plinius-boot/vendor.sha256`. `tools/image-check.sh` reads the
 image with `debugfs` and refuses anything of the builder (SSH keys, host keys, machine-id, pacman

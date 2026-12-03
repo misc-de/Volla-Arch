@@ -2,7 +2,7 @@
 
 pkgname=plinius-greeter
 pkgver=0.1
-pkgrel=8
+pkgrel=9
 pkgdesc="Account picker in front of Phosh for phones with more than one account (greetd)"
 arch=(any)
 license=(MIT)
@@ -12,15 +12,19 @@ license=(MIT)
 # for everybody, Plinius Boot) is asked once for a PIN or a password in the greeter, the PIN on its
 # own keypad, a password with Stevia; that screen is laid out as Phosh's unlock page (keypad, keyboard
 # and delete keys, Continue below), has no clock and shows the installation's look (background,
-# accent colour and plinius-ambient's dust, from the schemas' defaults), the account picker a plain
+# accent colour and plinius-ambient's dust, from the schemas' defaults); after the PIN it asks, on
+# pages in the same look, for the language, the on-screen keyboard's layout and the time zone, which
+# root sets for the system (localed, timedated) with the PIN; the account picker a plain
 # black background; the power key held down opens a power menu as Phosh's (power off, restart).
 # After a session ends the greeter shows instead of agreety. New accounts: Accounts > Local
 # Accounts > Add in gnome-control-center-plinius
 # (plinius-account's plinius-add-user). Strings are English, translated in *.po (template
 # plinius-greeter.pot).
-depends=(greetd phoc python python-gobject gtk4 libadwaita accountsservice systemd dbus cryptsetup shadow)
-# The on-screen keyboard for a first password; vibration on a tap
-optdepends=(stevia feedbackd)
+depends=(greetd phoc python python-gobject gtk4 libadwaita accountsservice systemd dbus cryptsetup shadow
+	tzdata xkeyboard-config)
+# The on-screen keyboard for a first password, its layouts; vibration on a tap; the names of
+# countries and cities on the time zone page in the language shown
+optdepends=(stevia feedbackd iso-codes gweather-locations)
 makedepends=(gettext)
 _langs=(de es fr it nl pl pt ru)
 source=(plinius-greeter
@@ -35,24 +39,24 @@ source=(plinius-greeter
 	plinius-greeter.tmpfiles
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('982a951c292d4c36df652cc69ce806f075aafac361204134afb2922c4f103b51'
+sha256sums=('ac4922a51f569fcda6ffe17387aec660e9a7b3b3f4423d814023989e35705c4d'
 	'f41ca1386b59edb6cadb6f9a842afe2017b9c29f77c0939201d3c1c18af3e93d'
-	'13579ce0b654208f18bfe15d62709a9db89d92e2a6fb5e804ba65afa133ea97e'
+	'd57d25744c50bc0cad955c936d4a9bf02b3c87c085825d581e7cb88d327cfef1'
 	'5f4c062cffcf72c9457e22f66190ebf130330cad2930a9707b100a370091e2f8'
 	'cb03a5dde81b869dcf6c713b96b3e1b7f37ec414060f72086dd4e3d85773ea86'
 	'6ac14af0059d5378941fcd7a1a657bbe03b0cc1ddf76f773b455917c02250352'
 	'018f45c36851ab272863f84746c24bc2a7eebe0bcc77306048005881f704ef67'
 	'24381ae709f0cd33c43a094fd48b96f2b86b870249ac9c8deda52c0bb76a0a75'
-	'f71d5fc5ebe9959777463f2c09e8061dd6b2c87b6f574bf51b10dae03c538115'
+	'5f804f416f2282cc7eb668ea754907c41d1a7750607c1fe4cffa302f8e4b94c4'
 	'1231fd46473c544b0d0e4019ec2309ccaf41b1293ef2d21e241f7c52b5e6962a'
-	'fb65499c1366b1f9f0fc91e90d04908f93f3f0caa81c4f18e162248bfbe9223f'
-	'7f7da64dfde3e8ea510b939c908f5de3ecf7a451307e9c5e41f46a4d42b0e418'
-	'4cc26820d1b5ea4d5bd61fad698a2ca860ac82d380f4f994c2e690bf6b800223'
-	'bf8b16f41a1fb26d88503aaf78c7ba3efb74ffb49fd744341d8603ac39fc33f3'
-	'b2e1bc3b15da6c73c82284df8615a1eda3482ebe3453a1634e4e91e75f7e8253'
-	'236a97474fd9c48bb45685a192006e1d338a9779af12d40aad00e6bee1268189'
-	'5e845fae29b63df6799283d1cc4124f48ff68bb06b5c9a8adf02b121540a1885'
-	'c1196b0b83b400a75f24de1ff8e329c3db797ff6c248633916a6700af8fe91b8'
+	'72b1c74183c9ae0a94fd26e6ffcd8ec9c847004c2c09bc5ea43db873d4e50eee'
+	'66cdfad8daef821de03d3527e23e725ffca54dd0fe12642fb89ed41fe171a8f4'
+	'259b30e9e6e97f1205b28330dd84efd825f430833814bd79979af6ce6d57e92e'
+	'3d3d20d8d0eb31ada6c9ab348e924d1379430e11391f06b2bb86575a54c60a1c'
+	'3899a6b785178dadb9d51f171e33a8f84fe103a58f8d24051b51362cbdb3532a'
+	'ca91448a1f9898b5ad9bb1a09c4a4aa3e880007349d8a01372fb713700a81dc9'
+	'0c8d09697a54636ab40fb015478fa68ea2b3c80627bdd03a98f8a3d24d92fe52'
+	'c3a4b2721c36f48e6ccd2ae0d61bf75ff5fbdc781ca91e9be1a21eda09654ac7'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {

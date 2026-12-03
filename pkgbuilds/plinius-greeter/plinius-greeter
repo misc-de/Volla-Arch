@@ -22,9 +22,17 @@ clock: it looks as the phone will after it, with the installation's background, 
 plinius-ambient's dust (the defaults of the schemas, installation_look(); the greeter's own settings
 live in memory only).
 
+After the PIN or password the first start asks three more things on pages in the same look: the
+language of the system (the languages Plinius speaks, the greeter switches to it at once), the
+keyboard (Stevia's layouts, those of the language first) and the time zone (those of the
+language's countries first, every city of tzdata by search). All four go to root together at the
+end; the language and keyboard start as Plinius Boot wrote them (/etc/locale.conf,
+00-keyboard.conf), the time zone as /etc/localtime has it.
+
 For screenshots without a phone: PLINIUS_GREETER_TEST=1 writes no request, and
 PLINIUS_GREETER_USERS="name,..." with PLINIUS_GREETER_LAST=name replaces the
-accounts (never use real accounts for pictures), PLINIUS_GREETER_FIRST=name shows the first start.
+accounts (never use real accounts for pictures), PLINIUS_GREETER_FIRST=name shows the first start,
+PLINIUS_GREETER_STEP=language, keyboard or timezone one of its pages.
 
 SPDX-License-Identifier: MIT
 """
@@ -83,6 +91,38 @@ POWER_KEY_LONG_MS = 800
 ACCENT = "#1793d1"
 BACKGROUND = "#000000"
 DUST_FPS = 30  # as plinius-ambient draws it
+
+# The first start's pages after the PIN, in this order
+STEPS = ("pin", "language", "keyboard", "timezone")
+# The languages Plinius speaks (as Plinius Boot offers them): code, own name, LANG, the countries
+# whose time zones and keyboards come first
+LANGUAGES = (
+    ("en", "English", "en_US.UTF-8", ("US", "GB", "IE", "CA", "AU")),
+    ("de", "Deutsch", "de_DE.UTF-8", ("DE", "AT", "CH")),
+    ("es", "Español", "es_ES.UTF-8", ("ES", "MX", "AR")),
+    ("fr", "Français", "fr_FR.UTF-8", ("FR", "BE", "CH", "CA")),
+    ("it", "Italiano", "it_IT.UTF-8", ("IT", "CH")),
+    ("nl", "Nederlands", "nl_NL.UTF-8", ("NL", "BE")),
+    ("pl", "Polski", "pl_PL.UTF-8", ("PL",)),
+    ("pt", "Português", "pt_PT.UTF-8", ("PT", "BR")),
+    ("ru", "Русский", "ru_RU.UTF-8", ("RU", "BY", "KZ")),
+)
+# Their names in English, translated for the line below the own name
+def N_(text):
+    """Marks a text for translation (xgettext -kN_) that is translated where it is shown."""
+    return text
+
+
+LANGUAGE_NAMES = {"en": N_("English"), "de": N_("German"), "es": N_("Spanish"), "fr": N_("French"),
+                  "it": N_("Italian"), "nl": N_("Dutch"), "pl": N_("Polish"), "pt": N_("Portuguese"),
+                  "ru": N_("Russian")}
+LOCALE_CONF = "/etc/locale.conf"
+X11_KEYBOARD = "/etc/X11/xorg.conf.d/00-keyboard.conf"
+LOCALTIME = "/etc/localtime"
+STEVIA_LAYOUTS = "/usr/share/phosh-osk-stevia/layouts.json"
+ZONE_TAB = "/usr/share/zoneinfo/zone.tab"
+ISO_COUNTRIES = "/usr/share/iso-codes/json/iso_3166-1.json"
+XKB_RULES = "/usr/share/X11/xkb/rules/evdev.xml"
 
 
 def make_css(look):
@@ -269,6 +309,70 @@ button.pin-mode {{
   min-height: 52px;
   padding: 0;
 }}
+/* The pages after the PIN: where the first start is, a list as a card over the background */
+.step-dot {{
+  background-color: alpha(white, 0.3);
+  border-radius: 9999px;
+  min-width: 8px;
+  min-height: 8px;
+  transition: min-width 200ms ease-out, background-color 200ms ease-out;
+}}
+.step-dot.current {{
+  background-color: {accent};
+  min-width: 24px;
+}}
+.step-dot.done {{
+  background-color: alpha(white, 0.75);
+}}
+list.setup-list {{
+  color: white;
+  background-color: alpha(black, 0.35);
+  border: 1px solid alpha(white, 0.12);
+  border-radius: 24px;
+}}
+list.setup-list > row {{
+  padding: 9px 20px;
+  min-height: 34px;
+  border-bottom: 1px solid alpha(white, 0.08);
+}}
+list.setup-list > row:last-child {{
+  border-bottom: none;
+}}
+list.setup-list > row:active {{
+  background-color: alpha(white, 0.12);
+}}
+.setup-row-title {{
+  font-size: 16px;
+}}
+.setup-row-subtitle {{
+  color: alpha(white, 0.6);
+  font-size: 13px;
+}}
+.setup-row-time {{
+  color: alpha(white, 0.75);
+  font-size: 15px;
+  font-feature-settings: "tnum";
+}}
+row.chosen .setup-row-title {{
+  font-weight: 700;
+}}
+.setup-check {{
+  color: {accent};
+}}
+.setup-section {{
+  color: alpha(white, 0.6);
+  font-size: 13px;
+  font-weight: 700;
+  margin: 14px 20px 6px 20px;
+}}
+entry.setup-search, entry.setup-try {{
+  color: white;
+  background-color: alpha(black, 0.35);
+  border: 1px solid alpha(white, 0.12);
+  border-radius: 9999px;
+  min-height: 44px;
+  padding: 0 16px;
+}}
 """
 
 
@@ -290,6 +394,8 @@ KEY_PROPS = {"css_classes": ["key"], "focusable": False, "focus_on_click": False
 # big as on the lock screen needs it
 COLUMN_TOP = 64
 COLUMN_TOP_FIRST = 32
+# The pages after the PIN: below the dots that say where the first start is
+COLUMN_TOP_SETUP = 56
 
 
 def keypad_button_size(width, height):
@@ -669,6 +775,173 @@ def time_format():
     return "%-l:%M" if ("%p" in t_fmt or "%I" in t_fmt or "%r" in t_fmt) else "%H:%M"
 
 
+# ----- language, keyboard and time zone of the first start -----
+
+def read_key_values(path):
+    """KEY=value lines of a file such as locale.conf, {} if there is none."""
+    result = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                key, sep, value = line.strip().partition("=")
+                if sep and not key.startswith("#"):
+                    result[key.strip()] = value.strip().strip('"')
+    except OSError:
+        pass
+    return result
+
+
+def read_language(path=None):
+    """The code of the system's language among LANGUAGES (as Plinius Boot set it), else "en"."""
+    path = path or LOCALE_CONF
+    lang = read_key_values(path).get("LANG", "")
+    code = lang.split(".")[0].split("_")[0]
+    return code if any(entry[0] == code for entry in LANGUAGES) else "en"
+
+
+def read_keyboard(path=None):
+    """The system's first keyboard layout as Stevia names it ("de", "ch+fr"), else "us"."""
+    path = path or X11_KEYBOARD
+    options = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                match = re.match(r'\s*Option\s+"(Xkb\w+)"\s+"([^"]*)"', line)
+                if match:
+                    options[match.group(1)] = match.group(2)
+    except OSError:
+        pass
+    layout = options.get("XkbLayout", "").split(",")[0].strip()
+    variant = options.get("XkbVariant", "").split(",")[0].strip()
+    if not re.fullmatch(r"[a-z]{2,8}", layout):
+        return "us"
+    return f"{layout}+{variant}" if re.fullmatch(r"[A-Za-z0-9_-]+", variant) else layout
+
+
+def read_timezone(path=None):
+    """The system's time zone ("Europe/Berlin") from the link /etc/localtime, else "UTC"."""
+    path = path or LOCALTIME
+    try:
+        target = os.readlink(path)
+    except OSError:
+        return "UTC"
+    _before, sep, zone = target.partition("zoneinfo/")
+    return zone if sep and zone else "UTC"
+
+
+def stevia_layouts(path=None):
+    """[(layout id, language, English name)] of the layouts the on-screen keyboard has."""
+    path = path or STEVIA_LAYOUTS
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return [("us", "en", "English (US)")]
+    return [(item["layout-id"], item.get("language", ""), item.get("name", item["layout-id"]))
+            for item in data.get("layouts", []) if item.get("type") == "xkb" and item.get("layout-id")]
+
+
+def xkb_descriptions(path=None):
+    """{layout id ("de", "ch+fr"): English description} of xkeyboard-config, whose domain
+    xkeyboard-config translates them; {} without it."""
+    path = path or XKB_RULES
+    import xml.etree.ElementTree as ElementTree
+    try:
+        root = ElementTree.parse(path).getroot()
+    except (OSError, ElementTree.ParseError):
+        return {}
+    result = {}
+    for layout in root.iterfind("layoutList/layout"):
+        name = layout.findtext("configItem/name")
+        result[name] = layout.findtext("configItem/description") or name
+        for variant in layout.iterfind("variantList/variant"):
+            result[f"{name}+{variant.findtext('configItem/name')}"] = variant.findtext("configItem/description")
+    return result
+
+
+def stevia_layouts_named(path=None, rules=None):
+    """stevia_layouts() with xkeyboard-config's names where it has them (those are translated)."""
+    names = xkb_descriptions(rules)
+    return [(layout, language, names.get(layout) or name) for layout, language, name in stevia_layouts(path)]
+
+
+def keyboard_choices(code, layouts, chosen):
+    """(suggested, others) of the layouts: those of the language first (its own layout at the top,
+    the chosen one always among them, US English last), the others by name."""
+    def own(language):
+        return language == code or language.startswith(code + "-")
+    suggested = [item for item in layouts if own(item[1])]
+    suggested.sort(key=lambda item: (item[0] != code, item[2]))
+    for wanted in (chosen, "us"):
+        item = next((i for i in layouts if i[0] == wanted), None)
+        if item is None or item in suggested:
+            continue
+        if wanted == "us":
+            suggested.append(item)
+        else:
+            suggested.insert(0, item)
+    others = sorted((item for item in layouts if item not in suggested), key=lambda item: item[2])
+    return suggested, others
+
+
+def read_zones(path=None):
+    """[(country code, time zone)] in zone.tab's order: a country's main zone comes first."""
+    path = path or ZONE_TAB
+    result = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                fields = line.split("\t")
+                if len(fields) >= 3 and not line.startswith("#"):
+                    result.append((fields[0], fields[2].strip()))
+    except OSError:
+        pass
+    return result
+
+
+def read_countries(path=None):
+    """{country code: name} in English (iso-codes); translated with the domain iso_3166-1."""
+    path = path or ISO_COUNTRIES
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {c["alpha_2"]: c.get("common_name", c["name"]) for c in data.get("3166-1", []) if "alpha_2" in c}
+
+
+def city_of(zone):
+    """The city of a time zone in the language shown now ("Europe/Vienna": "Wien" in German), with
+    the names of libgweather's locations (gweather-locations), else tzdata's English one."""
+    city = zone.rsplit("/", 1)[-1].replace("_", " ")
+    return gettext.dgettext("gweather-locations", city)
+
+
+def timezone_choices(code, zones, chosen):
+    """The suggested time zones: the chosen one, then the main zone of each country of the language."""
+    countries = next((entry[3] for entry in LANGUAGES if entry[0] == code), ())
+    result = [chosen] if chosen != "UTC" else []
+    for country in countries:
+        zone = next((z for c, z in zones if c == country), None)
+        if zone and zone not in result:
+            result.append(zone)
+    return result
+
+
+def zone_time(zone, time_fmt):
+    """("UTC+01:00", "14:32") for a time zone now."""
+    tz = GLib.TimeZone.new_identifier(zone) or GLib.TimeZone.new_utc()
+    now = GLib.DateTime.new_now(tz)
+    offset = now.get_utc_offset() // 60_000_000
+    sign = "+" if offset >= 0 else "−"
+    return f"UTC{sign}{abs(offset) // 60:02d}:{abs(offset) % 60:02d}", now.format(time_fmt).strip()
+
+
+def set_ui_language(code):
+    """The greeter's own texts from now on in this language (gettext reads LANGUAGE at each call)."""
+    os.environ["LANGUAGE"] = code
+
+
 class Greeter(Adw.ApplicationWindow):
     def __init__(self, app, look=None):
         super().__init__(application=app, title="Plinius")
@@ -695,6 +968,19 @@ class Greeter(Adw.ApplicationWindow):
         self.result_before = None
         self.password_timeout = 0
         self.keyboard = None
+        # The pages after the PIN: where the first start is, the PIN or password waiting for the end,
+        # what is chosen (the system's settings at first) and the lists, read when first shown
+        self.step = "pin"
+        self.pending_secret = None
+        self.choice = {"language": read_language(), "keyboard": read_keyboard(), "timezone": read_timezone()}
+        self.layouts = None
+        self.zones = read_zones()
+        self.countries = None
+        # Without a time zone yet (UTC) the main one of the language's first country
+        if self.choice["timezone"] == "UTC":
+            self.choice["timezone"] = (timezone_choices(self.choice["language"], self.zones, "UTC") or ["UTC"])[0]
+        # The pages chosen on by hand: a new language changes the others only where not
+        self.touched = set()
 
         overlay = Gtk.Overlay()
         background = Gtk.Box()
@@ -727,7 +1013,8 @@ class Greeter(Adw.ApplicationWindow):
         column.append(self.clock)
         column.append(self.date)
 
-        column.append(Gtk.Box(vexpand=True))
+        self.spacers = [Gtk.Box(vexpand=True), Gtk.Box(vexpand=True)]
+        column.append(self.spacers[0])
 
         self.title = Gtk.Label(label=_("Who is using the phone?"), css_classes=["greeter-title"],
                                wrap=True, justify=Gtk.Justification.CENTER)
@@ -740,8 +1027,9 @@ class Greeter(Adw.ApplicationWindow):
 
         # Rows of two tiles; a single one in the last row stays in the middle
         self.rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, halign=Gtk.Align.CENTER)
-        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
-                                      max_content_height=560, child=self.rows)
+        scroller = self.rows_scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                                           propagate_natural_height=True, max_content_height=560,
+                                                           child=self.rows)
         column.append(scroller)
         self.first_box = self.make_first_start()
         column.append(self.first_box)
@@ -755,7 +1043,15 @@ class Greeter(Adw.ApplicationWindow):
         self.status.set_opacity(0)
         column.append(self.status)
 
-        column.append(Gtk.Box(vexpand=True))
+        column.append(self.spacers[1])
+
+        # Where the first start is: a dot per page, the current one long in the accent colour
+        self.step_dots = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, valign=Gtk.Align.START, can_target=False)
+        self.step_dots.set_margin_top(18)
+        self.dots_of_steps = [Gtk.Box(css_classes=["step-dot"], valign=Gtk.Align.CENTER) for _step in STEPS]
+        for dot in self.dots_of_steps:
+            self.step_dots.append(dot)
+        overlay.add_overlay(self.step_dots)
 
         self.power_menu = self.make_power_menu()
         overlay.add_overlay(self.power_menu)
@@ -781,6 +1077,9 @@ class Greeter(Adw.ApplicationWindow):
         self.show_mode()
         self.load_accounts()
         self.restart_idle()
+        if TEST and self.first and os.environ.get("PLINIUS_GREETER_STEP") in STEPS:
+            self.pending_secret = "0000"
+            self.go_to(os.environ["PLINIUS_GREETER_STEP"], animate=False)
 
     def show_mode(self):
         """The first start in the installation's look without a clock, else the account picker."""
@@ -794,6 +1093,8 @@ class Greeter(Adw.ApplicationWindow):
         self.column.set_margin_top(COLUMN_TOP_FIRST if first else COLUMN_TOP)
         self.subtitle.set_margin_bottom(12 if first else 24)
         self.first_box.set_visible(first)
+        self.step_dots.set_visible(first)
+        self.mark_step()
         self.installation_bg.set_visible(first)
         if self.dust is not None:
             self.dust.set_visible(first)
@@ -953,7 +1254,241 @@ class Greeter(Adw.ApplicationWindow):
         self.password_box.append(row)
         box.append(self.password_box)
         self.update_first_prompt()
-        return box
+
+        # The PIN and the pages after it, one beside the other; back and on below the pages
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=250,
+                               vhomogeneous=False, interpolate_size=True)
+        self.stack.add_named(box, "pin")
+        self.setup_pages = {}
+        for step in STEPS[1:]:
+            self.stack.add_named(self.make_setup_page(step), step)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        outer.append(self.stack)
+        nav = self.setup_nav = Gtk.Box(spacing=16, halign=Gtk.Align.CENTER, visible=False)
+        nav.set_margin_top(8)
+        back = Gtk.Button(icon_name="go-previous-symbolic", css_classes=["pin-mode"], valign=Gtk.Align.CENTER)
+        back.connect("clicked", lambda _b: (feedback(), self.go_back()))
+        self.setup_back = back
+        nav.append(back)
+        self.setup_next = Gtk.Button(css_classes=["pin-submit"], valign=Gtk.Align.CENTER)
+        self.setup_next.connect("clicked", lambda _b: (feedback(), self.go_on()))
+        nav.append(self.setup_next)
+        outer.append(nav)
+        return outer
+
+    def make_setup_page(self, step):
+        """A page after the PIN: a search (not for the few languages), the list as a card and, for the
+        keyboard, a field to try it."""
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=360)
+        widgets = {}
+        if step != "language":
+            search = Gtk.SearchEntry(css_classes=["setup-search"])
+            search.connect("search-changed", lambda _e, st=step: self.fill_setup(st))
+            self.keyboard_on_focus(search)
+            page.append(search)
+            widgets["search"] = search
+        listbox = Gtk.ListBox(css_classes=["setup-list"], selection_mode=Gtk.SelectionMode.NONE,
+                              valign=Gtk.Align.START)
+        listbox.connect("row-activated", lambda _l, row, st=step: self.on_setup_row(st, row))
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
+                                      vexpand=True, child=listbox)
+        page.append(scroller)
+        widgets["list"] = listbox
+        if step == "keyboard":
+            attempt = Gtk.Entry(css_classes=["setup-try"])
+            self.keyboard_on_focus(attempt)
+            page.append(attempt)
+            widgets["try"] = attempt
+        self.setup_pages[step] = widgets
+        return page
+
+    def keyboard_on_focus(self, field):
+        """Stevia in the chosen layout once the field has the focus: searching needs it too."""
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda _c: self.start_keyboard(self.choice["keyboard"]))
+        field.add_controller(focus)
+
+    # Rows of the lists: a title, a line below it, the time on the right (time zones), a check mark for
+    # the chosen one
+
+    def setup_row(self, value, title, subtitle="", time=""):
+        row = Gtk.ListBoxRow()
+        row.value = value
+        box = Gtk.Box(spacing=12)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+        texts.append(Gtk.Label(label=title, xalign=0, css_classes=["setup-row-title"],
+                               ellipsize=Pango.EllipsizeMode.END))
+        if subtitle:
+            texts.append(Gtk.Label(label=subtitle, xalign=0, css_classes=["setup-row-subtitle"],
+                                   ellipsize=Pango.EllipsizeMode.END))
+        box.append(texts)
+        if time:
+            box.append(Gtk.Label(label=time, css_classes=["setup-row-time"], valign=Gtk.Align.CENTER))
+        check = Gtk.Image(icon_name="object-select-symbolic", css_classes=["setup-check"], pixel_size=20)
+        box.append(check)
+        row.check = check
+        row.set_child(box)
+        return row
+
+    def section_row(self, text):
+        row = Gtk.ListBoxRow(activatable=False, selectable=False)
+        row.value = None
+        row.set_child(Gtk.Label(label=text, xalign=0, css_classes=["setup-section"]))
+        return row
+
+    def fill_setup(self, step):
+        widgets = self.setup_pages[step]
+        listbox = widgets["list"]
+        listbox.remove_all()
+        query = widgets["search"].get_text().strip().casefold() if "search" in widgets else ""
+        code = self.choice["language"]
+        rows = []
+        if step == "language":
+            for entry in LANGUAGES:
+                # The own name, below it the name in the language shown now if that differs
+                other = _(LANGUAGE_NAMES[entry[0]])
+                rows.append(self.setup_row(entry[0], entry[1], other if other != entry[1] else ""))
+        elif step == "keyboard":
+            if self.layouts is None:
+                self.layouts = stevia_layouts_named()
+            suggested, others = keyboard_choices(code, self.layouts, self.choice["keyboard"])
+            if query:
+                for item in suggested + others:
+                    name = gettext.dgettext("xkeyboard-config", item[2])
+                    if query in name.casefold() or query in item[0]:
+                        rows.append(self.setup_row(item[0], name))
+            else:
+                for item in suggested:
+                    rows.append(self.setup_row(item[0], gettext.dgettext("xkeyboard-config", item[2])))
+        else:
+            if self.countries is None:
+                self.countries = read_countries()
+            zones = [z for _c, z in self.zones]
+            country = {z: c for c, z in self.zones}
+            if query:
+                found = []
+                for zone in sorted(set(zones), key=city_of):
+                    land = gettext.dgettext("iso_3166-1", self.countries.get(country.get(zone), ""))
+                    if query in city_of(zone).casefold() or (land and query in land.casefold()):
+                        found.append(zone)
+                # Cities that begin with it first
+                found.sort(key=lambda z: not city_of(z).casefold().startswith(query))
+                chosen = found[:60]
+            else:
+                chosen = timezone_choices(code, self.zones, self.choice["timezone"])
+            for zone in chosen:
+                land = self.countries.get(country.get(zone), "")
+                offset, now = zone_time(zone, self.time_format)
+                subtitle = f"{gettext.dgettext('iso_3166-1', land)} · {offset}" if land else offset
+                rows.append(self.setup_row(zone, city_of(zone), subtitle, now))
+        for row in rows:
+            listbox.append(row)
+        if not rows:
+            listbox.append(self.section_row(_("Nothing found")))
+        widgets["rows"] = rows
+        self.mark_chosen(step)
+
+    def mark_chosen(self, step):
+        for row in self.setup_pages[step]["rows"]:
+            chosen = row.value == self.choice[step]
+            row.check.set_opacity(1 if chosen else 0)
+            if chosen:
+                row.add_css_class("chosen")
+            else:
+                row.remove_css_class("chosen")
+
+    def on_setup_row(self, step, row):
+        if row.value is None:
+            return
+        feedback()
+        self.choice[step] = row.value
+        self.touched.add(step)
+        if step == "language":
+            set_ui_language(row.value)
+            # The keyboard and time zone that go with it, unless chosen by hand on their pages already
+            if "keyboard" not in self.touched:
+                if self.layouts is None:
+                    self.layouts = stevia_layouts_named()
+                self.choice["keyboard"] = keyboard_choices(row.value, self.layouts, None)[0][0][0]
+            if "timezone" not in self.touched:
+                self.choice["timezone"] = (timezone_choices(row.value, self.zones, "UTC") or ["UTC"])[0]
+            self.retranslate()
+        elif step == "keyboard" and self.keyboard is not None:
+            # The keyboard being tried shows the new layout
+            self.stop_keyboard()
+            self.start_keyboard(row.value)
+        self.mark_chosen(step)
+
+    def go_to(self, step, animate=True):
+        """Shows the PIN (step "pin") or a page after it."""
+        self.stop_keyboard()
+        self.step = step
+        setup = step != "pin"
+        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT if animate
+                                       else Gtk.StackTransitionType.NONE)
+        if setup:
+            self.fill_setup(step)
+        else:
+            # PIN or password as chosen before, typed anew
+            kind, self.kind = self.kind, None
+            self.set_kind(kind)
+        self.stack.set_visible_child_name(step)
+        self.setup_nav.set_visible(setup)
+        # The list takes the room the PIN page leaves around itself
+        for spacer in self.spacers + [self.rows_scroller]:
+            spacer.set_visible(not setup)
+        self.first_box.set_vexpand(setup)
+        self.column.set_margin_top(COLUMN_TOP_SETUP if setup else COLUMN_TOP_FIRST)
+        self.status.set_opacity(0)
+        self.mark_step()
+        self.retranslate()
+
+    def mark_step(self):
+        index = STEPS.index(self.step)
+        for i, dot in enumerate(self.dots_of_steps):
+            for name, on in (("current", i == index), ("done", i < index)):
+                if on:
+                    dot.add_css_class(name)
+                else:
+                    dot.remove_css_class(name)
+
+    def go_back(self):
+        index = STEPS.index(self.step)
+        if index > 0:
+            self.go_to(STEPS[index - 1])
+
+    def go_on(self):
+        index = STEPS.index(self.step)
+        if index + 1 < len(STEPS):
+            self.go_to(STEPS[index + 1])
+        else:
+            self.stop_keyboard()
+            self.submit(self.pending_secret)
+
+    def retranslate(self):
+        """The texts of the first start in the language chosen just now."""
+        titles = {
+            "pin": (_("Protect your phone"), _("Choose how to unlock it. Settings and every other question for the "
+                                               "password ask for the same.")),
+            "language": (_("Language"), _("The phone shows its texts in this language.")),
+            "keyboard": (_("Keyboard"), _("The layout of the on-screen keyboard. More layouts can be added in "
+                                          "Settings later.")),
+            "timezone": (_("Time Zone"), _("The clock shows the time of this place.")),
+        }
+        if self.first:
+            title, subtitle = titles[self.step]
+            self.title.set_label(title)
+            self.subtitle.set_label(subtitle)
+        if self.step == "pin":
+            self.update_first_prompt()
+            return
+        self.setup_next.set_label(_("Done") if self.step == STEPS[-1] else _("Continue"))
+        self.setup_back.update_property([Gtk.AccessibleProperty.LABEL], [_("Back")])
+        pages = self.setup_pages
+        pages["keyboard"]["search"].set_placeholder_text(_("Search keyboards"))
+        pages["keyboard"]["try"].set_placeholder_text(_("Type here to try it"))
+        pages["timezone"]["search"].set_placeholder_text(_("Search for a city or country"))
+        self.fill_setup(self.step)
 
     def fit_keypad(self, width, height):
         """Keypad buttons and digits as big as on Phosh's lock screen of this size."""
@@ -974,7 +1509,7 @@ class Greeter(Adw.ApplicationWindow):
         self.status.set_opacity(0)
         self.update_first_prompt()
         if kind == "password":
-            self.start_keyboard()
+            self.start_keyboard(self.choice["keyboard"])
             self.secret.grab_focus()
 
     def update_first_prompt(self):
@@ -1020,7 +1555,8 @@ class Greeter(Adw.ApplicationWindow):
             self.update_first_prompt()
             self.show_status(problem, error=True)
             return
-        self.submit(self.first_pin)
+        self.pending_secret = self.first_pin
+        self.go_to(STEPS[1])
 
     def submit_password(self):
         if self.password_timeout:
@@ -1031,11 +1567,13 @@ class Greeter(Adw.ApplicationWindow):
         if problem:
             self.show_status(problem, error=True)
             return
-        self.submit(secret)
+        self.pending_secret = secret
+        self.go_to(STEPS[1])
 
-    def start_keyboard(self):
-        """Stevia for the password: greetd's session has no Phosh to start it. GSettings of its own, with the
-        keyboard turned on (the greeter's are in memory only)."""
+    def start_keyboard(self, layout=None):
+        """Stevia for the password and to try the keyboard: greetd's session has no Phosh to start it.
+        GSettings of its own, with the keyboard turned on (the greeter's are in memory only), in the
+        layout chosen on the keyboard page."""
         if self.keyboard is not None or TEST or not os.access(KEYBOARD, os.X_OK):
             return
         config = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "plinius-greeter-keyboard")
@@ -1043,12 +1581,24 @@ class Greeter(Adw.ApplicationWindow):
             os.makedirs(os.path.join(config, "glib-2.0/settings"), mode=0o700, exist_ok=True)
             with open(os.path.join(config, "glib-2.0/settings/keyfile"), "w", encoding="utf-8") as f:
                 f.write("[org/gnome/desktop/a11y/applications]\nscreen-keyboard-enabled=true\n")
+                if layout and re.fullmatch(r"[a-z]{2,8}(\+[A-Za-z0-9_-]+)?", layout):
+                    f.write(f"\n[org/gnome/desktop/input-sources]\nsources=[('xkb', '{layout}')]\n")
             # XDG_SESSION_CLASS: Stevia offers no settings in a greeter (stevia-plinius 0014)
             env = dict(os.environ, GSETTINGS_BACKEND="keyfile", XDG_CONFIG_HOME=config,
                        XDG_SESSION_CLASS="greeter")
             self.keyboard = subprocess.Popen([KEYBOARD], env=env, stdin=subprocess.DEVNULL)
         except OSError as e:
             print(f"plinius-greeter: on-screen keyboard: {e}", file=sys.stderr)
+
+    def stop_keyboard(self):
+        if self.keyboard is None:
+            return
+        self.keyboard.terminate()
+        try:
+            self.keyboard.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.keyboard.kill()
+        self.keyboard = None
 
     def result_stamp(self):
         try:
@@ -1062,12 +1612,12 @@ class Greeter(Adw.ApplicationWindow):
         self.result_before = self.result_stamp()
         try:
             if TEST:
-                print(f"plinius-greeter: first {self.kind} for {self.first}", flush=True)
+                print(f"plinius-greeter: first {self.kind} for {self.first}, {self.choice}", flush=True)
             else:
                 tmp = os.path.join(REQUEST_DIR, "password.tmp")
                 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
                 with os.fdopen(fd, "w") as f:
-                    json.dump({"user": self.first, "secret": secret}, f)
+                    json.dump({"user": self.first, "secret": secret, **self.choice}, f)
                 os.replace(tmp, os.path.join(REQUEST_DIR, "password"))
         except OSError as e:
             print(f"plinius-greeter: cannot hand over the password: {e}", file=sys.stderr)
@@ -1109,6 +1659,9 @@ class Greeter(Adw.ApplicationWindow):
 
     def password_failed(self, text):
         self.first_box.set_sensitive(True)
+        if self.step != "pin":
+            # The PIN was refused at the end: choose it anew, the other pages keep what is chosen
+            self.go_to("pin")
         self.digits, self.first_pin = "", None
         self.secret.set_text("")
         self.again.set_text("")
