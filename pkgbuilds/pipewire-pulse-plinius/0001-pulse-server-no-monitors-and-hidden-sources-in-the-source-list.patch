@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 10:06:19 +0100
+Subject: [PATCH] pulse-server: no monitors and hidden sources in the source
+ list
+
+An app that offers a choice of microphones lists the Pulse sources:
+Firefox showed "Monitor of ..." for every sink (the speaker, the
+earpiece and each role sink: Multimedia, Phone Calls, Ringtones, ...)
+and the FM tuner's source, which it even picked first. None of them is
+a microphone.
+
+Leave the monitor of every sink and each source whose node says
+plinius.hidden = true out of the source list and its subscription
+events. A client that names such a source, by name or by index, still
+gets it: a radio app records the tuner with device=hal_fm_input, a
+level meter opens a sink's monitor by its index.
+---
+ src/modules/module-protocol-pulse/manager.c     | 17 +++++++++++++++++
+ src/modules/module-protocol-pulse/manager.h     |  1 +
+ .../module-protocol-pulse/pulse-server.c        | 12 ++++++++++--
+ 3 files changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/src/modules/module-protocol-pulse/manager.c b/src/modules/module-protocol-pulse/manager.c
+index 72d51b020..cb96ea435 100644
+--- a/src/modules/module-protocol-pulse/manager.c
++++ b/src/modules/module-protocol-pulse/manager.c
+@@ -1005,6 +1005,23 @@ bool pw_manager_object_is_source_or_monitor(struct pw_manager_object *o)
+ 	return pw_manager_object_is_source(o) || pw_manager_object_is_monitor(o);
+ }
+ 
++/* A source that is no microphone to pick: the monitor of a sink (what it plays), or a source
++ * whose node says plinius.hidden = true (the FM tuner of audio-hal-bridge). Such a source is
++ * left out of the source list and its events, so an app's list of microphones (Firefox, a
++ * recorder) shows only microphones; a client that names it (by name or index) still gets it. */
++bool pw_manager_object_is_unlisted_source(struct pw_manager_object *o)
++{
++	const char *str;
++	struct pw_node_info *info;
++
++	if (pw_manager_object_is_monitor(o))
++		return true;
++	return pw_manager_object_is_source(o) &&
++		(info = o->info) != NULL && info->props != NULL &&
++		(str = spa_dict_lookup(info->props, "plinius.hidden")) != NULL &&
++		pw_properties_parse_bool(str);
++}
++
+ bool pw_manager_object_is_sink_input(struct pw_manager_object *o)
+ {
+ 	const char *str;
+diff --git a/src/modules/module-protocol-pulse/manager.h b/src/modules/module-protocol-pulse/manager.h
+index 6dc15b305..a670df381 100644
+--- a/src/modules/module-protocol-pulse/manager.h
++++ b/src/modules/module-protocol-pulse/manager.h
+@@ -119,6 +119,7 @@ bool pw_manager_object_is_monitor(struct pw_manager_object *o);
+ bool pw_manager_object_is_virtual(struct pw_manager_object *o);
+ bool pw_manager_object_is_network(struct pw_manager_object *o);
+ bool pw_manager_object_is_source_or_monitor(struct pw_manager_object *o);
++bool pw_manager_object_is_unlisted_source(struct pw_manager_object *o);
+ bool pw_manager_object_is_sink_input(struct pw_manager_object *o);
+ bool pw_manager_object_is_source_output(struct pw_manager_object *o);
+ bool pw_manager_object_is_recordable(struct pw_manager_object *o);
+diff --git a/src/modules/module-protocol-pulse/pulse-server.c b/src/modules/module-protocol-pulse/pulse-server.c
+index 8321fe703..91b0b20f4 100644
+--- a/src/modules/module-protocol-pulse/pulse-server.c
++++ b/src/modules/module-protocol-pulse/pulse-server.c
+@@ -216,7 +216,7 @@ static int send_object_event(struct client *client, struct pw_manager_object *o,
+ 	}
+ 
+ 	if (pw_manager_object_is_source_or_monitor(o) && o->change_mask & PW_MANAGER_OBJECT_FLAG_SOURCE)
+-		event = SUBSCRIPTION_EVENT_SOURCE;
++		event = pw_manager_object_is_unlisted_source(o) ? SPA_ID_INVALID : SUBSCRIPTION_EVENT_SOURCE;
+ 	else if (pw_manager_object_is_sink_input(o))
+ 		event = SUBSCRIPTION_EVENT_SINK_INPUT;
+ 	else if (pw_manager_object_is_source_output(o))
+@@ -4476,6 +4476,14 @@ static int do_list_info(void *data, struct pw_manager_object *object)
+ 	return 0;
+ }
+ 
++static int fill_listed_source_info(struct client *client, struct message *m,
++		struct pw_manager_object *o)
++{
++	if (pw_manager_object_is_unlisted_source(o))
++		return -ENOENT;
++	return fill_source_info(client, m, o);
++}
++
+ static int do_info_list_module(void *item, void *data)
+ {
+ 	struct module *m = item;
+@@ -4510,7 +4518,7 @@ static int do_get_info_list(struct client *client, uint32_t command, uint32_t ta
+ 		info.fill_func = fill_sink_info;
+ 		break;
+ 	case COMMAND_GET_SOURCE_INFO_LIST:
+-		info.fill_func = fill_source_info;
++		info.fill_func = fill_listed_source_info;
+ 		break;
+ 	case COMMAND_GET_SINK_INPUT_INFO_LIST:
+ 		info.fill_func = fill_sink_input_info;

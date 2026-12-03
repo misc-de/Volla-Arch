@@ -37,7 +37,7 @@ CATEGORIES = [
         "vibrator-ff-bridge", "plinius-energy", "plinius-sar", "plinius-wake", "plinius-charge",
         "plinius-suspend", "plinius-mce", "plinius-torch", "plinius-backlight-wake",
         "hybris-gbm", "hybris-vulkan", "gl4es", "vkmark-plinius", "plinius-tflite", "plinius-vdec", "device-volla-ansuz", "bluebinder",
-        "pipewire-audio-plinius", "furios-audio-bt-reconnect", "bluez-obex-plinius",
+        "pipewire-audio-plinius", "pipewire-pulse-plinius", "furios-audio-bt-reconnect", "bluez-obex-plinius",
         "wpa_supplicant-plinius", "nfcd", "libncicore", "plinius-dictate", "cups-plinius",
         "plinius-pdf-printer", "plinius-headset", "openscq30-cli", "geoclue-plinius"]),
     ("ui", "User interface (shell, settings, apps)", [

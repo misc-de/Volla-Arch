@@ -351,6 +351,9 @@ check_host
 # pipewire-audio-plinius: Arch's pipewire-audio with a Bluetooth plugin whose hands-free gateway
 #   asks ofono2mm for network and calls, so that a car can call; named here, else pacman takes
 #   ALARM's pipewire-audio. It needs ALARM's PipeWire of the same release (see its PKGBUILD).
+# pipewire-pulse-plinius: Arch's pipewire-pulse whose source list holds only microphones (no
+#   monitors of the sinks, not the FM tuner), so that an app's microphone choice is short; named
+#   here, else pacman takes ALARM's pipewire-pulse. Same PipeWire release as above.
 # plinius-vdec: hardware video decoding (H.264, H.265, VP9) for GStreamer apps such as Showtime.
 # plinius-apparmor: AppArmor profiles of the network and radio services, loaded by its own
 #   service (Arch's apparmor.service with its untried profiles stays off).
@@ -400,7 +403,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	networkmanager-openvpn plinius-usb umtp-responder furios-gps-contribute
 	plinius-health plinius-rollback plinius-mce plinius-face plinius-tflite plinius-security plinius-netlog
 	plinius-ambient plinius-suspend plinius-dictate bluez-obex-plinius plinius-callfocus plinius-screentime plinius-satellite
-	pipewire-audio-plinius plinius-ssh plinius-forward plinius-desktop plinius-cardshare plinius-swap plinius-login-keyring vim gnome-calls-plinius plinius-home flatpak
+	pipewire-audio-plinius pipewire-pulse-plinius plinius-ssh plinius-forward plinius-desktop plinius-cardshare plinius-swap plinius-login-keyring vim gnome-calls-plinius plinius-home flatpak
 	plinius-crypt plinius-crypt-ramdisk plinius-vdec plinius-energy plinius-dnsfilter plinius-apparmor
 	hybris-vulkan vkmark-plinius
 	plinius-dictate-models plinius-kernel furios-audio-bt-reconnect biomd-pam libgbinder-tools

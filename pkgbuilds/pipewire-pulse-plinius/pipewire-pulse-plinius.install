@@ -1,0 +1,10 @@
+# Arch's pipewire-pulse.install: the socket starts pipewire-pulse for every user
+
+post_install() {
+  # Enable socket by default
+  systemctl --global enable pipewire-pulse.socket
+}
+
+pre_remove() {
+  systemctl --global disable pipewire-pulse.socket
+}

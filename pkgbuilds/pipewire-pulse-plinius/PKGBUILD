@@ -1,0 +1,77 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pipewire-pulse-plinius
+pkgver=1.6.12
+_archrel=1
+pkgrel=1
+epoch=1
+pkgdesc="Arch's pipewire-pulse, whose source list holds only microphones"
+arch=(aarch64)
+url="https://pipewire.org"
+license=(MIT)
+# Why: an app that offers a choice of microphones lists the Pulse sources. pipewire-pulse shows
+# a "Monitor of ..." source for every sink: Firefox offered nine of them (Speaker, Earpiece and
+# the role sinks of device-volla-ansuz: Multimedia, Phone Calls, Ringtones, ...) next to
+# audio-hal-bridge's FM tuner source, which it even picked first. This package is Arch's
+# pipewire-pulse unchanged, except libpipewire-module-protocol-pulse.so, built from the same
+# PipeWire release with patch 0001: monitors and sources marked plinius.hidden (the FM tuner)
+# are left out of the source list and its events. Named, they are still there: Emilia records
+# the tuner with device=hal_fm_input, Settings' level meter opens a sink's monitor by index.
+# Only the module is built: the rest of PipeWire stays Arch's.
+# The Arch package comes from the ALARM mirror, which keeps only the current release: when
+# PipeWire is updated there, pkgver/_archrel/_commit and the checksums follow (with
+# pipewire-audio-plinius).
+depends=("libpipewire=1:$pkgver-$_archrel" "pipewire=1:$pkgver-$_archrel" "pipewire-audio=1:$pkgver-$_archrel"
+	avahi dbus dconf glib2 glibc libgcc libpulse pipewire-session-manager)
+makedepends=(git meson glib2-devel patchelf)
+provides=("pipewire-pulse=1:$pkgver-$_archrel" pulse-native-provider)
+conflicts=(pipewire-pulse pulseaudio)
+# pipewire-pulse is installed everywhere: without replaces pacman -Syu --noconfirm stops at the
+# conflict
+replaces=(pipewire-pulse)
+install=pipewire-pulse-plinius.install
+# Commit of tag $pkgver: a tag can be moved later, a commit hash cannot
+_commit=d3069f761fe7d6e54980d55d59de22ce8cdf6bb4
+_archpkg=pipewire-pulse-$pkgver-$_archrel-aarch64.pkg.tar.xz
+source=("pipewire::git+https://gitlab.freedesktop.org/pipewire/pipewire.git#commit=$_commit"
+        "$_archpkg::https://de3.mirror.archlinuxarm.org/aarch64/extra/pipewire-pulse-1%3A$pkgver-$_archrel-aarch64.pkg.tar.xz"
+        0001-pulse-server-no-monitors-and-hidden-sources-in-the-source-list.patch)
+noextract=("$_archpkg")
+sha256sums=('SKIP'
+            'af0c975452791d90669353d12a58c129405ab2ec6c88cab25fb7f2a46bd552ca'
+            '0bcb440f0c23f0839dddfee2c89acbb3afe65b5e923df726fdce427a21d03d93')
+
+prepare() {
+	cd pipewire
+	# Firefox offered the monitors of all sinks and the FM tuner as microphones
+	patch -Np1 -i ../0001-pulse-server-no-monitors-and-hidden-sources-in-the-source-list.patch
+}
+
+build() {
+	# Everything off except what Arch's module is built with: D-Bus (the server's bus name),
+	# Avahi (zeroconf-publish), GIO (the gsettings module) and GLib (Flatpak apps' ids)
+	# Arch's arch-meson settings, but it also sets --auto-features enabled, which is the point here
+	meson setup pipewire build \
+		--prefix /usr --libexecdir lib --sbindir bin --buildtype plain --wrap-mode nodownload \
+		-D b_lto=false -D b_pie=true \
+		--auto-features disabled \
+		-D dbus=enabled \
+		-D avahi=enabled \
+		-D gsettings=enabled \
+		-D flatpak=enabled \
+		-D session-managers=[] \
+		-D examples=disabled \
+		-D tests=disabled \
+		-D man=disabled \
+		-D docs=disabled
+	meson compile -C build src/modules/pipewire-module-protocol-pulse
+}
+
+package() {
+	# Arch's package as it is, without its own metadata
+	bsdtar -xpf "$_archpkg" -C "$pkgdir" --exclude '.PKGINFO' --exclude '.BUILDINFO' --exclude '.MTREE' \
+		--exclude '.INSTALL'
+	install -Dm755 build/src/modules/libpipewire-module-protocol-pulse.so -t "$pkgdir/usr/lib/pipewire-0.3"
+	# The build tree's RUNPATH, as meson install would replace it (Arch's module has this one)
+	patchelf --set-rpath /usr/lib/pipewire-0.3 "$pkgdir/usr/lib/pipewire-0.3/libpipewire-module-protocol-pulse.so"
+}
