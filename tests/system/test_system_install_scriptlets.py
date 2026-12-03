@@ -58,7 +58,8 @@ def pam(tmp_path):
 
 
 def pam_scripts(tmp_path, pam):
-    crypt = scriptlet("plinius-crypt", tmp_path, {"/etc/pam.d/passwd": pam / "passwd"})
+    crypt = scriptlet("plinius-crypt", tmp_path, {"/etc/pam.d/passwd": pam / "passwd",
+                                                  "/var/lib/plinius-crypt/halium": tmp_path / "halium"})
     sec = scriptlet("plinius-security", tmp_path, {
         "/etc/pam.d/passwd": pam / "passwd",
         "/etc/pam.d/chpasswd": pam / "chpasswd",
@@ -557,15 +558,36 @@ GROUPS = {"plinius": "plinius wheel video audio radio", "anna": "anna video audi
           "root": "root"}
 
 
+def test_crypt_upgrade_from_before_the_room_fix_forgets_the_failed_parts(tmp_path, fake_bin, pam):
+    # Up to 0.13-23 halium-rebuild set up trials larger than lk's room: parts that failed then
+    # get their trial again (the scripts hook runs halium-rebuild --update after the upgrade)
+    crypt = pam_scripts(tmp_path, pam)[0]
+    fake_bin.stub("vercmp", VERCMP)
+    failed = tmp_path / "halium" / "failed"
+    failed.parent.mkdir()
+    for old, kept in (("0.13-23", False), ("0.12-30", False), ("0.13-24", True)):
+        failed.write_text("bcfe827acb0febd3\n")
+        r = call(crypt, "post_upgrade", fake_bin, "0.13-24", old)
+        assert failed.exists() == kept and r.stderr == ""
+    # Without an old version (not pacman's upgrade) nothing is touched
+    call(crypt, "post_upgrade", fake_bin)
+    assert failed.exists() and fake_bin.calls("vercmp") == [
+        ["0.13-23", "0.13-24"], ["0.12-30", "0.13-24"], ["0.13-24", "0.13-24"]]
+
+
+# vercmp A B of pacman for plain versions like 0.6-2: -1, 0 or 1
+VERCMP = ('python3 -c "import sys; a, b = sys.argv[1:]; '
+          'k = lambda v: [int(x) for x in v.replace(\'-\', \'.\').split(\'.\')]; '
+          'print((k(a) > k(b)) - (k(a) < k(b)))" "$1" "$2"')
+
+
 def account(tmp_path, fake_bin):
     fake_bin.stub("getent", f'[ "$1" = passwd ] && printf %s "{PASSWD_DB}"')
     cases = "\n".join(f'{n}) echo "{g}";;' for n, g in GROUPS.items())
     fake_bin.stub("id", f'[ "$1" = -nG ] && [ "$2" = -- ] || exit 2\ncase $3 in\n{cases}\n'
                         '*) exit 1;;\nesac')
     fake_bin.stub("gpasswd")
-    fake_bin.stub("vercmp", 'python3 -c "import sys; a, b = sys.argv[1:]; '
-                  'k = lambda v: [int(x) for x in v.replace(\'-\', \'.\').split(\'.\')]; '
-                  'print((k(a) > k(b)) - (k(a) < k(b)))" "$1" "$2"')
+    fake_bin.stub("vercmp", VERCMP)
     return scriptlet("plinius-account", tmp_path, {})
 
 

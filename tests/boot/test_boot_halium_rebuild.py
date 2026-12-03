@@ -943,32 +943,7 @@ def test_trial_needs_the_images_in_the_partitions(rig):
     assert rig.unchanged() and not (rig.conf / "trial").exists()
 
 
-# --- plinius-crypt.install: parts whose trial failed for want of room get another one ------------
-
-INSTALL = PKG / "plinius-crypt" / "plinius-crypt.install"
-
-
-def scriptlet(tmp_path, fake_bin, old):
-    conf = tmp_path / "halium"
-    write(conf / "failed", b"bcfe827acb0febd3\n")
-    pam = write(tmp_path / "passwd", b"password required pam_unix.so\n")
-    text = INSTALL.read_text().replace("/var/lib/plinius-crypt/halium", str(conf)) \
-        .replace("/etc/pam.d/passwd", str(pam))
-    script = write(tmp_path / "install.sh", text.encode())
-    vercmp = shutil.which("vercmp")
-    if vercmp is None:
-        pytest.skip("vercmp (pacman) missing")
-    r = subprocess.run(["bash", "-c", f'source "{script}"; post_upgrade 0.13-24 {old}'],
-                       env=fake_bin.env(), capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0 and r.stderr == "", r.stderr
-    assert b"pam_plinius_crypt.so" in pam.read_bytes()
-    return (conf / "failed").exists()
-
-
-def test_upgrade_from_before_the_room_fix_forgets_the_failed_parts(tmp_path, fake_bin):
-    assert not scriptlet(tmp_path / "a", fake_bin, "0.13-23")
-    assert scriptlet(tmp_path / "b", fake_bin, "0.13-24")
-
+# --- the scripts hook: a new halium-rebuild puts the ramdisk together anew -------------------------
 
 def test_scripts_hook_also_follows_halium_rebuild():
     hook = (PKG / "plinius-crypt" / "96-plinius-crypt-scripts.hook").read_text()
