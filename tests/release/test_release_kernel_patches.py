@@ -8,8 +8,9 @@
 # CVE-2025-68304 (0001): the Bluetooth receive path must look up hci_conn and take what it needs
 # from it in one hdev->lock section, never with the lock dropped in between.
 # 0002: l2cap_recv_acldata() must put the l2cap_conn reference it holds on every way out.
-# 0003: a PCM without a buffer (MediaTek's hostless PCMs, whose driver copies into it all the same)
-# must refuse every read and write and get no silence filled in.
+# 0003: no transfer may land in a missing buffer: MediaTek's AFE copy op writes into the buffer its
+# hostless PCMs lack, silence and in-kernel transfers write into it without a driver op; the ADSP
+# PCMs (the speaker) have no buffer either but copy into their own and must keep working.
 # CVE-2026-99676 (0004, 0005): lockless socket lookups take their reference with acquire ordering
 # and new socket refcounts are published with release ordering (arm64 is weakly ordered).
 # CVE-2026-64109 (0006): unix_stream_data_wait() reads the tail of the receive queue and its
@@ -210,18 +211,50 @@ def test_l2cap_rx_puts_its_conn_reference_on_every_exit(trees):
         assert m and m.start() < put, f"goto {label} skips l2cap_conn_put()"
 
 
-def test_pcm_without_a_buffer_refuses_every_transfer(trees):
-    # Whatever copy ops the driver has: MediaTek's copy_user writes to the NULL dma_area of a
-    # hostless PCM, and hardened usercopy restarts the phone
+def test_pcm_without_a_buffer_keeps_driver_copy_ops(trees):
+    # The ADSP PCMs (DSP_Playback_Primary: the speaker) have no dma_area but a copy op of their
+    # own; refusing them silenced the speaker. pcm_sanity_check() stays as it is upstream.
+    orig, new, _ = trees
+    body = function((new / "sound/core/pcm_lib.c").read_text(), "pcm_sanity_check")
+    assert body == function((orig / "sound/core/pcm_lib.c").read_text(), "pcm_sanity_check")
+    assert "!substream->ops->copy_user && !runtime->dma_area" in body
+
+
+def test_pcm_without_a_buffer_refuses_default_transfers(trees):
+    # A write without data fills silence, and an in-kernel transfer without copy_kernel copies,
+    # straight into dma_area
     _, new, _ = trees
-    src = (new / "sound/core/pcm_lib.c").read_text()
-    body = function(src, "pcm_sanity_check")
-    assert re.search(r"\tif \(!runtime->dma_area\)\n\t\treturn -EINVAL;", body), body
-    assert "copy_user" not in body, "the check still depends on the driver's copy ops"
-    # Every transfer of __snd_pcm_lib_xfer comes after the check
-    xfer = function(src, "__snd_pcm_lib_xfer")
-    check = xfer.index("err = pcm_sanity_check(substream);")
-    assert check < xfer.index("transfer =") and check < xfer.index("writer(")
+    xfer = function((new / "sound/core/pcm_lib.c").read_text(), "__snd_pcm_lib_xfer")
+    silence = xfer.index("transfer = fill_silence;")
+    guard = re.search(r"if \(!is_playback \|\|\n\t\t    \(!substream->ops->fill_silence && "
+                      r"!runtime->dma_area\)\)\n\t\t\treturn -EINVAL;", xfer)
+    assert guard and guard.start() < silence, xfer
+    kernel = xfer.index("else if (in_kernel) {")
+    default = xfer.index("default_write_copy_kernel")
+    guard = re.search(r"\t\telse if \(!runtime->dma_area\)\n\t\t\treturn -EINVAL;", xfer[kernel:])
+    assert guard and kernel + guard.start() < default, xfer
+    assert xfer.index("err = pcm_sanity_check(substream);") < xfer.index("writer(")
+
+
+def test_afe_copy_op_refused_without_a_buffer(trees):
+    # MediaTek's AFE op copies into the NULL dma_area of a hostless PCM, and hardened usercopy
+    # restarts the phone; it sits in a vendor module, so the ASoC core tells it by its name
+    _, new, _ = trees
+    src = (new / "sound/soc/soc-component.c").read_text()
+    copy = function(src, "snd_soc_pcm_component_copy_user")
+    guard = re.search(r"if \(!substream->runtime->dma_area &&\n[\t ]+"
+                      r"soc_component_copies_to_dma_area\(component\)\)\n\t+return -EINVAL;", copy)
+    assert guard and guard.start() < copy.index("component->driver->copy_user("), copy
+    m = re.search(r"^static noinline bool soc_component_copies_to_dma_area\(", src, re.M)
+    assert m, "no soc_component_copies_to_dma_area()"
+    helper = src[m.start():src.index("\n}\n", m.start())]
+    assert 'afe_copy_user[] = "mtk_afe_pcm_copy_user";' in helper
+    # The name of a module symbol comes as "name [module]": the whole name must match
+    assert "sprint_symbol_no_offset(name, op);" in helper
+    assert "!strncmp(name, afe_copy_user, len) &&" in helper
+    assert "(name[len] == '\\0' || name[len] == ' ')" in helper
+    # Any other op (the ADSP's ring buffer copy) goes on to the driver
+    assert helper.rstrip().endswith("WRITE_ONCE(other_op, op);\n\treturn false;")
 
 
 def test_pcm_without_a_buffer_gets_no_silence(trees):

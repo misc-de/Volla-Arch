@@ -20,9 +20,9 @@
 # (upstream 79a2d4678ba9, backported to 6.1: no linux-6.1.y release has it)
 # 0002: l2cap_recv_acldata() puts its l2cap_conn reference on every exit; 6.1.y's backport of the
 # hold (967473b1e8bb) leaked it on each complete frame, upstream fixed the exits in ab4eedb790ca
-# 0003: no read, write or silence for a PCM without a buffer, also when the driver has copy ops:
-# MediaTek's AFE copies into the missing buffer of its hostless PCMs (Hostless_FM), and a single
-# write from any app of the session restarted the phone
+# 0003: no read, write or silence into a missing buffer: MediaTek's AFE copy op writes into the
+# buffer its hostless PCMs (Hostless_FM) lack, and a single write from any app of the session
+# restarted the phone; the ADSP PCMs (the speaker) have none either but a copy op of their own
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -41,7 +41,7 @@ pkgname=plinius-kernel
 _kcommit=68ec656752b738e6c420def339c66b98e8c36792
 pkgver=6.1.193
 # 100: the check build of 6.1.193 ran as pkgrel 99 on a phone, which takes 99 for newer than 1
-pkgrel=109
+pkgrel=110
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -70,7 +70,7 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         plinius-btsuspend.c
         0001-Bluetooth-hci_core-lookup-hci_conn-on-RX-path-on-pro.patch
         0002-Bluetooth-L2CAP-put-the-conn-reference-on-every-exit.patch
-        0003-ALSA-pcm-no-data-transfer-for-a-PCM-without-a-buffer.patch
+        0003-ALSA-pcm-no-data-transfer-into-a-missing-buffer.patch
         0004-refcount-provide-acquire-and-release-variants-for-re.patch
         0005-net-restore-refcount-ordering-for-lockless-socket-ac.patch
         0006-af_unix-read-the-tail-of-the-receive-queue-under-its.patch
@@ -92,7 +92,7 @@ sha256sums=('9b196515e5ed38ddd6632d229c7483643ebc74ac4dd49e6d5aa099962be2ba5d'
             '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289'
             '26517ca589ce8414f48bae70b5cd799427c0a6282e0dabfeb1f6d4be71826134'
             '3fa0f05cdfc3b0a7861f9fd79be80536f8d5361348978fc0d54b8477f3eab451'
-            'f40ceac9a853ac14a93039738923f60a6986d85e58ca8085084df2ec89951006'
+            'dc1c744fceddf8ddc55cc5c9080a7544d055f78ed06a62874a938ce3d242e711'
             'a7ffa97b140cde69871ac743e760e787b1167881ef8ba2dc675cb3bca412501c'
             '96cbf4c27debc9beacd2c79f58bd2a38b78308358cb03019fe563a770584b1e0'
             '1cd16c21749e16273a4da9be1ca36e19487cb2e5d93088e4d6ccec4368bb1d6e'
