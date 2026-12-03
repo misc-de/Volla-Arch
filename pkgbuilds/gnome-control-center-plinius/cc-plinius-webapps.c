@@ -59,6 +59,18 @@
  * still name the real system). The string written is kept in webapp.ini; when the browser's
  * version changes, the tab writes the web app again.
  *
+ * Access: whether the website may use the camera and the microphone - Ask, Allow or Don't Allow,
+ * as the apps' Access rows. In the browser: Firefox's permissions.default.camera and
+ * .microphone in user.js (0 ask, 1 allow, 2 block), Chromium's
+ * profile.default_content_setting_values.media_stream_camera and _mic in Default/Preferences
+ * (1, 2, none for ask), written while the browser is not running (it writes the file itself
+ * when it quits; the tab writes it again later). Both act on the web app's own profile, so on
+ * its website (measured with Firefox 161 and Chromium 156: navigator.permissions says granted
+ * or denied; a list per site through permissions.manager.defaultsUrl is ignored). On the phone:
+ * plinius-appaccessd's policy for the web app (its desktop file's id), for the camera also the
+ * portal's answer in the permission store, as on the web app's page under Apps; set only when
+ * the choice changed, so an answer given to the phone's question stays until then.
+ *
  * Measured with Firefox 159 and mobile-config-firefox 5.5 on the phone: the userChrome.css
  * below hides all toolbars also with mobile-config-firefox's layout (it loads its own CSS
  * through a chrome manifest and leaves the profile's userChrome.css alone).
@@ -71,7 +83,9 @@
  * <link rel="apple-touch-icon"> and the web manifest's icons are collected with their sizes,
  * /apple-touch-icon.png and /favicon.ico are added as guesses, and the largest one that loads
  * as an image wins. The page's name for itself (manifest short_name or name, application-name,
- * og:site_name, <title>) fills an empty Name field.
+ * og:site_name, <title>) fills an empty Name field. An icon that is a square to its corners
+ * (from the website, the catalog or a file) takes the shape of GNOME's app icons: 104 of 128
+ * pixels with rounded corners. Icons stored before that get it when the list is shown.
  *
  * Images from the network are decoded in this process, so only PNG, JPEG, ICO and SVG are
  * taken (told by their first bytes, not by what the server says), and one that says it is
@@ -95,6 +109,7 @@
 #include <glib/gstdio.h>
 #include <json-glib/json-glib.h>
 #include <libsoup/soup.h>
+#include <math.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -130,6 +145,13 @@
 #define ROW_ICON_SIZE 32
 /* Icons in the catalog, as the apps in Explore */
 #define CATALOG_ICON_SIZE 48
+/* GNOME's app icon template: a square is SHAPE_SIDE of SHAPE_GRID pixels, its corners rounded
+ * with SHAPE_RADIUS */
+#define SHAPE_GRID 128
+#define SHAPE_SIDE 104
+#define SHAPE_RADIUS 8
+/* A corner pixel at least this opaque: the icon is a square to its corners */
+#define SHAPE_MIN_ALPHA 0xf0
 /* What is read of a page, a manifest, an icon at most */
 #define MAX_PAGE_BYTES (1024 * 1024)
 #define MAX_MANIFEST_BYTES (256 * 1024)
@@ -143,6 +165,30 @@
 #define ICON_CHUNK_BYTES 4096
 /* Wait after typing in the address before looking for the icon */
 #define FETCH_DELAY_MS 1000
+/* plinius-appaccessd (system bus) and the portal's permission store (session bus) */
+#define AA_NAME "org.plinius.AppAccess1"
+#define AA_PATH "/org/plinius/AppAccess1"
+#define AA_INTERFACE "org.plinius.AppAccess1"
+#define PERM_STORE_NAME "org.freedesktop.impl.portal.PermissionStore"
+#define PERM_STORE_PATH "/org/freedesktop/impl/portal/PermissionStore"
+#define PERM_STORE_INTERFACE "org.freedesktop.impl.portal.PermissionStore"
+
+/* Access: the camera and the microphone. Policies 0 ask, 1 allow, 2 don't allow, as
+ * plinius-appaccessd, Firefox's permissions.default.* and Chromium's content settings count */
+enum { MEDIA_CAMERA, MEDIA_MICROPHONE, MEDIA_MAX };
+enum { POLICY_ASK, POLICY_ALLOW, POLICY_DENY, POLICY_MAX };
+static const struct {
+    const char *key;      /* in webapp.ini */
+    const char *resource; /* plinius-appaccessd's name */
+    const char *firefox;  /* pref in user.js */
+    const char *chromium; /* member of profile.default_content_setting_values */
+    const char *title;
+} media[MEDIA_MAX] = {
+    { "Camera", "camera", "permissions.default.camera", "media_stream_camera", N_("Camera") },
+    { "Microphone", "microphone", "permissions.default.microphone", "media_stream_mic", N_("Microphone") },
+};
+static const char *const policy_keys[POLICY_MAX] = { "ask", "allow", "deny" };
+
 /* Sites answer browsers with their real page, unknown clients sometimes with a block page */
 #define USER_AGENT "Mozilla/5.0 (X11; Linux aarch64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
@@ -346,6 +392,7 @@ typedef struct {
     gboolean active; /* among the apps (a desktop file exists) */
     char *identity; /* Identity id, NULL = the browser's own */
     char *user_agent; /* what was written for it, NULL = nothing */
+    guint media[MEDIA_MAX]; /* POLICY_* of the camera and the microphone */
 } WebApp;
 
 static void
@@ -474,6 +521,13 @@ webapp_load (const char *id)
     app->active = g_key_file_get_boolean (config, CONFIG_GROUP, "Active", NULL);
     app->identity = g_key_file_get_string (config, CONFIG_GROUP, "IdentifyAs", NULL);
     app->user_agent = g_key_file_get_string (config, CONFIG_GROUP, "UserAgent", NULL);
+    for (gsize m = 0; m < MEDIA_MAX; m++) {
+        g_autofree char *policy = g_key_file_get_string (config, CONFIG_GROUP, media[m].key, NULL);
+
+        for (guint p = 0; policy && p < POLICY_MAX; p++)
+            if (g_str_equal (policy, policy_keys[p]))
+                app->media[m] = p;
+    }
     if (!app->name || !*app->name || !app->url || !*app->url) {
         webapp_free (app);
         return NULL;
@@ -544,6 +598,9 @@ webapp_write_config (const WebApp *app, GError **error)
         g_key_file_set_string (config, CONFIG_GROUP, "IdentifyAs", identity_by_id (app->identity)->id);
     if (app->user_agent)
         g_key_file_set_string (config, CONFIG_GROUP, "UserAgent", app->user_agent);
+    for (gsize m = 0; m < MEDIA_MAX; m++)
+        if (app->media[m] != POLICY_ASK)
+            g_key_file_set_string (config, CONFIG_GROUP, media[m].key, policy_keys[app->media[m]]);
     return g_key_file_save_to_file (config, path, error);
 }
 
@@ -605,6 +662,10 @@ profile_prefs (const WebApp *app)
         if (identity->oscpu && *identity->oscpu)
             pref_string (prefs, identity_prefs[2], identity->oscpu);
     }
+
+    /* Access: the camera and the microphone, ask (0) written too, it replaces an earlier answer */
+    for (gsize m = 0; m < MEDIA_MAX; m++)
+        pref_int (prefs, media[m].firefox, (int) app->media[m]);
 
     /* Frameless: userChrome.css hides the toolbars. Without a tab bar a new tab could not be
      * seen, so links that want one open in a window of their own (in the overview). */
@@ -689,6 +750,63 @@ forget_identity_prefs (const char *profile)
 
 static gboolean webapp_running (const WebApp *app);
 
+/* Chromium's Default/Preferences: Access as the profile's default content settings, the other
+ * members as Chromium left them. Not while it runs (it writes the file when it quits); a file it
+ * cannot read is left alone */
+static gboolean
+chromium_media_prefs (const WebApp *app, GError **error)
+{
+    g_autofree char *profile = profile_path (app);
+    g_autofree char *dir = g_build_filename (profile, "Default", NULL);
+    g_autofree char *path = g_build_filename (dir, "Preferences", NULL);
+    g_autoptr(JsonParser) parser = json_parser_new ();
+    g_autoptr(JsonNode) root = NULL;
+    g_autoptr(JsonGenerator) generator = NULL;
+    g_autofree char *data = NULL;
+    static const char *const parents[] = { "profile", "default_content_setting_values" };
+    JsonObject *settings;
+    gboolean changed = FALSE;
+
+    if (webapp_running (app))
+        return TRUE;
+    if (g_file_test (path, G_FILE_TEST_EXISTS)) {
+        if (!json_parser_load_from_mapped_file (parser, path, NULL) || !JSON_NODE_HOLDS_OBJECT (json_parser_get_root (parser)))
+            return TRUE;
+        root = json_node_copy (json_parser_get_root (parser));
+    } else {
+        root = json_node_init_object (json_node_alloc (), json_object_new ());
+    }
+    settings = json_node_get_object (root);
+    for (gsize i = 0; i < G_N_ELEMENTS (parents); i++) {
+        JsonNode *child = json_object_get_member (settings, parents[i]);
+
+        /* Written only with a value in it (below) */
+        if (!child || !JSON_NODE_HOLDS_OBJECT (child))
+            json_object_set_object_member (settings, parents[i], json_object_new ());
+        settings = json_object_get_object_member (settings, parents[i]);
+    }
+    for (gsize m = 0; m < MEDIA_MAX; m++) {
+        JsonNode *now = json_object_get_member (settings, media[m].chromium);
+        gint64 value = now && JSON_NODE_HOLDS_VALUE (now) ? json_node_get_int (now) : -1;
+
+        if (app->media[m] == POLICY_ASK && now) {
+            json_object_remove_member (settings, media[m].chromium);
+            changed = TRUE;
+        } else if (app->media[m] != POLICY_ASK && value != app->media[m]) {
+            json_object_set_int_member (settings, media[m].chromium, app->media[m]);
+            changed = TRUE;
+        }
+    }
+    if (!changed)
+        return TRUE;
+    if (!make_dir (dir, error))
+        return FALSE;
+    generator = json_generator_new ();
+    json_generator_set_root (generator, root);
+    data = json_generator_to_data (generator, NULL);
+    return g_file_set_contents (path, data, -1, error);
+}
+
 static gboolean
 webapp_write_profile (const WebApp *app, GError **error)
 {
@@ -698,9 +816,9 @@ webapp_write_profile (const WebApp *app, GError **error)
     g_autofree char *css = g_build_filename (chrome, "userChrome.css", NULL);
     g_autofree char *prefs = profile_prefs (app);
 
-    /* Chromium keeps its settings itself; the folder is all it needs */
+    /* Chromium keeps its settings itself; the folder and Access are all it needs */
     if (engine_by_id (app->browser)->chromium)
-        return make_dir (profile, error);
+        return make_dir (profile, error) && chromium_media_prefs (app, error);
     if (!make_dir (chrome, error) || !g_file_set_contents (user_js, prefs, -1, error))
         return FALSE;
     if (!app->user_agent && !webapp_running (app))
@@ -1613,7 +1731,70 @@ icon_size_prepared (GdkPixbufLoader *loader, int width, int height, gpointer dat
         gdk_pixbuf_loader_set_size (loader, MAX (1, width * ICON_SIZE / side), MAX (1, height * ICON_SIZE / side));
 }
 
-/* At most ICON_SIZE, square (a wide logo centered on a transparent square) */
+/* Whether @icon is a square filled to its four corners */
+static gboolean
+fills_corners (GdkPixbuf *icon)
+{
+    int width = gdk_pixbuf_get_width (icon);
+    int height = gdk_pixbuf_get_height (icon);
+    int n = gdk_pixbuf_get_n_channels (icon);
+    int stride = gdk_pixbuf_get_rowstride (icon);
+    const guint8 *pixels = gdk_pixbuf_read_pixels (icon);
+    const int corners[4][2] = { { 0, 0 }, { width - 1, 0 }, { 0, height - 1 }, { width - 1, height - 1 } };
+
+    if (width != height)
+        return FALSE;
+    if (!gdk_pixbuf_get_has_alpha (icon))
+        return TRUE;
+    for (gsize i = 0; i < G_N_ELEMENTS (corners); i++)
+        if (pixels[(gsize) corners[i][1] * stride + (gsize) corners[i][0] * n + 3] < SHAPE_MIN_ALPHA)
+            return FALSE;
+    return TRUE;
+}
+
+/* @icon (square) shrunk to GNOME's square on a transparent ground, its corners rounded (each
+ * pixel's share of the round corner, so the edge is smooth) */
+static GdkPixbuf *
+gnome_shape (GdkPixbuf *icon)
+{
+    int side = gdk_pixbuf_get_width (icon);
+    int inner = MAX (1, (side * SHAPE_SIDE + SHAPE_GRID / 2) / SHAPE_GRID);
+    double radius = (double) side * SHAPE_RADIUS / SHAPE_GRID;
+    g_autoptr(GdkPixbuf) with_alpha = gdk_pixbuf_add_alpha (icon, FALSE, 0, 0, 0);
+    g_autoptr(GdkPixbuf) scaled = gdk_pixbuf_scale_simple (with_alpha, inner, inner, GDK_INTERP_HYPER);
+    int stride = gdk_pixbuf_get_rowstride (scaled);
+    guint8 *pixels = gdk_pixbuf_get_pixels (scaled);
+    GdkPixbuf *shaped = gdk_pixbuf_new (GDK_COLORSPACE_RGB, TRUE, 8, side, side);
+
+    for (int y = 0; y < inner; y++) {
+        for (int x = 0; x < inner; x++) {
+            /* How far the pixel's centre lies inside a corner's square, from the circle's centre */
+            double dx = MAX (radius - (x + 0.5), (x + 0.5) - (inner - radius));
+            double dy = MAX (radius - (y + 0.5), (y + 0.5) - (inner - radius));
+            guint8 *alpha = pixels + (gsize) y * stride + (gsize) x * 4 + 3;
+
+            if (dx > 0 && dy > 0)
+                *alpha = (guint8) (*alpha * CLAMP (radius + 0.5 - hypot (dx, dy), 0.0, 1.0) + 0.5);
+        }
+    }
+    gdk_pixbuf_fill (shaped, 0);
+    gdk_pixbuf_copy_area (scaled, 0, 0, inner, inner, shaped, (side - inner) / 2, (side - inner) / 2);
+    return shaped;
+}
+
+/* The stored icon of @app in GNOME's shape if it is a square to its corners (stored before the
+ * shape came), else NULL */
+static GdkPixbuf *
+stored_icon_to_shape (const WebApp *app)
+{
+    g_autofree char *path = app->icon ? app_path (app->id, app->icon) : NULL;
+    g_autoptr(GdkPixbuf) icon = path ? gdk_pixbuf_new_from_file (path, NULL) : NULL;
+
+    return icon && fills_corners (icon) ? gnome_shape (icon) : NULL;
+}
+
+/* At most ICON_SIZE, square (a wide logo centered on a transparent square); a square to its
+ * corners in GNOME's shape */
 static GdkPixbuf *
 square_icon (GdkPixbuf *source)
 {
@@ -1632,7 +1813,7 @@ square_icon (GdkPixbuf *source)
         source = scaled;
     }
     if (width == height)
-        return g_object_ref (source);
+        return fills_corners (source) ? gnome_shape (source) : g_object_ref (source);
     with_alpha = gdk_pixbuf_add_alpha (source, FALSE, 0, 0, 0);
     square = gdk_pixbuf_new (GDK_COLORSPACE_RGB, TRUE, 8, side, side);
     gdk_pixbuf_fill (square, 0);
@@ -1963,12 +2144,20 @@ webapps_refresh (WebApps *w)
     for (guint i = 0; i < w->apps->len; i++) {
         WebApp *app = g_ptr_array_index (w->apps, i);
         g_autofree char *ua = identity_user_agent (identity_by_id (app->identity), engine_by_id (app->browser));
+        g_autoptr(GdkPixbuf) shaped = stored_icon_to_shape (app);
 
-        /* The browser has a new version (or the web app was written without its User-Agent) */
-        if (g_strcmp0 (ua, app->user_agent) && !webapp_running (app)) {
+        /* The browser has a new version (or the web app was written without its User-Agent), the
+         * icon is still a plain square */
+        if ((g_strcmp0 (ua, app->user_agent) || shaped) && !webapp_running (app)) {
             g_autoptr(GError) error = NULL;
 
-            if (!webapp_save (app, NULL, &error))
+            if (!webapp_save (app, shaped, &error))
+                g_warning ("Could not update web app %s: %s", app->id, error->message);
+        } else if (engine_by_id (app->browser)->chromium) {
+            g_autoptr(GError) error = NULL;
+
+            /* Access as saved, also when Chromium wrote the file over it when it quit */
+            if (!chromium_media_prefs (app, &error))
                 g_warning ("Could not update web app %s: %s", app->id, error->message);
         }
     }
@@ -1999,6 +2188,7 @@ typedef struct {
     AdwSwitchRow *frameless_row;
     AdwSwitchRow *cache_row;
     AdwSwitchRow *cookies_row;
+    AdwComboRow *media_rows[MEDIA_MAX];
     GtkWidget *save_button;
     GdkPixbuf *icon;        /* found or chosen, saved with the web app; NULL = keep the old one */
     gboolean icon_from_file; /* chosen: typing an address no longer replaces it */
@@ -2293,6 +2483,44 @@ reset_clicked (Editor *e)
 }
 
 static void
+on_policy_set (GObject *source, GAsyncResult *result, gpointer data)
+{
+    g_autoptr(GVariant) reply = NULL;
+    g_autoptr(GError) error = NULL;
+
+    reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), result, &error);
+    if (!reply)
+        g_warning ("plinius-appaccess: cannot change the policy: %s", error->message);
+}
+
+/* On the phone: plinius-appaccessd's policy for the web app; the camera's also as the portal's
+ * answer (Ask: none, it asks), as the Access rows of the web app's page under Apps do it */
+static void
+set_phone_access (const WebApp *app, gsize m)
+{
+    g_autoptr(GDBusConnection) system = g_bus_get_sync (G_BUS_TYPE_SYSTEM, NULL, NULL);
+    g_autoptr(GDBusConnection) session = NULL;
+    g_autofree char *app_id = app_id_of (app);
+    const char *const yes[] = { "yes", NULL }, *const no[] = { "no", NULL };
+
+    if (system)
+        g_dbus_connection_call (system, AA_NAME, AA_PATH, AA_INTERFACE, "SetPolicy",
+                                g_variant_new ("(ssu)", app_id, media[m].resource, app->media[m]), NULL,
+                                G_DBUS_CALL_FLAGS_NONE, -1, NULL, on_policy_set, NULL);
+    if (m != MEDIA_CAMERA || !(session = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL)))
+        return;
+    if (app->media[m] == POLICY_ASK)
+        g_dbus_connection_call (session, PERM_STORE_NAME, PERM_STORE_PATH, PERM_STORE_INTERFACE, "DeletePermission",
+                                g_variant_new ("(sss)", "devices", "camera", app_id), NULL, G_DBUS_CALL_FLAGS_NONE,
+                                -1, NULL, NULL, NULL);
+    else
+        g_dbus_connection_call (session, PERM_STORE_NAME, PERM_STORE_PATH, PERM_STORE_INTERFACE, "SetPermission",
+                                g_variant_new ("(sbss^as)", "devices", TRUE, "camera", app_id,
+                                               app->media[m] == POLICY_ALLOW ? yes : no),
+                                NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
+}
+
+static void
 save_clicked (Editor *e)
 {
     g_autofree char *url = normalize_url (gtk_editable_get_text (GTK_EDITABLE (e->url_row)));
@@ -2300,6 +2528,7 @@ save_clicked (Editor *e)
     g_autoptr(GError) error = NULL;
     WebApp *app = e->app;
     const char *identity = identities[adw_combo_row_get_selected (e->identity_row)].id;
+    guint before[MEDIA_MAX];
     gboolean identity_changed = !e->is_new && g_strcmp0 (identity_by_id (app->identity)->id, identity) != 0;
 
     if (!url)
@@ -2324,6 +2553,10 @@ save_clicked (Editor *e)
     app->frameless = adw_switch_row_get_active (e->frameless_row);
     app->clear_cache = adw_switch_row_get_active (e->cache_row);
     app->clear_cookies = adw_switch_row_get_active (e->cookies_row);
+    for (gsize m = 0; m < MEDIA_MAX; m++) {
+        before[m] = app->media[m];
+        app->media[m] = MIN (adw_combo_row_get_selected (e->media_rows[m]), POLICY_MAX - 1);
+    }
     if (e->is_new) {
         app->id = new_id ();
         app->active = TRUE;
@@ -2343,6 +2576,11 @@ save_clicked (Editor *e)
         return;
     }
     g_clear_object (&e->icon);
+
+    /* Only a changed choice: what the phone's question was answered stays until then */
+    for (gsize m = 0; m < MEDIA_MAX; m++)
+        if (app->media[m] != before[m])
+            set_phone_access (app, m);
 
     /* What the website stored about the old identity would contradict the new one; cookies stay */
     if (identity_changed)
@@ -2604,6 +2842,19 @@ open_editor_full (WebApps *w, const WebApp *app, const WebApp *template, const c
     add_identity_row (e, group);
     e->frameless_row = switch_row (group, P_("Frameless"), P_("Without address bar, tabs and menu"), e->app->frameless);
 
+    /* Access: Ask, Allow or Don't Allow, as the apps' Access rows */
+    group = add_group (prefs, P_("Access"), P_("For the website, in the web app's browser and on the phone"));
+    for (gsize m = 0; m < MEDIA_MAX; m++) {
+        const char *choices[] = { P_("Ask"), P_("Allow"), P_("Don't Allow"), NULL };
+        g_autoptr(GtkStringList) labels = gtk_string_list_new (choices);
+
+        e->media_rows[m] = ADW_COMBO_ROW (adw_combo_row_new ());
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (e->media_rows[m]), P_(media[m].title));
+        adw_combo_row_set_model (e->media_rows[m], G_LIST_MODEL (labels));
+        adw_combo_row_set_selected (e->media_rows[m], e->app->media[m]);
+        adw_preferences_group_add (group, GTK_WIDGET (e->media_rows[m]));
+    }
+
     group = add_group (prefs, P_("When Closing"), NULL);
     e->cache_row = switch_row (group, P_("Delete Cache"), P_("Pages and images stored for a faster start"),
                                e->app->clear_cache);
@@ -2642,7 +2893,8 @@ open_editor_full (WebApps *w, const WebApp *app, const WebApp *template, const c
     cc_panel_push_subpage (w->panel, e->page);
     /* From the catalog: its icon, else the website's looked for at once */
     if (template) {
-        g_autoptr(GdkPixbuf) pixbuf = icon && *icon ? gdk_pixbuf_new_from_file (icon, NULL) : NULL;
+        g_autoptr(GdkPixbuf) loaded = icon && *icon ? gdk_pixbuf_new_from_file (icon, NULL) : NULL;
+        g_autoptr(GdkPixbuf) pixbuf = loaded ? square_icon (loaded) : NULL;
 
         /* Kept like a chosen image: a changed address does not replace it, From Website does */
         if (pixbuf) {
@@ -2863,9 +3115,15 @@ static GtkWidget *
 catalog_icon (CatalogEntry *c)
 {
     GtkWidget *image = NULL;
+    g_autoptr(GdkPixbuf) loaded = c->icon && *c->icon ? gdk_pixbuf_new_from_file (c->icon, NULL) : NULL;
 
-    if (c->icon && g_file_test (c->icon, G_FILE_TEST_IS_REGULAR))
-        image = gtk_image_new_from_file (c->icon);
+    /* In the shape the web app will have */
+    if (loaded) {
+        g_autoptr(GdkPixbuf) shaped = square_icon (loaded);
+        g_autoptr(GdkTexture) texture = gdk_texture_new_for_pixbuf (shaped);
+
+        image = gtk_image_new_from_paintable (GDK_PAINTABLE (texture));
+    }
     if (!image)
         image = gtk_image_new_from_icon_name (FALLBACK_ICON);
     gtk_image_set_pixel_size (GTK_IMAGE (image), CATALOG_ICON_SIZE);

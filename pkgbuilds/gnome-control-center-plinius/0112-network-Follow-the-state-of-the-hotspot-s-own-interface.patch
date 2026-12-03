@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 14:10:44 +0100
+Subject: [PATCH] network: Follow the state of the hotspot's own interface
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+With the hotspot on an AP-only interface (ap0), the Wi-Fi panel learnt
+of it only from the client's list of active connections. That list
+changes while the interface has no active connection yet (measured on
+the phone: ap0 gets "Hotspot" only with its next state), so a hotspot
+turned on outside Settings (Phosh's tile) left the page at "Turn On
+Wi-Fi Hotspot…" and the panel without its QR code and "Turn Off".
+
+Follow the state of every AP-only interface as well, those added later
+too, on the device's page and in the panel.
+---
+ panels/network/cc-wifi-panel.c   | 18 ++++++++++++++++++
+ panels/network/net-device-wifi.c | 17 +++++++++++++++++
+ 2 files changed, 35 insertions(+)
+
+diff --git a/panels/network/cc-wifi-panel.c b/panels/network/cc-wifi-panel.c
+index 6464e8875..f871cf24e 100644
+--- a/panels/network/cc-wifi-panel.c
++++ b/panels/network/cc-wifi-panel.c
+@@ -549,9 +549,21 @@ device_state_changed_cb (CcWifiPanel *self, GParamSpec *pspec, NMDevice *device)
+     }
+ }
+ 
++/* Plinius: the client's list of active connections may change before the AP-only interface
++ * has its active connection, so follow that interface's own state as well. */
++static void
++follow_hotspot_device (CcWifiPanel *self, NMDevice *device)
++{
++    if (panel_wifi_device_is_ap_only (device))
++        g_signal_connect_object (device, "state-changed", G_CALLBACK (active_connections_changed_cb), self,
++                                 G_CONNECT_SWAPPED);
++}
++
+ static void
+ device_added_cb (CcWifiPanel *self, NMDevice *device)
+ {
++    follow_hotspot_device (self, device);
++
+     if (!NM_IS_DEVICE_WIFI (device) || panel_wifi_device_is_ap_only (device))
+         return;
+ 
+@@ -811,6 +823,12 @@ cc_wifi_panel_init (CcWifiPanel *self)
+ 
+     g_signal_connect_object (self->client, "notify::active-connections", G_CALLBACK (active_connections_changed_cb),
+                              self, G_CONNECT_SWAPPED);
++    {
++        const GPtrArray *devices = nm_client_get_devices (self->client);
++
++        for (guint i = 0; devices && i < devices->len; i++)
++            follow_hotspot_device (self, g_ptr_array_index (devices, i));
++    }
+ 
+     /* Load Wi-Fi devices */
+     load_wifi_devices (self);
+diff --git a/panels/network/net-device-wifi.c b/panels/network/net-device-wifi.c
+index 529a570a7..73b98dd83 100644
+--- a/panels/network/net-device-wifi.c
++++ b/panels/network/net-device-wifi.c
+@@ -350,6 +350,16 @@ nm_device_wifi_refresh_ui (NetDeviceWifi *self)
+     show_wifi_list (self);
+ }
+ 
++/* Plinius: the client's list of active connections may change before the AP-only interface
++ * has its active connection, so follow that interface's own state as well. */
++static void
++follow_hotspot_device (NetDeviceWifi *self, NMDevice *device)
++{
++    if (panel_wifi_device_is_ap_only (device))
++        g_signal_connect_object (device, "state-changed", G_CALLBACK (nm_device_wifi_refresh_ui), self,
++                                 G_CONNECT_SWAPPED);
++}
++
+ static void
+ device_off_switch_changed_cb (NetDeviceWifi *self)
+ {
+@@ -952,6 +962,13 @@ net_device_wifi_new (CcPanel *panel, NMClient *client, NMDevice *device)
+     /* A hotspot on an interface of its own does not change the state of this device */
+     g_signal_connect_object (client, "notify::active-connections", G_CALLBACK (nm_device_wifi_refresh_ui), self,
+                              G_CONNECT_SWAPPED);
++    g_signal_connect_object (client, "device-added", G_CALLBACK (follow_hotspot_device), self, G_CONNECT_SWAPPED);
++    {
++        const GPtrArray *devices = nm_client_get_devices (client);
++
++        for (guint i = 0; devices && i < devices->len; i++)
++            follow_hotspot_device (self, g_ptr_array_index (devices, i));
++    }
+ 
+     /* Set up the main Visible Networks list */
+     list = cc_wifi_connection_list_new (client, NM_DEVICE_WIFI (device), TRUE, TRUE, FALSE, FALSE, TRUE);

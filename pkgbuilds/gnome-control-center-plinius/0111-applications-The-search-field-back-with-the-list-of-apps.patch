@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 09:51:56 +0100
+Subject: [PATCH] applications: The search field back with the list of apps
+
+The panel fills its list before malcontent's app filter arrives. That first
+fill lands on the "Unable to List Apps" page, which hides the search field;
+the list follows with the filter, the search field stayed hidden. It is shown
+again with the list and with "No Results Found".
+---
+ panels/applications/cc-applications-panel.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/panels/applications/cc-applications-panel.c b/panels/applications/cc-applications-panel.c
+index e887da89a..4361a04c5 100644
+--- a/panels/applications/cc-applications-panel.c
++++ b/panels/applications/cc-applications-panel.c
+@@ -1220,6 +1220,7 @@ on_items_changed_cb (GListModel *list, guint position, guint removed, guint adde
+ 
+     if (g_list_model_get_n_items (list) == 0) {
+         gtk_stack_set_visible_child_name (self->main_page_stack, "no-search-results-page");
++        gtk_widget_set_visible (GTK_WIDGET (self->app_search_entry), TRUE);
+     } else if (g_list_model_get_n_items (self->app_model) == 0) {
+         gtk_stack_set_visible_child_name (self->main_page_stack, "no-apps-found-page");
+         gtk_widget_set_visible (GTK_WIDGET (self->app_search_entry), FALSE);
+@@ -1231,7 +1232,10 @@ on_items_changed_cb (GListModel *list, guint position, guint removed, guint adde
+     }
+ #endif
+     else {
++        /* The first fill comes before the app filter, on the "Unable to List Apps" page that
++         * hides the search field: it comes back with the list */
+         gtk_stack_set_visible_child_name (self->main_page_stack, "apps-page");
++        gtk_widget_set_visible (GTK_WIDGET (self->app_search_entry), TRUE);
+     }
+ }
+ 

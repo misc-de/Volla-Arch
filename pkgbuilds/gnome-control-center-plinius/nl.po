@@ -3472,6 +3472,10 @@ msgid "Delete Cookies"
 msgstr "Cookies wissen"
 
 #: cc-plinius-webapps.c
+msgid "For the website, in the web app's browser and on the phone"
+msgstr "Voor de website, in de browser van de web-app en op de telefoon"
+
+#: cc-plinius-webapps.c
 msgid "Also other site data; signing in again each time"
 msgstr "Ook andere sitegegevens; elke keer opnieuw aanmelden"
 

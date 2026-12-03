@@ -1,7 +1,7 @@
 # The "Web Apps" tab of Settings > Apps (cc-plinius-webapps.c): the list of the web apps in
 # ~/.local/share/plinius-webapps of the test's home, the page that adds or edits one (address,
-# name, icon from the website or a file, browser, Identify As, Frameless, deleting cache and
-# cookies), Add's search in the catalog of plinius-webapps with Manually beside it, what saving
+# name, icon from the website or a file, browser, Identify As, Frameless, Access to the camera and
+# the microphone, deleting cache and cookies), Add's search in the catalog of plinius-webapps with Manually beside it, what saving
 # writes (webapp.ini, the icon, the Firefox profile's user.js and userChrome.css, Chromium's
 # launch.sh, the desktop file), Reset Website Data and Delete. The catalog's helper is a stand-in
 # (fake_programs.py) answering as plinius-webapps-catalog does.
@@ -24,8 +24,9 @@ import pytest
 from fake_file_chooser import FileChooserPortal
 from fake_http import LocalWeb, png, png_header_only
 from fake_programs import Programs
+from conftest import PKG
 from gcc_harness import (back, build_panel, call, click, dump, enter, gcc_session, gcc_world,  # noqa: F401
-                         push, select, set_active, set_text, settle, wait, wait_for)
+                         interface_xml, push, select, set_active, set_text, settle, wait, wait_for)
 
 HEADER = r'''
 #pragma once
@@ -222,6 +223,16 @@ def pixbuf_facts(path):
     return pb.get_width(), pb.get_height(), pb.get_has_alpha(), at(pb.get_width() // 2, pb.get_height() // 2), at(0, 0)
 
 
+def pixel(path, x, y):
+    """rgba of one pixel of an image file"""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    pb = GdkPixbuf.Pixbuf.new_from_file(str(path))
+    o = y * pb.get_rowstride() + x * pb.get_n_channels()
+    return tuple(pb.get_pixels()[o:o + pb.get_n_channels()])
+
+
 CATALOG_HELPER = "/usr/lib/plinius-webapps/plinius-webapps-catalog"
 
 
@@ -284,7 +295,7 @@ class Phone:
 
     # Web apps written before the test
     def webapp(self, app_id, name="Site", url="https://site.example/", icon=None, active=True, browser=None,
-               **more):
+               icon_bytes=None, **more):
         d = self.data / app_id
         d.mkdir(parents=True, exist_ok=True)
         lines = ["[Web App]"]
@@ -297,7 +308,8 @@ class Phone:
         if icon:
             lines.append(f"Icon={icon}")
             if "/" not in icon and not icon.startswith("."):
-                (d / icon).write_bytes(png(48, 48, (0, 0, 255, 255)))
+                # Stored in GNOME's shape already (transparent corners), unless given
+                (d / icon).write_bytes(icon_bytes or png(48, 48, (0, 0, 255, 255), corners=(0, 0, 0, 0)))
         lines.append(f"Active={'true' if active else 'false'}")
         for k, v in more.items():
             lines.append(f"{k}={v}")
@@ -552,6 +564,49 @@ def test_add_finds_icon_and_name_and_writes_everything(program, gcc_world, phone
                      "StartupWMClass": f"plinius-webapp-{app_id}", "Categories": "Network;",
                      "X-Purism-FormFactor": "Workstation;Mobile;", "X-Plinius-WebApp": app_id}
     assert app_rows(r.dump("list")) == [("My & Site", "127.0.0.1", True)]
+    assert not r.warnings()
+
+
+def test_a_square_icon_takes_gnomes_shape(program, gcc_world, phone):
+    phone.firefox()
+    phone.web.route("/", page("Square", '<link rel="icon" href="/i.png" sizes="64x64">'))
+    phone.web.route("/i.png", png(64, 64, RED))
+    r = gcc_world.run(program, [*open_add(), *look_up(phone.web.url("/")), *save()])
+    path = phone.data / only_id(phone) / phone.config(only_id(phone))["Icon"]
+    # 52 of 64 pixels (104 of 128) in the middle, the corners rounded with 4 (8 of 128)
+    assert pixbuf_facts(path)[:3] == (64, 64, True)
+    assert [pixel(path, x, y)[3] for x, y in ((0, 0), (5, 32), (32, 5), (58, 32), (6, 6), (57, 57))] == [0] * 6
+    assert pixel(path, 6, 32) == RED and pixel(path, 32, 57) == RED and pixel(path, 8, 8) == RED
+    assert 0 < pixel(path, 7, 7)[3] < 255 and pixel(path, 32, 32) == RED
+    assert not r.warnings()
+
+
+def test_an_icon_with_free_corners_keeps_its_shape(program, gcc_world, phone):
+    phone.firefox()
+    phone.web.route("/", page("Round", '<link rel="icon" href="/i.png" sizes="64x64">'))
+    phone.web.route("/i.png", png(64, 64, RED, corners=(255, 0, 0, 200)))
+    gcc_world.run(program, [*open_add(), *look_up(phone.web.url("/")), *save()])
+    path = phone.data / only_id(phone) / phone.config(only_id(phone))["Icon"]
+    assert pixel(path, 0, 0) == (255, 0, 0, 200) and pixel(path, 0, 32) == RED
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_a_stored_square_icon_takes_the_shape_with_the_list(program, gcc_world, phone, running):
+    phone.firefox()
+    app = "00000000000000a1"
+    phone.webapp(app, name="Shop", url="https://shop.example/", icon="icon-1.png", icon_bytes=png(48, 48, BLUE))
+    if running:
+        phone.running(app)
+    r = gcc_world.run(program, [dump("tab")])
+    icon = phone.config(app)["Icon"]
+    if running:
+        # Not while its browser runs (the profile is written with it): next time
+        assert icon == "icon-1.png" and pixel(phone.data / app / icon, 0, 0) == BLUE
+    else:
+        assert icon != "icon-1.png" and not (phone.data / app / "icon-1.png").exists()
+        assert pixel(phone.data / app / icon, 0, 0)[3] == 0 and pixel(phone.data / app / icon, 24, 24) == BLUE
+        assert phone.desktop(app)["Icon"] == str(phone.data / app / icon)
+    assert app_rows(r.dump("tab")) == [("Shop", "shop.example", True)]
     assert not r.warnings()
 
 
@@ -2025,7 +2080,10 @@ def test_an_entry_fills_in_the_page_with_its_icon_and_adds_it(program, gcc_world
     assert conf["Name"] == "Shop" and conf["URL"] == "https://shop.example/other"
     assert conf["Frameless"] == "false" and conf["ClearCache"] == "false" and conf["ClearCookies"] == "true"
     assert conf["IdentifyAs"] == "android" and conf["UserAgent"] == ANDROID_FF.format(159)
-    assert pixbuf_facts(phone.data / app / conf["Icon"])[3][:3] == BLUE[:3]
+    # In GNOME's shape: 104 of 128 pixels, the corners rounded
+    facts = pixbuf_facts(phone.data / app / conf["Icon"])
+    assert facts[:2] == (128, 128) and facts[3][:3] == BLUE[:3] and facts[4][3] == 0
+    assert pixel(phone.data / app / conf["Icon"], 12, 64) == BLUE
     # Back to the list, past the group and the search
     assert not r.dump("list").has(**SEARCH) and not r.dump("list").has(**CATEGORY)
     assert app_rows(r.dump("list")) == [("Shop", "shop.example", True)]
@@ -2170,7 +2228,8 @@ def test_leaving_the_search_while_the_catalog_loads(program, gcc_world, phone):
     phone.catalog(answer(*SHOPS), {"out": answer(entry("late", "Late", "https://late.example/"), updated=9),
                                    "sleep": 20})
     start = time.monotonic()
-    r = gcc_world.run(program, [*open_search(), wait_for(type="AdwActionRow", text="Shopping"), back(),
+    # The pause lets the second helper start (and log its call) before leaving ends it
+    r = gcc_world.run(program, [*open_search(), wait_for(type="AdwActionRow", text="Shopping"), wait(300), back(),
                                 wait(500), dump("list")])
     # The helper did not hold up closing the window either
     assert time.monotonic() - start < 15
@@ -2194,3 +2253,193 @@ def test_back_returns_page_by_page(program, gcc_world, phone):
     assert names(r.dump("group"), CATEGORY) == ["Amazon", "Kleinanzeigen"]
     assert not r.dump("list").has(**SEARCH)
     assert phone.ids() == []
+
+
+# ----- Access: the camera and the microphone -----
+
+AA = "org.plinius.AppAccess1"
+AA_PATH = "/org/plinius/AppAccess1"
+PS = "org.freedesktop.impl.portal.PermissionStore"
+PS_PATH = "/org/freedesktop/impl/portal/PermissionStore"
+PS_XML = f"""<node><interface name="{PS}">
+ <method name="SetPermission"><arg name="table" type="s" direction="in"/>
+  <arg name="create" type="b" direction="in"/><arg name="id" type="s" direction="in"/>
+  <arg name="app" type="s" direction="in"/><arg name="permissions" type="as" direction="in"/></method>
+ <method name="DeletePermission"><arg name="table" type="s" direction="in"/>
+  <arg name="id" type="s" direction="in"/><arg name="app" type="s" direction="in"/></method>
+</interface></node>"""
+CAMERA = {"type": "AdwComboRow", "text": "Camera"}
+MICROPHONE = {"type": "AdwComboRow", "text": "Microphone"}
+
+
+def phone_access(world, refuse=False):
+    """plinius-appaccessd (SetPolicy refused with refuse) and the portal's permission store."""
+    replies = {"SetPolicy": {"error": "org.freedesktop.DBus.Error.AccessDenied", "message": "Not allowed"}} \
+        if refuse else {}
+    world.service("system", AA, AA_PATH, interface_xml(PKG / "plinius-appaccess" / "plinius-appaccessd.c", AA),
+                  replies=replies)
+    world.service("session", PS, PS_PATH, PS_XML)
+
+
+def access_calls(world):
+    return ([c["args"] for c in world.calls(AA, "SetPolicy")],
+            [(c["member"], c["args"]) for c in world.calls(PS)])
+
+
+def access_rows(screen):
+    group = screen.within(**EDITOR).one(type="AdwPreferencesGroup", text="Access")
+    return group.get("subtitle"), [(r["text"], r["selected_text"]) for r in group.walk()
+                                   if r.get("type") == "AdwComboRow"]
+
+
+def chromium_prefs(phone, app):
+    return json.loads((phone.data / app / "chromium/Default/Preferences").read_text())
+
+
+def test_access_is_asked_by_default_and_writes_nothing_on_the_phone(program, gcc_world, phone):
+    phone.firefox()
+    phone_access(gcc_world)
+    r = gcc_world.run(program, [*open_add(), dump("editor"), set_text("https://meet.example/", **ADDRESS), *save()])
+    assert access_rows(r.dump("editor")) == ("For the website, in the web app's browser and on the phone",
+                                             [("Camera", "Ask"), ("Microphone", "Ask")])
+    app = only_id(phone)
+    assert "Camera" not in phone.config(app) and "Microphone" not in phone.config(app)
+    p = prefs(phone.data / app / "profile/user.js")
+    assert p["permissions.default.camera"] == "0" and p["permissions.default.microphone"] == "0"
+    assert access_calls(gcc_world) == ([], [])
+    assert not r.warnings()
+
+
+def test_access_allowed_and_denied_in_firefox_and_on_the_phone(program, gcc_world, phone):
+    phone.firefox()
+    phone_access(gcc_world)
+    r = gcc_world.run(program, [*open_add(), set_text("https://meet.example/", **ADDRESS),
+                                select(item="Allow", **CAMERA), select(item="Don't Allow", **MICROPHONE), *save(),
+                                wait(500)])
+    app = only_id(phone)
+    conf = phone.config(app)
+    assert conf["Camera"] == "allow" and conf["Microphone"] == "deny"
+    p = prefs(phone.data / app / "profile/user.js")
+    assert p["permissions.default.camera"] == "1" and p["permissions.default.microphone"] == "2"
+    assert access_calls(gcc_world) == (
+        [[f"plinius-webapp-{app}", "camera", 1], [f"plinius-webapp-{app}", "microphone", 2]],
+        [("SetPermission", ["devices", True, "camera", f"plinius-webapp-{app}", ["yes"]])])
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("camera, store", [("Ask", ("DeletePermission", ["devices", "camera"])),
+                                           ("Don't Allow", ("SetPermission", ["devices", True, "camera"]))])
+def test_only_a_changed_choice_goes_to_the_phone(program, gcc_world, phone, camera, store):
+    phone.firefox()
+    phone_access(gcc_world)
+    app = "00000000000000a1"
+    phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png", Camera="allow",
+                 Microphone="allow")
+    r = gcc_world.run(program, [*edit("Meet"), dump("editor"), select(item=camera, **CAMERA), *save("Save"),
+                                wait(500)])
+    assert access_rows(r.dump("editor"))[1] == [("Camera", "Allow"), ("Microphone", "Allow")]
+    policies, stored = access_calls(gcc_world)
+    # The microphone stays as the phone has it (perhaps answered there since)
+    assert policies == [[f"plinius-webapp-{app}", "camera", 0 if camera == "Ask" else 2]]
+    assert len(stored) == 1 and stored[0][0] == store[0] and stored[0][1][:len(store[1])] == store[1]
+    assert stored[0][1][len(store[1])] == f"plinius-webapp-{app}"
+    conf = phone.config(app)
+    assert conf.get("Camera") == (None if camera == "Ask" else "deny") and conf["Microphone"] == "allow"
+    p = prefs(phone.data / app / "profile/user.js")
+    assert p["permissions.default.camera"] == ("0" if camera == "Ask" else "2")
+    assert p["permissions.default.microphone"] == "1"
+    assert not r.warnings()
+
+
+def test_an_unknown_access_value_is_ask(program, gcc_world, phone):
+    phone.firefox()
+    app = "00000000000000a1"
+    phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png", Camera="sometimes")
+    r = gcc_world.run(program, [*edit("Meet"), dump("editor")])
+    assert access_rows(r.dump("editor"))[1] == [("Camera", "Ask"), ("Microphone", "Ask")]
+
+
+def test_a_refused_policy_is_a_warning(program, gcc_world, phone):
+    phone.firefox()
+    phone_access(gcc_world, refuse=True)
+    r = gcc_world.run(program, [*open_add(), set_text("https://meet.example/", **ADDRESS),
+                                select(item="Allow", **MICROPHONE), *save(), wait(500)])
+    assert phone.config(only_id(phone))["Microphone"] == "allow"
+    assert any("cannot change the policy" in w["message"] for w in r.warnings())
+
+
+def test_without_a_system_bus_the_browser_still_gets_access(program, gcc_world, phone):
+    phone.firefox()
+    r = gcc_world.run(program, [*open_add(), set_text("https://meet.example/", **ADDRESS),
+                                select(item="Allow", **CAMERA), *save(), wait(300)], system_bus=False)
+    p = prefs(phone.data / only_id(phone) / "profile/user.js")
+    assert p["permissions.default.camera"] == "1"
+    assert not r.warnings()
+
+
+def test_chromium_access_in_its_preferences(program, gcc_world, phone):
+    phone.chromium()
+    phone_access(gcc_world)
+    app = "00000000000000a1"
+    d = phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png", browser="chromium",
+                     Microphone="deny")
+    default = d / "chromium/Default"
+    default.mkdir(parents=True)
+    (default / "Preferences").write_text(json.dumps({"profile": {"name": "Person 1", "default_content_setting_values":
+                                                                 {"notifications": 2, "media_stream_mic": 2}},
+                                                     "browser": {"has_seen_welcome_page": True}}))
+    gcc_world.run(program, [*edit("Meet"), select(item="Allow", **CAMERA), select(item="Ask", **MICROPHONE),
+                            *save("Save"), wait(500)])
+    # Chromium's own members stay; Ask is no value of ours
+    assert chromium_prefs(phone, app) == {"profile": {"name": "Person 1", "default_content_setting_values":
+                                                      {"notifications": 2, "media_stream_camera": 1}},
+                                          "browser": {"has_seen_welcome_page": True}}
+    assert not (d / "profile").exists()
+
+
+def test_chromium_preferences_only_with_a_value(program, gcc_world, phone):
+    phone.chromium()
+    gcc_world.run(program, [*open_add(), set_text("https://meet.example/", **ADDRESS), *save()])
+    app = only_id(phone)
+    assert not (phone.data / app / "chromium/Default/Preferences").exists()
+    gcc_world.run(program, [*edit("meet.example"), select(item="Don't Allow", **CAMERA), *save("Save")])
+    assert chromium_prefs(phone, app) == {"profile": {"default_content_setting_values": {"media_stream_camera": 2}}}
+
+
+def test_chromium_running_gets_its_access_with_the_list_later(program, gcc_world, phone):
+    phone.chromium()
+    app = "00000000000000a1"
+    phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png", browser="chromium")
+    phone.running(app, profile="chromium", chromium=True)
+    r = gcc_world.run(program, [*edit("Meet"), select(item="Allow", **MICROPHONE), *save("Save")])
+    # Chromium writes the file when it quits: nothing now
+    assert phone.config(app)["Microphone"] == "allow"
+    assert not (phone.data / app / "chromium/Default/Preferences").exists()
+    (phone.data / app / "chromium/SingletonLock").unlink()
+    r = gcc_world.run(program, [dump("tab")])
+    assert chromium_prefs(phone, app) == {"profile": {"default_content_setting_values": {"media_stream_mic": 1}}}
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("text", ["not json", "[1, 2]"])
+def test_chromium_preferences_it_cannot_read_stay(program, gcc_world, phone, text):
+    phone.chromium()
+    app = "00000000000000a1"
+    d = phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png", browser="chromium",
+                     Camera="allow")
+    (d / "chromium/Default").mkdir(parents=True)
+    (d / "chromium/Default/Preferences").write_text(text)
+    r = gcc_world.run(program, [dump("tab")])
+    assert (d / "chromium/Default/Preferences").read_text() == text
+    assert not r.warnings()
+
+
+def test_chromium_preferences_that_cannot_be_written_are_a_warning(program, gcc_world, phone):
+    phone.chromium()
+    app = "00000000000000a1"
+    d = phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png", browser="chromium",
+                     Camera="allow")
+    (d / "chromium").mkdir(parents=True)
+    (d / "chromium/Default").write_text("a file where the folder belongs")
+    r = gcc_world.run(program, [dump("tab")])
+    assert any("Could not update web app" in w["message"] for w in r.warnings())

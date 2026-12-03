@@ -76,10 +76,15 @@ class LocalWeb:
         self.httpd.server_close()
 
 
-def png(width, height, rgba=(255, 0, 0, 255)):
-    """A PNG of one colour."""
+def png(width, height, rgba=(255, 0, 0, 255), corners=None):
+    """A PNG of one colour; @corners (rgba) for its four corner pixels."""
     pixel = bytes(rgba)
-    raw = b"".join(b"\x00" + pixel * width for _ in range(height))
+    rows = [bytearray(pixel * width) for _ in range(height)]
+    if corners:
+        for y in (0, height - 1):
+            for x in (0, width - 1):
+                rows[y][x * 4:x * 4 + 4] = bytes(corners)
+    raw = b"".join(b"\x00" + bytes(r) for r in rows)
 
     def chunk(kind, data):
         return (struct.pack(">I", len(data)) + kind + data

@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=24
+pkgrel=25
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -269,6 +269,10 @@ source=(
 	cc-plinius-datausage.c cc-plinius-datausage.h
 	0109-wwan-Data-usage-of-each-SIM-card-with-a-data-warning-and-a-data-limit.patch
 	0110-privacy-screen-Scramble-the-lock-screen-s-PIN-keypad.patch
+	# Apps: the search field back with the list (hidden by the list's first fill before the app filter)
+	0111-applications-The-search-field-back-with-the-list-of-apps.patch
+	# Wi-Fi: follow the hotspot's own interface (ap0), so a hotspot turned on elsewhere shows
+	0112-network-Follow-the-state-of-the-hotspot-s-own-interface.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -431,17 +435,17 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'8dc07cbfcfcc675d92689741795d73ced5b7b2431e2768b13f6141e8c81ece02'
-	'9fd07391e3495533cd99086f96cbb41fe33be357da5446d83525297fda661310'
-	'f39e378f1b3fbb6c796bc6c142b221a4a58e70ec32ce98e01f8a2b9da1233bcf'
-	'12d1fb312f8fab847a8d0185158b29f45111108e058a63296ed885a364825592'
-	'14a2326adfe63feb3263acad153a728dc5e85770cfeddfa381b427e66c2a7e86'
-	'064cca96997c007b02b2cfc2ae2f6b701fdb7acf908cb6265b1ea81b6a4a0e1a'
-	'c596de9b9ffe6770f2376db30e9fe31f80c3dfad3cb4f2199d91796380ddb81e'
-	'db79f2aebf1aaf5d2a61620ef926bef5d8400516188b27970a54d053cced20a4'
+	'4e9bc4bbb4af792a4897bc1e124c1c83b6d4dee5d133bd11129080c98e66405a'
+	'd4e8de099955280d3a47285fda945c5c2e97f71e95337fb82ab293e924859c38'
+	'4c317af90d9f32a4b1e08bb9629b47d6b76cf1ad1282a8f8284e8004ba46123a'
+	'1aad1a52b127b76c9a418960fac309e27bdc7fac69f6827aea7be149f2fd2f75'
+	'5f19f668e457d8e1ba071e2ebb2bcc0e84cbab44c077d4adc0abefd898b8f3d9'
+	'ac5ea6c9f8176c583062c052ce977437437803aba0c92fae4bb930374e0c66e7'
+	'1dce641b8676baeaea334a5a4b760d9001b9f53231bd95a32e75a0ddd76158c4'
+	'e237af648f62427e98aee78efa9b1b8c8dbbb35abc45189e9567ed5be89a78c6'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
-	'bc2c639aab3b7ca1d3d1ecaf74b34e3fa1bd623122c7740d1130d51040b48936'
+	'84cb30f5deaffd7e0dc8818ba2d85c94e9e573cf43a3a486cbf0b345dda6e0cb'
 	'7f05c7df2a5068e105bb9fb49e8ec2b1a1b209a3bc190854d92bcd77e5fd829c'
 	'55b41104113a7f21ecb2dbc8a453edd36cc0974fe39392900ef1b0e7644ee072'
 	'8788b885fbc77f73c3e672ffad0d1cf1a93cb64c92571455605d9c6d74e47fde'
@@ -512,7 +516,9 @@ sha256sums=('SKIP'
 	'0ebb934b2a223b1b7380cfdd2314fb093c26f92a436d6eab4d2b4701b4bd9317'
 	'fb9e0579ba0373ec18161d4d1095db3fad120fe18bd6e835f90cf4ca2f349a89'
 	'a2d9c31fd9550fb4c39b4822fa1e496b42ba92552561eb29227e20b63483dae7'
-	'5020cdd57814d06aee11bfc58ddcb6a3b3a861e59d17183ea3e432d6f86d579f')
+	'5020cdd57814d06aee11bfc58ddcb6a3b3a861e59d17183ea3e432d6f86d579f'
+	'dc24ed43fd7054c3c70193a3c4fae759e16d31020dc1d99f7f0d3fe6de3fd612'
+	'43805b5befc70e470636d5cfd9aa39a25d89283dce997a1c68e0ac99ddde9de0')
 
 prepare() {
 	cd gnome-control-center
@@ -878,6 +884,12 @@ prepare() {
 	# (shuffle-keypad); nothing shows without Phosh's schema
 	cp "$srcdir"/cc-plinius-keypad.{c,h} panels/privacy/screen/
 	patch -Np1 -i "$srcdir/0110-privacy-screen-Scramble-the-lock-screen-s-PIN-keypad.patch"
+	# Apps: the first fill of the list comes before malcontent's app filter and hides the search
+	# field ("Unable to List Apps"); the list and "No Results Found" show it again
+	patch -Np1 -i "$srcdir/0111-applications-The-search-field-back-with-the-list-of-apps.patch"
+	# Wi-Fi: the list of active connections changes before ap0 has the hotspot as its connection;
+	# follow ap0's own state too, or a hotspot from Phosh's tile shows as off
+	patch -Np1 -i "$srcdir/0112-network-Follow-the-state-of-the-hotspot-s-own-interface.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po
