@@ -1,0 +1,114 @@
+From 650b74c1f277dcbbca540822bc82ca7bfe77f237 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:16:56 +0100
+Subject: [PATCH 4/7] refcount: provide acquire and release variants for reused
+ memory
+
+The backport of "net: restore refcount ordering for lockless socket
+access" (CVE-2026-99676, upstream 5b5d8f351dd9) needs
+refcount_inc_not_zero_acquire() and refcount_set_release(), for objects
+whose memory can be reused (SLAB_TYPESAFE_BY_RCU), such as sockets.
+
+Upstream added them in 6.15 with "refcount: provide ops for cases when
+object's memory can be reused", together with a limited variant for file
+refcounts. Only the two helpers the socket fix uses are taken, written
+like 6.1's own __refcount_add_not_zero() with an acquire cmpxchg instead
+of a relaxed one.
+
+The helpers are new static inline functions: no type and no exported
+symbol changes, so the vendor modules' symbol CRCs stay the same.
+---
+ include/linux/refcount.h | 70 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 70 insertions(+)
+
+diff --git a/include/linux/refcount.h b/include/linux/refcount.h
+index a62fcca97..ea5b5596c 100644
+--- a/include/linux/refcount.h
++++ b/include/linux/refcount.h
+@@ -136,6 +136,31 @@ static inline void refcount_set(refcount_t *r, int n)
+ 	atomic_set(&r->refs, n);
+ }
+ 
++/**
++ * refcount_set_release - set a refcount's value with release ordering
++ * @r: the refcount
++ * @n: value to which the refcount will be set
++ *
++ * This function should be used when memory occupied by the object might be
++ * reused to store another object -- consider SLAB_TYPESAFE_BY_RCU.
++ *
++ * Provides release memory ordering which will order previous memory operations
++ * against this store. This ensures all updates to this object are visible
++ * once the refcount is set and stale values from the object previously
++ * occupying this memory are overwritten with new ones.
++ *
++ * This function should be called only after new object is fully initialized.
++ * After this call the object should be considered visible to other tasks even
++ * if it was not yet added into an object collection normally used to discover
++ * it. This is because other tasks might have discovered the object previously
++ * occupying the same memory and after memory reuse they can succeed in taking
++ * refcount to the new object and start using it.
++ */
++static inline void refcount_set_release(refcount_t *r, int n)
++{
++	atomic_set_release(&r->refs, n);
++}
++
+ /**
+  * refcount_read - get a refcount's value
+  * @r: the refcount
+@@ -222,6 +247,51 @@ static inline void refcount_add(int i, refcount_t *r)
+ 	__refcount_add(i, r, NULL);
+ }
+ 
++static inline __must_check bool __refcount_add_not_zero_acquire(int i, refcount_t *r, int *oldp)
++{
++	int old = refcount_read(r);
++
++	do {
++		if (!old)
++			break;
++	} while (!atomic_try_cmpxchg_acquire(&r->refs, &old, old + i));
++
++	if (oldp)
++		*oldp = old;
++
++	if (unlikely(old < 0 || old + i < 0))
++		refcount_warn_saturate(r, REFCOUNT_ADD_NOT_ZERO_OVF);
++
++	return old;
++}
++
++static inline __must_check bool __refcount_inc_not_zero_acquire(refcount_t *r, int *oldp)
++{
++	return __refcount_add_not_zero_acquire(1, r, oldp);
++}
++
++/**
++ * refcount_inc_not_zero_acquire - increment a refcount with acquire ordering
++ *                                 unless it is 0
++ * @r: the refcount to increment
++ *
++ * Similar to refcount_inc_not_zero(), but provides acquire memory ordering on
++ * success.
++ *
++ * This function should be used when memory occupied by the object might be
++ * reused to store another object -- consider SLAB_TYPESAFE_BY_RCU.
++ *
++ * Provides acquire memory ordering on success, it is assumed the caller has
++ * guaranteed the object memory to be stable (RCU, etc.). It does provide a
++ * control dependency and thereby orders future stores. See the comment on top.
++ *
++ * Return: true if the increment was successful, false otherwise
++ */
++static inline __must_check bool refcount_inc_not_zero_acquire(refcount_t *r)
++{
++	return __refcount_inc_not_zero_acquire(r, NULL);
++}
++
+ static inline __must_check bool __refcount_inc_not_zero(refcount_t *r, int *oldp)
+ {
+ 	return __refcount_add_not_zero(1, r, oldp);
+-- 
+2.56.1
+

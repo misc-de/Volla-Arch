@@ -41,7 +41,7 @@ pkgname=plinius-kernel
 _kcommit=68ec656752b738e6c420def339c66b98e8c36792
 pkgver=6.1.193
 # 100: the check build of 6.1.193 ran as pkgrel 99 on a phone, which takes 99 for newer than 1
-pkgrel=108
+pkgrel=109
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -70,7 +70,11 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         plinius-btsuspend.c
         0001-Bluetooth-hci_core-lookup-hci_conn-on-RX-path-on-pro.patch
         0002-Bluetooth-L2CAP-put-the-conn-reference-on-every-exit.patch
-        0003-ALSA-pcm-no-data-transfer-for-a-PCM-without-a-buffer.patch)
+        0003-ALSA-pcm-no-data-transfer-for-a-PCM-without-a-buffer.patch
+        0004-refcount-provide-acquire-and-release-variants-for-re.patch
+        0005-net-restore-refcount-ordering-for-lockless-socket-ac.patch
+        0006-af_unix-read-the-tail-of-the-receive-queue-under-its.patch
+        0007-tcp-avoid-double-destroy-in-tcp_abort-of-an-unaccept.patch)
 sha256sums=('9b196515e5ed38ddd6632d229c7483643ebc74ac4dd49e6d5aa099962be2ba5d'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
@@ -88,7 +92,11 @@ sha256sums=('9b196515e5ed38ddd6632d229c7483643ebc74ac4dd49e6d5aa099962be2ba5d'
             '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289'
             '26517ca589ce8414f48bae70b5cd799427c0a6282e0dabfeb1f6d4be71826134'
             '3fa0f05cdfc3b0a7861f9fd79be80536f8d5361348978fc0d54b8477f3eab451'
-            'f40ceac9a853ac14a93039738923f60a6986d85e58ca8085084df2ec89951006')
+            'f40ceac9a853ac14a93039738923f60a6986d85e58ca8085084df2ec89951006'
+            'a7ffa97b140cde69871ac743e760e787b1167881ef8ba2dc675cb3bca412501c'
+            '96cbf4c27debc9beacd2c79f58bd2a38b78308358cb03019fe563a770584b1e0'
+            '1cd16c21749e16273a4da9be1ca36e19487cb2e5d93088e4d6ccec4368bb1d6e'
+            '47a3acb6246850097b8a4c167df14e214eea7345e70c943716f3cef5dfcb9c61')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

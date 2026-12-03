@@ -10,6 +10,11 @@
 # 0002: l2cap_recv_acldata() must put the l2cap_conn reference it holds on every way out.
 # 0003: a PCM without a buffer (MediaTek's hostless PCMs, whose driver copies into it all the same)
 # must refuse every read and write and get no silence filled in.
+# CVE-2026-99676 (0004, 0005): lockless socket lookups take their reference with acquire ordering
+# and new socket refcounts are published with release ordering (arm64 is weakly ordered).
+# CVE-2026-64109 (0006): unix_stream_data_wait() reads the tail of the receive queue and its
+# length under the queue lock; 6.1 keeps the length check (sendpage() still grows the tail).
+# CVE-2026-139098 (0007): tcp_abort() checks TCP_CLOSE again under the BH lock.
 
 import re
 import shutil
@@ -130,6 +135,9 @@ def test_header_inlines_change_only_in_unused_stubs(trees):
         for key in sorted(set(old) | set(now)):
             if old.get(key) == now.get(key):
                 continue
+            # A new inline cannot be compiled into a vendor module built before it existed
+            if key not in old:
+                continue
             assert key in DISABLED_STUBS, f"{rel}: inline {key} changed, compiled into modules"
             assert f"\nCONFIG_{DISABLED_STUBS[key]}=y\n" in config, (
                 f"{key[1]}: its stub is compiled without CONFIG_{DISABLED_STUBS[key]}")
@@ -137,7 +145,7 @@ def test_header_inlines_change_only_in_unused_stubs(trees):
 
 def function(src, name):
     """The body of the (non-static-inline) function definition name in src."""
-    m = re.search(rf"^[a-z][\w ]*\b{name}\([^;{{]*\)\n\{{\n", src, re.M)
+    m = re.search(rf"^[a-z][\w *]*\b{name}\([^;{{]*\)\n\{{\n", src, re.M)
     assert m, f"no definition of {name}"
     end = src.index("\n}\n", m.end())
     return src[m.end():end]
@@ -224,3 +232,93 @@ def test_pcm_without_a_buffer_gets_no_silence(trees):
     assert guard, "no early return without a buffer"
     assert guard.start() < body.index("fill_silence_frames(")
     assert guard.start() < body.index("runtime->silence_size")
+
+
+def inline_body(src, name):
+    """The body of the static inline function name in src."""
+    m = re.search(rf"^static inline [^;{{]*\b{name}\([^;{{]*\)\n\{{\n", src, re.M)
+    assert m, f"no inline {name}"
+    return src[m.end():src.index("\n}\n", m.end())]
+
+
+def test_refcount_has_acquire_and_release_helpers(trees):
+    orig, new, _ = trees
+    src = (new / "include/linux/refcount.h").read_text()
+    assert "atomic_try_cmpxchg_acquire(&r->refs, &old, old + i)" in inline_body(
+        src, "__refcount_add_not_zero_acquire")
+    assert "__refcount_inc_not_zero_acquire(r, NULL)" in inline_body(
+        src, "refcount_inc_not_zero_acquire")
+    assert "atomic_set_release(&r->refs, n)" in inline_body(src, "refcount_set_release")
+    # The existing helpers stay as they were: the vendor modules have them compiled in
+    old = (orig / "include/linux/refcount.h").read_text()
+    for name in ("__refcount_add_not_zero", "refcount_inc_not_zero", "refcount_set"):
+        assert inline_body(src, name) == inline_body(old, name), name
+
+
+@pytest.mark.parametrize("path,name", [
+    ("net/ipv4/inet_hashtables.c", "__inet_lookup_established"),
+    ("net/ipv6/inet6_hashtables.c", "__inet6_lookup_established"),
+    ("net/ipv4/inet_timewait_sock.c", "inet_twsk_purge"),
+])
+def test_lockless_socket_lookups_acquire(trees, path, name):
+    # The lookups that check the socket again after taking the reference (as upstream; the
+    # IPv6 listener lookup and others keep the plain increment)
+    _, new, _ = trees
+    body = function((new / path).read_text(), name)
+    assert "refcount_inc_not_zero_acquire(&sk->sk_refcnt)" in body
+    assert "refcount_inc_not_zero(&sk->sk_refcnt)" not in body
+
+
+def test_bpf_sk_assign_acquires(trees):
+    _, new, _ = trees
+    src = (new / "net/core/filter.c").read_text()
+    start = src.index("BPF_CALL_3(bpf_sk_assign,")
+    body = src[start:src.index("\n}\n", start)]
+    assert "refcount_inc_not_zero_acquire(&sk->sk_refcnt)" in body
+
+
+@pytest.mark.parametrize("path,stores", [
+    ("net/ipv4/inet_connection_sock.c", ["&nreq->rsk_refcnt, 2 + 1", "&nreq->rsk_refcnt, 1"]),
+    ("net/ipv4/syncookies.c", ["&req->rsk_refcnt, 1"]),
+    ("net/ipv4/tcp_fastopen.c", ["&req->rsk_refcnt, 2"]),
+    ("net/ipv4/inet_timewait_sock.c", ["&tw->tw_refcnt, 3"]),
+])
+def test_new_socket_refcounts_are_released(trees, path, stores):
+    _, new, _ = trees
+    src = (new / path).read_text()
+    for store in stores:
+        assert f"refcount_set_release({store});" in src, store
+        assert f"refcount_set({store});" not in src, store
+
+
+def test_request_migration_sets_the_refcount_after_the_timer(trees):
+    _, new, _ = trees
+    body = function((new / "net/ipv4/inet_connection_sock.c").read_text(), "reqsk_timer_handler")
+    assert body.index("timer_setup(&nreq->rsk_timer") < body.index(
+        "refcount_set_release(&nreq->rsk_refcnt, 2 + 1)")
+
+
+def test_unix_data_wait_reads_the_tail_under_the_queue_lock(trees):
+    _, new, _ = trees
+    body = function((new / "net/unix/af_unix.c").read_text(), "unix_stream_data_wait")
+    lock = body.index("spin_lock(&sk->sk_receive_queue.lock);")
+    unlock = body.index("spin_unlock(&sk->sk_receive_queue.lock);")
+    assert lock < body.index("skb_peek_tail(&sk->sk_receive_queue)") < unlock
+    assert lock < body.index("tail_len = tail ? tail->len : 0;") < unlock
+    # The length check stays (6.1's sendpage() appends to the tail), on the copy taken locked
+    assert "tail_len != last_len" in body
+    assert "tail->len" not in body[unlock:]
+
+
+def test_tcp_abort_checks_close_again_under_the_bh_lock(trees):
+    _, new, _ = trees
+    body = function((new / "net/ipv4/tcp.c").read_text(), "tcp_abort")
+    bh = body.index("bh_lock_sock(sk);")
+    check = body.index("if (!listener && sk->sk_state == TCP_CLOSE)")
+    assert bh < check < body.index("tcp_done_with_error(sk, err);")
+    assert body.index("listener = true;") < bh
+    # The early way out still unlocks and releases the socket
+    out = body.index("\nout:\n")
+    assert check < out and body.index("bh_unlock_sock(sk);", out) < body.index("release_sock(sk);", out)
+    assert body.rstrip().endswith("return ret;")
+
