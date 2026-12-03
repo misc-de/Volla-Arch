@@ -393,6 +393,8 @@ def test_the_shipped_list_is_well_formed():
 def test_journald_leaves_the_kernel_log_to_the_service():
     conf = (PKG / "device-volla-ansuz" / "50-plinius-journald.conf").read_text()
     assert re.search(r"^ReadKMsg=no$", conf, re.M)
+    # The vendor drivers' emerg status lines must not reach every open terminal through wall
+    assert re.search(r"^ForwardToWall=no$", conf, re.M)
     device = (PKG / "device-volla-ansuz" / "PKGBUILD").read_text()
     assert re.search(r"^depends=\(.*\bplinius-kmsg\b", device, re.M)
     unit = (PKG / "plinius-kmsg" / "plinius-kmsg.service").read_text()
