@@ -1,7 +1,8 @@
 # audio-hal-bridge: the threads between the HAL and PipeWire. The playback thread (warm-up after
 # standby, the mix of the sinks, the linger before standby, the echo reference, Bluetooth's
 # volume, the earpiece amplifier in a speakerphone conversation), the capture thread (which
-# microphone, the headset's source, the echo canceller, the graph's period) and the FM thread
+# microphone, the headset's source, the echo canceller, the graph's period, the pauses of a
+# microphone that gives no data) and the FM thread
 # (opening the tuner's input, retrying, silence in real time, closing after a pause), and the
 # graph cycles they run. The stand-in HAL's writes, reads and standby run scripted actions at
 # their n-th call (at:<event>:<n>:<sync|async>:<command>), so each run takes the same course.
@@ -224,6 +225,36 @@ def test_capture_graph_that_does_not_run(audio):
                   "at:in-read:2:sync:off:hal_input", "at:in-standby:2:async:quit")
     # Nobody took the data: nothing delivered, the thread goes on with the next read
     assert delivered(out) == [] and out.splitlines()[-1] == "capture thread ended"
+
+
+
+def test_capture_no_data_rests_the_input(audio):
+    out = capture(audio, f"fail:read:{MIC:#x}*7", "at:in-standby:1:async:on:hal_input",
+                  "at:in-read:9:sync:off:hal_input", "at:in-standby:5:async:quit")
+    lines = out.splitlines()
+    # Four failed reads in a row are retried at once; the fifth puts the input to standby (said
+    # once), and so does each further one, after a pause twice as long up to the longest
+    i = lines.index("audio-hal-bridge: the microphone gives no data (-5), trying again after a pause")
+    assert [line for line in lines[:i] if line == "in-standby"] == ["in-standby"]
+    assert lines[i + 1] == "in-standby"
+    assert lines.count("in-standby") == 5 and out.count("gives no data") == 1
+    # The eighth read gives data: said, delivered, the next failure would count from 0 again
+    j = lines.index("audio-hal-bridge: the microphone gives data again")
+    assert delivered(out) == ["2048 offset=0 first=100 last=100 stride=2"]
+    assert j < lines.index("deliver hal_input 2048 offset=0 first=100 last=100 stride=2")
+    assert lines[-1] == "capture thread ended"
+
+
+def test_capture_no_data_pause_ends_with_the_recording(audio):
+    out = capture(audio, f"fail:read:{MIC:#x}*6", "at:in-standby:1:async:on:hal_input",
+                  "at:in-standby:2:async:off:hal_input", "at:in-standby:3:async:on:hal_input",
+                  "at:in-read:8:sync:off:hal_input", "at:in-standby:4:async:quit")
+    lines = out.splitlines()
+    # Stopped during the pause: the thread waits for the next recording, which reads at once and
+    # counts its failures anew (the sixth read fails without a pause: no second standby for it)
+    assert out.count("gives no data") == 1 and "gives data again" not in out
+    assert delivered(out) == ["2048 offset=0 first=100 last=100 stride=2"]
+    assert lines.count("in-standby") == 4 and lines[-1] == "capture thread ended"
 
 
 # ---- FM ----

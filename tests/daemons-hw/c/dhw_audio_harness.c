@@ -70,6 +70,9 @@ static int fake_hw_get_module_by_class(const char *class_id, const char *inst, c
 #define ioctl fake_ioctl
 #define clock_gettime fake_clock_gettime
 #define hw_get_module_by_class fake_hw_get_module_by_class
+/* Short pauses of a microphone that gives no data, so the tests run in a moment */
+#define IN_RETRY_MS 50
+#define IN_RETRY_MAX_MS 100
 #define main real_main
 #include "audio-hal-bridge.c"
 #undef main

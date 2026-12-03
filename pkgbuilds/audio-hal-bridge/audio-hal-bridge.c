@@ -682,6 +682,31 @@ static void *playback_thread(void *data)
 	return NULL;
 }
 
+static void add_ms(struct timespec *t, long ms)
+{
+	t->tv_sec += ms / 1000;
+	t->tv_nsec += (ms % 1000) * 1000000;
+	if (t->tv_nsec >= 1000000000) {
+		t->tv_sec++;
+		t->tv_nsec -= 1000000000;
+	}
+}
+
+/* A HAL input that gives no data: after this many failed reads in a row it goes to standby and
+ * the next read comes after a pause, twice as long after each further failure up to the longest.
+ * MediaTek's HAL keeps retrying a capture PCM that does not start in a read thread of its own,
+ * without a pause (measured 2026-12-03, DSP_Capture_Raw refused by the kernel: 140 % CPU, and
+ * tinyalsa's "start error" on stderr filled the journal at about 2.4 MB/s); standby ends that. */
+#ifndef IN_FAILS_MAX
+#define IN_FAILS_MAX 5
+#endif
+#ifndef IN_RETRY_MS
+#define IN_RETRY_MS 1000
+#endif
+#ifndef IN_RETRY_MAX_MS
+#define IN_RETRY_MAX_MS 16000
+#endif
+
 /* Sources (the microphone, a Bluetooth headset's microphone): read() whole HAL periods (smaller
  * reads still wait a full period), then run as many graph cycles per streaming source as there
  * are graph periods queued, each after the last one took its data. Both share one HAL input. */
@@ -692,11 +717,16 @@ static void *capture_thread(void *data)
 	size_t chunk = b->microphone.chunk; /* the headset's source has the same */
 	int16_t hal[CHUNK_MAX], buf[CHUNK_MAX / 2], cancelled[CHUNK_MAX / 2 + AEC_BLOCK];
 	static const int16_t quiet[CHUNK_MAX / 2];
+	unsigned fails = 0;        /* failed reads in a row */
+	long retry_ms = IN_RETRY_MS; /* the next pause after a failed read */
 
 	pthread_mutex_lock(&b->in_lock);
 	while (!b->quit) {
 		bool mic = b->microphone.active, headset = b->bt_mic.active;
 		if (!mic && !headset) {
+			/* A new recording tries at once */
+			fails = 0;
+			retry_ms = IN_RETRY_MS;
 			pthread_mutex_lock(&b->hal_in_lock);
 			b->in->common.standby(&b->in->common);
 			pthread_mutex_unlock(&b->hal_in_lock);
@@ -729,13 +759,34 @@ static void *capture_thread(void *data)
 		const void *headset_data = atomic_load(&b->sco) ? (const void *)buf : (const void *)quiet;
 		pthread_mutex_lock(&b->in_lock);
 		if (n <= 0) {
-			/* No data from the HAL (path not available): do not spin */
-			pthread_mutex_unlock(&b->in_lock);
-			struct timespec pause = {0, 20 * 1000000};
-			nanosleep(&pause, NULL);
-			pthread_mutex_lock(&b->in_lock);
+			if (++fails < IN_FAILS_MAX) {
+				/* No data from the HAL (path not available): do not spin */
+				pthread_mutex_unlock(&b->in_lock);
+				struct timespec pause = {0, 20 * 1000000};
+				nanosleep(&pause, NULL);
+				pthread_mutex_lock(&b->in_lock);
+				continue;
+			}
+			/* Still none: the HAL's input rests until the pause is over (see IN_FAILS_MAX) */
+			if (fails == IN_FAILS_MAX)
+				fprintf(stderr, "audio-hal-bridge: the microphone gives no data (%zd), trying again "
+					"after a pause\n", n);
+			pthread_mutex_lock(&b->hal_in_lock);
+			b->in->common.standby(&b->in->common);
+			pthread_mutex_unlock(&b->hal_in_lock);
+			struct timespec until;
+			clock_gettime(CLOCK_REALTIME, &until);
+			add_ms(&until, retry_ms);
+			while (!b->quit && (b->microphone.active || b->bt_mic.active))
+				if (pthread_cond_timedwait(&b->in_cond, &b->in_lock, &until) == ETIMEDOUT)
+					break;
+			retry_ms = retry_ms * 2 > IN_RETRY_MAX_MS ? IN_RETRY_MAX_MS : retry_ms * 2;
 			continue;
 		}
+		if (fails >= IN_FAILS_MAX)
+			fprintf(stderr, "audio-hal-bridge: the microphone gives data again\n");
+		fails = 0;
+		retry_ms = IN_RETRY_MS;
 		if (b->microphone.active)
 			ring_write(&b->microphone, data, size);
 		if (b->bt_mic.active)
@@ -756,16 +807,6 @@ static void *capture_thread(void *data)
 #define FM_LINGER_MS 2000
 /* After the HAL refused the FM input, the next attempt comes this much later */
 #define FM_RETRY_MS 1000
-
-static void add_ms(struct timespec *t, long ms)
-{
-	t->tv_sec += ms / 1000;
-	t->tv_nsec += (ms % 1000) * 1000000;
-	if (t->tv_nsec >= 1000000000) {
-		t->tv_sec++;
-		t->tv_nsec -= 1000000000;
-	}
-}
 
 static struct audio_stream_in *open_fm(struct bridge *b)
 {
