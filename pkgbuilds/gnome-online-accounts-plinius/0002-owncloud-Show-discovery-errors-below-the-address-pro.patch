@@ -1,0 +1,103 @@
+From e90930d1da399a48949be062f61dbb3630dcc7ce Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 08:02:50 +0100
+Subject: [PATCH] owncloud: Show discovery errors below the address, probe
+ after one second
+
+Discovery of the Login Flow v2 endpoint starts on its own 250 ms after
+every change of the server address, and each failed probe was shown as
+a toast. Typing on an on-screen keyboard pauses longer than that between
+letters, so every partial address ("cloud.", "cloud.c", ...) failed
+to resolve and stacked another toast.
+
+Wait one second before probing, and show a failed probe in place of the
+examples below the entry, marked as an error, until the address changes
+again. Certificate errors still go to the banner that offers to ignore
+them.
+---
+ src/goabackend/goaowncloudprovider.c | 37 +++++++++++++++++++++++++---
+ 1 file changed, 33 insertions(+), 4 deletions(-)
+
+diff --git a/src/goabackend/goaowncloudprovider.c b/src/goabackend/goaowncloudprovider.c
+index 9414e2b2..c0af27ac 100644
+--- a/src/goabackend/goaowncloudprovider.c
++++ b/src/goabackend/goaowncloudprovider.c
+@@ -696,6 +696,7 @@ typedef struct
+   GCancellable *discover;
+ 
+   GtkWidget *uri;
++  GtkWidget *uri_description;
+   GtkWidget *login_button;
+   GtkWidget *discovery_status;
+   GtkWidget *discovery_spinner;
+@@ -720,6 +721,32 @@ add_account_data_free (gpointer user_data)
+ 
+ /* ---------------------------------------------------------------------------------------------------- */
+ 
++/* Discovery runs on its own while the address is typed, so a failed probe is
++ * shown below the entry instead of as a toast: it replaces the examples until
++ * the address changes again, and a slow typist no longer gets a stack of
++ * toasts for every partial address ("cloud.", "cloud.c", ...).
++ */
++static void
++set_discovery_error (AddAccountData *data,
++                     const char     *message)
++{
++  if (message != NULL)
++    {
++      gtk_label_set_text (GTK_LABEL (data->uri_description), message);
++      gtk_widget_remove_css_class (data->uri_description, "dim-label");
++      gtk_widget_add_css_class (data->uri_description, "error");
++      gtk_widget_add_css_class (data->uri, "error");
++    }
++  else
++    {
++      gtk_label_set_text (GTK_LABEL (data->uri_description),
++                          _("Examples: example.com, 192.168.0.82"));
++      gtk_widget_remove_css_class (data->uri_description, "error");
++      gtk_widget_add_css_class (data->uri_description, "dim-label");
++      gtk_widget_remove_css_class (data->uri, "error");
++    }
++}
++
+ static void
+ loginflow2_query_cb (GObject      *unused,
+                      GAsyncResult *result,
+@@ -759,7 +786,7 @@ loginflow2_query_cb (GObject      *unused,
+         }
+       else
+         {
+-          goa_provider_dialog_add_toast (data->dialog, adw_toast_new (error->message));
++          set_discovery_error (data, error->message);
+         }
+     }
+ }
+@@ -805,12 +832,14 @@ on_entry_changed (GtkEditable    *editable,
+   g_cancellable_cancel (data->discover);
+   g_clear_object (&data->discover);
+   g_clear_handle_id (&data->discovery_id, g_source_remove);
++  set_discovery_error (data, NULL);
+ 
+   /* Reset the preference to ignore SSL/TLS errors and start
+-   * discovery after a short delay.
++   * discovery after a short delay. One second rather than a quarter: typing
++   * on an on-screen keyboard pauses longer than that between letters.
+    */
+   data->accept_ssl_errors = FALSE;
+-  data->discovery_id = g_timeout_add_once (250, loginflow2_query, data);
++  data->discovery_id = g_timeout_add_seconds_once (1, loginflow2_query, data);
+ }
+ 
+ static void
+@@ -851,7 +880,7 @@ create_account_details_ui (GoaProvider    *provider,
+ 
+   group = goa_provider_dialog_add_group (dialog, NULL);
+   data->uri = goa_provider_dialog_add_entry (dialog, group, _("_Server Address"));
+-  goa_provider_dialog_add_description (dialog, data->uri, _("Examples: example.com, 192.168.0.82"));
++  data->uri_description = goa_provider_dialog_add_description (dialog, data->uri, _("Examples: example.com, 192.168.0.82"));
+   g_signal_connect (data->uri,
+                     "changed",
+                     G_CALLBACK (on_entry_changed),
+-- 
+2.56.1
+
