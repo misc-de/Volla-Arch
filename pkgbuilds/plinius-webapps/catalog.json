@@ -472,6 +472,7 @@
   {"id": "cryptpad", "name": "CryptPad", "url": "https://cryptpad.fr/", "category": "office", "keywords": ["documents", "dokumente", "office", "encrypted"]},
   {"id": "ecosia", "name": "Ecosia", "url": "https://www.ecosia.org/", "category": "office", "keywords": ["search", "suche", "suchmaschine"]},
   {"id": "qwant", "name": "Qwant", "url": "https://www.qwant.com/", "category": "office", "keywords": ["search", "suche", "recherche", "suchmaschine"]},
+  {"id": "schulmanager", "name": "Schulmanager", "url": "https://login.schulmanager-online.de/", "category": "office", "countries": ["DE"], "keywords": ["schule", "elternbrief", "krankmeldung", "stundenplan", "school"]},
 
   {"id": "ing", "name": "ING", "url": "https://www.ing.de/", "category": "finance", "countries": ["DE", "NL", "BE", "ES", "IT", "PL"],
    "variants": [{"countries": ["NL"], "url": "https://www.ing.nl/"}, {"countries": ["BE"], "url": "https://www.ing.be/"},
@@ -506,6 +507,7 @@
   {"id": "privatbank", "name": "ПриватБанк", "url": "https://next.privat24.ua/", "category": "finance", "countries": ["UA"],
    "keywords": ["privatbank", "privat24"]},
 
+  {"id": "meineschufa", "name": "meineSCHUFA", "url": "https://www.meineschufa.de/", "category": "finance", "countries": ["DE"], "keywords": ["schufa", "bonität", "score", "datenkopie"]},
   {"id": "finanzfluss-copilot", "name": "Finanzfluss Copilot", "url": "https://www.finanzfluss.de/app/", "category": "finance",
    "languages": ["de"], "keywords": ["depot", "portfolio", "finanzen", "etf", "haushaltsbuch"]},
   {"id": "paypal", "name": "PayPal", "url": "https://www.paypal.com/", "category": "finance",
