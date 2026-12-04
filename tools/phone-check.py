@@ -7,14 +7,16 @@ registered on a network, can calls ring and SMS go out, does mobile data reach t
 a Wi-Fi and a Bluetooth scan see anything, does the GPS receiver hear satellites, do the sensors,
 cameras, audio nodes, battery, fingerprint reader, NFC, torch and vibration motor answer, is the
 on-screen keyboard there with its microphone key, do OpenGL ES, gl4es and Vulkan reach the GPU
-(drawn off screen, nothing appears).
+(drawn off screen, nothing appears), does the update channel have the Android image that
+Settings sets Android up from.
 
 It changes nothing and reaches nobody: no call, no SMS, no pairing or connection, no sound, no
 vibration, no light, no camera frame (only the camera portal gives apps frames, on purpose: the
 tool does not go past it), no microphone recording (plinius-appaccess would ask on the screen).
 Radios the user switched off stay off and their checks are skipped. A Wi-Fi and a Bluetooth scan
 and a GPS session are started (--no-scan leaves the scans out); two small HTTP requests go to
-NetworkManager's connectivity address, one over mobile data, one over Wi-Fi.
+NetworkManager's connectivity address, one over mobile data, one over Wi-Fi; the update
+channel's signed stamp and Android description are fetched as the update timer does.
 
 Usage: tools/phone-check.py [--host USER@HOST] [--only NAME,...] [--skip NAME,...]
                             [--gps-seconds N] [--no-scan] [--json] [--list]
@@ -866,6 +868,42 @@ def check_storage(phone):
     return status, ", ".join(parts)
 
 
+# plinius-android-image of waydroid-plinius, below USR
+ANDROID_IMAGE = "/lib/waydroid-plinius/plinius-android-image"
+# What plinius-android-image available reports when the update server did not answer
+UNREACHABLE = ("android_unreachable", "unreachable", "http", "missing")
+
+
+def check_android(phone):
+    """The update channel's Android image: without one Settings cannot set Android up."""
+    if not os.path.exists(USR + ANDROID_IMAGE):
+        return SKIP, "Android not installed (waydroid-plinius)"
+    rc, out = phone.run([USR + ANDROID_IMAGE, "available", "--json"], timeout=60)
+    if rc == 124:
+        return WARN, "the update channel did not answer within 60 s"
+    try:
+        answer = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        answer = None
+    if not isinstance(answer, dict):
+        return FAIL, f"plinius-android-image gave no answer (exit {rc})"
+    result, image = answer.get("result"), answer.get("available")
+    if isinstance(image, dict):
+        return OK, (f"the update channel has Android {image.get('android')} "
+                    f"(LineageOS {image.get('lineage')}), version {image.get('version')}")
+    if result == "noandroid":
+        return FAIL, ("the update channel has no Android image: Android cannot be set up "
+                      "(tools/publish-android.sh)")
+    if result == "stale_stamp":
+        return WARN, (f"the update channel's stamp is {answer.get('days', '?')} days old: "
+                      "no Android image until it is current")
+    if result in ("skip", "none"):
+        return WARN, "no signed update channel to take an Android image from"
+    if result in UNREACHABLE:
+        return WARN, "the update server cannot be reached"
+    return FAIL, f"the update channel's Android image cannot be checked ({result})"
+
+
 # name, title, function, what it looks at
 CHECKS = [
     ("selftest", "Self-test", check_selftest, "plinius-health: units, container, GPU"),
@@ -890,6 +928,7 @@ CHECKS = [
     ("torch", "Torch", check_torch, "LED, plinius-torch"),
     ("vibration", "Vibration", check_vibration, "motor, feedbackd"),
     ("keyboard", "Keyboard", check_keyboard, "on-screen keyboard, microphone key, speech model"),
+    ("android", "Android", check_android, "the update channel's Android image"),
     ("time", "Clock", check_time, "network time"),
     ("storage", "Storage", check_storage, "free space on / and /home"),
 ]

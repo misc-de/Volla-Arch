@@ -48,6 +48,11 @@ SYSTEM_NAMES = ["org.freedesktop.DBus", "org.ofono", "org.plinius.Face"]
 # The speech model as plinius-dictate-models installs it, below the test's root
 DICTATE_MODEL = ("usr/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx",
                  "usr/share/plinius-dictate/silero_vad_v5.onnx")
+# plinius-android-image below /usr, and what it reports for the channel's image
+ANDROID_IMAGE = "/lib/waydroid-plinius/plinius-android-image"
+ANDROID_AVAILABLE = {"version": "23.2-20261130.1953", "lineage": "23.2", "android": "16",
+                     "security_patch": "2026-11-01", "built": 1796500380,
+                     "download": 1144186193, "size": 1789501440}
 
 PW_DUMP = [
     {"type": "PipeWire:Interface:Node", "info": {"state": "suspended", "props": {
@@ -183,6 +188,11 @@ class FakePhone:
         for f in DICTATE_MODEL:
             (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / f).write_text("")
+        image_tool = tmp_path / ("usr" + ANDROID_IMAGE)
+        image_tool.parent.mkdir(parents=True)
+        image_tool.write_text("")
+        self.answers[(str(image_tool), "available", "--json")] = (0, json.dumps(
+            {"result": "ok", "available": ANDROID_AVAILABLE}) + "\n")
         self.fprint_devices = ["/net/reactivated/Fprint/Device/0"]
         self.nfc_powered = True
         sysfs = tmp_path / "sys/class/leds"
@@ -275,6 +285,8 @@ def test_healthy_phone_passes_every_check(pc, phone):
     assert by_name["display"]["message"] == "touchscreen, backlight 82/259"
     assert by_name["torch"]["message"] == "torch LED with 10 levels"
     assert by_name["keyboard"]["message"] == "keyboard running, microphone key on"
+    assert by_name["android"]["message"] == \
+        "the update channel has Android 16 (LineageOS 23.2), version 23.2-20261130.1953"
     assert by_name["opengl"]["message"] == "OpenGL ES 3.2 on Mali-G615 MC2, OpenGL 2.1 through " \
                                            "gl4es, drawn and read back"
     assert by_name["vulkan"]["message"] == "Vulkan 1.3.247 on Mali-G615 MC2"
@@ -1023,6 +1035,42 @@ def test_keyboard_and_its_microphone_key(pc, phone, tmp_path):
     assert pc.check_keyboard(phone) == ("fail", "on-screen keyboard not running (stevia, sm.puri.OSK0)")
     phone.user = ""
     assert pc.check_keyboard(phone) == ("skip", "no graphical session")
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ((0, '{"result": "ok", "available": null}\n'),
+     ("fail", "the update channel's Android image cannot be checked (ok)")),
+    ((6, '{"result": "noandroid", "available": null}\n'),
+     ("fail", "the update channel has no Android image: Android cannot be set up "
+              "(tools/publish-android.sh)")),
+    ((1, '{"result": "stale_stamp", "available": null, "days": 34}\n'),
+     ("warn", "the update channel's stamp is 34 days old: no Android image until it is current")),
+    ((0, '{"result": "skip", "available": null}\n'),
+     ("warn", "no signed update channel to take an Android image from")),
+    ((4, '{"result": "android_unreachable", "available": null}\n'),
+     ("warn", "the update server cannot be reached")),
+    ((4, 'plinius-android-image: no route\n{"result": "unreachable", "available": null}\n'),
+     ("warn", "the update server cannot be reached")),
+    ((1, '{"result": "android_mismatch", "available": null}\n'),
+     ("fail", "the update channel's Android image cannot be checked (android_mismatch)")),
+    ((124, ""), ("warn", "the update channel did not answer within 60 s")),
+    ((1, ""), ("fail", "plinius-android-image gave no answer (exit 1)")),
+    ((1, "Traceback\n"), ("fail", "plinius-android-image gave no answer (exit 1)")),
+    ((0, "[]\n"), ("fail", "plinius-android-image gave no answer (exit 0)")),
+])
+def test_android_image_of_the_update_channel(pc, phone, tmp_path, answer, expected):
+    tool = str(tmp_path / ("usr" + ANDROID_IMAGE))
+    assert pc.check_android(phone)[0] == "ok"
+    assert ((tool, "available", "--json"), False) in phone.calls  # as root, like the update timer
+    phone.answers[(tool, "available", "--json")] = answer
+    assert pc.check_android(phone) == expected
+
+
+def test_android_skipped_without_waydroid(pc, phone, tmp_path):
+    (tmp_path / ("usr" + ANDROID_IMAGE)).unlink()
+    phone.calls.clear()
+    assert pc.check_android(phone) == ("skip", "Android not installed (waydroid-plinius)")
+    assert phone.calls == []
 
 
 @pytest.mark.parametrize("avail, status", [(50, "ok"), (4, "warn"), (1, "fail")])

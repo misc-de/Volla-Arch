@@ -6,19 +6,23 @@
 # tools/publish-android.sh) goes along. Run after the beta state has been tested on a phone, then
 # tools/upload-repo.sh.
 #
-# Usage: [ARCH=x86_64] [REPO_URL=https://host/repo] tools/release.sh [--dry-run]
-#   REPO_URL   compare first: the beta database on the server must be the local one, else the
-#              tested state is not the one being released
-#   --dry-run  only list what changes in stable
+# Usage: [ARCH=x86_64] [REPO_URL=https://host/repo] tools/release.sh [--dry-run] [--no-android]
+#   REPO_URL      compare first: the beta database on the server must be the local one, else the
+#                 tested state is not the one being released
+#   --dry-run     only list what changes in stable
+#   --no-android  release waydroid-plinius even though beta has no Android image (stable then
+#                 has none either, and its phones cannot set Android up)
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-dry=
-case ${1:-} in
-	--dry-run) dry=1 ;;
-	"") ;;
-	*) die "usage: tools/release.sh [--dry-run]" ;;
-esac
+dry= no_android=
+for a; do
+	case $a in
+		--dry-run) dry=1 ;;
+		--no-android) no_android=1 ;;
+		*) die "usage: tools/release.sh [--dry-run] [--no-android]" ;;
+	esac
+done
 
 src=$(channel_dir beta "$PUBREPO")
 out=$(channel_dir stable "$PUBREPO")
@@ -41,6 +45,11 @@ for f in "${files[@]}"; do
 	gpg --batch --quiet --verify "$src/$f.sig" "$src/$f" 2>/dev/null ||
 		die "$f in beta without a valid signature, run tools/publish.sh again"
 done
+
+if android_image_missing "$src/plinius.db.tar.gz" "$src"; then
+	[[ -n $no_android ]] || die "waydroid-plinius goes to stable, but beta has no Android image: phones cannot set Android up; run tools/publish-android.sh IMAGES first, or use --no-android"
+	msg "releasing waydroid-plinius without an Android image (--no-android)"
+fi
 
 # What changes in stable
 if [[ -e $out/plinius.db.tar.gz ]]; then

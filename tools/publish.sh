@@ -5,10 +5,15 @@
 # tools/upload-repo.sh brings both to the web server. Devices get stable configured via
 # image/mkimage.sh -r; beta is a switch under Settings → Apps → Settings.
 #
-# Usage: [ARCH=x86_64] tools/publish.sh [--stable] [--force] [--untested]
-#   --stable    release the new state to stable right away (tools/release.sh), for urgent fixes
-#   --force     publish even if the approval does not match the repo (tools/freigabe.py)
-#   --untested  publish even if a package new for beta has not passed the test gate
+# Usage: [ARCH=x86_64] tools/publish.sh [--stable] [--force] [--untested] [--no-android]
+#   --stable      release the new state to stable right away (tools/release.sh), for urgent fixes
+#   --force       publish even if the approval does not match the repo (tools/freigabe.py)
+#   --untested    publish even if a package new for beta has not passed the test gate
+#   --no-android  publish waydroid-plinius even though beta has no Android image yet
+#
+# waydroid-plinius sets Android up only from the channel's image (tools/publish-android.sh), so
+# without one in beta the state stops here: publish the image first. The very first state of a
+# channel needs --no-android once, as publish-android.sh needs beta's database.
 #
 # The test gate (tools/test-gate.py): every package beta does not have yet must be built from the
 # version its PKGBUILD in the tree has, and its directory must be unchanged since the last green
@@ -20,13 +25,14 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-force= stable= untested=
+force= stable= untested= no_android=
 for a; do
 	case $a in
 		--force) force=1 ;;
 		--stable) stable=1 ;;
 		--untested) untested=1 ;;
-		*) die "usage: tools/publish.sh [--stable] [--force] [--untested]" ;;
+		--no-android) no_android=1 ;;
+		*) die "usage: tools/publish.sh [--stable] [--force] [--untested] [--no-android]" ;;
 	esac
 done
 
@@ -59,6 +65,10 @@ released=$(channel_dir stable "$PUBREPO")
 if ! "$VOLLA_DIR/tools/test-gate.py" check "$db" "$out"; then
 	[[ -n $untested ]] || die "packages for beta have not passed the test gate, or use --untested"
 	msg "publishing packages that have not passed the test gate (--untested)"
+fi
+if android_image_missing "$db" "$out"; then
+	[[ -n $no_android ]] || die "waydroid-plinius goes to beta, but beta has no Android image: phones cannot set Android up; run tools/publish-android.sh IMAGES first, or use --no-android"
+	msg "publishing waydroid-plinius without an Android image in beta (--no-android)"
 fi
 mkdir -p "$out"
 # Copy changed packages (via .part, so no half-written file is ever served; a stale .sig goes
@@ -110,7 +120,7 @@ done
 
 msg "Published to beta: ${#files[@]} packages in $out (key $fpr)"
 if [[ -n $stable ]]; then
-	"$VOLLA_DIR/tools/release.sh"
+	"$VOLLA_DIR/tools/release.sh" ${no_android:+--no-android}
 else
 	msg "Next: tools/upload-repo.sh; after testing tools/release.sh and tools/upload-repo.sh again"
 fi

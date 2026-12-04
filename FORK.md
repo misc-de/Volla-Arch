@@ -127,9 +127,15 @@ green run (`tools/test-gate.py`). So after the last change: build, run all tests
 ## 8. Your package repository
 
 ```
-tools/publish.sh --stable                               # sign everything → build/repo/plinius
+tools/publish.sh --stable --no-android                  # sign everything → build/repo/plinius
 REPO_TARGET=you@your.host:/srv/http/repo tools/upload-repo.sh
 ```
+
+`--no-android` is needed while your channels have no Android image: `waydroid-plinius` sets
+Android up only from the image of the phone's channel, so `publish.sh` and `release.sh` stop
+without one. With your own LineageOS build for Waydroid (`system.img`, `vendor.img`),
+`tools/publish-android.sh IMAGES` puts it into beta and `tools/release.sh` takes it to stable;
+from then on publish without `--no-android`.
 
 The server serves that directory as `https://your.host/repo/`:
 

@@ -38,6 +38,13 @@ db_versions() {
 		/^%VERSION%$/ { getline; print name, $0 }' | LC_ALL=C sort -k1,1
 }
 
+# android_image_missing DB DIR: true when the database DB holds waydroid-plinius, which sets
+# Android up from the channel's image only, but the channel DIR has no Android image
+# (android.json, tools/publish-android.sh): phones of that channel could not set Android up
+android_image_missing() {
+	[[ ! -f $2/android.json ]] && db_versions "$1" | grep -q '^waydroid-plinius '
+}
+
 # Prints the number of parallel compile jobs. A machine with a battery is a notebook: from 20:00
 # to 06:00 it builds with 80 % of its threads to keep the fans down. A build host always uses all.
 build_jobs() {

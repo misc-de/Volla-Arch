@@ -287,7 +287,8 @@ REMOTE=user@host tools/remote-build.sh <pkg>   # build on a second host, package
 tools/candidate.sh            # check all packages against the current mirrors before an approval
 tools/freigabe.py             # approve the tested state of the repo
 tools/publish.sh              # sign the local repo into the channel beta → build/repo/plinius/beta;
-                              # only packages whose sources passed a full green tools/run-tests.sh
+                              # only packages whose sources passed a full green tools/run-tests.sh;
+                              # waydroid-plinius only where the channel has an Android image
 tools/release.sh              # after testing: the signed beta state 1:1 to stable, nothing re-signed
 tools/publish-android.sh IMAGES  # the Android image for Waydroid (system.img, vendor.img) to beta, named in its stamp
 REPO_TARGET=user@host:/path tools/upload-repo.sh   # beta, then stable: packages, database, old packages last

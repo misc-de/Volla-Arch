@@ -299,7 +299,7 @@ def test_build_jobs(repo, fake_bin, tmp_path, hour, battery, jobs):
 # --- publish.sh ---------------------------------------------------------------------------------
 
 def test_publish_usage(repo):
-    fails(repo.run("publish.sh", "--beta"), "usage: tools/publish.sh")
+    fails(repo.run("publish.sh", "--beta"), "usage: tools/publish.sh [--stable] [--force] [--untested] [--no-android]")
 
 
 def test_publish_needs_the_key(repo):
@@ -765,6 +765,53 @@ def test_release_takes_the_android_image_over_to_stable(repo):
     assert "android" not in stamp_fields(repo.stable / "plinius.stamp")
     assert list((repo.stable / "android").iterdir()) == []
 
+
+def test_android_image_missing(repo, tmp_path):
+    out = tmp_path / "channel"
+    out.mkdir()
+    db = tmp_path / "plinius.db.tar.gz"
+    entries = {"waydroid-plinius-1.6.3-26": {"FILENAME": "waydroid-plinius-1.6.3-26-any.pkg.tar.zst",
+                                             "NAME": "waydroid-plinius", "VERSION": "1.6.3-26"}}
+    write_db(db, entries)
+    ok(repo.lib(f'android_image_missing "{db}" "{out}"'))
+    (out / "android.json").write_text("{}\n")
+    assert repo.lib(f'android_image_missing "{db}" "{out}"').returncode == 1
+    (out / "android.json").unlink()
+    # Only waydroid-plinius itself asks for the image, not a package named alike
+    write_db(db, {"waydroid-plinius-extra-1-1": {"FILENAME": "waydroid-plinius-extra-1-1-any.pkg.tar.zst",
+                                                 "NAME": "waydroid-plinius-extra", "VERSION": "1-1"}})
+    assert repo.lib(f'android_image_missing "{db}" "{out}"').returncode == 1
+
+
+def test_publish_stops_waydroid_without_an_android_image(repo):
+    repo.local_repo({"foo": "1-1", "waydroid-plinius": "1.6.3-26"})
+    fails(repo.run("publish.sh"), "waydroid-plinius goes to beta, but beta has no Android image")
+    assert not repo.beta.exists()  # stopped before anything changed
+    fails(repo.run("publish.sh", "--stable"), "run tools/publish-android.sh IMAGES first")
+    # The very first state of a channel: publish-android.sh needs beta's database
+    r = ok(repo.run("publish.sh", "--no-android"))
+    assert "without an Android image in beta (--no-android)" in r.stderr
+    ok(repo.run("publish-android.sh", str(android_images(repo)), **PROPS))
+    r = ok(repo.run("publish.sh"))
+    assert "--no-android" not in r.stderr
+
+
+def test_release_stops_waydroid_without_an_android_image(repo):
+    repo.local_repo({"foo": "1-1", "waydroid-plinius": "1.6.3-26"})
+    ok(repo.run("publish.sh", "--no-android"))
+    fails(repo.run("release.sh"), "waydroid-plinius goes to stable, but beta has no Android image")
+    fails(repo.run("release.sh", "--dry-run"), "run tools/publish-android.sh IMAGES first")
+    assert not repo.stable.exists()
+    fails(repo.run("release.sh", "--later"), "usage: tools/release.sh [--dry-run] [--no-android]")
+    r = ok(repo.run("release.sh", "--no-android"))
+    assert "releasing waydroid-plinius without an Android image (--no-android)" in r.stderr
+    assert not (repo.stable / "android.json").exists()
+    # publish.sh --stable hands --no-android on to release.sh
+    r = ok(repo.run("publish.sh", "--stable", "--no-android"))
+    assert "releasing waydroid-plinius without an Android image (--no-android)" in r.stderr
+    ok(repo.run("publish-android.sh", str(android_images(repo)), **PROPS))
+    r = ok(repo.run("release.sh"))
+    assert (repo.stable / "android.json").exists()
 
 def test_release_refuses_an_android_file_outside_its_directory(repo):
     published(repo, {"foo": "1-1"})

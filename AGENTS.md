@@ -87,6 +87,9 @@ it must be built from the version its PKGBUILD has in the tree, and its director
 unchanged since the last full green run of `tools/run-tests.sh` (no paths, no pytest arguments;
 a red full run takes every package back). So after the last change to a package: build it, run
 the full suite, then publish. `--untested` overrides the gate for an emergency and says so.
+`publish.sh` and `release.sh` also stop when the channel would get `waydroid-plinius` but has no
+Android image (`android.json`): Android is set up only from that image, so publish it first with
+`tools/publish-android.sh IMAGES`; `--no-android` publishes without one and says so.
 
 The phone is reachable over USB networking at `10.15.19.82` (the PC side is `10.15.19.100`), SSH
 with keys only. `tools/phone-check.py` checks its everyday functions live over that link (SIM,
