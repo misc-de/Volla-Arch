@@ -16,6 +16,11 @@
 # CVE-2026-64109 (0006): unix_stream_data_wait() reads the tail of the receive queue and its
 # length under the queue lock; 6.1 keeps the length check (sendpage() still grows the tail).
 # CVE-2026-139098 (0007): tcp_abort() checks TCP_CLOSE again under the BH lock.
+# CVE-2026-98980 (0008): a refwalk does not step onto a name unlinked under it while its mounts
+# were looked up (it would reveal the entry those mounts covered).
+# CVE-2026-99932 (0009): ufshcd_abort() no longer completes a command whose doorbell bit is clear.
+# CVE-2024-56591 (0010): the works of a hci_conn are cancelled once more at the end of its
+# deletion, since 6.1 cannot disable them.
 
 import re
 import shutil
@@ -355,3 +360,53 @@ def test_tcp_abort_checks_close_again_under_the_bh_lock(trees):
     assert check < out and body.index("bh_unlock_sock(sk);", out) < body.index("release_sock(sk);", out)
     assert body.rstrip().endswith("return ret;")
 
+
+def test_refwalk_refuses_a_name_unlinked_under_it(trees):
+    _, new, _ = trees
+    src = (new / "fs/namei.c").read_text()
+    m = re.search(r"^static bool unlink_may_reveal\(", src, re.M)
+    assert m, "no unlink_may_reveal()"
+    helper = src[m.start():src.index("\n}\n", m.start())]
+    # The exceptions come first: "..", LOOKUP_DOWN, a retry with LOOKUP_REVAL, a crossed mount
+    checks = ["if (flags & WALK_NOFOLLOW)", "if (nd->flags & LOOKUP_REVAL)",
+              "if (path->mnt != nd->path.mnt)", "if (likely(!cant_mount(dentry)))",
+              "if (!d_unlinked(dentry))", "dput(path->dentry);"]
+    pos = [helper.index(c) for c in checks]
+    assert pos == sorted(pos), helper
+    assert helper.count("return true;") == 1 and helper.rstrip().endswith("return true;")
+    # Only the refwalk branch of step_into() checks, before it lets go of the old path
+    body = function(src, "step_into")
+    guard = body.index("if (unlikely(unlink_may_reveal(nd, flags, &path, dentry)))\n"
+                       "\t\t\t\treturn ERR_PTR(-ESTALE);")
+    rcu = body.index("if (nd->flags & LOOKUP_RCU) {")
+    assert rcu < guard < body.index("dput(nd->path.dentry);") < body.index("nd->path = path;")
+
+
+def test_ufs_abort_does_not_complete_a_finished_command(trees):
+    orig, new, _ = trees
+    old = function((orig / "drivers/ufs/core/ufshcd.c").read_text(), "ufshcd_abort")
+    body = function((new / "drivers/ufs/core/ufshcd.c").read_text(), "ufshcd_abort")
+    assert "__ufshcd_transfer_req_compl(hba, 1UL << tag);" in old
+    assert "__ufshcd_transfer_req_compl" not in body
+    assert "without a notifying intr" not in body
+    # The rest of the abort stays: try to abort, then clear the request
+    assert "err = ufshcd_try_to_abort_task(hba, tag);" in body
+    assert "ufshcd_clear_outstanding_reqs(hba, BIT(tag))" in body
+
+
+def test_hci_conn_works_cancelled_at_the_end_of_the_deletion(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/hci_conn.c").read_text()
+    body = function(src, "hci_conn_cleanup")
+    works = ("disc_work", "auto_accept_work", "idle_work")
+    cancels = [body.index(f"cancel_delayed_work_sync(&conn->{w});") for w in works]
+    # After every step that may still drop the connection, before the sysfs reference goes
+    for step in ("hci_chan_list_flush(conn);", "hci_conn_hash_del(hdev, conn);",
+                 "conn->cleanup(conn);", "hdev->notify(hdev, HCI_NOTIFY_CONN_DEL);"):
+        assert body.index(step) < min(cancels), step
+    assert max(cancels) < body.index("hci_conn_del_sysfs(conn);")
+    # hci_conn_del() still cancels them first, as before
+    deletion = function(src, "hci_conn_del")
+    for w in works:
+        assert deletion.index(f"cancel_delayed_work_sync(&conn->{w});") < deletion.index(
+            "hci_conn_cleanup(conn);")
