@@ -1,0 +1,5 @@
+# With the speech model on the phone (the image brings it), the on-screen keyboard shows its
+# microphone key from the start; GNOME Settings > Keyboard > Speech to Text switches it off.
+# Without this package the default of plinius-dictate stays: off.
+[org.plinius.dictate]
+enabled=true

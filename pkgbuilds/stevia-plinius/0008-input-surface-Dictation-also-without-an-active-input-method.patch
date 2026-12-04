@@ -18,8 +18,8 @@ utterances of the same dictation.
 Text that arrives while the keyboard is hidden is dropped, as nothing
 tells where it would go, and hiding the keyboard stops listening.
 ---
- src/pos-input-surface.c | 104 +++++++++++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 102 insertions(+), 2 deletions(-)
+ src/pos-input-surface.c | 105 +++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 103 insertions(+), 2 deletions(-)
 
 diff --git a/src/pos-input-surface.c b/src/pos-input-surface.c
 index 60dd9ac..28e7ad9 100644
@@ -143,21 +143,22 @@ index 60dd9ac..28e7ad9 100644
    pos_input_surface_submit_current_preedit (self);
  
    surrounding = pos_input_method_get_surrounding_text (self->input_method, &anchor, &cursor);
-@@ -1747,6 +1831,13 @@ dictation_allowed (PosInputSurface *self)
+@@ -1747,6 +1831,14 @@ dictation_allowed (PosInputSurface *self)
        !g_settings_get_boolean (self->dictate_settings, "enabled"))
      return FALSE;
  
 +  /*
 +   * The keyboard was opened by hand and no field reports itself: there is no purpose
-+   * or hint to check, so the key is offered and the text is typed (see on_dictate_text())
++   * or hint to check, so the key is offered and the text is typed (see on_dictate_text()).
++   * Also before the input method is set at all: setup_dictation() runs from init.
 +   */
-+  if (!pos_input_method_get_active (self->input_method))
++  if (self->input_method == NULL || !pos_input_method_get_active (self->input_method))
 +    return TRUE;
 +
    purpose = pos_input_method_get_purpose (self->input_method);
    if (purpose != POS_INPUT_METHOD_PURPOSE_NORMAL &&
        purpose != POS_INPUT_METHOD_PURPOSE_ALPHA &&
-@@ -1802,6 +1893,9 @@ setup_dictation (PosInputSurface *self)
+@@ -1802,6 +1894,9 @@ setup_dictation (PosInputSurface *self)
      g_dbus_connection_signal_subscribe (self->session_bus, DICTATE_BUS_NAME, DICTATE_IFACE,
                                          "StateChanged", DICTATE_PATH, NULL,
                                          G_DBUS_SIGNAL_FLAGS_NONE, on_dictate_state, self, NULL);
@@ -167,7 +168,7 @@ index 60dd9ac..28e7ad9 100644
  }
  
  
-@@ -1822,6 +1916,8 @@ on_im_active_changed (PosInputSurface *self, GParamSpec *pspec, PosInputMethod *
+@@ -1822,6 +1917,8 @@ on_im_active_changed (PosInputSurface *self, GParamSpec *pspec, PosInputMethod *
    } else {
      dictate_stop (self);
      self->dictate_accept = FALSE;
@@ -176,7 +177,7 @@ index 60dd9ac..28e7ad9 100644
    }
  
    if (active) {
-@@ -2762,6 +2858,10 @@ pos_input_surface_set_visible (PosInputSurface *self, gboolean visible)
+@@ -2762,6 +2859,10 @@ pos_input_surface_set_visible (PosInputSurface *self, gboolean visible)
    self->surface_visible = visible;
    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_SURFACE_VISIBLE]);
  

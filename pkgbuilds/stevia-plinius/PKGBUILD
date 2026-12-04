@@ -2,7 +2,7 @@
 
 pkgname=stevia-plinius
 pkgver=0.59.0
-pkgrel=7
+pkgrel=8
 pkgdesc="On-screen keyboard for Phosh, in its original look or the glass look of the password prompt at startup"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/stevia"
@@ -64,7 +64,7 @@ sha256sums=('SKIP'
 	'19f0c8cc852af8f90ada0b3415721b473cd7b8fe421d9dda2bb6d1b3fb513519'
 	'0c33298d49a978c2d3055a602c87ddf0d039c9897c0ff83575e2294a9c5ea313'
 	'c5897bd0ce91fe5ea2c8d99a1f5b02fe294b470799a23716c671911db60d2a78'
-	'8522ba080a314168ff8e4fc50befef822c408bba0f4a2c9f4d94761a9477c051'
+	'92f77e33eba4d0a6c4216e26b2046e8e30164390832824b4e5245fcd6860d700'
 	'5f1c6ece37d41a30cd144bcdcc8e63c5e6f758c33639c5f97c58d7b03968c07d'
 	'dbfee221b2495177b77430663d2a59749d29bc439a76e5576ef06e3652d77d3b'
 	'7f4bf33950470dcb7a41b0b228a96f0283273e76b59040eb68b5b28336ac6404'
