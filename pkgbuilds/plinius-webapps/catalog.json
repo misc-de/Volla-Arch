@@ -437,6 +437,7 @@
   {"id": "google-flights", "name": "Google Flights", "url": "https://www.google.com/travel/flights", "category": "travel", "keywords": ["flüge", "flights", "vols", "voli", "vuelos", "google"]},
   {"id": "skyscanner", "name": "Skyscanner", "url": "https://www.skyscanner.net/", "category": "travel", "keywords": ["flüge", "flights", "vols", "voli", "vuelos", "hotels", "mietwagen"]},
   {"id": "eurowings", "name": "Eurowings", "url": "https://www.eurowings.com/", "category": "travel", "keywords": ["flug", "flights", "airline", "lufthansa", "boarding pass"]},
+  {"id": "mundraub", "name": "mundraub", "url": "https://mundraub.org/map", "category": "travel", "languages": ["de"], "keywords": ["obst", "obstbäume", "kräuter", "karte", "ernten", "fruit"]},
 
   {"id": "wikipedia", "name": "Wikipedia", "url": "https://en.wikipedia.org/", "category": "office",
    "keywords": ["encyclopedia", "lexikon", "encyclopédie", "enciclopedia", "wiki"],
