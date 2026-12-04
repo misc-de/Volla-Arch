@@ -193,7 +193,6 @@
   {"id": "itch-io", "name": "itch.io", "url": "https://itch.io/", "category": "games", "keywords": ["indie"]},
   {"id": "poki", "name": "Poki", "url": "https://poki.com/", "category": "games", "keywords": ["browser games"]},
   {"id": "crazygames", "name": "CrazyGames", "url": "https://www.crazygames.com/", "category": "games", "keywords": ["browser games"]},
-  {"id": "gog", "name": "GOG", "url": "https://www.gog.com/", "category": "games", "keywords": ["gog.com", "store", "dos"]},
   {"id": "wordle", "name": "Wordle", "url": "https://www.nytimes.com/games/wordle/index.html", "category": "games", "languages": ["en"], "keywords": ["puzzle", "words"]},
 
   {"id": "amazon", "name": "Amazon", "url": "https://www.amazon.com/", "category": "shopping",
@@ -508,6 +507,8 @@
    "keywords": ["privatbank", "privat24"]},
 
   {"id": "meineschufa", "name": "meineSCHUFA", "url": "https://www.meineschufa.de/", "category": "finance", "countries": ["DE"], "keywords": ["schufa", "bonität", "score", "datenkopie"]},
+  {"id": "scalable", "name": "Scalable Capital", "url": "https://de.scalable.capital/", "category": "finance", "countries": ["DE", "AT", "FR", "IT", "ES", "NL"], "keywords": ["broker", "depot", "etf", "aktien", "trading"],
+   "variants": [{"countries": ["AT"], "url": "https://at.scalable.capital/"}, {"countries": ["FR"], "url": "https://fr.scalable.capital/"}, {"countries": ["IT"], "url": "https://it.scalable.capital/"}, {"countries": ["ES"], "url": "https://es.scalable.capital/"}, {"countries": ["NL"], "url": "https://nl.scalable.capital/"}]},
   {"id": "finanzfluss-copilot", "name": "Finanzfluss Copilot", "url": "https://www.finanzfluss.de/app/", "category": "finance",
    "languages": ["de"], "keywords": ["depot", "portfolio", "finanzen", "etf", "haushaltsbuch"]},
   {"id": "paypal", "name": "PayPal", "url": "https://www.paypal.com/", "category": "finance",
