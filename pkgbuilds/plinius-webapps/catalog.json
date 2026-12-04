@@ -501,6 +501,8 @@
   {"id": "privatbank", "name": "ПриватБанк", "url": "https://next.privat24.ua/", "category": "finance", "countries": ["UA"],
    "keywords": ["privatbank", "privat24"]},
 
+  {"id": "finanzfluss-copilot", "name": "Finanzfluss Copilot", "url": "https://www.finanzfluss.de/app/", "category": "finance",
+   "languages": ["de"], "keywords": ["depot", "portfolio", "finanzen", "etf", "haushaltsbuch"]},
   {"id": "paypal", "name": "PayPal", "url": "https://www.paypal.com/", "category": "finance",
    "keywords": ["pay", "bezahlen", "payer", "pagare", "pagar"]}
  ]
