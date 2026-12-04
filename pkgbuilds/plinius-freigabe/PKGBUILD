@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261204.0701
+pkgver=20261204.1142
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -39,7 +39,7 @@ conflicts_aarch64=(
 	"folks>0.15.12-2"  # linked by gnome-calls-plinius
 	"fontconfig>2:2.18.4-1"  # linked by gnome-control-center-plinius
 	"fribidi>1.0.18-1"  # linked by gtk3-plinius
-	"gcr>3.41.2-2"  # linked by phosh-plinius
+	"gcr>3.41.2-2"  # linked by gnome-keyring-plinius
 	"gcr-4>4.4.1-1"  # linked by gnome-control-center-plinius
 	"gdk-pixbuf2>2.44.8-1"  # linked by chatty-plinius
 	"glib2>2.90.2-1"  # linked by audio-hal-bridge
@@ -68,6 +68,7 @@ conflicts_aarch64=(
 	"lcms2>2.20-1"  # linked by phoc-plinius
 	"libadwaita>1:1.10.0-1"  # linked by chatty-plinius
 	"libbpf>1.8.0-1"  # linked by plinius-appaccess
+	"libcap-ng>1.0-1"  # linked by gnome-keyring-plinius
 	"libcloudproviders>0.4.2-1"  # linked by gtk3-plinius
 	"libcmatrix>0.0.4-2"  # linked by chatty-plinius
 	"libcolord>1.4.8-2"  # linked by gtk3-plinius
@@ -80,6 +81,7 @@ conflicts_aarch64=(
 	"libfreeaptx>0.2.2-1"  # linked by pipewire-audio-plinius
 	"libgbinder>1.1.56-1"  # linked by biomd
 	"libgcc>16.1.1+r12+g301eb08fa2c5-1"  # linked by audio-hal-bridge
+	"libgcrypt>1.12.4-1"  # linked by gnome-keyring-plinius
 	"libgee>0.20.8-1"  # linked by gnome-calls-plinius
 	"libglibutil>1.0.83-1"  # linked by libdbusaccess
 	"libglvnd>1.7.0-3"  # linked by gl4es
