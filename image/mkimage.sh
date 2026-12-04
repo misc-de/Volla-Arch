@@ -293,7 +293,8 @@ check_host
 # Fingerprint: biomd talks to the fingerprint HAL (enabled below), biomd-fprintd gives Settings the
 #   fprintd interface, biomd-session unlocks Phosh after a match, plinius-udfps shows the touch
 #   target over the sensor under the display.
-# plinius-charge: stop charging at 80 % and fast charging (Settings > Power), enables itself.
+# plinius-charge: charges without a limit and fast from the start; stopping at 80 % and slow
+#   charging are choices in Settings > Power. Enables itself.
 # plinius-energy: estimated battery use per app (Settings > Battery > Battery Usage), enables itself.
 # plinius-dnsfilter: DNS filter for the phone, its hotspot and USB clients (Settings > Network >
 #   DNS Filter); on from the start (its install script), /etc/resolv.conf links to

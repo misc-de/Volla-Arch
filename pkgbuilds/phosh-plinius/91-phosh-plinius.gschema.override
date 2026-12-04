@@ -12,3 +12,8 @@ status-icons=['camera-status-icon', 'nfc-status-icon']
 # Lock & Unlock › Scramble PIN Keypad switches it off.
 [mobi.phosh.shell.lockscreen:Phosh]
 shuffle-keypad=true
+
+# The always-on display from the start: time, date, battery and the apps with notifications in
+# the OLED's low-power mode instead of a dark screen; GNOME Settings › Display switches it off.
+[org.plinius.display]
+always-on-display=true
