@@ -5,7 +5,8 @@
 # modules come from a second disk mounted at /usr/lib/modules/<its version>. What needs the
 # phone (Android container, GPU, charger, sensors) fails there: image/test-image.expected names
 # those units, every other failed or restarting unit fails the test, so do a broken unit file, a
-# missing dependency (pacman -Dk), a dead system bus or one of the units that must run.
+# missing dependency (pacman -Dk), a dead system bus, one of the units that must run or a setting
+# the image's user does not find as it must be (a feature the image brings, hidden while off).
 #
 # The image is never written (QEMU snapshot=on). The check (image/test-image-guest.sh) reaches the
 # guest as a raw third disk, started by a unit handed over as a systemd credential on the kernel
@@ -63,11 +64,15 @@ fi
 kver=$(cat "$kdir/version")
 
 mkdir -p "$out"
-# The check with the units that must be active in front of it, padded to whole sectors
+# The check with the units that must be active and the settings to read (SCHEMA/KEY) in front
+# of it, padded to whole sectors
 active=$(awk -F'#' '{ split($1, w, " ") } w[1] == "active" && w[2] != "" { printf "%s ", w[2] }' \
+	"$VOLLA_DIR/image/test-image.expected")
+settings=$(awk -F'#' '{ split($1, w, " ") } w[1] == "setting" && w[4] != "" { printf "%s/%s ", w[2], w[3] }' \
 	"$VOLLA_DIR/image/test-image.expected")
 {
 	echo "ACTIVE=\"$active\""
+	echo "SETTINGS=\"$settings\""
 	cat "$VOLLA_DIR/image/test-image-guest.sh"
 } > "$out/guest.img"
 truncate -s %512 "$out/guest.img"

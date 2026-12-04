@@ -4,6 +4,8 @@
 #   fails UNIT     the unit may fail: it needs the phone
 #   restarts UNIT  the unit may keep restarting: it needs the phone; one that must be active
 #                  too may then also be found activating, between two starts
+#   setting SCHEMA KEY VALUE  the image's user finds the setting so after the first boot (VALUE
+#                  as gsettings prints it): a feature the image brings that is hidden while off
 # Every other failed or restarting unit is an error of the image.
 
 active dbus.service
@@ -32,3 +34,25 @@ restarts plinius-appaccessd.service      # see above
 # First start without a PIN: the greeter's phoc finds no GPU in QEMU ("Found 0 GPUs"), the
 # greeter ends and greetd starts it again. It still has to be active (or between two starts).
 restarts greetd.service
+
+# Settings the image's user must find (the same as EXPECTED in
+# tests/release/test_release_image_settings.py): each one shows or hides something the image brings
+setting org.plinius.dictate enabled true
+setting mobi.phosh.osk.Completers default 'words'
+setting org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+setting mobi.phosh.shell.emergency-calls enabled true
+setting mobi.phosh.shell.plugins quick-settings ['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', 'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', 'desktop-vnc-quick-setting', 'file-sharing-quick-setting']
+setting mobi.phosh.shell.plugins status-icons ['camera-status-icon', 'nfc-status-icon']
+setting mobi.phosh.shell.lockscreen shuffle-keypad true
+setting mobi.phosh.shell favorites ['org.gnome.Calls.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', 'org.gnome.Calendar.desktop', 'org.gnome.Snapshot.desktop']
+setting mobi.phosh.shell app-filter-mode @as []
+setting org.gnome.desktop.input-sources per-window true
+setting org.gnome.desktop.file-sharing require-password 'always'
+setting org.gnome.desktop.interface show-battery-percentage true
+setting org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type 'nothing'
+setting org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
+setting org.plinius.ambient effect 'dust'
+setting org.plinius.appearance accent-color '#1793d1'
+setting org.plinius.display app-grid-search false
+setting org.plinius.display always-on-display true
+setting sm.puri.phoc scale-to-fit true

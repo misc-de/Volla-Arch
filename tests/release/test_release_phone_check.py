@@ -43,8 +43,11 @@ FULL_IFACES = ["org.ofono.SimManager", "org.ofono.NetworkRegistration",
                "org.ofono.IpMultimediaSystem", "org.ofono.ConnectionManager"]
 
 SESSION_NAMES = ["org.freedesktop.DBus", "org.mobian_project.CallAudio", "sm.puri.Chatty",
-                 "org.sigxcpu.Feedback", "org.plinius.CameraBridge"]
+                 "org.sigxcpu.Feedback", "org.plinius.CameraBridge", "sm.puri.OSK0"]
 SYSTEM_NAMES = ["org.freedesktop.DBus", "org.ofono", "org.plinius.Face"]
+# The speech model as plinius-dictate-models installs it, below the test's root
+DICTATE_MODEL = ("usr/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx",
+                 "usr/share/plinius-dictate/silero_vad_v5.onnx")
 
 PW_DUMP = [
     {"type": "PipeWire:Interface:Node", "info": {"state": "suspended", "props": {
@@ -162,6 +165,7 @@ class FakePhone:
                                              " - #0: right-thumb\n - #1: right-index-finger\n"),
             ("timedatectl",): (0, "yes\n"),
             ("vulkaninfo", "--summary"): (0, VULKANINFO),
+            ("gsettings", "get", "org.plinius.dictate", "enabled"): (0, "true\n"),
         }
         self.gl = {"es": (0, probe_out(GLES_ANSWER)), "gl": (0, probe_out(GL4ES_ANSWER))}
         gl4es = tmp_path / "usr/lib/gl4es"
@@ -176,6 +180,9 @@ class FakePhone:
         envd.mkdir(parents=True)
         (envd / "50-plinius-hybris.conf").write_text(
             "# libhybris\nHYBRIS_LD_LIBRARY_PATH=/system/lib64\n")
+        for f in DICTATE_MODEL:
+            (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / f).write_text("")
         self.fprint_devices = ["/net/reactivated/Fprint/Device/0"]
         self.nfc_powered = True
         sysfs = tmp_path / "sys/class/leds"
@@ -267,6 +274,7 @@ def test_healthy_phone_passes_every_check(pc, phone):
     assert by_name["fingerprint"]["message"] == "reader present, 2 finger(s) enrolled"
     assert by_name["display"]["message"] == "touchscreen, backlight 82/259"
     assert by_name["torch"]["message"] == "torch LED with 10 levels"
+    assert by_name["keyboard"]["message"] == "keyboard running, microphone key on"
     assert by_name["opengl"]["message"] == "OpenGL ES 3.2 on Mali-G615 MC2, OpenGL 2.1 through " \
                                            "gl4es, drawn and read back"
     assert by_name["vulkan"]["message"] == "Vulkan 1.3.247 on Mali-G615 MC2"
@@ -994,6 +1002,27 @@ def test_clock(pc, phone):
     assert pc.check_time(phone) == ("ok", "clock synchronised")
     phone.answers[("timedatectl",)] = (0, "no\n")
     assert pc.check_time(phone) == ("warn", "clock not synchronised (no network time yet?)")
+
+
+def test_keyboard_and_its_microphone_key(pc, phone, tmp_path):
+    key = ("gsettings", "get", "org.plinius.dictate", "enabled")
+    assert pc.check_keyboard(phone) == ("ok", "keyboard running, microphone key on")
+    assert ((key, True)) in phone.calls  # the setting of the session's user, not root's
+    # Off after a fresh install: the key is gone although everything is there
+    phone.answers[key] = (0, "false\n")
+    assert pc.check_keyboard(phone) == (
+        "warn", "keyboard running, microphone key switched off (Settings > Keyboard > Speech to Text)")
+    phone.answers[key] = (0, "true\n")
+    (tmp_path / DICTATE_MODEL[1]).unlink()
+    assert pc.check_keyboard(phone) == ("warn", "keyboard running, speech model missing "
+                                                "(plinius-dictate-models)")
+    phone.answers[key] = (1, "")  # no schema org.plinius.dictate
+    assert pc.check_keyboard(phone) == ("warn", "keyboard running, no speech to text "
+                                                "(plinius-dictate not installed)")
+    phone.session_names.remove("sm.puri.OSK0")
+    assert pc.check_keyboard(phone) == ("fail", "on-screen keyboard not running (stevia, sm.puri.OSK0)")
+    phone.user = ""
+    assert pc.check_keyboard(phone) == ("skip", "no graphical session")
 
 
 @pytest.mark.parametrize("avail, status", [(50, "ok"), (4, "warn"), (1, "fail")])

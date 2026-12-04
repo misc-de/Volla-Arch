@@ -25,13 +25,21 @@ active dbus.service
 active greetd.service   # reason
 fails phone-only.service   # needs the phone
 restarts loop.service
+setting org.example.feature enabled true   # a feature the image brings
+setting org.example.list items ['a', 'b']
+setting org.example.color accent '#1793d1'   # a value with "#"
 """
 
 
-def log(*lines, end=True, active=("dbus.service", "greetd.service")):
+SETTINGS = (("org.example.feature", "enabled", "true"), ("org.example.list", "items", "['a', 'b']"),
+            ("org.example.color", "accent", "'#1793d1'"))
+
+
+def log(*lines, end=True, active=("dbus.service", "greetd.service"), settings=SETTINGS):
     body = ["@@IMAGE-CHECK begin", "@@IMAGE-CHECK state degraded", f"@@IMAGE-CHECK kernel {KVER}",
             *lines,
             *(f"@@IMAGE-CHECK unit {u} active success" for u in active),
+            *(f"@@IMAGE-CHECK setting {s} {k} {v}" for s, k, v in settings),
             "@@IMAGE-CHECK pacman-dk ok", "@@IMAGE-CHECK bus ok",
             "@@IMAGE-CHECK time Startup finished in 2s (kernel) + 5min (userspace) = 5min 2s"]
     if end:
@@ -62,10 +70,11 @@ def rep(tmp_path):
 def test_read_rules(rep):
     rules = rep.read_rules(rep.rules_file)
     assert rules == {"active": ["dbus.service", "greetd.service"], "fails": {"phone-only.service"},
-                     "restarts": {"loop.service"}}
+                     "restarts": {"loop.service"}, "settings": list(SETTINGS)}
 
 
-@pytest.mark.parametrize("line", ["active", "active a b", "wants x.service"])
+@pytest.mark.parametrize("line", ["active", "active a b", "wants x.service", "setting a b",
+                                  "setting x.y"])
 def test_read_rules_refuses_a_wrong_line(rep, tmp_path, line):
     bad = tmp_path / "bad"
     bad.write_text(f"active ok.service\n{line}\n")
@@ -77,6 +86,16 @@ def test_the_expected_rules_of_the_repository_load(rep):
     rules = rep.read_rules(EXPECTED)
     assert "dbus.service" in rules["active"] and "greetd.service" in rules["active"]
     assert rules["fails"] and rules["restarts"]
+    # The keyboard's microphone key was gone after a fresh install while every test was green
+    assert ("org.plinius.dictate", "enabled", "true") in rules["settings"]
+
+
+def test_the_expected_settings_match_the_shipped_defaults(rep):
+    # The host test of the defaults (test_release_image_settings.py) and the boot test of a real
+    # image ask for the same
+    settings = load_script(REPO / "tests/release/test_release_image_settings.py", "image_settings")
+    rules = rep.read_rules(EXPECTED)
+    assert {(s, k): v for s, k, v in rules["settings"]} == settings.EXPECTED
 
 
 def test_a_good_boot_passes(rep, capsys):
@@ -95,6 +114,26 @@ def test_a_good_boot_passes(rep, capsys):
     assert "Slowest units:\n  4min 11s slow.service" in report
     assert "Journal errors (3 lines, by kind):\n     2 unit N failed\n     1 other" in report
     assert f"Kernel: {KVER}" in report and "State: degraded" in report
+    assert "Settings of the image's user:\n  org.example.color accent = '#1793d1'\n" \
+           "  org.example.feature enabled = true\n  org.example.list items = ['a', 'b']\n" in report
+
+
+def test_a_setting_the_image_does_not_start_with_fails(rep, capsys):
+    code, report = rep.run(log(settings=(("org.example.feature", "enabled", "false"),
+                                         ("org.example.list", "items", ""))))
+    assert code == 1
+    assert "  setting org.example.feature enabled is false, the image must start with true" in report
+    assert "  setting org.example.list items is (unreadable), the image must start with ['a', 'b']" in report
+    assert "setting org.example.feature enabled is false" in capsys.readouterr().err
+
+
+def test_a_setting_that_is_not_reported(rep):
+    code, report = rep.run(log(settings=SETTINGS[:1]))
+    assert code == 1
+    assert "not reported: setting org.example.list items" in report
+    # A check that did not finish says so once, not for every setting
+    code, report = rep.run(log(settings=(), end=False))
+    assert "not reported: setting" not in report
 
 
 def test_a_mark_after_other_text_on_the_line_counts(rep):
@@ -244,7 +283,8 @@ class Volla:
     @staticmethod
     def log(*lines, **kw):
         """A serial log with every unit of image/test-image.expected that must run"""
-        return log(*lines, active=load_script(REPORT).read_rules(EXPECTED)["active"], **kw)
+        rules = load_script(REPORT).read_rules(EXPECTED)
+        return log(*lines, active=rules["active"], settings=rules["settings"], **kw)
 
     def kernel_package(self, name="linux-aarch64-7.3-1-aarch64.pkg.tar.xz", image=True):
         buf = tarfile.open(self.root / "build/cache/pacman" / name, "w:xz")
@@ -333,9 +373,11 @@ def test_the_check_carries_the_units_that_must_run(volla):
     guest = (volla.out() / "guest.img").read_bytes()
     assert len(guest) % 512 == 0
     text = guest.rstrip(b"\0").decode()
-    first, rest = text.split("\n", 1)
+    first, second, rest = text.split("\n", 2)
     rules = load_script(REPORT).read_rules(EXPECTED)
     assert first == 'ACTIVE="' + "".join(f"{u} " for u in rules["active"]) + '"'
+    assert second == 'SETTINGS="' + "".join(f"{s}/{k} " for s, k, _ in rules["settings"]) + '"'
+    assert "org.plinius.dictate/enabled " in second
     assert rest == (REPO / "image/test-image-guest.sh").read_text()
 
 
@@ -409,3 +451,41 @@ def test_a_tool_missing_on_the_host(volla):
     (volla.fake_bin.path / "qemu-system-aarch64").unlink()
     r = volla.run()
     assert r.returncode == 1 and "qemu-system-aarch64 missing on the host" in r.stderr
+
+
+# --- the settings part of image/test-image-guest.sh -------------------------------------------
+
+def guest_settings(fake_bin, settings, user_exists=True):
+    """The settings block of the guest script with SETTINGS, run against stubs; its lines."""
+    text = (REPO / "image/test-image-guest.sh").read_text()
+    block = text[text.index("user=plinius\n"):text.index("if pacman -Dk")]
+    fake_bin.stub("id", "exit 0" if user_exists else "exit 1")
+    fake_bin.stub("getent", 'echo "$2:x:32011:32011:John Doe:/home/$2:/bin/bash"')
+    # runuser -u USER -- env HOME=... gsettings get SCHEMA KEY
+    fake_bin.stub("runuser", 'case "$*" in *"get org.example.feature enabled") echo true ;; '
+                             '*) echo "No such schema" >&2; exit 1 ;; esac')
+    script = "say() { printf '@@IMAGE-CHECK %s\\n' \"$*\"; }\n" + f'SETTINGS="{settings}"\n' + block
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                       env=fake_bin.env(isolated=True))
+    assert r.returncode == 0, r.stderr
+    return r.stdout.splitlines()
+
+
+def test_the_guest_reads_each_setting_as_the_images_user(fake_bin):
+    lines = guest_settings(fake_bin, "org.example.feature/enabled org.example.gone/key ")
+    assert lines == ["@@IMAGE-CHECK setting org.example.feature enabled true",
+                     "@@IMAGE-CHECK setting org.example.gone key "]
+    assert fake_bin.calls("runuser") == [
+        ["-u", "plinius", "--", "env", "HOME=/home/plinius", "XDG_CURRENT_DESKTOP=Phosh:GNOME", "gsettings", "get", "org.example.feature", "enabled"],
+        ["-u", "plinius", "--", "env", "HOME=/home/plinius", "XDG_CURRENT_DESKTOP=Phosh:GNOME", "gsettings", "get", "org.example.gone", "key"]]
+
+
+def test_the_guest_reads_roots_settings_without_the_user(fake_bin):
+    assert guest_settings(fake_bin, "org.example.feature/enabled", user_exists=False) == \
+        ["@@IMAGE-CHECK setting org.example.feature enabled true"]
+    assert fake_bin.calls("runuser")[0][:5] == ["-u", "root", "--", "env", "HOME=/home/root"]
+
+
+def test_the_guest_reads_nothing_without_settings(fake_bin):
+    assert guest_settings(fake_bin, "") == []
+    assert fake_bin.calls("runuser") == []

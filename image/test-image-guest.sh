@@ -1,8 +1,9 @@
 #!/bin/bash
 # Runs inside the image booted by image/test-image.sh, as the unit image-check.service (ordered
 # after graphical.target), and reports on the serial console in lines "@@IMAGE-CHECK KEY ...",
-# which tools/image-boot-report.py reads. test-image.sh puts a line ACTIVE="unit ..." (the units
-# that must be active, from image/test-image.expected) in front of this script.
+# which tools/image-boot-report.py reads. test-image.sh puts the lines ACTIVE="unit ..." (the units
+# that must be active) and SETTINGS="schema/key ..." (the settings to read), both from
+# image/test-image.expected, in front of this script.
 # Reads only, then powers the machine off. The image itself is never written: QEMU runs it with
 # snapshot=on.
 exec > /dev/ttyAMA0 2>&1
@@ -33,6 +34,16 @@ for r in $(systemctl show -p Id -p NRestarts '*.service' |
 done
 for u in ${ACTIVE:-}; do
 	say unit "$u" "$(systemctl show -P ActiveState "$u")" "$(systemctl show -P Result "$u")"
+done
+# The settings as the image's user finds them after the first boot: no session yet, gsettings
+# reads the user's dconf database itself (root's defaults if the image has no such user); with
+# the session's desktop names, since some overrides count only for [schema:Phosh]
+user=plinius
+id -u "$user" > /dev/null 2>&1 || user=root
+home=$(getent passwd "$user" | cut -d: -f6)
+for s in ${SETTINGS:-}; do
+	value=$(runuser -u "$user" -- env HOME="$home" XDG_CURRENT_DESKTOP=Phosh:GNOME gsettings get "${s%%/*}" "${s#*/}" 2> /dev/null) || value=
+	say setting "${s%%/*}" "${s#*/}" "$value"
 done
 if pacman -Dk > /run/image-check-dk 2>&1; then say pacman-dk ok; else pre pacman-dk < /run/image-check-dk; fi
 if busctl --system --no-pager list > /dev/null 2>&1; then say bus ok; else say bus broken; fi

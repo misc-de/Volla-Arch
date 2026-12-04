@@ -5,8 +5,9 @@ plinius-health (the self-test after boot) only asks whether each layer is there:
 a modem in ModemManager, wlan0, hci0. This tool asks whether the functions work: is the SIM
 registered on a network, can calls ring and SMS go out, does mobile data reach the internet, does
 a Wi-Fi and a Bluetooth scan see anything, does the GPS receiver hear satellites, do the sensors,
-cameras, audio nodes, battery, fingerprint reader, NFC, torch and vibration motor answer, do
-OpenGL ES, gl4es and Vulkan reach the GPU (drawn off screen, nothing appears).
+cameras, audio nodes, battery, fingerprint reader, NFC, torch and vibration motor answer, is the
+on-screen keyboard there with its microphone key, do OpenGL ES, gl4es and Vulkan reach the GPU
+(drawn off screen, nothing appears).
 
 It changes nothing and reaches nobody: no call, no SMS, no pairing or connection, no sound, no
 vibration, no light, no camera frame (only the camera portal gives apps frames, on purpose: the
@@ -819,6 +820,28 @@ def check_vibration(phone):
     return OK, "motor present, feedbackd running"
 
 
+# The speech model of plinius-dictate-models, below USR
+DICTATE_MODEL = ("/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx",
+                 "/share/plinius-dictate/silero_vad_v5.onnx")
+
+
+def check_keyboard(phone):
+    """The on-screen keyboard and its microphone key: hidden while the setting is off."""
+    if not phone.user:
+        return SKIP, "no graphical session"
+    if "sm.puri.OSK0" not in phone.bus_names(user=True):
+        return FAIL, "on-screen keyboard not running (stevia, sm.puri.OSK0)"
+    rc, out = phone.run(["gsettings", "get", "org.plinius.dictate", "enabled"], user=True)
+    if rc != 0:
+        return WARN, "keyboard running, no speech to text (plinius-dictate not installed)"
+    if not all(os.path.exists(USR + f) for f in DICTATE_MODEL):
+        return WARN, "keyboard running, speech model missing (plinius-dictate-models)"
+    if out.strip() != "true":
+        return WARN, ("keyboard running, microphone key switched off "
+                      "(Settings > Keyboard > Speech to Text)")
+    return OK, "keyboard running, microphone key on"
+
+
 def check_time(phone):
     rc, out = phone.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"])
     if out.strip() == "yes":
@@ -866,6 +889,7 @@ CHECKS = [
     ("nfc", "NFC", check_nfc, "adapter"),
     ("torch", "Torch", check_torch, "LED, plinius-torch"),
     ("vibration", "Vibration", check_vibration, "motor, feedbackd"),
+    ("keyboard", "Keyboard", check_keyboard, "on-screen keyboard, microphone key, speech model"),
     ("time", "Clock", check_time, "network time"),
     ("storage", "Storage", check_storage, "free space on / and /home"),
 ]

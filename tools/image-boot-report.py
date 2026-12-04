@@ -2,7 +2,7 @@
 # Judges the boot of an image in QEMU (image/test-image.sh) from its serial log: the lines
 # "@@IMAGE-CHECK KEY ..." that image/test-image-guest.sh prints, against the rules of
 # image/test-image.expected (units that must be active, units that may fail or restart without
-# the phone's hardware).
+# the phone's hardware, settings the image's user must find after the first boot).
 #
 # Usage: tools/image-boot-report.py SERIAL.log EXPECTED [--report FILE]
 # Prints the verdict and the problems, writes the full report to FILE; exits 1 if the image
@@ -17,14 +17,20 @@ GOOD_STATES = {"running", "degraded"}  # degraded: only with failed units, judge
 
 
 def read_rules(path):
-    rules = {"active": [], "fails": set(), "restarts": set()}
+    rules = {"active": [], "fails": set(), "restarts": set(), "settings": []}
     with open(path) as f:
         for n, line in enumerate(f, 1):
-            line = line.split("#", 1)[0].split()
+            # a comment starts at "#" after a space ('#1793d1' is a value)
+            line = re.split(r"(?:^|\s)#", line, maxsplit=1)[0].split()
             if not line:
                 continue
-            if len(line) != 2 or line[0] not in rules:
-                raise ValueError(f"{path}:{n}: expected 'active|fails|restarts UNIT'")
+            if line[0] == "setting" and len(line) >= 4:
+                # the value as gsettings prints it, spaces in it kept
+                rules["settings"].append((line[1], line[2], " ".join(line[3:])))
+                continue
+            if len(line) != 2 or line[0] not in ("active", "fails", "restarts"):
+                raise ValueError(f"{path}:{n}: expected 'active|fails|restarts UNIT' "
+                                 "or 'setting SCHEMA KEY VALUE'")
             kind, unit = line
             if kind == "active":
                 rules[kind].append(unit)
@@ -52,7 +58,7 @@ def judge(lines, rules):
     """(problems, facts) of one boot"""
     facts = {"begin": False, "end": False, "state": None, "kernel": None, "failed": [],
              "why": collections.defaultdict(list), "restarts": {}, "units": {}, "pacman": [],
-             "bus": None, "time": None, "blame": [], "journal": [], "jobs": []}
+             "bus": None, "time": None, "blame": [], "journal": [], "jobs": [], "settings": {}}
     for key, rest in lines:
         if key in ("begin", "end"):
             facts[key] = True
@@ -77,6 +83,10 @@ def judge(lines, rules):
             facts["journal"].append(rest)
         elif key == "job":
             facts["jobs"].append(rest)
+        elif key == "setting":
+            schema, _, rest = rest.partition(" ")
+            name, _, value = rest.partition(" ")
+            facts["settings"][(schema, name)] = value
 
     problems = []
     if not facts["begin"]:
@@ -109,6 +119,15 @@ def judge(lines, rules):
         problems.extend(f"  {p}" for p in facts["pacman"])
     if facts["end"] and facts["bus"] != "ok":
         problems.append("the system bus does not answer")
+    # A feature the image brings is hidden while its setting is off
+    for schema, name, want in rules["settings"]:
+        got = facts["settings"].get((schema, name))
+        if got is None:
+            if facts["end"]:
+                problems.append(f"not reported: setting {schema} {name}")
+        elif got != want:
+            problems.append(f"setting {schema} {name} is {got or '(unreadable)'}, "
+                            f"the image must start with {want}")
     return problems, facts
 
 
@@ -123,6 +142,9 @@ def report(problems, facts, rules):
     gone = sorted(rules["fails"] - set(facts["failed"]))
     if gone and facts["end"]:
         out += ["", "Allowed to fail, but did not:"] + [f"  {u}" for u in gone]
+    if facts["settings"]:
+        out += ["", "Settings of the image's user:"]
+        out += [f"  {s} {k} = {v}" for (s, k), v in sorted(facts["settings"].items())]
     if facts["restarts"]:
         out += ["", "Restarts:"] + [f"  {u}: {n}" for u, n in sorted(facts["restarts"].items())]
     if facts["blame"]:

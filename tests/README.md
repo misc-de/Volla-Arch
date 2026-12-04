@@ -26,7 +26,7 @@ behind blanket `pragma: no cover`.
 | `boot/` | boot images, initramfs hook, encryption, Halium ramdisk |
 | `release/` | kernel install, boot check, rollback, the tools for releases (`tools/`) |
 | `apps/` | Python programs with network or package access (Software, CVE list, Widevine, accounts) |
-| `desktop/` | Python UI programs: their logic without a display |
+| `desktop/` | Python UI programs: their logic without a display; the on-screen keyboard (Stevia with our patches) built on the host |
 | `system/` | shell scripts and Lua scripts that change the system |
 | `daemons-security/`, `daemons-hw/` | C programs: their parsing and decision logic, compiled for the host |
 | `gcc/` | our GNOME Control Center panel files, each compiled into a small GTK program and driven headless against fake D-Bus services (see below) |
@@ -125,3 +125,22 @@ building GNOME Settings:
   `gcc/c/number-row/cc-number-row-enums.[ch]` (glib-mkenums), with a test that it matches the
   enums of the tree's header (`test_gcc_display.py`).
 
+## On-screen keyboard (`desktop/stevia_harness.py`)
+
+Stevia at the pinned commit with our `prepare()` applied, built with meson as upstream's static
+libraries (`libpos.a`) in `build/test-cache/stevia/<key>` (key: commit, PKGBUILD, every local
+source, the packages below). What the host lacks (feedbackd, libgmobile, glib2-devel's code
+generators) is unpacked from `build/cache/pacman` into `build/test-cache/stevia-deps/<key>`.
+The test program includes one Stevia source file per translation unit, as upstream's tests do,
+and stands in for the Wayland ends: the input method applies field state like the compositor's
+"done", the virtual keyboard decodes every key press with xkbcommon. GTK runs on `broadwayd`,
+the dictation service is a fake on a private session bus. Without the mirror or a package the
+tests skip.
+
+## What a fresh image starts with (`release/test_release_image_*.py`)
+
+`test_release_image_settings.py` compiles our schemas and overrides with the upstream schemas
+they change and reads the defaults the image's user finds (`EXPECTED`);
+`image/test-image.expected` asks a booted image for the same (`setting` rules).
+`test_release_image_gates.py` lists parts of the interface that appear only when a file or a
+schema is there, and checks that the package bringing it is in the image and has the path.
