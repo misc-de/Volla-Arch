@@ -26,6 +26,15 @@ void cc_plinius_software_update_app_page (CcPanel   *panel,
                                           GtkWidget *launch_button,
                                           GtkWidget *page_group);
 
+void cc_plinius_software_show_sources (CcPanel    *panel,
+                                       GtkListBox *list);
+
+void cc_plinius_software_mark_source (CcPanel      *panel,
+                                      AdwActionRow *row,
+                                      GAppInfo     *info);
+
+gboolean cc_plinius_software_is_system_app (GAppInfo *info);
+
 GType cc_updates_panel_get_type (void);
 
 void cc_updates_panel_static_init_func (void);

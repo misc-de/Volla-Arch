@@ -1,0 +1,61 @@
+From 5b049111fca6af3219631c1e99b1d656bd8bb703 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 08:18:21 +0100
+Subject: [PATCH] applications: The source of each app, no sandbox warning for
+ system apps
+
+Plinius: the list of installed apps shows under each app's name where
+it comes from: Arch Linux ARM or Plinius (the repo of its package),
+Flathub or FuriHub, Android, the DOS Installer, a web app, or installed
+manually (cc_plinius_software_mark_source, looked up once for all apps
+by cc_plinius_software_show_sources).
+
+An app of the system's packages (its launcher in /usr/share/applications)
+no longer gets the banner that it is not sandboxed: it is installed and
+updated like the system itself, and the warning stood on nearly every
+app.
+---
+ panels/applications/cc-applications-panel.c | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/panels/applications/cc-applications-panel.c b/panels/applications/cc-applications-panel.c
+index 4361a04c5..1ff6cabe0 100644
+--- a/panels/applications/cc-applications-panel.c
++++ b/panels/applications/cc-applications-panel.c
+@@ -808,7 +808,9 @@ add_static_permissions (CcApplicationsPanel *self, GAppInfo *info, const gchar *
+     /* Plinius: Android apps run in Android's sandbox, the DOS Installer's games in their own */
+     is_sandboxed = (keyfile != NULL) || is_snap || cc_plinius_appaccess_is_sandboxed (info);
+     app_id = get_app_id (info);
+-    update_sandbox_banner (self, app_id, is_sandboxed);
++    /* Plinius: nor do the apps of the system's packages (Arch Linux ARM's, ours): they come and
++     * are updated like the system itself, a warning on each of them says nothing */
++    update_sandbox_banner (self, app_id, is_sandboxed || cc_plinius_software_is_system_app (info));
+     if (keyfile == NULL)
+         return FALSE;
+ 
+@@ -1893,8 +1895,11 @@ static GtkWidget *
+ app_row_new (gpointer item, gpointer user_data)
+ {
+     GAppInfo *info = item;
++    CcApplicationsRow *row = cc_applications_row_new (info);
+ 
+-    return GTK_WIDGET (cc_applications_row_new (info));
++    /* Plinius: where the app comes from under its name (Arch Linux ARM, Plinius, Flathub, ...) */
++    cc_plinius_software_mark_source (CC_PANEL (user_data), ADW_ACTION_ROW (row), info);
++    return GTK_WIDGET (row);
+ }
+ 
+ static void
+@@ -1922,7 +1927,8 @@ cc_applications_panel_init (CcApplicationsPanel *self)
+     self->filter_model = G_LIST_MODEL (gtk_filter_list_model_new (self->app_model, GTK_FILTER (self->filter)));
+     g_signal_connect (self->filter_model, "items-changed", G_CALLBACK (on_items_changed_cb), self);
+ 
+-    gtk_list_box_bind_model (self->app_listbox, self->filter_model, app_row_new, NULL, NULL);
++    cc_plinius_software_show_sources (CC_PANEL (self), self->app_listbox);
++    gtk_list_box_bind_model (self->app_listbox, self->filter_model, app_row_new, self, NULL);
+ 
+     self->location_settings = g_settings_new ("org.gnome.system.location");
+     self->privacy_settings = g_settings_new ("org.gnome.desktop.privacy");
+-- 
+2.56.1
+

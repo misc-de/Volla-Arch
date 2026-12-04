@@ -5453,3 +5453,63 @@ msgstr "Système et autres"
 #: cc-plinius-datausage.c
 msgid "This billing period. Android apps and the hotspot count as a whole."
 msgstr "Cette période de facturation. Les applications Android et le point d’accès comptent comme un tout."
+
+#: cc-plinius-software.c
+msgid "Installed manually"
+msgstr "Installée manuellement"
+
+#: cc-plinius-software.c
+msgid "Web App"
+msgstr "Application web"
+
+#: cc-user-page.c cc-password-store-dialog.c
+msgid "Password Store"
+msgstr "Coffre de mots de passe"
+
+#: cc-password-store-dialog.c
+msgid "Own Password"
+msgstr "Mot de passe propre"
+
+#: cc-password-store-dialog.c
+msgid "Confirm Password"
+msgstr "Confirmer le mot de passe"
+
+#: cc-password-store-dialog.c
+msgid "A password has at least 6 characters."
+msgstr "Un mot de passe a au moins 6 caractères."
+
+#: cc-password-store-dialog.c
+msgid "The passwords do not match. Please enter them again."
+msgstr "Les mots de passe ne correspondent pas. Saisissez-les à nouveau."
+
+#: cc-password-store-dialog.c
+msgid "Wrong password. Try again."
+msgstr "Mot de passe incorrect. Réessayez."
+
+#: cc-password-store-dialog.c
+msgid "The Password Store is not running."
+msgstr "Le coffre de mots de passe n’est pas lancé."
+
+#: cc-password-store-dialog.c
+msgid "The Password Store could not be changed."
+msgstr "Le coffre de mots de passe n’a pas pu être modifié."
+
+#: cc-password-store-dialog.c
+msgid "Apps keep the passwords of your accounts here. Choose how it opens."
+msgstr "Les applications y gardent les mots de passe de vos comptes. Choisissez comment il s’ouvre."
+
+#: cc-password-store-dialog.c
+msgid "With your PIN"
+msgstr "Avec votre code PIN"
+
+#: cc-password-store-dialog.c
+msgid "Opens when you unlock the phone, and follows a new PIN."
+msgstr "S’ouvre quand vous déverrouillez le téléphone et suit un nouveau code PIN."
+
+#: cc-password-store-dialog.c
+msgid "With a password of its own"
+msgstr "Avec son propre mot de passe"
+
+#: cc-password-store-dialog.c
+msgid "Asked once after each start."
+msgstr "Demandé une fois après chaque démarrage."

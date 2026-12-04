@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=25
+pkgrel=26
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -20,7 +20,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-webapps.*, cc-plinius-widevine.*, cc-plinius-appearance.*, cc-plinius-bgcolor.*,
 # cc-plinius-connections.*, cc-plinius-file-sharing.*,
 # cc-plinius-bt-contacts.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
-# cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
+# cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*, cc-password-store-dialog.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
 license=(GPL-2.0-or-later MIT)
 # Why a custom build: GNOME Settings has no plugins, all pages are compiled in.
 # Our own settings should still live here, not in separate apps.
@@ -273,6 +273,11 @@ source=(
 	0111-applications-The-search-field-back-with-the-list-of-apps.patch
 	# Wi-Fi: follow the hotspot's own interface (ap0), so a hotspot turned on elsewhere shows
 	0112-network-Follow-the-state-of-the-hotspot-s-own-interface.patch
+	# Apps: the source of each installed app; no "not sandboxed" banner for the system's apps
+	0113-applications-The-source-of-each-app-no-sandbox-warni.patch
+	# Users: how the Password Store opens (plinius-login-keyring), the dialog as a file of its own
+	0114-users-How-the-Password-Store-opens.patch
+	cc-password-store-dialog.c cc-password-store-dialog.h
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -416,8 +421,8 @@ sha256sums=('SKIP'
 	'a3c486d52eb5157ba6720b4d6847f05e1610e95462daf573b99e9091e649ac30'
 	'dda9496c39d9fe73ce8f6d3d5113d48e309189280538e91948554f1040f2e8fa'
 	'2b61a055cdd0f360745c2ca8699b596bcf1d8df56340ce4d428f289a55c34bfb'
-	'49489c365ac522c0c9fa0ebf2f8de2ed8865f1bb0d23e9672c2372b864ee9b52'
-	'297e82cc455b6f1124a1ca746fe82c8fdb2dff6dc5eda9282d4d001056d2230a'
+	'4e27882bb5d0a5fe5f81298eadb1427fe0263787469e0ee4f0d5308e85756055'
+	'397f3492bcaa4ed61e56d1f0510d14f6b48475962e3a7e8758b656e52ed81d86'
 	'5c068a1700b990228cf4babfeaaf4bb4e865f00001ce4df2537f6d0654d2fd74'
 	'263f27dc1cd2edf39bba801bb1fb94fab4a4608de5621980f6dde072d2e9a85f'
 	'abbf15a47af8c014bedb5a8dca43f70cfc5d767e3243a37b9ccc00b1aaf8a852'
@@ -435,14 +440,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'4e9bc4bbb4af792a4897bc1e124c1c83b6d4dee5d133bd11129080c98e66405a'
-	'd4e8de099955280d3a47285fda945c5c2e97f71e95337fb82ab293e924859c38'
-	'4c317af90d9f32a4b1e08bb9629b47d6b76cf1ad1282a8f8284e8004ba46123a'
-	'1aad1a52b127b76c9a418960fac309e27bdc7fac69f6827aea7be149f2fd2f75'
-	'5f19f668e457d8e1ba071e2ebb2bcc0e84cbab44c077d4adc0abefd898b8f3d9'
-	'ac5ea6c9f8176c583062c052ce977437437803aba0c92fae4bb930374e0c66e7'
-	'1dce641b8676baeaea334a5a4b760d9001b9f53231bd95a32e75a0ddd76158c4'
-	'e237af648f62427e98aee78efa9b1b8c8dbbb35abc45189e9567ed5be89a78c6'
+	'fabe8bdd72dc5fb53c3d0c6a76af03e727a365385615b4821d42633f3af6c015'
+	'b6aff98c719d6f667e260813e2b47c1d1f76750990e89854765d22daf39f2a64'
+	'4e4431c5e8982dd8e6dd7763d272bed777b679109e914c86873ea7df8a1a4e9d'
+	'40e234ad0f09317ac87baf53fcafa8ee2a3482bb13e215e8a31d04563bf3dadd'
+	'36496b205ea86e2983eca70d3a90482536047eb61ce658293dbb9e58ad4db9a8'
+	'c3d4da12f27d5b37e9425813e6bd377a54d3b3aaf4263a9b73c57d7d877e189f'
+	'f3f96e9d49489d4c10f7d57e557f6373221de6ac226d579bcd3f80deab65b155'
+	'b1befd1917970118a9bbc04793225e6cfbaf053398cc0e652d2bbba9d4764ce2'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'84cb30f5deaffd7e0dc8818ba2d85c94e9e573cf43a3a486cbf0b345dda6e0cb'
@@ -518,7 +523,11 @@ sha256sums=('SKIP'
 	'a2d9c31fd9550fb4c39b4822fa1e496b42ba92552561eb29227e20b63483dae7'
 	'5020cdd57814d06aee11bfc58ddcb6a3b3a861e59d17183ea3e432d6f86d579f'
 	'dc24ed43fd7054c3c70193a3c4fae759e16d31020dc1d99f7f0d3fe6de3fd612'
-	'43805b5befc70e470636d5cfd9aa39a25d89283dce997a1c68e0ac99ddde9de0')
+	'43805b5befc70e470636d5cfd9aa39a25d89283dce997a1c68e0ac99ddde9de0'
+	'1eeb02b41c3154a2021b474a3263cd1d52002d938d7f32b519edd3e1561959b2'
+	'c5ff89dff0342fce65d12384acabad461eb0ebfec6299cabde2cd7fa6cd8f50f'
+	'76dd3576b244a97bb0e93825ef801a6f2da6919d4116b12e9d7f28a9696cbf36'
+	'3dee9ebbb5d707d3fa806efaeb568e2aecb3d7a6f940b1bd8db0a9a7f324b43d')
 
 prepare() {
 	cd gnome-control-center
@@ -890,6 +899,14 @@ prepare() {
 	# Wi-Fi: the list of active connections changes before ap0 has the hotspot as its connection;
 	# follow ap0's own state too, or a hotspot from Phosh's tile shows as off
 	patch -Np1 -i "$srcdir/0112-network-Follow-the-state-of-the-hotspot-s-own-interface.patch"
+	# Apps: under each installed app's name where it comes from (Arch Linux ARM, Plinius,
+	# Flathub, Android, ...; cc-plinius-software.c), and an app of the system's packages gets no
+	# banner that it is not sandboxed
+	patch -Np1 -i "$srcdir/0113-applications-The-source-of-each-app-no-sandbox-warni.patch"
+	# Users: "Password Store" below Face Unlock, whether the login keyring opens with the PIN or a
+	# password of its own (plinius-login-keyring), the dialog as a file of its own
+	cp "$srcdir"/cc-password-store-dialog.{c,h} panels/system/users/
+	patch -Np1 -i "$srcdir/0114-users-How-the-Password-Store-opens.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po

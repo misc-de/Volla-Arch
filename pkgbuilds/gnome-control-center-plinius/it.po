@@ -5453,3 +5453,63 @@ msgstr "Sistema e altro"
 #: cc-plinius-datausage.c
 msgid "This billing period. Android apps and the hotspot count as a whole."
 msgstr "Questo periodo di fatturazione. Le app Android e l’hotspot contano come un insieme."
+
+#: cc-plinius-software.c
+msgid "Installed manually"
+msgstr "Installata manualmente"
+
+#: cc-plinius-software.c
+msgid "Web App"
+msgstr "App web"
+
+#: cc-user-page.c cc-password-store-dialog.c
+msgid "Password Store"
+msgstr "Archivio password"
+
+#: cc-password-store-dialog.c
+msgid "Own Password"
+msgstr "Password propria"
+
+#: cc-password-store-dialog.c
+msgid "Confirm Password"
+msgstr "Conferma password"
+
+#: cc-password-store-dialog.c
+msgid "A password has at least 6 characters."
+msgstr "Una password ha almeno 6 caratteri."
+
+#: cc-password-store-dialog.c
+msgid "The passwords do not match. Please enter them again."
+msgstr "Le password non coincidono. Inseriscile di nuovo."
+
+#: cc-password-store-dialog.c
+msgid "Wrong password. Try again."
+msgstr "Password errata. Riprova."
+
+#: cc-password-store-dialog.c
+msgid "The Password Store is not running."
+msgstr "L’archivio password non è in esecuzione."
+
+#: cc-password-store-dialog.c
+msgid "The Password Store could not be changed."
+msgstr "Impossibile modificare l’archivio password."
+
+#: cc-password-store-dialog.c
+msgid "Apps keep the passwords of your accounts here. Choose how it opens."
+msgstr "Le app conservano qui le password dei tuoi account. Scegli come si apre."
+
+#: cc-password-store-dialog.c
+msgid "With your PIN"
+msgstr "Con il tuo PIN"
+
+#: cc-password-store-dialog.c
+msgid "Opens when you unlock the phone, and follows a new PIN."
+msgstr "Si apre quando sblocchi il telefono e segue un nuovo PIN."
+
+#: cc-password-store-dialog.c
+msgid "With a password of its own"
+msgstr "Con una password propria"
+
+#: cc-password-store-dialog.c
+msgid "Asked once after each start."
+msgstr "Richiesta una volta dopo ogni avvio."

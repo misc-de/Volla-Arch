@@ -5869,3 +5869,55 @@ msgstr ""
 #: cc-plinius-datausage.c
 msgid "This billing period. Android apps and the hotspot count as a whole."
 msgstr ""
+
+#: cc-user-page.c cc-password-store-dialog.c
+msgid "Password Store"
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "Own Password"
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "Confirm Password"
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "A password has at least 6 characters."
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "The passwords do not match. Please enter them again."
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "Wrong password. Try again."
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "The Password Store is not running."
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "The Password Store could not be changed."
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "Apps keep the passwords of your accounts here. Choose how it opens."
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "With your PIN"
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "Opens when you unlock the phone, and follows a new PIN."
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "With a password of its own"
+msgstr ""
+
+#: cc-password-store-dialog.c
+msgid "Asked once after each start."
+msgstr ""

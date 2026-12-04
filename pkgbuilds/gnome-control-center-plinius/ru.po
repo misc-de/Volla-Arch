@@ -5478,3 +5478,63 @@ msgstr "Система и прочее"
 #: cc-plinius-datausage.c
 msgid "This billing period. Android apps and the hotspot count as a whole."
 msgstr "Текущий расчётный период. Приложения Android и точка доступа учитываются целиком."
+
+#: cc-plinius-software.c
+msgid "Installed manually"
+msgstr "Установлено вручную"
+
+#: cc-plinius-software.c
+msgid "Web App"
+msgstr "Веб-приложение"
+
+#: cc-user-page.c cc-password-store-dialog.c
+msgid "Password Store"
+msgstr "Хранилище паролей"
+
+#: cc-password-store-dialog.c
+msgid "Own Password"
+msgstr "Собственный пароль"
+
+#: cc-password-store-dialog.c
+msgid "Confirm Password"
+msgstr "Подтверждение пароля"
+
+#: cc-password-store-dialog.c
+msgid "A password has at least 6 characters."
+msgstr "Пароль содержит не менее 6 символов."
+
+#: cc-password-store-dialog.c
+msgid "The passwords do not match. Please enter them again."
+msgstr "Пароли не совпадают. Введите их ещё раз."
+
+#: cc-password-store-dialog.c
+msgid "Wrong password. Try again."
+msgstr "Неверный пароль. Попробуйте ещё раз."
+
+#: cc-password-store-dialog.c
+msgid "The Password Store is not running."
+msgstr "Хранилище паролей не запущено."
+
+#: cc-password-store-dialog.c
+msgid "The Password Store could not be changed."
+msgstr "Не удалось изменить хранилище паролей."
+
+#: cc-password-store-dialog.c
+msgid "Apps keep the passwords of your accounts here. Choose how it opens."
+msgstr "Приложения хранят здесь пароли ваших учётных записей. Выберите, как оно открывается."
+
+#: cc-password-store-dialog.c
+msgid "With your PIN"
+msgstr "Вашим PIN-кодом"
+
+#: cc-password-store-dialog.c
+msgid "Opens when you unlock the phone, and follows a new PIN."
+msgstr "Открывается при разблокировке телефона и следует за новым PIN-кодом."
+
+#: cc-password-store-dialog.c
+msgid "With a password of its own"
+msgstr "Собственным паролем"
+
+#: cc-password-store-dialog.c
+msgid "Asked once after each start."
+msgstr "Запрашивается один раз после каждого запуска."

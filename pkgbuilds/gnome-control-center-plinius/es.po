@@ -5453,3 +5453,63 @@ msgstr "Sistema y otros"
 #: cc-plinius-datausage.c
 msgid "This billing period. Android apps and the hotspot count as a whole."
 msgstr "Este periodo de facturación. Las aplicaciones de Android y el punto de acceso cuentan como un todo."
+
+#: cc-plinius-software.c
+msgid "Installed manually"
+msgstr "Instalada manualmente"
+
+#: cc-plinius-software.c
+msgid "Web App"
+msgstr "Aplicación web"
+
+#: cc-user-page.c cc-password-store-dialog.c
+msgid "Password Store"
+msgstr "Almacén de contraseñas"
+
+#: cc-password-store-dialog.c
+msgid "Own Password"
+msgstr "Contraseña propia"
+
+#: cc-password-store-dialog.c
+msgid "Confirm Password"
+msgstr "Confirmar contraseña"
+
+#: cc-password-store-dialog.c
+msgid "A password has at least 6 characters."
+msgstr "Una contraseña tiene al menos 6 caracteres."
+
+#: cc-password-store-dialog.c
+msgid "The passwords do not match. Please enter them again."
+msgstr "Las contraseñas no coinciden. Vuelve a introducirlas."
+
+#: cc-password-store-dialog.c
+msgid "Wrong password. Try again."
+msgstr "Contraseña incorrecta. Inténtalo de nuevo."
+
+#: cc-password-store-dialog.c
+msgid "The Password Store is not running."
+msgstr "El almacén de contraseñas no está en marcha."
+
+#: cc-password-store-dialog.c
+msgid "The Password Store could not be changed."
+msgstr "No se ha podido cambiar el almacén de contraseñas."
+
+#: cc-password-store-dialog.c
+msgid "Apps keep the passwords of your accounts here. Choose how it opens."
+msgstr "Las aplicaciones guardan aquí las contraseñas de tus cuentas. Elige cómo se abre."
+
+#: cc-password-store-dialog.c
+msgid "With your PIN"
+msgstr "Con tu PIN"
+
+#: cc-password-store-dialog.c
+msgid "Opens when you unlock the phone, and follows a new PIN."
+msgstr "Se abre al desbloquear el teléfono y sigue a un PIN nuevo."
+
+#: cc-password-store-dialog.c
+msgid "With a password of its own"
+msgstr "Con una contraseña propia"
+
+#: cc-password-store-dialog.c
+msgid "Asked once after each start."
+msgstr "Se pide una vez tras cada inicio."

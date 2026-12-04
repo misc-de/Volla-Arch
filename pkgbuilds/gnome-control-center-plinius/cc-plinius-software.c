@@ -4,7 +4,8 @@
  * Plinius: the pages of plinius-software in Settings.
  *
  * - Apps gets four tabs: "Explore" (the app catalog: categories, search, an app's details,
- *   install), "Installed" (GNOME's list of apps; an app's page also shows its package and can
+ *   install), "Installed" (GNOME's list of apps, each with its source under its name: Arch Linux
+ *   ARM, Plinius, Flathub, Android, ...; an app's page also shows its source and package and can
  *   remove it), "Web Apps" (websites as apps, cc-plinius-webapps.c) and "Settings" (Default
  *   Apps, which ratings Explore also shows, Flathub and FuriHub, Beta Updates).
  * - "Updates" is a panel of its own; its rows are on System and on Security
@@ -80,6 +81,14 @@
 #define DOS_INSTALLER "/usr/bin/plinius-dos-installer"
 /* Apps of the selection that can be removed (pkgbuilds/plinius-apps/recommended.list) */
 #define RECOMMENDED_FILE "/usr/share/plinius-apps/recommended.list"
+/* Where pacman puts the launchers of the system's packages (Arch Linux ARM's and ours) */
+#define SYSTEM_APPS_DIR "/usr/share/applications/"
+/* Our repo in pacman.conf; core, extra, alarm and aur are Arch Linux ARM's */
+#define OWN_REPO "plinius"
+/* Category of Waydroid's launchers of Android apps */
+#define ANDROID_CATEGORY "X-WayDroid-App"
+/* Launchers of web apps (cc-plinius-webapps.c) */
+#define WEBAPP_PREFIX "plinius-webapp-"
 /* Shorter screen side of the Plinius in logical pixels, as in AppStream display_length */
 #define PHONE_WIDTH 360
 #define SETTINGS_GROUP "Anzeige"
@@ -1860,6 +1869,12 @@ typedef struct {
     /* A game of the DOS Installer: its launcher's id and what removing it deletes */
     char *dos_app;
     char *dos_removal;
+    GtkWidget *source_row;
+    /* The list of installed apps: each app's source under its name (desktop file -> source),
+     * looked up once for all apps and again when an app turns up that is not known yet */
+    GtkListBox *app_list;
+    GHashTable *sources;
+    GCancellable *sources_cancellable; /* while looking up */
 } Software;
 
 static void
@@ -1876,6 +1891,9 @@ software_free (Software *sw)
     g_strfreev (sw->app_removal);
     g_free (sw->dos_app);
     g_free (sw->dos_removal);
+    g_cancellable_cancel (sw->sources_cancellable);
+    g_clear_object (&sw->sources_cancellable);
+    g_clear_pointer (&sw->sources, g_hash_table_unref);
     g_free (sw);
 }
 
@@ -2799,6 +2817,7 @@ typedef struct {
     char *version;
     char *flatpak_id;
     char *remote;
+    char *origin; /* pacman: where the package comes from (repo_title) */
     GStrv removal;
 } AppPackage;
 
@@ -2809,8 +2828,47 @@ app_package_free (AppPackage *p)
     g_free (p->version);
     g_free (p->flatpak_id);
     g_free (p->remote);
+    g_free (p->origin);
     g_strfreev (p->removal);
     g_free (p);
+}
+
+/* Name of the source of a package installed from @repo: ours, Arch Linux ARM's, or another repo
+ * added to pacman.conf by its name; in no repo: installed from a file (pacman -U) */
+static char *
+repo_title (const char *repo)
+{
+    if (repo == NULL)
+        return g_strdup (P_("Installed manually"));
+    if (g_str_equal (repo, OWN_REPO))
+        return g_strdup ("Plinius");
+    if (g_strv_contains ((const char *const[]) { "core", "extra", "alarm", "aur", NULL }, repo))
+        return g_strdup ("Arch Linux ARM");
+    return g_strdup (repo);
+}
+
+/* Runs in a thread. The repo of each installed package, from pacman -Sl ("REPO NAME VERSION
+ * [installed]"): the first repo that has the installed version, as pacman installed it from
+ * there, otherwise the first that has the package ("[installed: VERSION]", an update waits).
+ * The marker is translated, the colon is not. */
+static GHashTable *
+installed_repos (void)
+{
+    const char *sl[] = { "pacman", "-Sl", NULL };
+    g_auto(GStrv) lines = run_lines (sl);
+    GHashTable *repos = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+
+    for (int same = 1; same >= 0; same--) {
+        for (char **l = lines; *l; l++) {
+            g_auto(GStrv) parts = g_strsplit (*l, " ", 4);
+
+            if (g_strv_length (parts) < 4 || parts[3][0] != '[' || (same && strchr (parts[3], ':')))
+                continue;
+            if (!g_hash_table_contains (repos, parts[1]))
+                g_hash_table_insert (repos, g_strdup (parts[1]), g_strdup (parts[0]));
+        }
+    }
+    return repos;
 }
 
 /* Runs in a thread: package (pacman -Qo) or Flatpak of a desktop file, version, what removing takes */
@@ -2852,6 +2910,11 @@ app_package_thread (GTask *task, gpointer source, gpointer data, GCancellable *c
         }
         p->source = SOURCE_PACMAN;
         p->pkg = g_strdup (owner[0]);
+        {
+            g_autoptr(GHashTable) repos = installed_repos ();
+
+            p->origin = repo_title (g_hash_table_lookup (repos, p->pkg));
+        }
         {
             const char *q[] = { "pacman", "-Q", p->pkg, NULL };
             g_auto(GStrv) version = run_lines (q);
@@ -3052,13 +3115,15 @@ app_package_ready (GObject *source, GAsyncResult *result, gpointer data)
         g_autofree char *text =
             g_strstrip (g_strdup_printf ("%s %s", remote_title (p->remote), p->version ? p->version : ""));
 
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (sw->package_row), P_("Source"));
-        adw_action_row_set_subtitle (sw->package_row, text);
+        /* The remote with the app's version: no package of its own to name */
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (sw->source_row), text);
+        gtk_widget_set_visible (GTK_WIDGET (sw->package_row), FALSE);
     } else {
         g_autofree char *text = g_strdup_printf ("%s %s", p->pkg, p->version);
 
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (sw->package_row), P_("Package"));
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (sw->source_row), p->origin);
         adw_action_row_set_subtitle (sw->package_row, text);
+        gtk_widget_set_visible (GTK_WIDGET (sw->package_row), TRUE);
     }
     gtk_widget_set_visible (sw->package_group, TRUE);
     g_strfreev (sw->app_removal);
@@ -3077,8 +3142,8 @@ app_package_ready (GObject *source, GAsyncResult *result, gpointer data)
  * @launch_button: the page's Open button; Remove goes next to it
  * @page_group: a group on the page; the package group goes onto the same page
  *
- * Adds what plinius-software showed for an installed app: package and version, Remove, or
- * that it is part of the system.
+ * Adds what plinius-software showed for an installed app: where it comes from, package and
+ * version, Remove, or that it is part of the system.
  */
 void
 cc_plinius_software_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *launch_button, GtkWidget *page_group)
@@ -3111,6 +3176,9 @@ cc_plinius_software_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *
 
         sw->package_group = adw_preferences_group_new ();
         adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (sw->package_group), P_("Details"));
+        sw->source_row = GTK_WIDGET (plain_row (P_("Source"), NULL));
+        gtk_widget_add_css_class (sw->source_row, "property");
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (sw->package_group), sw->source_row);
         sw->package_row = plain_row (P_("Package"), NULL);
         gtk_widget_add_css_class (GTK_WIDGET (sw->package_row), "property");
         adw_preferences_group_add (ADW_PREFERENCES_GROUP (sw->package_group), GTK_WIDGET (sw->package_row));
@@ -3139,6 +3207,220 @@ cc_plinius_software_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *
     task = g_task_new (NULL, sw->app_cancellable, app_package_ready, sw);
     g_task_set_task_data (task, g_strdup (path), g_free);
     g_task_run_in_thread (task, app_package_thread);
+}
+
+/* ----- The list of installed apps: where each app comes from ----- */
+
+/* The desktop file of a row in the list */
+#define ROW_FILE_KEY "plinius-app-file"
+
+/* Sources known without asking pacman or flatpak: Android apps (Waydroid's launchers), games of
+ * the DOS Installer, web apps; NULL for the others */
+static const char *
+fixed_source (GAppInfo *info)
+{
+    const char *categories = g_desktop_app_info_get_categories (G_DESKTOP_APP_INFO (info));
+    g_auto(GStrv) list = categories ? g_strsplit (categories, ";", -1) : NULL;
+
+    if (list && g_strv_contains ((const char *const *) list, ANDROID_CATEGORY))
+        return P_("Android");
+    if (is_dos_game (info))
+        return "DOS Installer";
+    if (g_str_has_prefix (g_app_info_get_id (info), WEBAPP_PREFIX))
+        return P_("Web App");
+    return NULL;
+}
+
+/* Runs in a thread: the source of each desktop file of @data. Flatpak exports: the remote of
+ * the app (flatpak list). Others: the repo of the package that owns the file (one pacman -Qo for
+ * all, pacman -Sl), or "Installed manually" if no package owns it (~/.local, a script). */
+static void
+sources_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
+{
+    const char *const *paths = data;
+    g_autoptr(GStrvBuilder) qo = g_strv_builder_new ();
+    g_autoptr(GHashTable) owners = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+    g_autoptr(GHashTable) remotes = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+    g_autoptr(GHashTable) repos = NULL;
+    GHashTable *found = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+    gboolean packages = FALSE, flatpaks = FALSE;
+
+    g_strv_builder_add_many (qo, "env", "LC_ALL=C", "pacman", "-Qo", NULL);
+    for (const char *const *p = paths; *p; p++) {
+        if (strstr (*p, "/flatpak/exports/")) {
+            flatpaks = TRUE;
+        } else {
+            g_strv_builder_add (qo, *p);
+            packages = TRUE;
+        }
+    }
+    if (packages) {
+        g_auto(GStrv) argv = g_strv_builder_end (qo);
+        /* "PATH is owned by NAME VERSION"; a file no package owns only goes to stderr */
+        g_auto(GStrv) lines = run_lines ((const char *const *) argv);
+
+        for (char **l = lines; *l; l++) {
+            const char *at = strstr (*l, " is owned by ");
+            g_auto(GStrv) owner = NULL;
+
+            if (at == NULL)
+                continue;
+            owner = g_strsplit (at + strlen (" is owned by "), " ", 2);
+            g_hash_table_insert (owners, g_strndup (*l, at - *l), g_strdup (owner[0]));
+        }
+        repos = installed_repos ();
+    }
+    if (flatpaks) {
+        const char *fl[] = { "flatpak", "list", "--system", "--app", "--columns=application,origin", NULL };
+        g_auto(GStrv) lines = run_lines (fl);
+
+        for (char **l = lines; *l; l++) {
+            g_auto(GStrv) parts = g_strsplit (*l, "\t", 2);
+
+            if (parts[0] && *parts[0] && parts[1])
+                g_hash_table_insert (remotes, g_strdup (parts[0]), g_strdup (parts[1]));
+        }
+    }
+    for (const char *const *p = paths; *p; p++) {
+        const char *pkg = g_hash_table_lookup (owners, *p);
+        char *title;
+
+        if (strstr (*p, "/flatpak/exports/")) {
+            g_autofree char *base = g_path_get_basename (*p);
+            g_autofree char *id = g_strndup (base, strlen (base) - strlen (".desktop"));
+
+            title = g_strdup (remote_title (g_hash_table_lookup (remotes, id)));
+        } else if (pkg) {
+            title = repo_title (g_hash_table_lookup (repos, pkg));
+        } else {
+            title = g_strdup (P_("Installed manually"));
+        }
+        g_hash_table_insert (found, g_strdup (*p), title);
+    }
+    g_task_return_pointer (task, found, (GDestroyNotify) g_hash_table_unref);
+}
+
+static void
+show_source (Software *sw, GtkWidget *row)
+{
+    const char *path = g_object_get_data (G_OBJECT (row), ROW_FILE_KEY);
+    const char *title = path && sw->sources ? g_hash_table_lookup (sw->sources, path) : NULL;
+
+    if (title)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), title);
+}
+
+static void
+sources_loaded (GObject *source, GAsyncResult *result, gpointer data)
+{
+    g_autoptr(GError) error = NULL;
+    g_autoptr(GHashTable) found = g_task_propagate_pointer (G_TASK (result), &error);
+    GHashTableIter iter;
+    gpointer path, title;
+    Software *sw;
+
+    /* Cancelled: the panel is gone */
+    if (found == NULL)
+        return;
+    sw = data;
+    g_clear_object (&sw->sources_cancellable);
+    g_hash_table_iter_init (&iter, found);
+    while (g_hash_table_iter_next (&iter, &path, &title)) {
+        g_hash_table_iter_steal (&iter);
+        g_hash_table_replace (sw->sources, path, title);
+    }
+    for (GtkWidget *row = gtk_widget_get_first_child (GTK_WIDGET (sw->app_list)); row;
+         row = gtk_widget_get_next_sibling (row)) {
+        if (ADW_IS_ACTION_ROW (row))
+            show_source (sw, row);
+    }
+}
+
+/* Look up the sources of all apps the list can show */
+static void
+load_sources (Software *sw)
+{
+    g_autolist(GAppInfo) apps = g_app_info_get_all ();
+    g_autoptr(GStrvBuilder) paths = g_strv_builder_new ();
+    g_autoptr(GTask) task = NULL;
+
+    for (GList *l = apps; l; l = l->next) {
+        const char *path = G_IS_DESKTOP_APP_INFO (l->data)
+                               ? g_desktop_app_info_get_filename (G_DESKTOP_APP_INFO (l->data)) : NULL;
+
+        if (path && g_app_info_should_show (l->data) && !fixed_source (l->data))
+            g_strv_builder_add (paths, path);
+    }
+    sw->sources_cancellable = g_cancellable_new ();
+    task = g_task_new (NULL, sw->sources_cancellable, sources_loaded, sw);
+    g_task_set_task_data (task, g_strv_builder_end (paths), (GDestroyNotify) g_strfreev);
+    g_task_run_in_thread (task, sources_thread);
+}
+
+/**
+ * cc_plinius_software_show_sources:
+ * @panel: the Apps panel
+ * @list: the list of installed apps
+ *
+ * Starts looking up where the installed apps come from; their rows get it under their names
+ * (cc_plinius_software_mark_source).
+ */
+void
+cc_plinius_software_show_sources (CcPanel *panel, GtkListBox *list)
+{
+    Software *sw = software_of (panel);
+
+    if (sw == NULL)
+        return;
+    sw->app_list = list;
+    sw->sources = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+    load_sources (sw);
+}
+
+/**
+ * cc_plinius_software_mark_source:
+ * @panel: the Apps panel
+ * @row: the row of @info in the list of installed apps
+ * @info: the app
+ *
+ * Puts where @info comes from under its name: Arch Linux ARM, Plinius, Flathub, Android, ...
+ * Once looked up; an app not looked up yet (just installed) starts the lookup again.
+ */
+void
+cc_plinius_software_mark_source (CcPanel *panel, AdwActionRow *row, GAppInfo *info)
+{
+    Software *sw = software_of (panel);
+    const char *path = G_IS_DESKTOP_APP_INFO (info) ? g_desktop_app_info_get_filename (G_DESKTOP_APP_INFO (info)) : NULL;
+    const char *fixed;
+
+    if (sw == NULL || sw->sources == NULL || path == NULL)
+        return;
+    fixed = fixed_source (info);
+    if (fixed) {
+        adw_action_row_set_subtitle (row, fixed);
+        return;
+    }
+    g_object_set_data_full (G_OBJECT (row), ROW_FILE_KEY, g_strdup (path), g_free);
+    if (g_hash_table_contains (sw->sources, path))
+        show_source (sw, GTK_WIDGET (row));
+    else if (sw->sources_cancellable == NULL)
+        load_sources (sw);
+}
+
+/**
+ * cc_plinius_software_is_system_app:
+ * @info: an app
+ *
+ * Returns: whether @info is an app of the system's packages (its launcher where pacman puts
+ * them): installed and updated from Arch Linux ARM or from our repo like the system itself, so
+ * its page gives no warning that it is not sandboxed
+ */
+gboolean
+cc_plinius_software_is_system_app (GAppInfo *info)
+{
+    const char *path = G_IS_DESKTOP_APP_INFO (info) ? g_desktop_app_info_get_filename (G_DESKTOP_APP_INFO (info)) : NULL;
+
+    return path && g_str_has_prefix (path, SYSTEM_APPS_DIR);
 }
 
 /* ----- The Updates panel ----- */

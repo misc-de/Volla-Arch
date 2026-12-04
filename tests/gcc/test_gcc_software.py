@@ -37,7 +37,7 @@ ANDROID_IMAGE = "/usr/lib/waydroid-plinius/plinius-android-image"
 DOS_INSTALLER = "/usr/bin/plinius-dos-installer"
 PATHS = [HELPER, SOFTWARE, RESTART_HELPER, RESTART_RESULT, ANDROID_IMAGE, DOS_INSTALLER,
          "/usr/share/plinius-software/apps.conf",
-         "/usr/share/plinius-apps/recommended.list", "/etc/pacman.conf"]
+         "/usr/share/plinius-apps/recommended.list", "/etc/pacman.conf", "/usr/share/applications/"]
 
 # Declarations for the copy of the panel file: where AppStream loads from, and the screenshots'
 # https addresses moved to the local web server
@@ -91,6 +91,8 @@ gcc_soup_message_new (const char *method, const char *uri)
 }
 
 static GtkWidget *app_page, *launch_button, *permissions;
+/* GNOME's list of installed apps in the group "Installed Apps" */
+static GtkWidget *installed_group, *app_list;
 
 static GtkWidget *
 find_descendant (GtkWidget *w, GType type)
@@ -154,6 +156,7 @@ gcc_test_setup (GccTest *t)
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (apps), ADW_PREFERENCES_GROUP (defaults));
     list = adw_preferences_group_new ();
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (list), "Installed Apps");
+    installed_group = list;
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (apps), ADW_PREFERENCES_GROUP (list));
     gtk_stack_add_named (GTK_STACK (stack), apps, "apps-page");
 
@@ -224,6 +227,46 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
         g_assert (info != NULL);
         open_app (t, info);
         json_builder_add_null_value (result);
+        return TRUE;
+    }
+    if (g_str_equal (name, "list_apps")) {
+        /* GNOME's list of installed apps: the lookup starts with the list (show_sources); rows
+         * come as the panel's app_row_new makes them, marked before they are in the list */
+        if (!app_list) {
+            app_list = gtk_list_box_new ();
+            /* The Updates panel has no such group */
+            if (installed_group)
+                adw_preferences_group_add (ADW_PREFERENCES_GROUP (installed_group), app_list);
+            else
+                g_object_ref_sink (app_list);
+            cc_plinius_software_show_sources (t->panel, GTK_LIST_BOX (app_list));
+        }
+        for (guint i = 0; i < json_array_get_length (args); i++) {
+            const char *id = json_array_get_string_element (args, i);
+            g_autoptr(GAppInfo) info = NULL;
+            GtkWidget *row = adw_action_row_new ();
+
+            if (g_str_has_prefix (id, "/"))
+                info = g_app_info_create_from_commandline (id, "Loose", G_APP_INFO_CREATE_NONE, NULL);
+            else
+                info = G_APP_INFO (g_desktop_app_info_new (id));
+            g_assert (info != NULL);
+            adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), g_app_info_get_display_name (info));
+            cc_plinius_software_mark_source (t->panel, ADW_ACTION_ROW (row), info);
+            gtk_list_box_append (GTK_LIST_BOX (app_list), row);
+        }
+        json_builder_add_null_value (result);
+        return TRUE;
+    }
+    if (g_str_equal (name, "is_system_app")) {
+        const char *id = json_array_get_string_element (args, 0);
+        g_autoptr(GAppInfo) info = NULL;
+
+        if (g_str_has_prefix (id, "/"))
+            info = g_app_info_create_from_commandline (id, "Loose", G_APP_INFO_CREATE_NONE, NULL);
+        else
+            info = G_APP_INFO (g_desktop_app_info_new (id));
+        json_builder_add_boolean_value (result, cc_plinius_software_is_system_app (info));
         return TRUE;
     }
     if (g_str_equal (name, "tab")) {
@@ -421,6 +464,10 @@ class Phone:
         for path, owner in getattr(self, "owners", {}).items():
             self.progs.rule("pacman", ["-Qqo", path], out=f"{owner}\n")
         self.progs.rule("pacman", prefix=["-Qqo"], code=1)
+        # Several files at once (LC_ALL=C): an owned file on stdout, the others only on stderr
+        self.progs.rule("pacman", prefix=["-Qo"], code=1,
+                        out="".join(f"{path} is owned by {owner} 1.0-1\n"
+                                    for path, owner in getattr(self, "owners", {}).items()))
 
     def owns(self, path, pkg):
         self.owners = getattr(self, "owners", {})
@@ -967,7 +1014,8 @@ def test_installed_app_page_shows_its_package_and_removes_it_with_its_addons(pro
         answer("Remove"),
         wait_for(type="GtkLabel", text="Firefox has been removed", timeout=10000), dump("done")])
     page = package_group(r.dump("page"))
-    assert page.within(type="AdwPreferencesGroup", text="Details").rows() == [("Package", "firefox 140.0-1")]
+    assert page.within(type="AdwPreferencesGroup", text="Details").rows() == [
+        ("Source", "Arch Linux ARM"), ("Package", "firefox 140.0-1")]
     assert page.has(type="GtkButton", text="Remove", classes=["destructive-action"])
     assert not page.has(type="GtkLabel", text="Part of the system (Phosh, phone) and cannot be removed.")
     # The page belongs to Installed
@@ -1019,7 +1067,7 @@ def test_what_another_package_needs_is_part_of_the_system(program, gcc_world, ph
         assert not page.has(type="GtkButton", text="Remove")
         assert page.has(type="GtkLabel", text="Part of the system (Phosh, phone) and cannot be removed.")
     assert package_group(r.dump("calls")).within(type="AdwPreferencesGroup", text="Details").rows() == [
-        ("Package", "gnome-calls 48-1")]
+        ("Source", "Arch Linux ARM"), ("Package", "gnome-calls 48-1")]
 
 
 def test_flatpak_app_page_shows_its_source(program, gcc_world, phone):
@@ -1073,7 +1121,125 @@ def test_another_app_while_the_first_is_looked_up(program, gcc_world, phone):
         settle(), call("open_app", "org.slow.App.desktop"), call("open_app", "org.fast.App.desktop", label="b"),
         wait(1200), dump("page")])
     assert package_group(r.dump("page")).within(type="AdwPreferencesGroup", text="Details").rows() == [
-        ("Package", "fast 2-1")]
+        ("Source", "Arch Linux ARM"), ("Package", "fast 2-1")]
+
+
+# ----- Where each installed app comes from (list of installed apps) -----
+
+def list_sources(screen):
+    """Title and subtitle of each row in the list of installed apps."""
+    return {r["text"]: r.get("subtitle")
+            for r in screen.within(type="AdwPreferencesGroup", text="Installed Apps").find(type="AdwActionRow")}
+
+
+def test_each_installed_app_shows_where_it_comes_from(program, gcc_world, phone):
+    software(phone, flathub=True, furihub=True)
+    exports = gcc_world.tmp / "flatpak" / "exports" / "share"
+    gcc_world.extra_env["XDG_DATA_DIRS"] = f"{gcc_world.data_dir}:{exports}"
+    phone.owns(phone.desktop("org.mozilla.firefox", "Firefox"), "firefox")
+    phone.package("firefox", "140.0-1", installed=True)
+    phone.owns(phone.desktop("org.gnome.Calls", "Calls"), "gnome-calls-plinius")
+    phone.package("gnome-calls-plinius", "48-2", installed=True, repo="plinius")
+    # Installed from a file (pacman -U): in no repo
+    phone.owns(phone.desktop("org.own.Tool", "Tool"), "own-tool")
+    # A repo added by hand keeps its name
+    phone.owns(phone.desktop("org.extra.Repo", "Other Repo"), "other")
+    phone.package("other", "1-1", installed=True, repo="myrepo")
+    # Not from a package: a script in ~/.local, Android apps, web apps, a DOS game
+    phone.desktop("org.local.Script", "Script")
+    phone.desktop("waydroid.org.fdroid.fdroid", "F-Droid", extra="Categories=X-WayDroid-App;\n")
+    phone.desktop("plinius-webapp-0123abcd", "News")
+    phone.desktop("org.plinius.DOSGame.Doom_1a2b", "Doom", extra="Categories=Game;\nX-Plinius-DOS-Game=Doom\n")
+    phone.desktop("org.example.Flat", "Flat", where=exports / "applications")
+    phone.desktop("org.example.Furi", "Furi", where=exports / "applications")
+    phone.desktop("org.example.Gone", "Gone", where=exports / "applications")
+    phone.flatpak(installed=[("org.example.Flat", "flathub"), ("org.example.Furi", "furihub")])
+    apps = ["org.mozilla.firefox.desktop", "org.gnome.Calls.desktop", "org.own.Tool.desktop",
+            "org.extra.Repo.desktop", "org.local.Script.desktop", "waydroid.org.fdroid.fdroid.desktop",
+            "plinius-webapp-0123abcd.desktop", "org.plinius.DOSGame.Doom_1a2b.desktop",
+            "org.example.Flat.desktop", "org.example.Furi.desktop", "org.example.Gone.desktop", "/bin/true --loose"]
+    r = gcc_world.run(program, [settle(), call("tab", "installed"), call("list_apps", *apps),
+                                wait_for(type="AdwActionRow", text="Firefox", subtitle="Arch Linux ARM"),
+                                dump("list")])
+    assert list_sources(r.dump("list")) == {
+        "Firefox": "Arch Linux ARM", "Calls": "Plinius", "Tool": "Installed manually", "Other Repo": "myrepo",
+        "Script": "Installed manually", "F-Droid": "Android", "News": "Web App", "Doom": "DOS Installer",
+        "Flat": "Flathub", "Furi": "FuriHub", "Gone": "Flatpak", "Loose": None}
+    # One pacman call for all files outside Flatpak; Android apps, web apps and games not asked
+    qo = [c for c in phone.progs.calls("pacman") if c[0] == "-Qo"]
+    assert len(qo) == 1
+    assert str(gcc_world.data_dir / "applications" / "org.mozilla.firefox.desktop") in qo[0]
+    assert not [a for a in qo[0] if "/flatpak/" in a or "waydroid" in a or "plinius-webapp" in a or "DOSGame" in a]
+
+
+def test_the_repo_an_installed_version_came_from(program, gcc_world, phone):
+    software(phone)
+    phone.owns(phone.desktop("org.a.Newer", "Newer"), "newer")
+    phone.owns(phone.desktop("org.a.Both", "Both"), "both")
+    # Ours has a newer version waiting (marker translated, colon not), Arch's has the installed one
+    phone.sync += ["plinius newer 2-1 [installiert: 1-1]", "extra newer 1-1 [installiert]",
+                   # The same version in both: the first repo, as pacman takes it
+                   "plinius both 3-1 [installed]", "extra both 3-1 [installed]",
+                   "extra notinstalled 1-1", "broken"]
+    phone._pacman()
+    # pacman's warnings among the owners are no owners
+    phone.progs.rule("pacman", prefix=["-Qo"], first=True, code=0,
+                     out=f"warning: database file for 'aur' does not exist\n"
+                         f"{gcc_world.data_dir}/applications/org.a.Newer.desktop is owned by newer 1-1\n"
+                         f"{gcc_world.data_dir}/applications/org.a.Both.desktop is owned by both 3-1\n")
+    r = gcc_world.run(program, [settle(), call("tab", "installed"), call("list_apps", "org.a.Newer.desktop", "org.a.Both.desktop"),
+                                wait_for(type="AdwActionRow", text="Both", subtitle="Plinius"), dump("list")])
+    assert list_sources(r.dump("list")) == {"Newer": "Arch Linux ARM", "Both": "Plinius"}
+
+
+def test_only_flatpak_apps_ask_only_flatpak(program, gcc_world, phone):
+    software(phone, flathub=True)
+    exports = gcc_world.tmp / "flatpak" / "exports" / "share"
+    gcc_world.extra_env["XDG_DATA_DIRS"] = str(exports)
+    phone.desktop("org.example.Flat", "Flat", where=exports / "applications")
+    phone.flatpak(installed=[("org.example.Flat", "flathub")])
+    r = gcc_world.run(program, [settle(), call("tab", "installed"), call("list_apps", "org.example.Flat.desktop"),
+                                wait_for(type="AdwActionRow", text="Flat", subtitle="Flathub"), dump("list")])
+    assert list_sources(r.dump("list")) == {"Flat": "Flathub"}
+    assert not [c for c in phone.progs.calls("pacman") if c[:1] == ["-Qo"]]
+
+
+def test_an_app_installed_later_is_looked_up_then(program, gcc_world, phone):
+    software(phone)
+    phone.owns(phone.desktop("org.gnome.Maps", "Maps"), "gnome-maps")
+    phone.package("gnome-maps", "48.2-1", installed=True)
+    later = gcc_world.data_dir / "applications" / "org.gnome.Clocks.desktop"
+    r = gcc_world.run(program, [
+        settle(), call("tab", "installed"), call("list_apps", "org.gnome.Maps.desktop"),
+        wait_for(type="AdwActionRow", text="Maps", subtitle="Arch Linux ARM"),
+        {"op": "write_file", "path": str(later),
+         "text": "[Desktop Entry]\nType=Application\nName=Clocks\nExec=/bin/true\n"},
+        settle(300),
+        # Known by now: no new lookup for Maps
+        call("list_apps", "org.gnome.Maps.desktop", label="maps again"), settle(300),
+        call("list_apps", "org.gnome.Clocks.desktop", label="clocks"),
+        wait_for(type="AdwActionRow", text="Clocks", subtitle="Installed manually"), dump("list")])
+    assert [row for row in r.dump("list").find(type="AdwActionRow") if row["text"] == "Maps"][-1]["subtitle"] == \
+        "Arch Linux ARM"
+    assert len([c for c in phone.progs.calls("pacman") if c[0] == "-Qo"]) == 2
+
+
+def test_an_app_of_the_system_s_packages_is_no_warning_case(program, gcc_world, phone):
+    system = phone.path("/usr/share/applications")
+    gcc_world.extra_env["XDG_DATA_DIRS"] = f"{gcc_world.data_dir}:{phone.path('/usr/share')}"
+    phone.desktop("org.gnome.Maps", "Maps", where=system)
+    phone.desktop("org.local.Script", "Script")
+    r = gcc_world.run(program, [settle(), call("is_system_app", "org.gnome.Maps.desktop", label="maps"),
+                                call("is_system_app", "org.local.Script.desktop", label="script"),
+                                call("is_system_app", "/bin/true --loose", label="loose")])
+    assert (r.value("maps"), r.value("script"), r.value("loose")) == (True, False, False)
+
+
+def test_a_panel_without_tabs_shows_no_sources(program, gcc_world, phone):
+    phone.owns(phone.desktop("org.gnome.Maps", "Maps"), "gnome-maps")
+    r = gcc_world.run(program, [settle(), call("tab", "installed"), call("list_apps", "org.gnome.Maps.desktop"), settle(300), dump("list")],
+                      params=UPDATES)
+    assert not [c for c in phone.progs.calls("pacman") if c[:1] == ["-Qo"]]
 
 
 def test_without_plinius_software_the_app_page_stays_gnomes(program, gcc_world, phone):
