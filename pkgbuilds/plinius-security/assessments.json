@@ -1252,8 +1252,8 @@
     },
     "CVE-2026-98980": {
       "status": "affected",
-      "note": "A lookup that is not RCU-based can show the file under a mount point while the mount point is unlinked. This is a narrow race; programs without root can use it inside their own user and mount namespaces. It reveals files, it does not corrupt memory. No 6.1 fix exists yet.",
-      "date": "2026-12-03",
+      "note": "A lookup that is not RCU-based can show the file under a mount point while the mount point is unlinked. This is a narrow race; programs without root can use it inside their own user and mount namespaces. It reveals files, it does not corrupt memory. No 6.1 fix exists yet. Fixed in plinius-kernel 6.1.193-111 (the fix backported).",
+      "date": "2026-12-04",
       "sources": [
         "https://git.kernel.org/stable/c/b43ff2deef48260bfbdc0dcb520f7929bd3e4007",
         "https://git.kernel.org/stable/c/8189ab688f5a2c745dc90b63374da02f213d6994",
@@ -1262,8 +1262,8 @@
     },
     "CVE-2024-56591": {
       "status": "affected",
-      "note": "hci_conn cancels its delayed work with cancel_delayed_work_sync(), so work queued again afterwards can run on a freed connection. The fix uses disable_delayed_work_sync(), which 6.1 does not have. Bluetooth connections are created and closed by nearby devices, but the race is narrow.",
-      "date": "2026-12-03",
+      "note": "hci_conn cancels its delayed work with cancel_delayed_work_sync(), so work queued again afterwards can run on a freed connection. The fix uses disable_delayed_work_sync(), which 6.1 does not have. Bluetooth connections are created and closed by nearby devices, but the race is narrow. plinius-kernel 6.1.193-111 cancels the works once more at the end of the deletion, right before the connection can be freed; this closes the window while the connection is deleted, but a drop after that would still queue the work, so it stays listed.",
+      "date": "2026-12-04",
       "sources": [
         "https://git.kernel.org/stable/c/c55a4c5a04bae40dcdc1e1c19d8eb79a06fb3397",
         "https://git.kernel.org/stable/c/2b0f2fc9ed62e73c95df1fa8ed2ba3dac54699df",
@@ -1272,8 +1272,8 @@
     },
     "CVE-2026-99932": {
       "status": "affected",
-      "note": "The UFS core can complete a command twice if it times out at the moment the controller finishes it. The phone stores its data on UFS. No program can trigger this; it needs a hardware timeout at the wrong moment.",
-      "date": "2026-12-03",
+      "note": "The UFS core can complete a command twice if it times out at the moment the controller finishes it. The phone stores its data on UFS. No program can trigger this; it needs a hardware timeout at the wrong moment. Fixed in plinius-kernel 6.1.193-111 (the fix backported).",
+      "date": "2026-12-04",
       "sources": [
         "https://git.kernel.org/stable/c/2edb62384a06a9efcafc2c47135d4cdb948b2085",
         "https://git.kernel.org/stable/c/7cfdfdd6557906fd09cf0a9a564a07012e7fb0c1",
