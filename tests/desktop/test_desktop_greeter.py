@@ -276,17 +276,25 @@ def root(config_mod, users, tmp_path, monkeypatch):
     r.first = r.run_dir / "first-start"
     r.password = r.greeter_dir / "password"
     r.result = r.run_dir / "password-result"
+    # The Password Store's choice for plinius-login-keyring; the accounts get the test's own uid,
+    # so the hand-over may chown to them
+    r.store = r.run / "plinius-login-keyring"
     for name, value in {"ETC_CONFIG": r.etc, "GREETD": tmp_path / "greetd", "GREETD_RUN": r.greetd_run,
                         "RUN_DIR": r.run_dir, "CONFIG": r.run_dir / "greetd.toml",
                         "NEXT_USER": r.run_dir / "next-user", "REQUEST": r.request,
                         "LAST_USER": r.last, "GREETER_COMMAND": r.command, "SHADOW": r.shadow,
-                        "FIRST_START": r.first, "PASSWORD": r.password, "PASSWORD_RESULT": r.result}.items():
+                        "FIRST_START": r.first, "PASSWORD": r.password, "PASSWORD_RESULT": r.result,
+                        "STORE_SETUP_DIR": r.store}.items():
         monkeypatch.setattr(config_mod, name, str(value))
     r.greeter_uid = os.getuid()
 
     def getpwnam(name):
         if name == "greeter" and r.greeter_uid is not None:
             return entry("greeter", r.greeter_uid, "/usr/bin/nologin")
+        if name in ("alice", "bob"):
+            account = entry(name, os.getuid())
+            account.pw_gid = os.getgid()
+            return account
         raise KeyError(name)
     monkeypatch.setattr(config_mod, "pwd", types.SimpleNamespace(getpwnam=getpwnam))
     r.cmds = Commands()
@@ -745,6 +753,78 @@ def test_password_sets_the_first_pin_and_logs_in(config_mod, root):
     assert systemctl_calls(root) == [["systemctl", "--no-block", "restart", "greetd.service"]]
 
 
+def store_setup(root):
+    path = root.store / str(os.getuid()) / "setup"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    return json.loads(path.read_text())
+
+
+def test_password_hands_the_password_store_the_pin(config_mod, root):
+    # Without a choice (an older greeter) and with "pin": the Password Store opens with the PIN
+    without_password(root)
+    ask(root)
+    assert config_mod.password() == 0
+    assert store_setup(root) == {"mode": "pin", "secret": "2580"}
+    without_password(root)
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", "store": "pin",
+                                         "store_secret": "ignored"}))
+    assert config_mod.password() == 0
+    assert store_setup(root) == {"mode": "pin", "secret": "2580"}
+
+
+def test_password_hands_the_password_store_its_own_password(config_mod, root, capsys):
+    without_password(root)
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", "store": "own",
+                                         "store_secret": "Seven Seas 7"}))
+    assert config_mod.password() == 0
+    assert chpasswd_calls(root) == [(["chpasswd"], "alice:2580\n")]
+    assert store_setup(root) == {"mode": "own", "secret": "Seven Seas 7"}
+    assert "opens with its own password" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("store", [{"store": "own"}, {"store": "own", "store_secret": "short"},
+                                   {"store": "own", "store_secret": 7},
+                                   {"store": "own", "store_secret": "tab\there!"},
+                                   {"store": "own", "store_secret": "x" * 129},
+                                   {"store": "never", "store_secret": "Seven Seas 7"}])
+def test_password_refuses_a_broken_store_choice(config_mod, root, store, capsys):
+    # Refused before anything is set: the greeter asks again
+    without_password(root)
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", **store}))
+    assert config_mod.password() == 1
+    assert chpasswd_calls(root) == [] and root.result.read_text() == "invalid\n"
+    assert not root.store.exists()
+    assert "broken Password Store choice" in capsys.readouterr().err
+
+
+def test_password_store_hand_over_fails_but_the_session_starts(config_mod, root, capsys):
+    # Something in the way of the account's directory: the session starts anyway, the lock
+    # screen's PIN then creates the keyring
+    without_password(root)
+    root.store.mkdir(parents=True)
+    (root.store / str(os.getuid())).write_text("not a directory")
+    ask(root)
+    assert config_mod.password() == 0
+    assert root.result.read_text() == "ok\n"
+    assert "could not hand over the Password Store choice" in capsys.readouterr().err
+
+
+def test_write_store_setup_replaces_an_old_one(config_mod, root):
+    config_mod.write_store_setup("alice", "pin", "2580")
+    config_mod.write_store_setup("alice", "own", "Seven Seas 7")
+    assert store_setup(root) == {"mode": "own", "secret": "Seven Seas 7"}
+    assert sorted(os.listdir(root.store / str(os.getuid()))) == ["setup"]
+
+
+def test_write_store_setup_closes_the_file_on_failure(config_mod, root, monkeypatch):
+    def refuse(*_a):
+        raise OSError("no chown")
+    monkeypatch.setattr(config_mod.os, "fchown", refuse)
+    with pytest.raises(OSError):
+        config_mod.write_store_setup("alice", "pin", "2580")
+
+
 def test_password_a_password_with_letters(config_mod, root):
     without_password(root)
     ask(root, secret="Seven Seas 7")
@@ -955,7 +1035,7 @@ class Widget:
 
 
 class Entry(Widget):
-    """Gtk.PasswordEntry and Gtk.ToggleButton: text and state."""
+    """Gtk.Entry, Gtk.SearchEntry and Gtk.ToggleButton: text and state."""
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
@@ -970,6 +1050,9 @@ class Entry(Widget):
     def set_text(self, text):
         self.text = text
 
+    def set_placeholder_text(self, text):
+        self.placeholder_text = text
+
     def get_active(self):
         return self.active
 
@@ -978,6 +1061,19 @@ class Entry(Widget):
 
     def set_sensitive(self, value):
         self.sensitive = value
+
+
+class PasswordEntry(Entry):
+    """Gtk.PasswordEntry: as GTK 4 has it, no set_placeholder_text(), only the property."""
+
+    def __getattribute__(self, name):
+        if name == "set_placeholder_text":
+            raise AttributeError(name)
+        return super().__getattribute__(name)
+
+    def set_property(self, name, value):
+        assert name == "placeholder-text", name
+        self.placeholder_text = value
 
 
 class ListBox(Widget):
@@ -1108,8 +1204,9 @@ def ui(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "Lfb", lfb)
     look = mod.Look()
     monkeypatch.setattr(mod, "installation_look", lambda: look)
-    for name in ("Box", "PasswordEntry", "ToggleButton", "SearchEntry", "Entry"):
+    for name in ("Box", "ToggleButton", "SearchEntry", "Entry"):
         monkeypatch.setattr(mod.Gtk, name, Entry)
+    monkeypatch.setattr(mod.Gtk, "PasswordEntry", PasswordEntry)
     for name in ("Image", "EventControllerFocus"):
         monkeypatch.setattr(mod.Gtk, name, Widget)
     monkeypatch.setattr(mod.Gtk, "ListBoxRow", Row)
@@ -1339,12 +1436,12 @@ def keys(g, text):
 
 
 def pages(g):
-    """Language, keyboard and time zone as they are: Continue, Continue, Done."""
-    for _ in range(3):
+    """Password Store, language, keyboard and time zone as they are: Continue three times, Done."""
+    for _ in range(4):
         g.setup_next.emit("clicked")
 
 
-CHOICE = {"language": "de", "keyboard": "de", "timezone": "Europe/Berlin"}
+CHOICE = {"store": "pin", "language": "de", "keyboard": "de", "timezone": "Europe/Berlin"}
 
 
 def answer(ui, result):
@@ -1553,7 +1650,7 @@ def test_first_pin_typed_twice_goes_to_root(mod, ui):
     assert g.first_prompt.label == "Repeat the PIN." and g.dots.label == ""
     keys(g, "2580>")
     # First the pages after the PIN; only Done hands everything to root
-    assert g.step == "language" and not ui.password.exists()
+    assert g.step == "store" and not ui.password.exists()
     pages(g)
     assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580", **CHOICE}
     assert stat.S_IMODE(ui.password.stat().st_mode) == 0o600
@@ -1645,7 +1742,7 @@ def test_first_password_with_the_keyboard(mod, ui, monkeypatch):
     g.secret.text = g.again.text = "Seven Seas"
     g.again.emit("activate")
     # The keyboard goes with the password to the pages after it
-    assert g.step == "language" and procs[0].signals == ["term"] and g.keyboard is None
+    assert g.step == "store" and procs[0].signals == ["term"] and g.keyboard is None
     pages(g)
     assert json.loads(ui.password.read_text())["secret"] == "Seven Seas"
     g.submit_password()  # while root works
@@ -1682,7 +1779,7 @@ def test_first_start_test_mode(mod, ui, monkeypatch, capsys):
     assert g.keyboard is None
     keys(g, "2580>2580>")
     pages(g)
-    assert "first pin for alice, {'language': 'de'" in capsys.readouterr().out
+    assert "first pin for alice, {'store': 'pin', 'language': 'de'" in capsys.readouterr().out
     assert not ui.password.exists()
 
 
@@ -2387,20 +2484,23 @@ def search(g, step, text):
 def test_pages_follow_the_pin(mod, ui):
     g = ui.make("alice", first="alice")
     assert g.step == "pin" and g.stack.shown == "pin" and not g.setup_nav.visible
-    assert ["current" in d.css for d in g.dots_of_steps] == [True, False, False, False] and g.step_dots.visible
+    assert ["current" in d.css for d in g.dots_of_steps] == [True, False, False, False, False]
+    assert g.step_dots.visible
     keys(g, "2580>2580>")
-    # The language page: the list takes the room, back and Continue below it
-    assert g.step == "language" and g.stack.shown == "language" and g.setup_nav.visible
+    # The Password Store first: the list takes the room, back and Continue below it
+    assert g.step == "store" and g.stack.shown == "store" and g.setup_nav.visible
     assert not any(s.visible for s in g.spacers) and not g.rows_scroller.visible
     assert [("current" in d.css, "done" in d.css) for d in g.dots_of_steps] == [
-        (False, True), (True, False), (False, False), (False, False)]
-    assert g.title.label == "Language" and g.setup_next.label == "Continue"
+        (False, True), (True, False), (False, False), (False, False), (False, False)]
+    assert g.title.label == "Password Store" and g.setup_next.label == "Continue"
+    g.setup_next.emit("clicked")
+    assert g.step == "language" and g.title.label == "Language"
     g.setup_next.emit("clicked")
     assert g.step == "keyboard" and g.title.label == "Keyboard"
     g.setup_next.emit("clicked")
     assert g.step == "timezone" and g.title.label == "Time Zone" and g.setup_next.label == "Done"
     # Back, page by page, to the PIN typed anew
-    for step in ("keyboard", "language", "pin"):
+    for step in ("keyboard", "language", "store", "pin"):
         g.setup_back.emit("clicked")
         assert g.step == step
     assert g.digits == "" and g.first_pin is None and g.pin_box.visible and g.title.label == "Protect your phone"
@@ -2411,6 +2511,61 @@ def test_pages_follow_the_pin(mod, ui):
     # The account picker has no dots
     (ui.login / "first-start").unlink()
     assert not ui.make("alice", "bob").step_dots.visible
+
+
+def test_store_page_with_the_pin(mod, ui):
+    g = ui.make("alice", first="alice")
+    keys(g, "2580>2580>")
+    assert setup_rows(g, "store") == ["pin", "own"] and chosen(g, "store") == ["pin"]
+    titles = [r.children[0].children[0].children[0].label for r in g.setup_pages["store"]["rows"]]
+    assert titles == ["With your PIN", "With a password of its own"]
+    assert "search" not in g.setup_pages["store"] and not g.setup_pages["store"]["own"].visible
+    pages(g)
+    request = json.loads(ui.password.read_text())
+    assert request["store"] == "pin" and "store_secret" not in request
+
+
+def test_store_page_with_its_own_password(mod, ui, capsys):
+    g = ui.make("alice", first="alice")
+    g.set_kind("password")
+    g.secret.text = g.again.text = "Seven Seas"
+    g.again.emit("activate")
+    page = g.setup_pages["store"]
+    titles = [r.children[0].children[0].children[0].label for r in page["rows"]]
+    assert titles[0] == "With your password"
+    tap(g, "store", "own")
+    assert chosen(g, "store") == ["own"] and page["own"].visible and page["secret"].focused
+    assert page["secret"].placeholder_text == "Password" and "backup" in page["hint"].label
+    # Too short, then not the same: it stays on the page
+    for secret, again, text in (("short", "short", "at least 6"), ("North Wind", "North Win", "do not match")):
+        page["secret"].text, page["again"].text = secret, again
+        g.setup_next.emit("clicked")
+        assert g.step == "store" and text in g.status_label.label
+    page["secret"].text = page["again"].text = "North Wind"
+    page["secret"].emit("activate")
+    assert page["again"].focused
+    page["again"].emit("activate")
+    assert g.step == "language"
+    for _ in range(3):
+        g.setup_next.emit("clicked")
+    request = json.loads(ui.password.read_text())
+    assert request["store"] == "own" and request["store_secret"] == "North Wind"
+    assert request["secret"] == "Seven Seas"
+    # Back to the PIN choice: the own password is not sent any more
+    g2 = ui.make("alice", first="alice")
+    keys(g2, "2580>2580>")
+    tap(g2, "store", "own")
+    tap(g2, "store", "pin")
+    assert not g2.setup_pages["store"]["own"].visible
+    pages(g2)
+    assert "store_secret" not in json.loads(ui.password.read_text())
+
+
+def test_store_problem(mod):
+    assert mod.store_problem("123456", "123456") == ""  # digits are fine for the store
+    assert "at least 6" in mod.store_problem("12345", "12345")
+    assert "at least 6" in mod.store_problem("tab\tthere", "tab\tthere")
+    assert "do not match" in mod.store_problem("123456", "123457")
 
 
 def test_language_page(mod, ui, monkeypatch):
@@ -2425,7 +2580,7 @@ def test_language_page(mod, ui, monkeypatch):
     # Another language: the greeter speaks it at once, keyboard and time zone go with it
     tap(g, "language", "fr")
     assert os.environ["LANGUAGE"] == "fr" and chosen(g, "language") == ["fr"]
-    assert g.choice == {"language": "fr", "keyboard": "fr", "timezone": "Europe/Paris"}
+    assert g.choice == {"store": "pin", "language": "fr", "keyboard": "fr", "timezone": "Europe/Paris"}
     # Chosen by hand, they stay
     g.go_to("keyboard")
     tap(g, "keyboard", "ch+fr")
@@ -2433,7 +2588,7 @@ def test_language_page(mod, ui, monkeypatch):
     tap(g, "timezone", "Europe/Paris")
     g.go_to("language")
     tap(g, "language", "en")
-    assert g.choice == {"language": "en", "keyboard": "ch+fr", "timezone": "Europe/Paris"}
+    assert g.choice == {"store": "pin", "language": "en", "keyboard": "ch+fr", "timezone": "Europe/Paris"}
     # A tap beside the rows changes nothing
     g.setup_pages["language"]["list"].emit("row-activated", g.section_row("x"))
     assert g.choice["language"] == "en"
@@ -2514,7 +2669,7 @@ def test_time_zone_of_the_system_and_without_countries(mod, ui, monkeypatch):
     setup_data(mod, ui.tmp, monkeypatch, lang="ru_RU.UTF-8", layout='"ru,us"', zone="Europe/Moscow")
     monkeypatch.setattr(mod, "ISO_COUNTRIES", str(ui.tmp / "missing.json"))
     g = ui.make("alice", first="alice")
-    assert g.choice == {"language": "ru", "keyboard": "ru", "timezone": "Europe/Moscow"}
+    assert g.choice == {"store": "pin", "language": "ru", "keyboard": "ru", "timezone": "Europe/Moscow"}
     g.go_to("timezone")
     # Not in zone.tab, no country: the zone with its offset
     assert setup_rows(g, "timezone") == ["Europe/Moscow"]
@@ -2525,14 +2680,16 @@ def test_time_zone_of_the_system_and_without_countries(mod, ui, monkeypatch):
 def test_done_hands_everything_to_root(mod, ui):
     g = ui.make("alice", first="alice")
     keys(g, "2580>2580>")
+    g.setup_next.emit("clicked")
     tap(g, "language", "it")
     g.setup_next.emit("clicked")
     tap(g, "keyboard", "us")
     g.setup_next.emit("clicked")
     tap(g, "timezone", "Europe/Zurich")
     g.setup_next.emit("clicked")
-    assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580", "language": "it",
-                                                   "keyboard": "us", "timezone": "Europe/Zurich"}
+    assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580", "store": "pin",
+                                                   "language": "it", "keyboard": "us",
+                                                   "timezone": "Europe/Zurich"}
 
 
 def test_page_for_screenshots(mod, ui, monkeypatch):

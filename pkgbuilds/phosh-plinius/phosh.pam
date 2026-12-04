@@ -2,11 +2,21 @@
 
 # Unlock pattern (plinius-pattern): either PIN or pattern. While the user has a pattern, the
 # module checks it and refuses the PIN; without one it leaves the PIN to pam_unix. A missing or
-# broken module is skipped, so the PIN works then.
-auth       [success=done ignore=ignore module_unknown=ignore open_err=ignore symbol_err=ignore default=die] pam_plinius_pattern.so
+# broken module is skipped, so the PIN works then. A right pattern goes on to the Password Store's
+# step for patterns (4 lines down).
+auth       [success=3 ignore=ignore module_unknown=ignore open_err=ignore symbol_err=ignore default=die] pam_plinius_pattern.so
 # PIN with a growing wait after wrong ones (plinius-pinguard): the daemon checks it and keeps the
-# count. Without the module or the daemon the PIN goes on to pam_unix as before.
-auth       [success=done ignore=ignore authinfo_unavail=ignore module_unknown=ignore open_err=ignore symbol_err=ignore default=die] pam_plinius_pinguard.so
+# count. A right PIN goes on to the next line. Without the module or the daemon the PIN skips the
+# 4 lines below and goes on to pam_unix as before.
+auth       [success=ok authinfo_unavail=4 ignore=4 module_unknown=4 open_err=4 symbol_err=4 default=die] pam_plinius_pinguard.so
+# Password Store (plinius-login-keyring), only after a right PIN: the first one of a session opens
+# the login keyring (or gives it the PIN). Optional: it never decides the unlock, and returns at
+# once after the first time.
+auth       optional     pam_exec.so quiet expose_authtok /usr/lib/plinius-login-keyring/lock-screen-hook pin
+auth       sufficient   pam_permit.so
+# After a right pattern: no PIN to hand over, the Password Store's prompts may go ahead
+auth       optional     pam_exec.so quiet /usr/lib/plinius-login-keyring/lock-screen-hook pattern
+auth       sufficient   pam_permit.so
 auth       include      system-local-login
 account    include      system-local-login
 session    include      system-local-login

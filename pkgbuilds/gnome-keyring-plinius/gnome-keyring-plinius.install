@@ -1,0 +1,12 @@
+# As Arch's gnome-keyring: the daemon starts through its socket in every user session
+post_install() {
+	systemctl --global enable gnome-keyring-daemon.socket
+}
+
+post_upgrade() {
+	systemctl --global enable gnome-keyring-daemon.socket
+}
+
+pre_remove() {
+	systemctl --global disable gnome-keyring-daemon.socket
+}

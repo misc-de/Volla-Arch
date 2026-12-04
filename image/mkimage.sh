@@ -265,8 +265,9 @@ check_host
 # gtk3-plinius: the same for scrolling, Phosh's app grid jumped back and forth by whole rows.
 # Named here, else pacman takes gtk3. geoclue-plinius: GNOME Maps gets every location after the
 # first. Named here, else pacman takes geoclue for gnss-nmea-bridge and the others.
-# gnome-keyring: Phosh's WLAN password prompt first looks into the Secret Service and gives up
-# without it ("No agents were available"). rtkit: realtime priority for PipeWire.
+# gnome-keyring-plinius: gnome-keyring, whose unlock prompts wait for the lock screen's PIN; Phosh's
+# WLAN password prompt first looks into the Secret Service and gives up without it ("No agents were
+# available"). Named here, else pacman takes gnome-keyring. rtkit: realtime priority for PipeWire.
 # gnome-control-center-plinius: GNOME Settings with our own pages; Phosh's "Sound Settings"
 # and the Bluetooth/WLAN long press open its panels. plinius-kmod: backlight device for Phosh's
 # brightness slider and uleds, through which plinius-torch offers the flash LEDs as torch.
@@ -319,8 +320,8 @@ check_host
 #   Settings > NFC > Contact Card).
 # plinius-swap: 8 GiB swap file behind zram, used only when memory runs short (Settings > System > Memory
 #   and Swap); the file is made at the first boot on the phone, not in the image.
-# plinius-login-keyring: opens the login keyring with a per-user device key at the automatic login,
-#   instead of gnome-keyring's unlock prompt after every start (it named no application).
+# plinius-login-keyring: the login keyring (Password Store) opens with the PIN on the lock screen,
+#   or with a password of its own, as the user chose at the first start (Settings > Lock & Unlock).
 # plinius-crypt: optional encryption of the data partition (Settings > Device Security), with the
 #   password prompt in the ramdisk; keeps the prompt's look in line with the session.
 # plinius-crypt-ramdisk: the programs of that prompt; an update reaches the ramdisk through a trial start.
@@ -395,7 +396,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	phosh-plinius phoc-plinius stevia-plinius greetd which gnome-backgrounds gnome-console noto-fonts noto-fonts-emoji adwaita-fonts
 	networkmanager wpa_supplicant-plinius dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
-	sensor-proxy-bridge camera-hal-bridge snapshot-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring rtkit gnome-control-center-plinius
+	sensor-proxy-bridge camera-hal-bridge snapshot-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring-plinius rtkit gnome-control-center-plinius
 	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius
 	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg cups-plinius
 	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps plinius-charge

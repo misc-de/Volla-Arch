@@ -67,6 +67,10 @@ SHADOW = "/etc/shadow"
 FIRST_START = RUN_DIR + "/first-start"
 PASSWORD = "/run/plinius-greeter/password"
 PASSWORD_RESULT = RUN_DIR + "/password-result"
+# How the Password Store opens, for plinius-login-keyring at the account's session start:
+# <dir>/<uid>/setup, the account's own (it reads and removes it)
+STORE_SETUP_DIR = "/run/plinius-login-keyring"
+STORE_MODES = ("pin", "own")
 # Password fields of an account that never had a password: nobody can log in with one (useradd's
 # "!", the image's "!*"). A locked account keeps its hash after the "!" and is not among them. An
 # empty field is not a first start either: it is what removing a password leaves (passwd -d, which
@@ -342,6 +346,50 @@ def encryption_password(secret):
     return False
 
 
+def store_choice(request, secret):
+    """(mode, the Password Store's password) of the first start, or None if the choice is broken:
+    the PIN or password itself for "pin" (also without a choice, as older greeters send), a password
+    of 6 to 128 characters for "own"."""
+    mode = request.get("store", "pin")
+    if mode == "pin":
+        return "pin", secret
+    store_secret = request.get("store_secret")
+    if mode != "own" or not isinstance(store_secret, str) \
+            or not 6 <= len(store_secret) <= 128 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in store_secret):
+        return None
+    return "own", store_secret
+
+
+def write_store_setup(name, mode, secret, root=None):
+    """Hands the choice to the account's session start: a file only the account can read, in a
+    directory of its own (it removes the file once read)."""
+    root = root or STORE_SETUP_DIR
+    account = pwd.getpwnam(name)
+    os.makedirs(root, mode=0o755, exist_ok=True)
+    own = os.path.join(root, str(account.pw_uid))
+    try:
+        os.mkdir(own, 0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(own)
+    if not stat.S_ISDIR(info.st_mode):
+        raise OSError(f"{own} is not a directory")
+    os.chown(own, account.pw_uid, account.pw_gid, follow_symlinks=False)
+    os.chmod(own, 0o700, follow_symlinks=False)
+    path = os.path.join(own, "setup")
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try:
+        os.fchown(fd, account.pw_uid, account.pw_gid)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            fd = None
+            json.dump({"mode": mode, "secret": secret}, f)
+    finally:
+        if fd is not None:
+            os.close(fd)
+    os.replace(tmp, path)
+
+
 def password_result(result):
     os.makedirs(RUN_DIR, mode=0o755, exist_ok=True)
     write_atomic(PASSWORD_RESULT, result + "\n")
@@ -413,6 +461,10 @@ def password():
     problem = secret_problem(secret)
     if problem:
         return password_result(problem)
+    store = store_choice(request, secret)
+    if store is None:
+        log(f"ignoring a broken Password Store choice for {name}")
+        return password_result("invalid")
     if encryption_password(secret):
         log(f"refusing the password of the encryption for {name}")
         return password_result("same")
@@ -421,6 +473,12 @@ def password():
         log(f"chpasswd for {name} failed: {done.stderr.strip()}")
         return password_result("failed")
     log(f"{name} has a password now")
+    try:
+        write_store_setup(name, *store)
+        log(f"the Password Store of {name} opens with {'the PIN' if store[0] == 'pin' else 'its own password'}")
+    except OSError as e:
+        # The session starts anyway; the lock screen's PIN then creates the keyring
+        log(f"could not hand over the Password Store choice of {name}: {e}")
     try:
         os.unlink(FIRST_START)
     except FileNotFoundError:

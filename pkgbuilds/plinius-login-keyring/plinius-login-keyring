@@ -1,0 +1,716 @@
+#!/usr/bin/python3 -I
+"""The login keyring (shown as "Password Store") of a Plinius session.
+
+greetd logs the phone user in automatically, so no password reaches gnome-keyring at the login.
+The user chooses how the keyring opens instead (first start in plinius-greeter, later in
+Settings), stored in ~/.config/plinius-login-keyring/mode:
+
+  pin  (default) its password is the account's PIN or password: the first PIN typed on the lock
+       screen opens it (pam_exec in /etc/pam.d/phosh runs "lock-screen pin"), and a changed PIN
+       changes it too (pam_gnome_keyring in /etc/pam.d/passwd);
+  own  it has a password of its own, asked once after each start when an app needs it.
+
+Either way it never depends on the device: a copy of the home directory opens with the PIN or
+the password the user knows.
+
+  session      before gnome-session starts (plinius-login-keyring.service):
+               * the greeter's first start left the chosen mode and password in
+                 /run/plinius-login-keyring/<uid>/setup: create the keyring with it (open now);
+               * a keyring still locked with the device key of version 0.1 (a random key in
+                 /var/lib/plinius-login-keyring/<uid>): open it with the key and leave the
+                 marker "migrate" for the lock screen, which gives it the PIN as password;
+               * otherwise the keyring stays locked: the marker "hold" makes gnome-keyring
+                 (gnome-keyring-plinius) wait with every unlock prompt until the lock screen is
+                 unlocked for the first time, so no prompt sits on top of it, and the PIN usually
+                 opens the keyring before anyone has to be asked. The service removes "hold"
+                 itself a little after that first unlock, should the lock screen not run
+                 "lock-screen" (a pattern, a PIN check without plinius-pinguard).
+  lock-screen  pam_exec after the lock screen accepted a PIN (argument pin; the PIN on stdin) or
+               a pattern (argument pattern): give the keyring the PIN (migrate), open or create
+               it with the PIN (mode pin), then remove "hold".
+  mode         Settings: "mode" prints the mode; "mode pin" or "mode own" reads
+               {"current": ..., "new": ...} on stdin and gives the keyring the new password
+               ("new" is the PIN for pin and checked with plinius-pinguard-check).
+
+The markers live in $XDG_RUNTIME_DIR/plinius-login-keyring (gone with the session).
+SPDX-License-Identifier: MIT
+"""
+
+import datetime
+import gettext
+import json
+import os
+import pwd
+import shutil
+import socket
+import subprocess
+import sys
+import syslog
+
+from gi.repository import Gio, GLib
+
+# Overridable only for tests in a private D-Bus session (see the package's test notes)
+KEY_DIR = os.environ.get("PLINIUS_LOGIN_KEYRING_KEY_DIR", "/var/lib/plinius-login-keyring")
+SETUP_ROOT = os.environ.get("PLINIUS_LOGIN_KEYRING_SETUP_DIR", "/run/plinius-login-keyring")
+PINGUARD_CHECK = "/usr/lib/plinius-pinguard/plinius-pinguard-check"
+UNIX_CHKPWD = "/usr/bin/unix_chkpwd"
+
+BUS_NAME = "org.freedesktop.secrets"
+SERVICE_PATH = "/org/freedesktop/secrets"
+SERVICE = "org.freedesktop.Secret.Service"
+COLLECTION = "org.freedesktop.Secret.Collection"
+ITEM = "org.freedesktop.Secret.Item"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+# gnome-keyring's own interface for keyrings with a master password given by the caller:
+# the only way to create, unlock or change one without a prompt
+INTERNAL = "org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface"
+LOGIN1 = "org.freedesktop.login1"
+
+LOGIN_LABEL = "login"
+SESSION_COLLECTION = SERVICE_PATH + "/collection/session"
+NO_OBJECT = "/"
+MODES = ("pin", "own")
+DEFAULT_MODE = "pin"
+# Longest secret accepted on stdin (the greeter allows passwords of 128 characters)
+SECRET_MAX = 4096
+# After the first unlock of the lock screen: time for "lock-screen" before the hold goes anyway
+HOLD_GRACE_SECONDS = 10
+# A session whose lock screen never locks (none configured) must not hold prompts forever
+HOLD_NO_LOCK_SECONDS = 300
+# Copies of keyring files replaced by a move; encrypted with their old password
+BACKUP_ROOT = os.path.join(GLib.get_user_data_dir(), "plinius-login-keyring")
+KEYRING_DIR = os.path.join(GLib.get_user_data_dir(), "keyrings")
+MODE_FILE = os.path.join(GLib.get_user_config_dir(), "plinius-login-keyring", "mode")
+
+_ = gettext.translation("plinius-login-keyring", fallback=True).gettext
+# "lock-screen" runs without a journal stream (pam_exec): its messages also go to syslog
+USE_SYSLOG = False
+
+
+def log(message):
+    # stderr goes to the journal (journalctl --user -u plinius-login-keyring)
+    print(message, file=sys.stderr, flush=True)
+    if USE_SYSLOG:
+        syslog.syslog(syslog.LOG_INFO, message)
+
+
+def notify(state):
+    """Tell systemd (Type=notify) that the keyring is ready; later steps run on."""
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.connect(address)
+            sock.sendall(state.encode())
+    except OSError as error:
+        log(f"could not notify systemd: {error}")
+
+
+def runtime_dir():
+    """$XDG_RUNTIME_DIR/plinius-login-keyring (pam_exec passes no XDG_RUNTIME_DIR)."""
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "plinius-login-keyring")
+
+
+def marker(name):
+    return os.path.join(runtime_dir(), name)
+
+
+def set_marker(name):
+    os.makedirs(runtime_dir(), mode=0o700, exist_ok=True)
+    with open(marker(name), "w", encoding="utf-8"):
+        pass
+
+
+def clear_marker(name):
+    try:
+        os.unlink(marker(name))
+    except FileNotFoundError:
+        pass
+
+
+def has_marker(name):
+    return os.path.exists(marker(name))
+
+
+def read_mode():
+    """The chosen mode, "pin" without a choice yet (also for a broken file)."""
+    try:
+        with open(MODE_FILE, encoding="utf-8") as f:
+            mode = f.read(16).strip()
+    except OSError:
+        return DEFAULT_MODE
+    return mode if mode in MODES else DEFAULT_MODE
+
+
+def write_mode(mode):
+    os.makedirs(os.path.dirname(MODE_FILE), mode=0o700, exist_ok=True)
+    tmp = MODE_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(mode + "\n")
+    os.replace(tmp, MODE_FILE)
+
+
+def open_private(path):
+    """Open a file of ours that nobody else can read (no link), or return None."""
+    uid = os.getuid()
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        log(f"cannot open {path}: {error}")
+        return None
+    handle = os.fdopen(fd, "rb")
+    info = os.fstat(handle.fileno())
+    # Someone else's file or one others can read is not ours to use
+    if info.st_uid != uid or info.st_mode & 0o077:
+        log(f"refusing {path}: owner {info.st_uid}, mode {info.st_mode & 0o777:o}")
+        handle.close()
+        return None
+    return handle
+
+
+def key_path():
+    return os.path.join(KEY_DIR, str(os.getuid()))
+
+
+def read_key():
+    """Return the device key of version 0.1 as bytes, or None if it is missing or unusable."""
+    handle = open_private(key_path())
+    if handle is None:
+        return None
+    with handle:
+        key = handle.read().strip()
+    if len(key) < 32:
+        # Also the emptied key of a finished move (see wipe_key)
+        return None
+    return key
+
+
+def wipe_key():
+    """Empty the device key once the keyring no longer needs it.
+
+    The file is ours, its directory root's: we cannot remove it, only empty it;
+    plinius-login-keyring-key@.service removes empty keys at the next start."""
+    path = key_path()
+    try:
+        os.chmod(path, 0o600, follow_symlinks=False)
+        fd = os.open(path, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC)
+        os.close(fd)
+        os.chmod(path, 0o400, follow_symlinks=False)
+    except OSError as error:
+        log(f"could not empty the device key {path}: {error}")
+
+
+def read_setup():
+    """The greeter's first-start choice {"mode", "secret"} (removed once read), or None."""
+    path = os.path.join(SETUP_ROOT, str(os.getuid()), "setup")
+    handle = open_private(path)
+    if handle is None:
+        return None
+    with handle:
+        text = handle.read(SECRET_MAX + 256)
+    try:
+        os.unlink(path)
+    except OSError as error:
+        log(f"could not remove {path}: {error}")
+    try:
+        setup = json.loads(text)
+    except ValueError:
+        setup = None
+    if (not isinstance(setup, dict) or setup.get("mode") not in MODES
+            or not isinstance(setup.get("secret"), str) or not setup["secret"]):
+        log(f"ignoring {path}: not a choice of the first start")
+        return None
+    return setup
+
+
+class Secrets:
+    """Thin synchronous wrapper around the Secret Service of gnome-keyring."""
+
+    def __init__(self, bus=None):
+        self.bus = bus or Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        # "plain": the password only crosses the user's own session bus, whose other peers could
+        # ask the opened keyring for every secret anyway
+        _, self.session = self.call(SERVICE_PATH, SERVICE, "OpenSession",
+                                    GLib.Variant("(sv)", ("plain", GLib.Variant("s", ""))),
+                                    "(vo)")
+
+    def call(self, path, interface, method, args=None, reply=None, timeout_ms=25000):
+        result = self.bus.call_sync(BUS_NAME, path, interface, method, args,
+                                    GLib.VariantType(reply) if reply else None,
+                                    Gio.DBusCallFlags.NONE, timeout_ms, None)
+        return result.unpack() if result is not None else None
+
+    def prop(self, path, interface, name):
+        return self.call(path, PROPERTIES, "Get", GLib.Variant("(ss)", (interface, name)),
+                         "(v)")[0]
+
+    def secret(self, value, content_type="text/plain"):
+        # Secret struct (session, parameters, value, content type) for a plain session
+        return (self.session, b"", value, content_type)
+
+    def collections(self):
+        return [path for path in self.prop(SERVICE_PATH, SERVICE, "Collections")
+                if path != SESSION_COLLECTION]
+
+    def locked(self, collection):
+        return self.prop(collection, COLLECTION, "Locked")
+
+    def label(self, collection):
+        return self.prop(collection, COLLECTION, "Label")
+
+    def alias(self, name):
+        return self.call(SERVICE_PATH, SERVICE, "ReadAlias", GLib.Variant("(s)", (name,)),
+                         "(o)")[0]
+
+    def set_alias(self, name, collection):
+        self.call(SERVICE_PATH, SERVICE, "SetAlias",
+                  GLib.Variant("(so)", (name, collection)))
+
+    def create(self, label, password):
+        properties = {"org.freedesktop.Secret.Collection.Label": GLib.Variant("s", label)}
+        return self.call(SERVICE_PATH, INTERNAL, "CreateWithMasterPassword",
+                         GLib.Variant("(a{sv}(oayays))", (properties, self.secret(password))),
+                         "(o)")[0]
+
+    def unlock(self, collection, password):
+        self.call(SERVICE_PATH, INTERNAL, "UnlockWithMasterPassword",
+                  GLib.Variant("(o(oayays))", (collection, self.secret(password))))
+
+    def change(self, collection, original, password):
+        """New password for collection; fails (GLib.Error) if original is not its password."""
+        self.call(SERVICE_PATH, INTERNAL, "ChangeWithMasterPassword",
+                  GLib.Variant("(o(oayays)(oayays))",
+                               (collection, self.secret(original), self.secret(password))))
+
+    def items(self, collection):
+        return self.prop(collection, COLLECTION, "Items")
+
+    def get_secrets(self, items):
+        if not items:
+            return {}
+        return self.call(SERVICE_PATH, SERVICE, "GetSecrets",
+                         GLib.Variant("(aoo)", (items, self.session)),
+                         "(a{o(oayays)})")[0]
+
+
+def find_login(secrets):
+    """The collection labelled "login" (path .../collection/login), or None."""
+    for path in secrets.collections():
+        if path.rsplit("/", 1)[-1] == LOGIN_LABEL or secrets.label(path) == LOGIN_LABEL:
+            return path
+    return None
+
+
+def make_default(secrets, login):
+    """New secrets go to login, without a create or unlock prompt; returns the old default."""
+    old = secrets.alias("default")
+    if old != login:
+        secrets.set_alias("default", login)
+        log(f"default keyring is now {login}")
+    return old
+
+
+def open_with(secrets, password, create=True):
+    """Unlock the login keyring with password (create it if missing and create is set);
+    return its path, or None if the password does not open it."""
+    login = find_login(secrets)
+    if login is None:
+        if not create:
+            return None
+        login = secrets.create(LOGIN_LABEL, password)
+        log(f"created login keyring {login}")
+        return login
+    if secrets.locked(login):
+        try:
+            secrets.unlock(login, password)
+        except GLib.Error as error:
+            # A keyring from another installation or with another password: leave it to the
+            # user, never replace it
+            log(f"password does not open {login} ({error.message}); left locked")
+            return None
+        log(f"unlocked {login}")
+    return login
+
+
+def backup_keyring_files():
+    """Copy every keyring file before one is removed; return the copy's directory."""
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = os.path.join(BACKUP_ROOT, f"backup-{stamp}")
+    os.makedirs(target, mode=0o700, exist_ok=False)
+    for name in os.listdir(KEYRING_DIR):
+        source = os.path.join(KEYRING_DIR, name)
+        if os.path.isfile(source):
+            shutil.copy2(source, target)
+    return target
+
+
+def move_items(secrets, old, login):
+    """Copy all items of the open keyring old into login, check them, then remove old."""
+    items = secrets.items(old)
+    values = secrets.get_secrets(items)
+    copies = []
+    for item in items:
+        label = secrets.prop(item, ITEM, "Label")
+        attributes = secrets.prop(item, ITEM, "Attributes")
+        _session, _params, value, content_type = values[item]
+        # Gio unpacks "ay" as a list of ints
+        value = bytes(value)
+        properties = {
+            "org.freedesktop.Secret.Item.Label": GLib.Variant("s", label),
+            "org.freedesktop.Secret.Item.Attributes": GLib.Variant("a{ss}", attributes),
+        }
+        copy, prompt = secrets.call(
+            login, COLLECTION, "CreateItem",
+            GLib.Variant("(a{sv}(oayays)b)",
+                         (properties, secrets.secret(value, content_type), True)),
+            "(oo)")
+        if copy == NO_OBJECT:
+            log(f"keyring asked for a prompt ({prompt}) to store '{label}'; old keyring kept")
+            return False
+        copies.append((copy, attributes, value))
+
+    # Read every copy back before anything is removed
+    stored = secrets.get_secrets([copy for copy, _a, _v in copies])
+    for copy, attributes, value in copies:
+        if (bytes(stored.get(copy, (None, None, [], None))[2]) != value
+                or secrets.prop(copy, ITEM, "Attributes") != attributes):
+            log(f"copy {copy} differs from the original; old keyring kept")
+            return False
+
+    backup = backup_keyring_files()
+    prompt = secrets.call(old, COLLECTION, "Delete", None, "(o)")[0]
+    if prompt != NO_OBJECT:
+        log(f"removing {old} needs a prompt ({prompt}); copy in {backup}, old keyring kept")
+        return False
+    log(f"moved {len(copies)} item(s) from {old} into {login}; old files copied to {backup}")
+    return True
+
+
+def wait_until_open(secrets, collection):
+    """Block until collection is unlocked (by the user) or gone; True when it is open."""
+    loop = GLib.MainLoop()
+    state = {"open": False}
+
+    def check(*_args):
+        try:
+            if collection not in secrets.collections():
+                loop.quit()
+            elif not secrets.locked(collection):
+                state["open"] = True
+                loop.quit()
+        except GLib.Error as error:
+            log(f"keyring went away while waiting: {error.message}")
+            loop.quit()
+
+    # gnome-keyring announces lock changes as CollectionChanged on the service
+    for signal in ("CollectionChanged", "CollectionDeleted"):
+        secrets.bus.signal_subscribe(BUS_NAME, SERVICE, signal, SERVICE_PATH, None,
+                                     Gio.DBusSignalFlags.NONE, check)
+    check()
+    if not state["open"] and collection in secrets.collections():
+        loop.run()
+    return state["open"]
+
+
+def take_over_old_default(secrets, old, login):
+    """An old default keyring with its own password (from before version 0.1): its items still
+    match lookups and would raise prompts, so move them into login once it is open."""
+    if old in (login, NO_OBJECT) or old not in secrets.collections():
+        return 0
+    if secrets.locked(old):
+        log(f"{old} still has its own password; waiting for it to be unlocked once")
+        if not wait_until_open(secrets, old):
+            log(f"{old} was removed or stayed locked; nothing moved")
+            return 0
+    try:
+        return 0 if move_items(secrets, old, login) else 1
+    except (GLib.Error, OSError) as error:
+        log(f"moving {old} failed: {error}; old keyring kept")
+        return 1
+
+
+# ----- session start ------------------------------------------------------------------------
+
+def first_start(secrets, setup):
+    """The greeter's choice: the login keyring with that password, open for this session."""
+    login = find_login(secrets)
+    if login is None:
+        login = secrets.create(LOGIN_LABEL, setup["secret"])
+        log(f"created login keyring {login} ({setup['mode']})")
+    else:
+        # A home directory brought along: its keyring keeps its password; only a keyring that
+        # still opens with the old device key gets the new one
+        key = read_key()
+        try:
+            if key is None:
+                raise GLib.Error("no device key")
+            secrets.change(login, key, setup["secret"])
+            wipe_key()
+            log(f"login keyring {login} has the chosen password now ({setup['mode']})")
+        except GLib.Error as error:
+            log(f"login keyring {login} exists with another password ({error.message}); "
+                "kept as it is")
+            return login
+    write_mode(setup["mode"])
+    return login
+
+
+def logind_display_session(bus):
+    """The object path of the user's graphical session (logind), or None."""
+    try:
+        user = bus.call_sync(LOGIN1, "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+                             "GetUser", GLib.Variant("(u)", (os.getuid(),)),
+                             GLib.VariantType("(o)"), Gio.DBusCallFlags.NONE, 5000, None)[0]
+        display = bus.call_sync(LOGIN1, user, PROPERTIES, "Get",
+                                GLib.Variant("(ss)", ("org.freedesktop.login1.User", "Display")),
+                                GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 5000, None)[0]
+    except GLib.Error as error:
+        log(f"no session from logind: {error.message}")
+        return None
+    path = display[1]
+    return path if path != NO_OBJECT else None
+
+
+def locked_hint(bus, session):
+    return bus.call_sync(LOGIN1, session, PROPERTIES, "Get",
+                         GLib.Variant("(ss)", ("org.freedesktop.login1.Session", "LockedHint")),
+                         GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 5000, None)[0]
+
+
+def hold_until_unlocked(system_bus, grace=HOLD_GRACE_SECONDS, no_lock=HOLD_NO_LOCK_SECONDS):
+    """Keep "hold" until "lock-screen" removes it, or until grace seconds after the lock screen
+    was first unlocked (it locks itself at the start), or after no_lock seconds without a lock."""
+    loop = GLib.MainLoop()
+    state = {"was_locked": False, "timer": 0}
+    session = logind_display_session(system_bus)
+
+    def release(reason):
+        if has_marker("hold"):
+            clear_marker("hold")
+            log(f"unlock prompts go ahead: {reason}")
+        loop.quit()
+        return GLib.SOURCE_REMOVE
+
+    def later(seconds, reason):
+        if state["timer"]:
+            GLib.source_remove(state["timer"])
+        state["timer"] = GLib.timeout_add_seconds(seconds, release, reason)
+
+    def check(*_args):
+        if not has_marker("hold"):
+            loop.quit()
+            return
+        if session is None:
+            return
+        try:
+            locked = locked_hint(system_bus, session)
+        except GLib.Error as error:
+            log(f"session went away: {error.message}")
+            release("no session")
+            return
+        if locked and not state["was_locked"]:
+            state["was_locked"] = True
+            if state["timer"]:
+                GLib.source_remove(state["timer"])
+                state["timer"] = 0
+        elif not locked and state["was_locked"]:
+            later(grace, "the lock screen was unlocked")
+
+    if session is not None:
+        system_bus.signal_subscribe(LOGIN1, PROPERTIES, "PropertiesChanged", session, None,
+                                    Gio.DBusSignalFlags.NONE, check)
+    monitor = Gio.File.new_for_path(marker("hold")).monitor_file(Gio.FileMonitorFlags.NONE, None)
+    monitor.connect("changed", check)
+    later(no_lock, "the lock screen never locked")
+    check()
+    if has_marker("hold"):
+        loop.run()
+    monitor.cancel()
+
+
+def session(system_bus=None):
+    setup = read_setup()
+    try:
+        secrets = Secrets()
+        if setup is not None:
+            login = first_start(secrets, setup)
+            make_default(secrets, login)
+            notify("READY=1")
+            return 0
+        key = read_key()
+        login = find_login(secrets)
+        opened = open_with(secrets, key, create=False) if key is not None and login else None
+        if opened is not None:
+            # Version 0.1's device key still opens it: open for now, the lock screen's first
+            # PIN takes over (mode pin, the user may choose their own password in Settings)
+            set_marker("migrate")
+            old = make_default(secrets, opened)
+            notify("READY=1")
+            return take_over_old_default(secrets, old, opened)
+        if key is not None and login is None:
+            # The device key exists but no keyring yet: as before, the session needs none
+            log("no login keyring yet; the lock screen's PIN creates it")
+        if login is not None and not secrets.locked(login):
+            notify("READY=1")
+            return 0
+    except GLib.Error as error:
+        log(f"Secret Service unavailable: {error.message}")
+        notify("READY=1")
+        return 1
+    # Locked (or not there yet): prompts wait for the lock screen
+    set_marker("hold")
+    notify("READY=1")
+    hold_until_unlocked(system_bus or Gio.bus_get_sync(Gio.BusType.SYSTEM, None))
+    return 0
+
+
+# ----- lock screen --------------------------------------------------------------------------
+
+def read_secret(stream):
+    """The secret pam_exec hands over on stdin (maybe ending in a NUL byte), as bytes."""
+    data = stream.read(SECRET_MAX + 1)
+    if len(data) > SECRET_MAX:
+        return b""
+    if data.endswith(b"\0"):
+        data = data[:-1]
+    return data
+
+
+def migrate(secrets, pin):
+    """Give the keyring of version 0.1 the PIN as its password instead of the device key."""
+    key = read_key()
+    login = find_login(secrets)
+    if key is None or login is None:
+        log("nothing to move: no device key or no login keyring")
+        return False
+    try:
+        secrets.change(login, key, pin)
+    except GLib.Error as error:
+        log(f"the device key no longer opens {login} ({error.message}); left as it is")
+        return False
+    wipe_key()
+    write_mode("pin")
+    log(f"login keyring {login} opens with the PIN now instead of the device key")
+    tell(_("Password Store"),
+         _("It now opens with your PIN. To give it a password of its own, open Settings, "
+           "Local Accounts, your account."))
+    return True
+
+
+def tell(title, body):
+    """A notification for the user (the move to the PIN), best effort."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                      "org.freedesktop.Notifications", "Notify",
+                      GLib.Variant("(susssasa{sv}i)",
+                                   ("Password Store", 0, "dialog-password-symbolic", title, body,
+                                    [], {}, -1)),
+                      None, Gio.DBusCallFlags.NONE, 5000, None)
+    except GLib.Error as error:
+        log(f"could not show a notification: {error.message}")
+
+
+def lock_screen(method, stream):
+    secret = read_secret(stream) if method == "pin" else b""
+    try:
+        if method != "pin" or not secret:
+            return 0
+        secrets = Secrets()
+        if has_marker("migrate"):
+            # One attempt per session: a keyring the key no longer opens stays as it is
+            clear_marker("migrate")
+            migrate(secrets, secret)
+            return 0
+        if read_mode() != "pin":
+            return 0
+        login = open_with(secrets, secret)
+        if login is not None:
+            make_default(secrets, login)
+        return 0
+    except GLib.Error as error:
+        log(f"Secret Service unavailable: {error.message}")
+        return 1
+    finally:
+        clear_marker("hold")
+
+
+# ----- Settings -----------------------------------------------------------------------------
+
+def pin_is_right(pin):
+    """Whether pin is the account's PIN or password: through plinius-pinguard (counted like one
+    on the lock screen), else unix_chkpwd."""
+    try:
+        done = subprocess.run([PINGUARD_CHECK], input=pin + b"\0", capture_output=True)
+        if done.returncode in (0, 1, 2):
+            return done.returncode == 0
+    except OSError:
+        pass
+    name = pwd.getpwuid(os.getuid()).pw_name
+    try:
+        return subprocess.run([UNIX_CHKPWD, name, "nonull"], input=pin + b"\0",
+                              capture_output=True).returncode == 0
+    except OSError as error:
+        log(f"cannot check the PIN: {error}")
+        return False
+
+
+def set_mode(mode, stream):
+    """Exit codes: 0 done, 2 bad request, 3 the current password is wrong, 4 the PIN is wrong,
+    5 no keyring service."""
+    try:
+        request = json.loads(stream.read(SECRET_MAX * 2 + 64))
+    except ValueError:
+        request = None
+    if (not isinstance(request, dict) or not isinstance(request.get("current"), str)
+            or not isinstance(request.get("new"), str) or not request["new"]):
+        print("bad request", file=sys.stderr)
+        return 2
+    current, new = request["current"].encode(), request["new"].encode()
+    if mode == "pin" and not pin_is_right(new):
+        return 4
+    try:
+        secrets = Secrets()
+        login = find_login(secrets)
+        if login is None:
+            login = secrets.create(LOGIN_LABEL, new)
+        else:
+            try:
+                secrets.change(login, current, new)
+            except GLib.Error as error:
+                log(f"changing {login} refused: {error.message}")
+                return 3
+        make_default(secrets, login)
+    except GLib.Error as error:
+        log(f"Secret Service unavailable: {error.message}")
+        return 5
+    write_mode(mode)
+    log(f"login keyring {login} opens with {'the PIN' if mode == 'pin' else 'its own password'}")
+    return 0
+
+
+def main(argv):
+    if argv == ["session"]:
+        return session()
+    if len(argv) == 2 and argv[0] == "lock-screen" and argv[1] in ("pin", "pattern"):
+        return lock_screen(argv[1], sys.stdin.buffer)
+    if argv == ["mode"]:
+        print(read_mode())
+        return 0
+    if len(argv) == 2 and argv[0] == "mode" and argv[1] in MODES:
+        return set_mode(argv[1], sys.stdin.buffer)
+    print("usage: plinius-login-keyring session | lock-screen pin|pattern | mode [pin|own]",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    syslog.openlog("plinius-login-keyring")
+    USE_SYSLOG = True
+    sys.exit(main(sys.argv[1:]))

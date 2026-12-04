@@ -22,17 +22,19 @@ clock: it looks as the phone will after it, with the installation's background, 
 plinius-ambient's dust (the defaults of the schemas, installation_look(); the greeter's own settings
 live in memory only).
 
-After the PIN or password the first start asks three more things on pages in the same look: the
+After the PIN or password the first start asks how the Password Store opens (the login keyring,
+plinius-login-keyring): with that PIN or password, or with a password of its own. Then three more
+things on pages in the same look: the
 language of the system (the languages Plinius speaks, the greeter switches to it at once), the
 keyboard (Stevia's layouts, those of the language first) and the time zone (those of the
-language's countries first, every city of tzdata by search). All four go to root together at the
+language's countries first, every city of tzdata by search). All of it goes to root together at the
 end; the language and keyboard start as Plinius Boot wrote them (/etc/locale.conf,
 00-keyboard.conf), the time zone as /etc/localtime has it.
 
 For screenshots without a phone: PLINIUS_GREETER_TEST=1 writes no request, and
 PLINIUS_GREETER_USERS="name,..." with PLINIUS_GREETER_LAST=name replaces the
 accounts (never use real accounts for pictures), PLINIUS_GREETER_FIRST=name shows the first start,
-PLINIUS_GREETER_STEP=language, keyboard or timezone one of its pages.
+PLINIUS_GREETER_STEP=store, language, keyboard or timezone one of its pages.
 
 SPDX-License-Identifier: MIT
 """
@@ -93,7 +95,9 @@ BACKGROUND = "#000000"
 DUST_FPS = 30  # as plinius-ambient draws it
 
 # The first start's pages after the PIN, in this order
-STEPS = ("pin", "language", "keyboard", "timezone")
+STEPS = ("pin", "store", "language", "keyboard", "timezone")
+# How the Password Store opens: with the PIN or password just chosen, or with a password of its own
+STORE_MODES = ("pin", "own")
 # The languages Plinius speaks (as Plinius Boot offers them): code, own name, LANG, the countries
 # whose time zones and keyboards come first
 LANGUAGES = (
@@ -767,6 +771,16 @@ def secret_problem(kind, secret, again):
     return ""
 
 
+def store_problem(secret, again):
+    """Why this cannot be the Password Store's own password, or "" (root checks the same)."""
+    if not PASSWORD_LENGTH[0] <= len(secret) <= PASSWORD_LENGTH[1] or any(ord(c) < 0x20 or ord(c) == 0x7F
+                                                                         for c in secret):
+        return _("A password has at least 6 characters.")
+    if secret != again:
+        return _("The passwords do not match. Please enter them again.")
+    return ""
+
+
 def time_format():
     try:
         t_fmt = locale.nl_langinfo(locale.T_FMT)
@@ -972,7 +986,9 @@ class Greeter(Adw.ApplicationWindow):
         # what is chosen (the system's settings at first) and the lists, read when first shown
         self.step = "pin"
         self.pending_secret = None
-        self.choice = {"language": read_language(), "keyboard": read_keyboard(), "timezone": read_timezone()}
+        self.store_secret = None
+        self.choice = {"store": "pin", "language": read_language(), "keyboard": read_keyboard(),
+                       "timezone": read_timezone()}
         self.layouts = None
         self.zones = read_zones()
         self.countries = None
@@ -1281,7 +1297,7 @@ class Greeter(Adw.ApplicationWindow):
         keyboard, a field to try it."""
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=360)
         widgets = {}
-        if step != "language":
+        if step not in ("store", "language"):
             search = Gtk.SearchEntry(css_classes=["setup-search"])
             search.connect("search-changed", lambda _e, st=step: self.fill_setup(st))
             self.keyboard_on_focus(search)
@@ -1299,6 +1315,22 @@ class Greeter(Adw.ApplicationWindow):
             self.keyboard_on_focus(attempt)
             page.append(attempt)
             widgets["try"] = attempt
+        if step == "store":
+            # The own password, shown when it is chosen: twice, and why it matters
+            scroller.set_vexpand(False)
+            own = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, visible=False)
+            for name in ("secret", "again"):
+                field = Gtk.PasswordEntry(show_peek_icon=True, css_classes=["setup-try"])
+                self.keyboard_on_focus(field)
+                own.append(field)
+                widgets[name] = field
+            widgets["secret"].connect("activate", lambda _e: widgets["again"].grab_focus())
+            widgets["again"].connect("activate", lambda _e: (feedback(), self.go_on()))
+            hint = Gtk.Label(css_classes=["setup-row-subtitle"], wrap=True, xalign=0)
+            own.append(hint)
+            widgets["hint"] = hint
+            page.append(own)
+            widgets["own"] = own
         self.setup_pages[step] = widgets
         return page
 
@@ -1311,7 +1343,7 @@ class Greeter(Adw.ApplicationWindow):
     # Rows of the lists: a title, a line below it, the time on the right (time zones), a check mark for
     # the chosen one
 
-    def setup_row(self, value, title, subtitle="", time=""):
+    def setup_row(self, value, title, subtitle="", time="", wrap=False):
         row = Gtk.ListBoxRow()
         row.value = value
         box = Gtk.Box(spacing=12)
@@ -1319,8 +1351,10 @@ class Greeter(Adw.ApplicationWindow):
         texts.append(Gtk.Label(label=title, xalign=0, css_classes=["setup-row-title"],
                                ellipsize=Pango.EllipsizeMode.END))
         if subtitle:
+            # A sentence (the Password Store's) wraps, a name (a city's, a language's) is cut short
             texts.append(Gtk.Label(label=subtitle, xalign=0, css_classes=["setup-row-subtitle"],
-                                   ellipsize=Pango.EllipsizeMode.END))
+                                   **({"wrap": True, "wrap_mode": Pango.WrapMode.WORD_CHAR} if wrap else
+                                      {"ellipsize": Pango.EllipsizeMode.END})))
         box.append(texts)
         if time:
             box.append(Gtk.Label(label=time, css_classes=["setup-row-time"], valign=Gtk.Align.CENTER))
@@ -1343,7 +1377,18 @@ class Greeter(Adw.ApplicationWindow):
         query = widgets["search"].get_text().strip().casefold() if "search" in widgets else ""
         code = self.choice["language"]
         rows = []
-        if step == "language":
+        if step == "store":
+            # The same word as on the PIN page: PIN or password
+            if self.kind == "pin":
+                rows.append(self.setup_row("pin", _("With your PIN"),
+                                           _("Opens when you unlock the phone, and follows a new PIN."), wrap=True))
+            else:
+                rows.append(self.setup_row("pin", _("With your password"),
+                                           _("Opens when you unlock the phone, and follows a new password."),
+                                           wrap=True))
+            rows.append(self.setup_row("own", _("With a password of its own"),
+                                       _("Asked once after each start."), wrap=True))
+        elif step == "language":
             for entry in LANGUAGES:
                 # The own name, below it the name in the language shown now if that differs
                 other = _(LANGUAGE_NAMES[entry[0]])
@@ -1389,6 +1434,8 @@ class Greeter(Adw.ApplicationWindow):
         self.mark_chosen(step)
 
     def mark_chosen(self, step):
+        if step == "store":
+            self.setup_pages[step]["own"].set_visible(self.choice[step] == "own")
         for row in self.setup_pages[step]["rows"]:
             chosen = row.value == self.choice[step]
             row.check.set_opacity(1 if chosen else 0)
@@ -1418,6 +1465,8 @@ class Greeter(Adw.ApplicationWindow):
             self.stop_keyboard()
             self.start_keyboard(row.value)
         self.mark_chosen(step)
+        if step == "store" and row.value == "own":
+            self.setup_pages[step]["secret"].grab_focus()
 
     def go_to(self, step, animate=True):
         """Shows the PIN (step "pin") or a page after it."""
@@ -1458,6 +1507,17 @@ class Greeter(Adw.ApplicationWindow):
             self.go_to(STEPS[index - 1])
 
     def go_on(self):
+        if self.step == "store":
+            self.store_secret = None
+            if self.choice["store"] == "own":
+                widgets = self.setup_pages["store"]
+                secret, again = widgets["secret"].get_text(), widgets["again"].get_text()
+                problem = store_problem(secret, again)
+                if problem:
+                    self.show_status(problem, error=True)
+                    return
+                self.store_secret = secret
+            self.status.set_opacity(0)
         index = STEPS.index(self.step)
         if index + 1 < len(STEPS):
             self.go_to(STEPS[index + 1])
@@ -1470,6 +1530,7 @@ class Greeter(Adw.ApplicationWindow):
         titles = {
             "pin": (_("Protect your phone"), _("Choose how to unlock it. Settings and every other question for the "
                                                "password ask for the same.")),
+            "store": (_("Password Store"), _("Apps keep the passwords of your accounts here. Choose how it opens.")),
             "language": (_("Language"), _("The phone shows its texts in this language.")),
             "keyboard": (_("Keyboard"), _("The layout of the on-screen keyboard. More layouts can be added in "
                                           "Settings later.")),
@@ -1488,6 +1549,11 @@ class Greeter(Adw.ApplicationWindow):
         pages["keyboard"]["search"].set_placeholder_text(_("Search keyboards"))
         pages["keyboard"]["try"].set_placeholder_text(_("Type here to try it"))
         pages["timezone"]["search"].set_placeholder_text(_("Search for a city or country"))
+        # Gtk.PasswordEntry has no set_placeholder_text(), only the property
+        pages["store"]["secret"].set_property("placeholder-text", _("Password"))
+        pages["store"]["again"].set_property("placeholder-text", _("Repeat password"))
+        pages["store"]["hint"].set_label(_("Keep it safe: without it the saved passwords cannot be opened, not even "
+                                           "from a backup."))
         self.fill_setup(self.step)
 
     def fit_keypad(self, width, height):
@@ -1617,7 +1683,10 @@ class Greeter(Adw.ApplicationWindow):
                 tmp = os.path.join(REQUEST_DIR, "password.tmp")
                 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
                 with os.fdopen(fd, "w") as f:
-                    json.dump({"user": self.first, "secret": secret, **self.choice}, f)
+                    request = {"user": self.first, "secret": secret, **self.choice}
+                    if self.choice["store"] == "own":
+                        request["store_secret"] = self.store_secret
+                    json.dump(request, f)
                 os.replace(tmp, os.path.join(REQUEST_DIR, "password"))
         except OSError as e:
             print(f"plinius-greeter: cannot hand over the password: {e}", file=sys.stderr)

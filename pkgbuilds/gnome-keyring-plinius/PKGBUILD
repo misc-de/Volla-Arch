@@ -1,0 +1,53 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=gnome-keyring-plinius
+pkgver=51.1
+pkgrel=1
+pkgdesc="Stores passwords and encryption keys; asks nothing before the lock screen is first unlocked"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+url="https://gitlab.gnome.org/GNOME/gnome-keyring"
+license=(GPL-2.0-or-later LGPL-2.1-or-later)
+# As Arch's gnome-keyring, with one change (0002): while plinius-login-keyring keeps
+# $XDG_RUNTIME_DIR/plinius-login-keyring/hold (from the session start until the lock screen is
+# first unlocked), an unlock request waits instead of prompting. The lock screen's PIN then
+# opens the login keyring and the request ends without a prompt; a keyring with its own
+# password prompts once the phone is unlocked, never on top of the lock screen.
+depends=(dconf gcr gcr-4 glib2 glibc libcap-ng libgcc libgcrypt pam systemd-libs)
+makedepends=(docbook-xsl git glib2-devel meson p11-kit python)
+provides=("gnome-keyring=1:$pkgver" org.freedesktop.secrets)
+conflicts=(gnome-keyring)
+# Without replaces, pacman -Syu --noconfirm keeps gnome-keyring and refuses the update
+replaces=(gnome-keyring)
+groups=(gnome)
+install=gnome-keyring-plinius.install
+# Commit of tag $pkgver: a tag can be moved later, a commit hash cannot
+_commit=59efa448c41173d4f8a94bc3df705e692a88905c
+source=(
+	"git+https://gitlab.gnome.org/GNOME/gnome-keyring.git#commit=$_commit"
+	# Arch's own patch
+	0001-daemon-Add-Cinnamon-to-autostart-files.patch
+	0002-secret-unlock-Wait-for-the-lock-screen-instead-of-pr.patch
+)
+sha256sums=('SKIP'
+            '138ad9a41dcbf9faede3a8b7fcb61dd5894ca8b66599802e58f8bb81e9607eb2'
+            'b6ded526891b98ccad29429647fe06fd50099639bf741247cfeb5253a1c0c7f6')
+
+prepare() {
+	cd gnome-keyring
+	patch -Np1 -i "$srcdir/0001-daemon-Add-Cinnamon-to-autostart-files.patch"
+	patch -Np1 -i "$srcdir/0002-secret-unlock-Wait-for-the-lock-screen-instead-of-pr.patch"
+}
+
+build() {
+	arch-meson gnome-keyring build -D selinux=disabled
+	meson compile -C build
+}
+
+check() {
+	# As Arch: the secure memory tests fail in a build environment
+	dbus-run-session meson test -C build --print-errorlogs || :
+}
+
+package() {
+	meson install -C build --no-rebuild --destdir "$pkgdir"
+}

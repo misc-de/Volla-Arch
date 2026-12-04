@@ -722,6 +722,18 @@ def test_pipewire_pulse_upgrade_leaves_the_socket(tmp_path, fake_bin):
     assert r.stdout.split() == ["declare", "-f", "post_install", "declare", "-f", "pre_remove"]
 
 
+def test_gnome_keyring_socket_for_every_user_session(tmp_path, fake_bin):
+    # As Arch's gnome-keyring: the daemon starts through its socket; also when the package
+    # replaces gnome-keyring (pacman runs post_install then) and after an upgrade
+    script = scriptlet("gnome-keyring-plinius", tmp_path, {})
+    fake_bin.stub("systemctl")
+    for func in ("post_install", "post_upgrade", "pre_remove"):
+        call(script, func, fake_bin)
+    assert fake_bin.calls("systemctl") == [["--global", "enable", "gnome-keyring-daemon.socket"],
+                                           ["--global", "enable", "gnome-keyring-daemon.socket"],
+                                           ["--global", "disable", "gnome-keyring-daemon.socket"]]
+
+
 def test_every_install_script_is_tested():
     tested = {"cups-plinius", "device-volla-ansuz", "hybris-tls-relocate", "mmsd4ofono",
               "plinius-apparmor", "plinius-crypt", "plinius-desktop", "plinius-dnsfilter",
@@ -732,6 +744,9 @@ def test_every_install_script_is_tested():
               # tests/system/test_system_forward.py
               "plinius-forward",
               # tests/apps/test_apps_waydroid_units.py
-              "waydroid-plinius"}
+              "waydroid-plinius",
+              "gnome-keyring-plinius",
+              # tests/apps/test_apps_login_keyring.py
+              "plinius-login-keyring"}
     found = {p.stem for p in PKG.glob("*/*.install")}
     assert found - tested == set()

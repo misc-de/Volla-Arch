@@ -1,0 +1,20 @@
+#!/bin/bash
+# pam_exec in /etc/pam.d/phosh, after the lock screen accepted the PIN ($1 = pin, the PIN on stdin)
+# or the pattern ($1 = pattern). Only the first unlock of a session has work (the markers of
+# plinius-login-keyring session); every later one returns at once. The work runs in the
+# background, so the lock screen opens without waiting for it.
+#
+# stdin is always read to the end: pam_exec writes the PIN after starting us, and a pipe whose
+# reader is gone would kill the lock screen with SIGPIPE.
+set -u
+
+secret=
+IFS= read -r -d '' secret || true
+
+dir=/run/user/$(id -u)/plinius-login-keyring
+[[ -e $dir/hold || -e $dir/migrate ]] || exit 0
+[[ ${1:-} == pin || ${1:-} == pattern ]] || exit 0
+
+printf '%s' "$secret" | /usr/lib/plinius-login-keyring/plinius-login-keyring lock-screen "$1" \
+	>/dev/null 2>&1 &
+exit 0

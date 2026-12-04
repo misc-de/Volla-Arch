@@ -1,0 +1,39 @@
+# pacman install script of plinius-login-keyring: lists pam_gnome_keyring.so in /etc/pam.d/passwd
+# (pam's file, kept by pacman on its updates as a backup file). Removed with the package.
+#
+# With the Password Store in mode "pin" its password is the account's PIN: a PIN changed with
+# passwd (GNOME Settings runs it, asking for the old PIN) changes the keyring's password from the
+# old PIN to the new one. In mode "own" the old PIN does not open it and nothing changes.
+
+_note='# plinius-login-keyring: the login keyring follows a changed PIN (removed with the package)'
+_line='password	optional	pam_gnome_keyring.so'
+
+_add_passwd() {
+	local f=/etc/pam.d/passwd
+	[[ -f $f ]] || return 0
+	grep -q 'pam_gnome_keyring\.so' "$f" && return 0
+	if grep -Eq '^password[[:space:]]+include[[:space:]]+system-auth' "$f"; then
+		# Right after the system's password stack, which sets the new PIN
+		sed -i -E "0,/^password[[:space:]]+include[[:space:]]+system-auth.*$/s//&\n${_note}\n${_line}/" "$f"
+	else
+		printf '%s\n%s\n' "$_note" "$_line" >> "$f"
+	fi
+}
+
+_remove_passwd() {
+	local f=/etc/pam.d/passwd
+	[[ -f $f ]] || return 0
+	sed -i -e "\|^${_note}\$|d" -e "\|^${_line}\$|d" "$f"
+}
+
+post_install() {
+	_add_passwd
+}
+
+post_upgrade() {
+	_add_passwd
+}
+
+pre_remove() {
+	_remove_passwd
+}

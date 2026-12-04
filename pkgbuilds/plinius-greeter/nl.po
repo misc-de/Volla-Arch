@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: plinius-greeter\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 08:30+0100\n"
+"POT-Creation-Date: 2026-12-04 12:00+0100\n"
 "PO-Revision-Date: 2026-11-15 09:00+0100\n"
 "Last-Translator: plinius-greeter\n"
 "Language-Team: none\n"
@@ -14,195 +14,250 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: plinius-greeter:116
+#: plinius-greeter:120
 msgid "English"
 msgstr "Engels"
 
-#: plinius-greeter:116
+#: plinius-greeter:120
 msgid "German"
 msgstr "Duits"
 
-#: plinius-greeter:116
+#: plinius-greeter:120
 msgid "Spanish"
 msgstr "Spaans"
 
-#: plinius-greeter:116
+#: plinius-greeter:120
 msgid "French"
 msgstr "Frans"
 
-#: plinius-greeter:117
+#: plinius-greeter:121
 msgid "Italian"
 msgstr "Italiaans"
 
-#: plinius-greeter:117
+#: plinius-greeter:121
 msgid "Dutch"
 msgstr "Nederlands"
 
-#: plinius-greeter:117
+#: plinius-greeter:121
 msgid "Polish"
 msgstr "Pools"
 
-#: plinius-greeter:117
+#: plinius-greeter:121
 msgid "Portuguese"
 msgstr "Portugees"
 
-#: plinius-greeter:118
+#: plinius-greeter:122
 msgid "Russian"
 msgstr "Russisch"
 
-#: plinius-greeter:756
+#: plinius-greeter:760
 msgid "A PIN has 4 to 12 digits."
 msgstr "Een pincode heeft 4 tot 12 cijfers."
 
-#: plinius-greeter:758
+#: plinius-greeter:762
 msgid "The PINs do not match. Please enter it again."
 msgstr "De pincodes komen niet overeen. Voer hem opnieuw in."
 
-#: plinius-greeter:762
+#: plinius-greeter:766 plinius-greeter:778
 msgid "A password has at least 6 characters."
 msgstr "Een wachtwoord heeft minstens 6 tekens."
 
-#: plinius-greeter:764
+#: plinius-greeter:768
 msgid "A password of digits only is a PIN: choose PIN above."
-msgstr "Een wachtwoord van alleen cijfers is een pincode: kies hierboven pincode."
+msgstr ""
+"Een wachtwoord van alleen cijfers is een pincode: kies hierboven pincode."
 
-#: plinius-greeter:766
+#: plinius-greeter:770 plinius-greeter:780
 msgid "The passwords do not match. Please enter them again."
 msgstr "De wachtwoorden komen niet overeen. Voer ze opnieuw in."
 
-#: plinius-greeter:1019 plinius-greeter:1709
+#: plinius-greeter:1035 plinius-greeter:1774
 msgid "Who is using the phone?"
 msgstr "Wie gebruikt de telefoon?"
 
-#: plinius-greeter:1021 plinius-greeter:1710
+#: plinius-greeter:1037 plinius-greeter:1775
 msgid "Tap your account, then unlock it as usual."
 msgstr "Tik op je account en ontgrendel het zoals altijd."
 
-#: plinius-greeter:1139 plinius-greeter:1471
+#: plinius-greeter:1155 plinius-greeter:1528
 msgid "Protect your phone"
 msgstr "Bescherm je telefoon"
 
-#: plinius-greeter:1140 plinius-greeter:1471
-msgid "Choose how to unlock it. Settings and every other question for the password ask for the same."
-msgstr "Kies hoe je hem ontgrendelt. Instellingen en elke andere vraag om het wachtwoord vragen hetzelfde."
+#: plinius-greeter:1156 plinius-greeter:1528
+msgid ""
+"Choose how to unlock it. Settings and every other question for the password "
+"ask for the same."
+msgstr ""
+"Kies hoe je hem ontgrendelt. Instellingen en elke andere vraag om het "
+"wachtwoord vragen hetzelfde."
 
-#: plinius-greeter:1212
+#: plinius-greeter:1228
 msgid "Delete"
 msgstr "Wissen"
 
-#: plinius-greeter:1219 plinius-greeter:1239
+#: plinius-greeter:1235 plinius-greeter:1255 plinius-greeter:1549
 msgid "Password"
 msgstr "Wachtwoord"
 
-#: plinius-greeter:1228 plinius-greeter:1251 plinius-greeter:1485
+#: plinius-greeter:1244 plinius-greeter:1267 plinius-greeter:1543
 msgid "Continue"
 msgstr "Doorgaan"
 
-#: plinius-greeter:1240
+#: plinius-greeter:1256 plinius-greeter:1550
 msgid "Repeat password"
 msgstr "Wachtwoord herhalen"
 
-#: plinius-greeter:1248
+#: plinius-greeter:1264
 msgid "PIN"
 msgstr "Pincode"
 
+#: plinius-greeter:1381
+msgid "With your PIN"
+msgstr "Met je pincode"
+
+#: plinius-greeter:1382
+msgid "Opens when you unlock the phone, and follows a new PIN."
+msgstr "Opent als je de telefoon ontgrendelt en volgt een nieuwe pincode."
+
+#: plinius-greeter:1384
+msgid "With your password"
+msgstr "Met je wachtwoord"
+
+#: plinius-greeter:1385
+msgid "Opens when you unlock the phone, and follows a new password."
+msgstr "Opent als je de telefoon ontgrendelt en volgt een nieuw wachtwoord."
+
+#: plinius-greeter:1386
+msgid "With a password of its own"
+msgstr "Met een eigen wachtwoord"
+
 #: plinius-greeter:1387
+msgid "Asked once after each start."
+msgstr "Wordt na elke start één keer gevraagd."
+
+#: plinius-greeter:1429
 msgid "Nothing found"
 msgstr "Niets gevonden"
 
-#: plinius-greeter:1473
+#: plinius-greeter:1530
+msgid "Password Store"
+msgstr "Wachtwoordkluis"
+
+#: plinius-greeter:1530
+msgid "Apps keep the passwords of your accounts here. Choose how it opens."
+msgstr "Apps bewaren hier de wachtwoorden van je accounts. Kies hoe hij opent."
+
+#: plinius-greeter:1531
 msgid "Language"
 msgstr "Taal"
 
-#: plinius-greeter:1473
+#: plinius-greeter:1531
 msgid "The phone shows its texts in this language."
 msgstr "De telefoon toont zijn teksten in deze taal."
 
-#: plinius-greeter:1474
+#: plinius-greeter:1532
 msgid "Keyboard"
 msgstr "Toetsenbord"
 
-#: plinius-greeter:1474
-msgid "The layout of the on-screen keyboard. More layouts can be added in Settings later."
-msgstr "De indeling van het schermtoetsenbord. Meer indelingen kun je later toevoegen in Instellingen."
+#: plinius-greeter:1532
+msgid ""
+"The layout of the on-screen keyboard. More layouts can be added in Settings "
+"later."
+msgstr ""
+"De indeling van het schermtoetsenbord. Meer indelingen kun je later "
+"toevoegen in Instellingen."
 
-#: plinius-greeter:1476
+#: plinius-greeter:1534
 msgid "Time Zone"
 msgstr "Tijdzone"
 
-#: plinius-greeter:1476
+#: plinius-greeter:1534
 msgid "The clock shows the time of this place."
 msgstr "De klok toont de tijd van deze plaats."
 
-#: plinius-greeter:1485
+#: plinius-greeter:1543
 msgid "Done"
 msgstr "Klaar"
 
-#: plinius-greeter:1486
+#: plinius-greeter:1544
 msgid "Back"
 msgstr "Terug"
 
-#: plinius-greeter:1488
+#: plinius-greeter:1546
 msgid "Search keyboards"
 msgstr "Toetsenborden zoeken"
 
-#: plinius-greeter:1489
+#: plinius-greeter:1547
 msgid "Type here to try it"
 msgstr "Typ hier om het te proberen"
 
-#: plinius-greeter:1490
+#: plinius-greeter:1548
 msgid "Search for a city or country"
 msgstr "Stad of land zoeken"
 
-#: plinius-greeter:1517
+#: plinius-greeter:1551
+msgid ""
+"Keep it safe: without it the saved passwords cannot be opened, not even from "
+"a backup."
+msgstr "Bewaar het goed: zonder dit wachtwoord zijn de opgeslagen wachtwoorden niet te openen, ook niet uit een back-up."
+
+#: plinius-greeter:1579
 msgid "Repeat the PIN."
 msgstr "Herhaal de pincode."
 
-#: plinius-greeter:1518
+#: plinius-greeter:1580
 msgid "Choose a PIN of 4 to 12 digits."
 msgstr "Kies een pincode van 4 tot 12 cijfers."
 
-#: plinius-greeter:1522
+#: plinius-greeter:1584
 msgid "Choose a password of at least 6 characters."
 msgstr "Kies een wachtwoord van minstens 6 tekens."
 
-#: plinius-greeter:1624 plinius-greeter:1637 plinius-greeter:1657
+#: plinius-greeter:1689 plinius-greeter:1702 plinius-greeter:1722
 msgid "The password could not be set. Please try again."
 msgstr "Het wachtwoord kon niet worden ingesteld. Probeer het opnieuw."
 
-#: plinius-greeter:1627
+#: plinius-greeter:1692
 msgid "Setting it up…"
 msgstr "Instellen…"
 
-#: plinius-greeter:1649 plinius-greeter:1680
+#: plinius-greeter:1714 plinius-greeter:1745
 msgid "Starting…"
 msgstr "Starten…"
 
-#: plinius-greeter:1652
-msgid "That is the password of the encryption. Choose another one: it is typed in view of others many times a day."
-msgstr "Dat is het wachtwoord van de versleuteling. Kies een ander: het wordt vele keren per dag in het bijzijn van anderen ingetypt."
+#: plinius-greeter:1717
+msgid ""
+"That is the password of the encryption. Choose another one: it is typed in "
+"view of others many times a day."
+msgstr ""
+"Dat is het wachtwoord van de versleuteling. Kies een ander: het wordt vele "
+"keren per dag in het bijzijn van anderen ingetypt."
 
-#: plinius-greeter:1655
-msgid "That cannot be used. A PIN has 4 to 12 digits, a password at least 6 characters."
-msgstr "Dat kan niet. Een pincode heeft 4 tot 12 cijfers, een wachtwoord minstens 6 tekens."
+#: plinius-greeter:1720
+msgid ""
+"That cannot be used. A PIN has 4 to 12 digits, a password at least 6 "
+"characters."
+msgstr ""
+"Dat kan niet. Een pincode heeft 4 tot 12 cijfers, een wachtwoord minstens 6 "
+"tekens."
 
-#: plinius-greeter:1712
+#: plinius-greeter:1777
 msgid "The phone could not start this account. Please try again."
 msgstr "De telefoon kon dit account niet starten. Probeer het opnieuw."
 
 #. Translators: the date below the clock (GLib's strftime codes), e.g. "%A, %-d. %B" in German
-#: plinius-greeter:1734
+#: plinius-greeter:1799
 msgid "%A, %B %-d"
 msgstr "%A %-d %B"
 
-#: plinius-greeter:1752
+#: plinius-greeter:1817
 msgid "_Cancel"
 msgstr "_Annuleren"
 
-#: plinius-greeter:1756
+#: plinius-greeter:1821
 msgid "_Power Off"
 msgstr "_Uitzetten"
 
-#: plinius-greeter:1757
+#: plinius-greeter:1822
 msgid "_Restart"
 msgstr "_Herstarten"

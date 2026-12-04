@@ -1,38 +1,64 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-login-keyring
-pkgver=0.1
-pkgrel=3
-pkgdesc="Opens the login keyring at the automatic login with a per-user device key instead of an unlock prompt"
+pkgver=0.2
+pkgrel=1
+pkgdesc="The login keyring (Password Store) opens with the lock screen's PIN or a password of the user's own"
 arch=(any)
 license=(MIT)
-# greetd logs the phone user in without a password, so gnome-keyring's default keyring stayed
-# locked and goa-daemon's first lookup raised an unlock prompt naming no application. The device
-# key lives in /var/lib (outside /home); see plinius-login-keyring-unlock for the whole flow.
-depends=(bash coreutils gnome-keyring python python-gobject systemd)
-source=(plinius-login-keyring-key
+# greetd logs the phone user in without a password. The user chooses how the login keyring opens
+# (plinius-greeter at the first start, GNOME Settings later): with the PIN, which the lock screen
+# hands over (pam_exec in /etc/pam.d/phosh of phosh-plinius) and passwd keeps in step
+# (pam_gnome_keyring, listed by the install script), or with a password of its own. Until the lock
+# screen is first unlocked, gnome-keyring-plinius holds every unlock prompt back. Keyrings of
+# version 0.1 (a device key in /var/lib) take the PIN at the first unlock. See plinius-login-keyring.
+depends=(bash coreutils gnome-keyring-plinius pam python python-gobject systemd)
+optdepends=('plinius-pinguard: the PIN typed in Settings counts like one on the lock screen')
+install=plinius-login-keyring.install
+_langs=(de es fr it nl pl pt ru)
+source=(plinius-login-keyring
+	lock-screen-hook
+	plinius-login-keyring-key
 	plinius-login-keyring-key@.service
 	user@-plinius-login-keyring.conf
-	plinius-login-keyring-unlock
 	plinius-login-keyring.service
+	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('af8e4e048875d564b11fbe6b7cfe490dd7a2580a1e900f241a22fdd101108f04'
-	'c063c4c5bec7ab15b7278d220bf878df652482e449c4521dbcfb37f79a1b85cb'
-	'c33551a8dad4c03b9cfb1e1c35a476f0732f0b13cd3ebc78337744e04dc50cd8'
-	'2d3742b82ff04cbb8bd05ad40e3edf5bb30026337de28414b2779f63921a4fe5'
-	'9bc4bc9c40498160fcaeffdc1c5895978a83dfd9355f48c5338b983264c57a7b'
-	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+sha256sums=('274fd82328b8b66c1be0cfa4d2dbbef1e5d3dd0a446e97400f8e56b67575afdb'
+            '82ffbd92a084f3e0ad08eca5c5eb59fe6dc93da231367c829f3080b9d82a4bc8'
+            '89a4e84dacdec7e021492499670c75e302400d439c18a8b7d789c091a8754bc1'
+            '355189c8efe1e0b72712cf473b409f0d8f257987ccc27111e2802e1cdaa0e87f'
+            '16b121a63eb7bb19cc1c3aac53ba67749f96ad94bb7056fb847937687676c80f'
+            'fe4cb84d43a58ad09ba3defaf1f26c354a7ccb5c71b07e1c4eb6c4260ef320b7'
+            'a6d281f6493b270e0cde0f7b41ca608833d4e31b2b4fbc24be1435eb07f4e6e5'
+            'bdcfcea3c92c314454468ce7c2a7eaecfc18f7a1f4a6968c86e0ff2053ba404d'
+            'af3227409fe478191e2371a69565e13479526d92f9d299c2e665c1df03ed3a33'
+            '9d18b4e07a52bce36c11ef7d666b62d56da0bdd83e3fa415808bfd2e428f5031'
+            '8c2de11addc9689af0415341c71580fab03c39a980d6514f348897f64ec207c7'
+            'b3008752a73017c28a7250efb8a9bbd8317156a30ebd48244753f2cb9d5b422e'
+            'a445dc2feba30d048b4250ff281151643fa50eef59c27126943f312be7ec5c20'
+            '4dd9f55aa9d7b6fe23129f62ad357f5a3db1ae49e12f7b7f86f25561bacdd809'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+}
 
 package() {
-	install -Dm755 plinius-login-keyring-key plinius-login-keyring-unlock \
+	install -Dm755 plinius-login-keyring lock-screen-hook plinius-login-keyring-key \
 		-t "$pkgdir/usr/lib/plinius-login-keyring"
 	install -Dm644 plinius-login-keyring-key@.service -t "$pkgdir/usr/lib/systemd/system"
 	install -Dm644 user@-plinius-login-keyring.conf \
 		"$pkgdir/usr/lib/systemd/system/user@.service.d/plinius-login-keyring.conf"
 	install -Dm644 plinius-login-keyring.service -t "$pkgdir/usr/lib/systemd/user"
-	# Enabled by the package: every session needs its keyring open before gnome-session starts
+	# Enabled by the package: every session needs its keyring prepared before gnome-session starts
 	install -d "$pkgdir/usr/lib/systemd/user/gnome-session-pre.target.wants"
 	ln -s ../plinius-login-keyring.service \
 		"$pkgdir/usr/lib/systemd/user/gnome-session-pre.target.wants/"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-login-keyring.mo"
+	done
 }

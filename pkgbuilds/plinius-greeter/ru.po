@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: plinius-greeter\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 08:30+0100\n"
+"POT-Creation-Date: 2026-12-04 12:00+0100\n"
 "PO-Revision-Date: 2026-11-15 09:00+0100\n"
 "Last-Translator: plinius-greeter\n"
 "Language-Team: none\n"
@@ -12,197 +12,250 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: plinius-greeter:116
+#: plinius-greeter:120
 msgid "English"
 msgstr "Английский"
 
-#: plinius-greeter:116
+#: plinius-greeter:120
 msgid "German"
 msgstr "Немецкий"
 
-#: plinius-greeter:116
+#: plinius-greeter:120
 msgid "Spanish"
 msgstr "Испанский"
 
-#: plinius-greeter:116
+#: plinius-greeter:120
 msgid "French"
 msgstr "Французский"
 
-#: plinius-greeter:117
+#: plinius-greeter:121
 msgid "Italian"
 msgstr "Итальянский"
 
-#: plinius-greeter:117
+#: plinius-greeter:121
 msgid "Dutch"
 msgstr "Нидерландский"
 
-#: plinius-greeter:117
+#: plinius-greeter:121
 msgid "Polish"
 msgstr "Польский"
 
-#: plinius-greeter:117
+#: plinius-greeter:121
 msgid "Portuguese"
 msgstr "Португальский"
 
-#: plinius-greeter:118
+#: plinius-greeter:122
 msgid "Russian"
 msgstr "Русский"
 
-#: plinius-greeter:756
+#: plinius-greeter:760
 msgid "A PIN has 4 to 12 digits."
 msgstr "PIN-код состоит из 4–12 цифр."
 
-#: plinius-greeter:758
+#: plinius-greeter:762
 msgid "The PINs do not match. Please enter it again."
 msgstr "PIN-коды не совпадают. Введите его ещё раз."
 
-#: plinius-greeter:762
+#: plinius-greeter:766 plinius-greeter:778
 msgid "A password has at least 6 characters."
 msgstr "Пароль содержит не менее 6 символов."
 
-#: plinius-greeter:764
+#: plinius-greeter:768
 msgid "A password of digits only is a PIN: choose PIN above."
 msgstr "Пароль только из цифр — это PIN-код: выберите выше PIN."
 
-#: plinius-greeter:766
+#: plinius-greeter:770 plinius-greeter:780
 msgid "The passwords do not match. Please enter them again."
 msgstr "Пароли не совпадают. Введите их ещё раз."
 
-#: plinius-greeter:1019 plinius-greeter:1709
+#: plinius-greeter:1035 plinius-greeter:1774
 msgid "Who is using the phone?"
 msgstr "Кто пользуется телефоном?"
 
-#: plinius-greeter:1021 plinius-greeter:1710
+#: plinius-greeter:1037 plinius-greeter:1775
 msgid "Tap your account, then unlock it as usual."
 msgstr "Коснитесь своей учётной записи и разблокируйте её как обычно."
 
-#: plinius-greeter:1139 plinius-greeter:1471
+#: plinius-greeter:1155 plinius-greeter:1528
 msgid "Protect your phone"
 msgstr "Защитите свой телефон"
 
-#: plinius-greeter:1140 plinius-greeter:1471
-msgid "Choose how to unlock it. Settings and every other question for the password ask for the same."
-msgstr "Выберите способ разблокировки. Настройки и любой другой запрос пароля спрашивают то же самое."
+#: plinius-greeter:1156 plinius-greeter:1528
+msgid ""
+"Choose how to unlock it. Settings and every other question for the password "
+"ask for the same."
+msgstr ""
+"Выберите способ разблокировки. Настройки и любой другой запрос пароля "
+"спрашивают то же самое."
 
-#: plinius-greeter:1212
+#: plinius-greeter:1228
 msgid "Delete"
 msgstr "Удалить"
 
-#: plinius-greeter:1219 plinius-greeter:1239
+#: plinius-greeter:1235 plinius-greeter:1255 plinius-greeter:1549
 msgid "Password"
 msgstr "Пароль"
 
-#: plinius-greeter:1228 plinius-greeter:1251 plinius-greeter:1485
+#: plinius-greeter:1244 plinius-greeter:1267 plinius-greeter:1543
 msgid "Continue"
 msgstr "Далее"
 
-#: plinius-greeter:1240
+#: plinius-greeter:1256 plinius-greeter:1550
 msgid "Repeat password"
 msgstr "Повторите пароль"
 
-#: plinius-greeter:1248
+#: plinius-greeter:1264
 msgid "PIN"
 msgstr "PIN-код"
 
+#: plinius-greeter:1381
+msgid "With your PIN"
+msgstr "Вашим PIN-кодом"
+
+#: plinius-greeter:1382
+msgid "Opens when you unlock the phone, and follows a new PIN."
+msgstr "Открывается при разблокировке телефона и следует за новым PIN-кодом."
+
+#: plinius-greeter:1384
+msgid "With your password"
+msgstr "Вашим паролем"
+
+#: plinius-greeter:1385
+msgid "Opens when you unlock the phone, and follows a new password."
+msgstr "Открывается при разблокировке телефона и следует за новым паролем."
+
+#: plinius-greeter:1386
+msgid "With a password of its own"
+msgstr "Собственным паролем"
+
 #: plinius-greeter:1387
+msgid "Asked once after each start."
+msgstr "Запрашивается один раз после каждого запуска."
+
+#: plinius-greeter:1429
 msgid "Nothing found"
 msgstr "Ничего не найдено"
 
-#: plinius-greeter:1473
+#: plinius-greeter:1530
+msgid "Password Store"
+msgstr "Хранилище паролей"
+
+#: plinius-greeter:1530
+msgid "Apps keep the passwords of your accounts here. Choose how it opens."
+msgstr "Приложения хранят здесь пароли ваших учётных записей. Выберите, как оно открывается."
+
+#: plinius-greeter:1531
 msgid "Language"
 msgstr "Язык"
 
-#: plinius-greeter:1473
+#: plinius-greeter:1531
 msgid "The phone shows its texts in this language."
 msgstr "На этом языке телефон показывает тексты."
 
-#: plinius-greeter:1474
+#: plinius-greeter:1532
 msgid "Keyboard"
 msgstr "Клавиатура"
 
-#: plinius-greeter:1474
-msgid "The layout of the on-screen keyboard. More layouts can be added in Settings later."
-msgstr "Раскладка экранной клавиатуры. Другие раскладки можно добавить позже в Настройках."
+#: plinius-greeter:1532
+msgid ""
+"The layout of the on-screen keyboard. More layouts can be added in Settings "
+"later."
+msgstr ""
+"Раскладка экранной клавиатуры. Другие раскладки можно добавить позже в "
+"Настройках."
 
-#: plinius-greeter:1476
+#: plinius-greeter:1534
 msgid "Time Zone"
 msgstr "Часовой пояс"
 
-#: plinius-greeter:1476
+#: plinius-greeter:1534
 msgid "The clock shows the time of this place."
 msgstr "Часы показывают время этого места."
 
-#: plinius-greeter:1485
+#: plinius-greeter:1543
 msgid "Done"
 msgstr "Готово"
 
-#: plinius-greeter:1486
+#: plinius-greeter:1544
 msgid "Back"
 msgstr "Назад"
 
-#: plinius-greeter:1488
+#: plinius-greeter:1546
 msgid "Search keyboards"
 msgstr "Поиск раскладок"
 
-#: plinius-greeter:1489
+#: plinius-greeter:1547
 msgid "Type here to try it"
 msgstr "Введите текст здесь, чтобы попробовать"
 
-#: plinius-greeter:1490
+#: plinius-greeter:1548
 msgid "Search for a city or country"
 msgstr "Поиск города или страны"
 
-#: plinius-greeter:1517
+#: plinius-greeter:1551
+msgid ""
+"Keep it safe: without it the saved passwords cannot be opened, not even from "
+"a backup."
+msgstr "Сохраните его надёжно: без него сохранённые пароли не открыть, даже из резервной копии."
+
+#: plinius-greeter:1579
 msgid "Repeat the PIN."
 msgstr "Повторите PIN-код."
 
-#: plinius-greeter:1518
+#: plinius-greeter:1580
 msgid "Choose a PIN of 4 to 12 digits."
 msgstr "Выберите PIN-код из 4–12 цифр."
 
-#: plinius-greeter:1522
+#: plinius-greeter:1584
 msgid "Choose a password of at least 6 characters."
 msgstr "Выберите пароль не короче 6 символов."
 
-#: plinius-greeter:1624 plinius-greeter:1637 plinius-greeter:1657
+#: plinius-greeter:1689 plinius-greeter:1702 plinius-greeter:1722
 msgid "The password could not be set. Please try again."
 msgstr "Не удалось задать пароль. Попробуйте ещё раз."
 
-#: plinius-greeter:1627
+#: plinius-greeter:1692
 msgid "Setting it up…"
 msgstr "Настройка…"
 
-#: plinius-greeter:1649 plinius-greeter:1680
+#: plinius-greeter:1714 plinius-greeter:1745
 msgid "Starting…"
 msgstr "Запуск…"
 
-#: plinius-greeter:1652
-msgid "That is the password of the encryption. Choose another one: it is typed in view of others many times a day."
-msgstr "Это пароль шифрования. Выберите другой: его вводят много раз в день на глазах у других."
+#: plinius-greeter:1717
+msgid ""
+"That is the password of the encryption. Choose another one: it is typed in "
+"view of others many times a day."
+msgstr ""
+"Это пароль шифрования. Выберите другой: его вводят много раз в день на "
+"глазах у других."
 
-#: plinius-greeter:1655
-msgid "That cannot be used. A PIN has 4 to 12 digits, a password at least 6 characters."
+#: plinius-greeter:1720
+msgid ""
+"That cannot be used. A PIN has 4 to 12 digits, a password at least 6 "
+"characters."
 msgstr "Так нельзя. PIN-код содержит 4–12 цифр, пароль — не менее 6 символов."
 
-#: plinius-greeter:1712
+#: plinius-greeter:1777
 msgid "The phone could not start this account. Please try again."
 msgstr "Телефону не удалось запустить эту учётную запись. Попробуйте ещё раз."
 
 #. Translators: the date below the clock (GLib's strftime codes), e.g. "%A, %-d. %B" in German
-#: plinius-greeter:1734
+#: plinius-greeter:1799
 msgid "%A, %B %-d"
 msgstr "%A, %-d %B"
 
-#: plinius-greeter:1752
+#: plinius-greeter:1817
 msgid "_Cancel"
 msgstr "_Отмена"
 
-#: plinius-greeter:1756
+#: plinius-greeter:1821
 msgid "_Power Off"
 msgstr "_Выключить"
 
-#: plinius-greeter:1757
+#: plinius-greeter:1822
 msgid "_Restart"
 msgstr "_Перезагрузить"
