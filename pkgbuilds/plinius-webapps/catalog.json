@@ -433,6 +433,10 @@
   {"id": "omio", "name": "Omio", "url": "https://www.omio.com/", "category": "travel", "keywords": ["train", "zug", "bus", "flug", "tickets"]},
   {"id": "mapy", "name": "Mapy.com", "url": "https://mapy.com/", "category": "travel", "keywords": ["maps", "karte", "wandern", "hiking", "offline"]},
   {"id": "komoot", "name": "komoot", "url": "https://www.komoot.com/", "category": "travel", "keywords": ["wandern", "hiking", "fahrrad", "bike", "routes"]},
+  {"id": "paybyphone", "name": "PayByPhone", "url": "https://m.paybyphone.com/", "category": "travel", "keywords": ["parken", "parking", "parkschein", "stationnement", "parcheggio", "aparcamiento"]},
+  {"id": "google-flights", "name": "Google Flights", "url": "https://www.google.com/travel/flights", "category": "travel", "keywords": ["flüge", "flights", "vols", "voli", "vuelos", "google"]},
+  {"id": "skyscanner", "name": "Skyscanner", "url": "https://www.skyscanner.net/", "category": "travel", "keywords": ["flüge", "flights", "vols", "voli", "vuelos", "hotels", "mietwagen"]},
+  {"id": "eurowings", "name": "Eurowings", "url": "https://www.eurowings.com/", "category": "travel", "keywords": ["flug", "flights", "airline", "lufthansa", "boarding pass"]},
 
   {"id": "wikipedia", "name": "Wikipedia", "url": "https://en.wikipedia.org/", "category": "office",
    "keywords": ["encyclopedia", "lexikon", "encyclopédie", "enciclopedia", "wiki"],
