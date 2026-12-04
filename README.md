@@ -337,8 +337,8 @@ works too.
 
 Most phones only show the date of their last security update. Arch Linux names every known
 vulnerability in the installed software and in the kernel, each with a link to its description. The
-list is updated every day, and each vulnerability we have looked into carries our assessment, such
-as “Fixed here” or “Mitigated”.
+list is updated every day. Each vulnerability we have looked into carries our assessment, and those
+that cannot affect the phone are left out.
 
 Once a vulnerability becomes known, a fix is usually under way and soon reaches the phone with the
 next updates. Until then you know what is open and can deal with it deliberately. This openness
