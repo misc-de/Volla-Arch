@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261204.1142
+pkgver=20261205.1037
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -141,7 +141,7 @@ conflicts_aarch64=(
 	"opus>1.6.1-1"  # linked by pipewire-audio-plinius
 	"pacman>7.1.0.r9.g54d9411-4"  # core list
 	"pam>1.7.3-1"  # linked by biomd-pam
-	"pango>1:1.58.2-1"  # linked by chatty-plinius
+	"pango>1:1.58.3-1"  # linked by chatty-plinius
 	"pcsclite>2.5.4-1"  # linked by wpa_supplicant-plinius
 	"phosh>0.59.0-1"  # core list
 	"pipewire>1:1.6.12-1"  # core list
