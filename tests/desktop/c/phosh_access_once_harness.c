@@ -1,5 +1,5 @@
 /*
- * Harness for access-once.c of phosh-plinius 0109 (included from the patch, see
+ * Harness for access-once.c of phosh-plinius 0109 with 0138 (built from the patches, see
  * test_desktop_phosh_access_once.py): the answers of the access dialog and what "Allow Once"
  * does to xdg-desktop-portal's permission store. On the session bus of the test (a private
  * dbus-daemon with a fake permission store) it owns org.plinius.Test and serves at /test:
@@ -8,6 +8,9 @@
  *       answered by phosh_access_once_complete() as Phosh answers AccessDialog; CHOICE is
  *       once, always, never or cancel (the dialog swiped away)
  *   Buttons (a{sv} options) -> (u)   phosh_access_choice_buttons()
+ *   Setup (as apps)      phosh_access_once_setup() as Phosh calls it, with APPS the apps that
+ *                        have a window (the toplevels of Phosh stand-in)
+ *   SetWindows (as apps) the apps with a window now, then phosh_access_once_windows_changed()
  *
  * "ready" on stdout once the name is owned; SIGTERM ends it.
  */
@@ -18,12 +21,24 @@
 
 #include ACCESS_ONCE_SOURCE
 
+/* The apps with a window, as Phosh's toplevels would tell */
+static GStrv windows;
+
+static gboolean
+has_window (const char *app_id, gpointer user_data)
+{
+  g_assert (user_data == &windows);
+  return windows && g_strv_contains ((const char * const *) windows, app_id);
+}
+
 static const char introspection[] =
   "<node><interface name='org.plinius.Test'>"
   "  <method name='Ask'><arg direction='in' type='s'/><arg direction='in' type='a{sv}'/>"
   "    <arg direction='in' type='s'/><arg direction='out' type='u'/><arg direction='out' type='a{sv}'/>"
   "  </method>"
   "  <method name='Buttons'><arg direction='in' type='a{sv}'/><arg direction='out' type='u'/></method>"
+  "  <method name='Setup'><arg direction='in' type='as'/></method>"
+  "  <method name='SetWindows'><arg direction='in' type='as'/></method>"
   "</interface></node>";
 
 static PhoshAccessChoice
@@ -49,6 +64,14 @@ on_call (GDBusConnection *bus, const char *sender, const char *path, const char 
     g_variant_get (params, "(&s@a{sv}&s)", &app_id, &options, &choice);
     phosh_access_once_complete (invocation, app_id, options, choice_of (choice),
                                 g_variant_new_array (G_VARIANT_TYPE ("(ss)"), NULL, 0));
+  } else if (g_str_equal (method, "Setup") || g_str_equal (method, "SetWindows")) {
+    g_strfreev (windows);
+    g_variant_get (params, "(^as)", &windows);
+    if (g_str_equal (method, "Setup"))
+      phosh_access_once_setup (bus, has_window, &windows);
+    else
+      phosh_access_once_windows_changed ();
+    g_dbus_method_invocation_return_value (invocation, NULL);
   } else {
     g_autoptr (GVariant) options = g_variant_get_child_value (params, 0);
 

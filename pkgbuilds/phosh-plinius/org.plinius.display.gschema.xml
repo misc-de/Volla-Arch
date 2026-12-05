@@ -62,6 +62,23 @@
         that scrolls sideways, instead of between the apps.
       </description>
     </key>
+    <key name="app-grid-pages" type="b">
+      <default>false</default>
+      <summary>Apps on pages that swipe sideways</summary>
+      <description>
+        Whether the app overview shows its apps on pages that swipe sideways, as many on a
+        page as fit, instead of one list that scrolls. A search shows its results in a list.
+      </description>
+    </key>
+    <key name="app-grid-layout" type="aas">
+      <default>[]</default>
+      <summary>Order of the apps on the pages</summary>
+      <description>
+        The pages of the app overview, each a list of app ids (and "folder:" with a folder's
+        id), in order. Empty: the apps by name. Written when apps are moved; new apps go to
+        the end of the last page.
+      </description>
+    </key>
     <key name="always-on-display" type="b">
       <default>false</default>
       <summary>Always-on display</summary>

@@ -1,0 +1,503 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 12:00:00 +0100
+Subject: [PATCH] access-once: The camera allowed once stays while the app has
+ a window
+
+Plinius: "Allow Once" deleted the camera entry xdg-desktop-portal wrote
+for the answer within moments, and the app got no camera at all.
+Measured on the phone with Fractal's QR code scanner: the entry
+(table "devices", id "camera") was written and deleted, camera-hal-bridge
+saw no stream, Fractal said it could not connect to the camera.
+xdg-desktop-portal 1.22.1 (camera.c) reads the entry again in
+OpenPipeWireRemote, which the app calls right after the answer, and
+refuses without "yes"; WirePlumber also hands out the camera nodes only
+while the entry says "yes".
+
+For the camera, "Allow Once" now keeps the entry while the app has a
+window (Phosh's toplevels, by app id or, case ignored, by its last part)
+and deletes it once it has none, not within 30 s of the answer. The apps
+whose entry is kept are listed in $XDG_STATE_HOME/phosh/access-once-kept,
+so the rule holds after a restart of Phosh too. A change of the entry to
+anything but "yes", or its deletion by someone else, ends the keeping
+without touching it. A dialog swiped away and the other tables are
+handled as before.
+---
+ src/access-once.c           | 291 ++++++++++++++++++++++++++++++++++--
+ src/access-once.h           |  14 ++
+ src/portal-access-manager.c |  57 ++++++-
+ 3 files changed, 349 insertions(+), 13 deletions(-)
+
+diff --git a/src/access-once.c b/src/access-once.c
+index ff34f2dd..e1683f2a 100644
+--- a/src/access-once.c
++++ b/src/access-once.c
+@@ -8,6 +8,9 @@
+ 
+ #include "access-once.h"
+ 
++#include <errno.h>
++#include <glib/gstdio.h>
++
+ /**
+  * SECTION:access-once
+  *
+@@ -30,6 +33,21 @@
+  * denied, but for both the entry xdg-desktop-portal writes then is deleted again, so the app
+  * is asked anew next time.
+  *
++ * The camera allowed once is the exception: xdg-desktop-portal reads the entry again when the
++ * app opens its PipeWire remote right after the answer (OpenPipeWireRemote refuses without
++ * "yes"), and WirePlumber hands the app the camera nodes only while the entry says "yes"
++ * (it follows the store's changes). Deleted at once, the app got "Permission denied" and no
++ * camera at all (measured with Fractal's QR code scanner). So that entry is kept while the
++ * app has a window, and deleted once it has none, at the earliest ACCESS_ONCE_KEEP_MS after
++ * the answer (an app may open its window late, or not show one with the app id it asked
++ * with). Whether the app has a window, Phosh's toplevels tell (phosh_access_once_setup());
++ * windows_changed() checks again whenever their number changes. The apps whose entry is kept
++ * are also in $XDG_STATE_HOME/phosh/access-once-kept, one per line: after a restart of Phosh
++ * the same rule holds for them. A later change of the entry to anything but "yes", or its
++ * deletion (GNOME Settings, plinius-appaccess's agent), ends the keeping without touching the
++ * entry; limit: an entry set to "yes" again by someone else meanwhile looks the same and is
++ * deleted with the app's windows.
++ *
+  * Which entry that is, only the permission store's Changed signal tells (emitted for every
+  * table on every change, with all apps of that id). Before answering, the app's entries of
+  * the tables above are looked up; the first Changed for one of them, within a short time after
+@@ -55,6 +73,11 @@
+ #define ACCESS_ONCE_WINDOW_MS 10000
+ #endif
+ #define ACCESS_ONCE_LOOKUP_MS 2000
++/* The camera allowed once: kept at least that long after the answer */
++#ifndef ACCESS_ONCE_KEEP_MS
++#define ACCESS_ONCE_KEEP_MS 30000
++#endif
++#define KEPT_FILE "access-once-kept"
+ 
+ /* The entries xdg-desktop-portal 1.22 writes after its access dialog: table, id */
+ static const char *const watched[][2] = {
+@@ -64,6 +87,21 @@ static const char *const watched[][2] = {
+   { "wallpaper", "wallpaper" },
+ };
+ #define N_WATCHED G_N_ELEMENTS (watched)
++#define CAMERA 0
++
++/* The camera allowed once, per app: until the app has no window any more */
++typedef struct {
++  char    *app_id;
++  guint    timeout_id;   /* until ACCESS_ONCE_KEEP_MS are over */
++} Kept;
++
++static struct {
++  GDBusConnection          *bus;
++  GHashTable               *apps;   /* app id -> Kept */
++  guint                     subscription;
++  PhoshAccessOnceHasWindow  has_window;
++  gpointer                  has_window_data;
++} kept;
+ 
+ typedef struct {
+   GDBusConnection       *bus;
+@@ -72,6 +110,7 @@ typedef struct {
+   GVariant              *reply;
+   guint                  pending;       /* lookups not back yet */
+   gboolean               had[N_WATCHED];
++  gboolean               keep_camera;   /* "Allow Once", not a dialog swiped away */
+   guint                  subscription;
+   guint                  timeout_id;
+ } AccessOnce;
+@@ -188,6 +227,238 @@ has_app (GVariant *permissions, const char *app_id)
+ }
+ 
+ 
++static void
++delete_permission (GDBusConnection *bus, const char *table, const char *id, const char *app_id)
++{
++  g_dbus_connection_call (bus,
++                          PERMISSION_STORE_NAME,
++                          PERMISSION_STORE_PATH,
++                          PERMISSION_STORE_INTERFACE,
++                          "DeletePermission",
++                          g_variant_new ("(sss)", table, id, app_id),
++                          NULL,
++                          G_DBUS_CALL_FLAGS_NONE,
++                          -1,
++                          NULL,
++                          on_deleted,
++                          g_strdup_printf ("%s/%s of %s", table, id, app_id));
++}
++
++/* ----- The camera allowed once ----- */
++
++static char *
++kept_path (void)
++{
++  return g_build_filename (g_get_user_state_dir (), "phosh", KEPT_FILE, NULL);
++}
++
++
++static void
++kept_save (void)
++{
++  g_autofree char *path = kept_path ();
++  g_autoptr (GError) err = NULL;
++  g_autoptr (GString) text = g_string_new (NULL);
++  g_autofree char *dir = NULL;
++  GHashTableIter iter;
++  const char *app_id;
++
++  if (kept.apps) {
++    g_hash_table_iter_init (&iter, kept.apps);
++    while (g_hash_table_iter_next (&iter, (gpointer *) &app_id, NULL))
++      g_string_append_printf (text, "%s\n", app_id);
++  }
++  if (text->len == 0) {
++    if (g_unlink (path) != 0 && errno != ENOENT)
++      g_warning ("Could not remove %s: %s", path, g_strerror (errno));
++    return;
++  }
++  dir = g_path_get_dirname (path);
++  if (g_mkdir_with_parents (dir, 0700) != 0 ||
++      !g_file_set_contents_full (path, text->str, text->len, G_FILE_SET_CONTENTS_CONSISTENT, 0600, &err))
++    g_warning ("Could not write %s: %s", path, err ? err->message : g_strerror (errno));
++}
++
++
++static void
++kept_free (gpointer data)
++{
++  Kept *k = data;
++
++  g_clear_handle_id (&k->timeout_id, g_source_remove);
++  g_free (k->app_id);
++  g_free (k);
++}
++
++
++/* Ends the keeping of @app_id's camera entry; deletes the entry if @delete */
++static void
++kept_end (const char *app_id, gboolean delete)
++{
++  g_autofree char *app = g_strdup (app_id);
++
++  if (delete && kept.bus)
++    delete_permission (kept.bus, watched[CAMERA][0], watched[CAMERA][1], app);
++  else
++    g_debug ("Camera of %s no longer kept, the entry changed", app);
++  g_hash_table_remove (kept.apps, app);
++  kept_save ();
++  if (g_hash_table_size (kept.apps) == 0 && kept.subscription) {
++    g_dbus_connection_signal_unsubscribe (kept.bus, kept.subscription);
++    kept.subscription = 0;
++  }
++}
++
++
++static void
++kept_check (Kept *k)
++{
++  if (k->timeout_id)
++    return;
++  if (kept.has_window && kept.has_window (k->app_id, kept.has_window_data))
++    return;
++  kept_end (k->app_id, TRUE);
++}
++
++
++static gboolean
++on_kept_time_over (gpointer user_data)
++{
++  Kept *k = user_data;
++
++  k->timeout_id = 0;
++  kept_check (k);
++  return G_SOURCE_REMOVE;
++}
++
++
++/* The permission store's Changed while entries are kept: the camera entry of a kept app
++ * deleted, or anything but "yes" now, is no longer ours to delete */
++static void
++on_kept_changed (GDBusConnection *bus,
++                 const char      *sender,
++                 const char      *path,
++                 const char      *iface,
++                 const char      *signal,
++                 GVariant        *params,
++                 gpointer         user_data)
++{
++  const char *table, *id;
++  gboolean deleted;
++  g_autoptr (GVariant) permissions = NULL;
++  g_autoptr (GPtrArray) ended = g_ptr_array_new_with_free_func (g_free);
++  GHashTableIter iter;
++  const char *app_id;
++
++  if (!g_variant_is_of_type (params, G_VARIANT_TYPE ("(ssbva{sas})")))
++    return;
++  g_variant_get (params, "(&s&sbv@a{sas})", &table, &id, &deleted, NULL, &permissions);
++  if (watched_index (table, id) != CAMERA)
++    return;
++
++  g_hash_table_iter_init (&iter, kept.apps);
++  while (g_hash_table_iter_next (&iter, (gpointer *) &app_id, NULL)) {
++    g_autofree const char **perms = NULL;
++
++    if (!deleted && g_variant_lookup (permissions, app_id, "^a&s", &perms) &&
++        g_strv_length ((char **) perms) == 1 && g_str_equal (perms[0], "yes"))
++      continue;
++    g_ptr_array_add (ended, g_strdup (app_id));
++  }
++  for (guint i = 0; i < ended->len; i++)
++    kept_end (g_ptr_array_index (ended, i), FALSE);
++}
++
++
++/* Keeps @app_id's camera entry until it has no window, at least ACCESS_ONCE_KEEP_MS */
++static void
++keep (const char *app_id)
++{
++  Kept *k;
++
++  if (!kept.apps)
++    kept.apps = g_hash_table_new_full (g_str_hash, g_str_equal, NULL, kept_free);
++
++  k = g_hash_table_lookup (kept.apps, app_id);
++  if (!k) {
++    k = g_new0 (Kept, 1);
++    k->app_id = g_strdup (app_id);
++    g_hash_table_insert (kept.apps, k->app_id, k);
++  }
++  g_clear_handle_id (&k->timeout_id, g_source_remove);
++  k->timeout_id = g_timeout_add (ACCESS_ONCE_KEEP_MS, on_kept_time_over, k);
++  kept_save ();
++  g_debug ("Allowed once, kept %s/%s of %s while it has a window",
++           watched[CAMERA][0], watched[CAMERA][1], app_id);
++
++  if (!kept.subscription && kept.bus)
++    kept.subscription = g_dbus_connection_signal_subscribe (kept.bus,
++                                                            PERMISSION_STORE_NAME,
++                                                            PERMISSION_STORE_INTERFACE,
++                                                            "Changed",
++                                                            PERMISSION_STORE_PATH,
++                                                            NULL,
++                                                            G_DBUS_SIGNAL_FLAGS_NONE,
++                                                            on_kept_changed,
++                                                            NULL,
++                                                            NULL);
++}
++
++
++/**
++ * phosh_access_once_windows_changed:
++ *
++ * Checks the camera entries kept for apps allowed once: an app without a window loses its
++ * entry (not within ACCESS_ONCE_KEEP_MS of the answer). Call it when the number of windows
++ * changes.
++ */
++void
++phosh_access_once_windows_changed (void)
++{
++  g_autoptr (GPtrArray) apps = NULL;
++
++  if (!kept.apps)
++    return;
++  apps = g_hash_table_get_values_as_ptr_array (kept.apps);
++  for (guint i = 0; i < apps->len; i++)
++    kept_check (g_ptr_array_index (apps, i));
++}
++
++
++/**
++ * phosh_access_once_setup:
++ * @bus: the session bus
++ * @has_window: (nullable): tells whether an app has a window
++ * @user_data: for @has_window
++ *
++ * How to tell whether an app has a window; the camera entries still kept when Phosh last
++ * ended (access-once-kept) are taken up again as if allowed just now.
++ */
++void
++phosh_access_once_setup (GDBusConnection          *bus,
++                         PhoshAccessOnceHasWindow  has_window,
++                         gpointer                  user_data)
++{
++  g_autofree char *path = kept_path ();
++  g_autofree char *text = NULL;
++  g_auto (GStrv) lines = NULL;
++
++  kept.has_window = has_window;
++  kept.has_window_data = user_data;
++  if (!kept.bus)
++    kept.bus = g_object_ref (bus);
++
++  if (!g_file_get_contents (path, &text, NULL, NULL))
++    return;
++  lines = g_strsplit (text, "\n", -1);
++  for (char **l = lines; *l; l++) {
++    g_strstrip (*l);
++    if (**l)
++      keep (*l);
++  }
++}
++
++
+ static void
+ on_changed (GDBusConnection *bus,
+             const char      *sender,
+@@ -216,18 +487,13 @@ on_changed (GDBusConnection *bus,
+     return;
+   }
+ 
+-  g_dbus_connection_call (self->bus,
+-                          PERMISSION_STORE_NAME,
+-                          PERMISSION_STORE_PATH,
+-                          PERMISSION_STORE_INTERFACE,
+-                          "DeletePermission",
+-                          g_variant_new ("(sss)", table, id, self->app_id),
+-                          NULL,
+-                          G_DBUS_CALL_FLAGS_NONE,
+-                          -1,
+-                          NULL,
+-                          on_deleted,
+-                          g_strdup_printf ("%s/%s of %s", table, id, self->app_id));
++  if (i == CAMERA && self->keep_camera) {
++    if (!kept.bus)
++      kept.bus = g_object_ref (self->bus);
++    keep (self->app_id);
++  } else {
++    delete_permission (self->bus, table, id, self->app_id);
++  }
+   access_once_free (self);
+ }
+ 
+@@ -308,6 +574,7 @@ phosh_access_once_complete (GDBusMethodInvocation *invocation,
+   self->app_id = g_strdup (app_id ? app_id : "");
+   self->invocation = invocation;
+   self->reply = g_variant_ref_sink (reply);
++  self->keep_camera = choice == PHOSH_ACCESS_CHOICE_ONCE;
+   /* Before the lookups: a change while they run is no write of the dialog's answer either */
+   self->subscription = g_dbus_connection_signal_subscribe (self->bus,
+                                                            PERMISSION_STORE_NAME,
+diff --git a/src/access-once.h b/src/access-once.h
+index 6d84b2cc..8a844eec 100644
+--- a/src/access-once.h
++++ b/src/access-once.h
+@@ -38,4 +38,18 @@ void        phosh_access_once_complete (GDBusMethodInvocation *invocation,
+                                         PhoshAccessChoice      choice,
+                                         GVariant              *choices);
+ 
++/**
++ * PhoshAccessOnceHasWindow:
++ * @app_id: an app id as xdg-desktop-portal names the app
++ * @user_data: what phosh_access_once_setup() got
++ *
++ * Returns: whether the app has a window
++ */
++typedef gboolean (*PhoshAccessOnceHasWindow) (const char *app_id, gpointer user_data);
++
++void        phosh_access_once_setup (GDBusConnection          *bus,
++                                     PhoshAccessOnceHasWindow  has_window,
++                                     gpointer                  user_data);
++void        phosh_access_once_windows_changed (void);
++
+ G_END_DECLS
+diff --git a/src/portal-access-manager.c b/src/portal-access-manager.c
+index e12f9520..bba2cac8 100644
+--- a/src/portal-access-manager.c
++++ b/src/portal-access-manager.c
+@@ -14,6 +14,7 @@
+ #include "dbus/portal-dbus.h"
+ #include "portal-access-manager.h"
+ #include "shell-priv.h"
++#include "toplevel-manager.h"
+ #include "util.h"
+ 
+ #define PORTAL_DBUS_NAME "mobi.phosh.Shell.Portal"
+@@ -28,7 +29,8 @@
+  * Plinius: every access dialog asks with "Allow Once", "Always Allow" and "Don't Allow"; what
+  * becomes of "Allow Once" in xdg-desktop-portal's permission store is in access-once.c. A
+  * request that goes away while its dialog is open (closed, or the caller left the bus) closes
+- * the dialog (access-request.c), so the next question can show.
++ * the dialog (access-request.c), so the next question can show. The camera allowed once
++ * stays allowed while the app has a window: has_window() looks among Phosh's toplevels.
+  */
+ 
+ typedef struct _PhoshPortalAccessManager {
+@@ -174,6 +176,50 @@ on_name_lost (GDBusConnection *connection,
+   g_debug ("Lost or failed to acquire name %s", name);
+ }
+ 
++/* The last part of a dotted id, e.g. "firefox" of "org.mozilla.firefox" */
++static const char *
++last_part (const char *app_id)
++{
++  const char *dot = strrchr (app_id, '.');
++
++  return dot ? dot + 1 : app_id;
++}
++
++
++/* Plinius: whether @app_id (as xdg-desktop-portal names it) has a toplevel. A toplevel's app
++ * id is mostly the same (GTK and Flatpak apps); an app that names its windows otherwise
++ * matches by the last part, case ignored ("firefox" for org.mozilla.firefox) */
++static gboolean
++has_window (const char *app_id, gpointer user_data)
++{
++  PhoshToplevelManager *toplevels = phosh_shell_get_toplevel_manager (phosh_shell_get_default ());
++  g_autofree char *wanted = phosh_strip_suffix_from_app_id (app_id);
++
++  if (!toplevels || !*wanted)
++    return FALSE;
++
++  for (guint i = 0; i < phosh_toplevel_manager_get_num_toplevels (toplevels); i++) {
++    PhoshToplevel *toplevel = phosh_toplevel_manager_get_toplevel (toplevels, i);
++    const char *id = phosh_toplevel_get_app_id (toplevel);
++    g_autofree char *got = NULL;
++
++    if (!id)
++      continue;
++    got = phosh_strip_suffix_from_app_id (id);
++    if (g_str_equal (got, wanted) || g_ascii_strcasecmp (last_part (got), last_part (wanted)) == 0)
++      return TRUE;
++  }
++  return FALSE;
++}
++
++
++static void
++on_num_toplevels_changed (PhoshPortalAccessManager *self)
++{
++  phosh_access_once_windows_changed ();
++}
++
++
+ static void
+ on_bus_acquired (GDBusConnection *connection,
+                  const char      *name,
+@@ -182,6 +228,9 @@ on_bus_acquired (GDBusConnection *connection,
+   PhoshPortalAccessManager *self = user_data;
+   g_autoptr (GError) err = NULL;
+ 
++  /* Plinius: the camera allowed once goes with the app's last window */
++  phosh_access_once_setup (connection, has_window, self);
++
+   if (g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (self),
+                                         connection,
+                                         PORTAL_OBJECT_PATH,
+@@ -199,6 +248,12 @@ phosh_portal_access_manager_constructed (GObject *object)
+ 
+   G_OBJECT_CLASS (phosh_portal_access_manager_parent_class)->constructed (object);
+ 
++  g_signal_connect_object (phosh_shell_get_toplevel_manager (phosh_shell_get_default ()),
++                           "notify::num-toplevels",
++                           G_CALLBACK (on_num_toplevels_changed),
++                           self,
++                           G_CONNECT_SWAPPED);
++
+   self->dbus_name_id = g_bus_own_name (G_BUS_TYPE_SESSION,
+                                        PORTAL_DBUS_NAME,
+                                        G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT |
+-- 
+2.56.1
+

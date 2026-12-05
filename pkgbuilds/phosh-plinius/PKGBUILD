@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=51
+pkgrel=52
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -200,6 +200,8 @@ source=(
 	0134-lockscreen-A-new-order-of-the-digits-each-time-the-k.patch
 	0135-top-panel-Open-the-notch-search-on-a-tap-only-not-on-a-swipe.patch
 	0136-torch-manager-Start-at-a-third-of-the-slider-until-a-brightness-is-picked.patch
+	0137-app-grid-Apps-on-pages-that-swipe-sideways.patch
+	0138-access-once-The-camera-allowed-once-stays-while-the-app-has-a-window.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -285,7 +287,7 @@ sha256sums=('SKIP'
 	'dc6fcf89e8c59742aec0e01143823856e8f24268991d54d21a30452fea2f0207'
 	'5006b8efedf47e753fdea49f95dd76c112fe8abd6647541a0631e09c5e14c9ea'
 	'1bd69a14176e1b6b7bdc5911fbf1058813c61cb07c3cdcaa496dafab2984c1df'
-	'9627add4a12e1a6082b038d0377c470edb45c21dd76c23a94e7b6b1aa3b7c84e'
+	'f4a7b37e6f9d3b11073ab1fe336e1cfd4bcccc8a75ad0e615f8da14b74ad7033'
 	'a8fcd469150acadd8dec4a6c7be4821db2c23edfd14c56d5813b25d00e85b1be'
 	'ee1a580a30584c92e2cb0b6ab47c89678fd58e09106bd5bcaa84ca7a117c2615'
 	'bb14a4b48cfbad71b350f9191e76066139e5bda46ca5405de1de0becc39a27f4'
@@ -344,6 +346,8 @@ sha256sums=('SKIP'
 	'46cebb56a25b0cd09a00ebab714698a115ca2d9287bba5b8bf74e649a205321b'
 	'bbc3367a340b258b48c772d504f899d581fcd7b20e609aad200c1256c30fd2b8'
 	'd5dd88f9cdbca2ca307bebfdc94bf7e18350b5216fca9b4d3860b670a014a681'
+	'e828e6de10c8170f269f9c101f98a60fd76168c29395a7cb51445c8212127e55'
+	'65b8bc69971a305d549a8d4480bd3a87a00c8f7ae756fdcd9e144a48a3c24ad7'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -690,6 +694,12 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0135-top-panel-Open-the-notch-search-on-a-tap-only-not-on-a-swipe.patch"
 	# Torch: a third of the slider (33 %) until a brightness is picked, then the last one
 	patch -d phosh -Np1 -i "$srcdir/0136-torch-manager-Start-at-a-third-of-the-slider-until-a-brightness-is-picked.patch"
+	# App grid: with app-grid-pages on, the apps on pages that swipe sideways instead of one
+	# list; their order is stored in app-grid-layout once apps get moved (plinius-app-layout.c)
+	patch -d phosh -Np1 -i "$srcdir/0137-app-grid-Apps-on-pages-that-swipe-sideways.patch"
+	# "Allow Once" for the camera: the portal's entry stays while the app has a window (deleted
+	# at once, OpenPipeWireRemote refused and the app got no camera, e.g. Fractal's QR scanner)
+	patch -d phosh -Np1 -i "$srcdir/0138-access-once-The-camera-allowed-once-stays-while-the-app-has-a-window.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
