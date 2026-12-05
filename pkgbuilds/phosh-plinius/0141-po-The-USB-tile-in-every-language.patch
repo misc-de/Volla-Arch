@@ -1,0 +1,639 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 18:30:00 +0100
+Subject: [PATCH] po: The USB tile in every language
+
+Plinius: the USB quick setting (plugins/usb-quick-setting) had its webcam
+and power texts translated, but not the rest: the tile's state ("Charging
+Only", "USB Network", "Files + Internet", ...), the rows of its page, the
+notices below them, "USB Settings" and the plugin's name. A phone in
+German, Spanish, French, Italian, Dutch, Polish, Portuguese (both) or
+Russian showed them in English. "USB Off" and its notice are new with
+the switch "USB" in GNOME Settings.
+---
+ po/de.po    | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/es.po    | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/fr.po    | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/it.po    | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/nl.po    | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/pl.po    | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/pt.po    | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/pt_BR.po | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/ru.po    | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 9 files changed, 540 insertions(+)
+
+diff --git a/po/de.po b/po/de.po
+index 7e0b2da2..f414892a 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1810,3 +1810,63 @@ msgstr "Anwendung konnte nicht ausgeblendet werden"
+ #: src/app-grid-button.c:414
+ msgid "Can't uninstall application"
+ msgstr "Anwendung kann nicht deinstalliert werden"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "Dateien + Internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "Dateien + Netzwerk"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Internetfreigabe"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "USB-Netzwerk"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB aus"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Nur Laden"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "Deine Dateien für den Computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Netzwerk zwischen Telefon und Computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Internet für den Computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Teilt die Verbindung des Telefons"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "USB ist in den Einstellungen ausgeschaltet, das Telefon lädt nur"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Entsperre das Telefon, um Funktionen einzuschalten"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "USB-Einstellungen"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Schnelleinstellung USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Dateifreigabe, Netzwerk und Internet für einen angeschlossenen Computer (plinius-usb)"
+diff --git a/po/es.po b/po/es.po
+index c36a6b57..10d65304 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1140,3 +1140,63 @@ msgstr "No se pudo ocultar la aplicación"
+ #: src/app-grid-button.c:414
+ msgid "Can't uninstall application"
+ msgstr "No se puede desinstalar la aplicación"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "Archivos + Internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "Archivos + red"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Compartir Internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "Red USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB desactivado"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Solo carga"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "Tus archivos para el ordenador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Red entre el teléfono y el ordenador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Internet para el ordenador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Comparte la conexión del teléfono"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "El USB está desactivado en Configuración, el teléfono solo se carga"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Desbloquea el teléfono para activar funciones"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "Configuración de USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Ajuste rápido de USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Compartir archivos, red e Internet para un ordenador conectado (plinius-usb)"
+diff --git a/po/fr.po b/po/fr.po
+index e9f3af16..31a2dcf3 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1472,3 +1472,63 @@ msgstr "Impossible de masquer l’application"
+ #: src/app-grid-button.c:414
+ msgid "Can't uninstall application"
+ msgstr "Impossible de désinstaller l’application"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "Fichiers + Internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "Fichiers + réseau"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Partage de connexion"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "Réseau USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB désactivé"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Recharge uniquement"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "Vos fichiers pour l'ordinateur"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Réseau entre le téléphone et l'ordinateur"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Internet pour l'ordinateur"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Partage la connexion du téléphone"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "L'USB est désactivé dans les Paramètres, le téléphone se recharge uniquement"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Déverrouillez le téléphone pour activer des fonctions"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "Paramètres USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Réglage rapide USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Partage de fichiers, réseau et Internet pour un ordinateur connecté (plinius-usb)"
+diff --git a/po/it.po b/po/it.po
+index 2463d008..97d1fa81 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1222,3 +1222,63 @@ msgstr "Impossibile nascondere l'applicazione"
+ #: src/app-grid-button.c:414
+ msgid "Can't uninstall application"
+ msgstr "Impossibile disinstallare l'applicazione"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "File + Internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "File + rete"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Condivisione Internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "Rete USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB disattivato"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Solo ricarica"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "I tuoi file per il computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Rete tra il telefono e il computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Internet per il computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Condivide la connessione del telefono"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "L'USB è disattivato nelle Impostazioni, il telefono si ricarica soltanto"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Sblocca il telefono per attivare le funzioni"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "Impostazioni USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Impostazione rapida USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Condivisione file, rete e Internet per un computer collegato (plinius-usb)"
+diff --git a/po/nl.po b/po/nl.po
+index 62fb0019..91155af7 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1793,3 +1793,63 @@ msgstr "Bestanden delen"
+ #: src/ui/app-grid-folder-button.ui:40
+ msgid "_Dissolve Folder"
+ msgstr "Map _opheffen"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "Bestanden + internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "Bestanden + netwerk"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Internet delen"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "USB-netwerk"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB uit"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Alleen opladen"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "Je bestanden voor de computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Netwerk tussen de telefoon en de computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Internet voor de computer"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Deelt de verbinding van de telefoon"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "USB is uitgeschakeld in Instellingen, de telefoon laadt alleen op"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Ontgrendel de telefoon om functies in te schakelen"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "USB-instellingen"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Snelle instelling USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Bestanden delen, netwerk en internet voor een aangesloten computer (plinius-usb)"
+diff --git a/po/pl.po b/po/pl.po
+index 02887a9a..73bf2ee3 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1758,3 +1758,63 @@ msgstr "Udostępnianie plików"
+ #: src/ui/app-grid-folder-button.ui:40
+ msgid "_Dissolve Folder"
+ msgstr "_Rozwiąż katalog"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "Pliki + internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "Pliki + sieć"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Udostępnianie internetu"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "Sieć USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB wyłączone"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Tylko ładowanie"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "Twoje pliki dla komputera"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Sieć między telefonem a komputerem"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Internet dla komputera"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Udostępnia połączenie telefonu"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "USB jest wyłączone w Ustawieniach, telefon tylko się ładuje"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Odblokuj telefon, aby włączyć funkcje"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "Ustawienia USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Szybkie ustawienie USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Udostępnianie plików, sieć i internet dla podłączonego komputera (plinius-usb)"
+diff --git a/po/pt.po b/po/pt.po
+index 096e1dbd..abcf138b 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1743,3 +1743,63 @@ msgstr "Partilha de ficheiros"
+ #: src/ui/app-grid-folder-button.ui:40
+ msgid "_Dissolve Folder"
+ msgstr "_Desfazer pasta"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "Ficheiros + Internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "Ficheiros + rede"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Partilha de Internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "Rede USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB desligado"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Só carregamento"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "Os seus ficheiros para o computador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Rede entre o telemóvel e o computador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Internet para o computador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Partilha a ligação do telemóvel"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "O USB está desligado nas Definições, o telemóvel só carrega"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Desbloqueie o telemóvel para ligar funções"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "Definições de USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Definição rápida de USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Partilha de ficheiros, rede e Internet para um computador ligado (plinius-usb)"
+diff --git a/po/pt_BR.po b/po/pt_BR.po
+index 30156632..4eb6963f 100644
+--- a/po/pt_BR.po
++++ b/po/pt_BR.po
+@@ -1835,3 +1835,63 @@ msgstr "Compartilhamento de arquivos"
+ #: src/ui/app-grid-folder-button.ui:40
+ msgid "_Dissolve Folder"
+ msgstr "_Desfazer pasta"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "Arquivos + internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "Arquivos + rede"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Compartilhamento de internet"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "Rede USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB desligado"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Apenas carregamento"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "Seus arquivos para o computador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Rede entre o celular e o computador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Internet para o computador"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Compartilha a conexão do celular"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "O USB está desligado nas Configurações, o celular apenas carrega"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Desbloqueie o celular para ativar funções"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "Configurações de USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Configuração rápida de USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Compartilhamento de arquivos, rede e internet para um computador conectado (plinius-usb)"
+diff --git a/po/ru.po b/po/ru.po
+index 3aeecf38..eb4d2337 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1855,3 +1855,63 @@ msgstr "Обмен файлами"
+ #: src/ui/app-grid-folder-button.ui:40
+ msgid "_Dissolve Folder"
+ msgstr "_Расформировать папку"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Internet"
++msgstr "Файлы + интернет"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Files + Network"
++msgstr "Файлы + сеть"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Internet Sharing"
++msgstr "Раздача интернета"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Network"
++msgstr "Сеть USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "USB Off"
++msgstr "USB выключен"
++
++#: plugins/usb-quick-setting/usb-quick-setting.c
++msgid "Charging Only"
++msgstr "Только зарядка"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Your files for the computer"
++msgstr "Ваши файлы для компьютера"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Network between the phone and the computer"
++msgstr "Сеть между телефоном и компьютером"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Internet for the Computer"
++msgstr "Интернет для компьютера"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Shares the phone's connection"
++msgstr "Раздаёт подключение телефона"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB is switched off in Settings, the phone only charges"
++msgstr "USB выключен в Настройках, телефон только заряжается"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "Unlock the phone to switch functions on"
++msgstr "Разблокируйте телефон, чтобы включить функции"
++
++#: plugins/usb-quick-setting/qs.ui
++msgid "USB Settings"
++msgstr "Настройки USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "USB Quick Setting"
++msgstr "Быстрая настройка USB"
++
++#: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
++msgid "File sharing, network and internet for an attached computer (plinius-usb)"
++msgstr "Обмен файлами, сеть и интернет для подключённого компьютера (plinius-usb)"
+-- 
+2.56.1
+

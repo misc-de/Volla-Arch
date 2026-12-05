@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 18:00:00 +0100
+Subject: [PATCH] plugins: USB tile says when USB is switched off in Settings
+
+Plinius: GNOME Settings > USB has a first switch "USB" (plinius-usb 0.5,
+property Enabled). Off, the phone only charges: plinius-usb refuses every
+function and devices plugged into the phone. The tile went on showing
+"Charging Only" with switches that only failed.
+
+Now the tile says "USB Off", the function switches can't be switched on
+and the page says that USB is switched off in Settings; its footer opens
+them. Powering the connected device stays as it is. A service before 0.5
+has no Enabled: USB counts as on.
+---
+ plugins/usb-quick-setting/qs.ui               | 12 +++++++
+ plugins/usb-quick-setting/usb-quick-setting.c | 34 ++++++++++++++++---
+ 2 files changed, 41 insertions(+), 5 deletions(-)
+
+diff --git a/plugins/usb-quick-setting/qs.ui b/plugins/usb-quick-setting/qs.ui
+index 650ca574..0672db9f 100644
+--- a/plugins/usb-quick-setting/qs.ui
++++ b/plugins/usb-quick-setting/qs.ui
+@@ -110,6 +110,18 @@
+         </child>
+       </object>
+     </child>
++    <!-- USB switched off in GNOME Settings: only charging (plinius-usb refuses the functions) -->
++    <child>
++      <object class="GtkLabel" id="off_label">
++        <property name="visible">0</property>
++        <property name="wrap">1</property>
++        <property name="xalign">0</property>
++        <property name="label" translatable="yes">USB is switched off in Settings, the phone only charges</property>
++        <style>
++          <class name="dim-label"/>
++        </style>
++      </object>
++    </child>
+     <!-- Functions only go on while the phone is unlocked (plinius-usb checks it too) -->
+     <child>
+       <object class="GtkLabel" id="locked_label">
+diff --git a/plugins/usb-quick-setting/usb-quick-setting.c b/plugins/usb-quick-setting/usb-quick-setting.c
+index fc8146c8..f12c7c66 100644
+--- a/plugins/usb-quick-setting/usb-quick-setting.c
++++ b/plugins/usb-quick-setting/usb-quick-setting.c
+@@ -30,6 +30,10 @@
+  * power it instead of charging (SetPowerRole "source", the partner has to agree; plinius-usb
+  * 0.4 on). Powering counts as switching something on. Whether the phone charges by default
+  * is the choice under USB > When Plugging In in GNOME Settings.
++ *
++ * USB switched off in GNOME Settings (Enabled false, plinius-usb 0.5 on): only charging. The
++ * tile says "USB Off", the functions can't be switched on and the page points to the settings;
++ * powering the device stays.
+  */
+ struct _PhoshUsbQuickSetting {
+   PhoshQuickSetting  parent;
+@@ -45,6 +49,7 @@ struct _PhoshUsbQuickSetting {
+   HdyActionRow      *power_row;
+   GtkSwitch         *power_switch;
+   GtkLabel          *locked_label;
++  GtkLabel          *off_label;
+   GtkLabel          *error_label;
+ 
+   GDBusProxy        *proxy;
+@@ -95,6 +100,19 @@ get_string (PhoshUsbQuickSetting *self, const char *name)
+ }
+ 
+ 
++/* USB switched off in GNOME Settings; a service before 0.5 has no Enabled: always on */
++static gboolean
++usb_off (PhoshUsbQuickSetting *self)
++{
++  g_autoptr (GVariant) value = NULL;
++
++  if (self->proxy)
++    value = g_dbus_proxy_get_cached_property (self->proxy, "Enabled");
++  return value && g_variant_is_of_type (value, G_VARIANT_TYPE_BOOLEAN) &&
++    !g_variant_get_boolean (value);
++}
++
++
+ static gboolean
+ is_locked (void)
+ {
+@@ -117,6 +135,7 @@ update (PhoshUsbQuickSetting *self)
+   gboolean source = g_str_equal (power_role, "source");
+   gboolean swappable = get_bool (self, "PowerRoleSwappable");
+   gboolean locked = is_locked ();
++  gboolean off = usb_off (self);
+   const char *text;
+ 
+   if (self->proxy) {
+@@ -145,6 +164,8 @@ update (PhoshUsbQuickSetting *self)
+     text = _("USB Network");
+   else if (source)
+     text = _("Powering Device");
++  else if (off)
++    text = _("USB Off");
+   else
+     text = _("Charging Only");
+   phosh_status_icon_set_info (self->info, text);
+@@ -157,10 +178,11 @@ update (PhoshUsbQuickSetting *self)
+   gtk_switch_set_active (self->webcam_switch, webcam);
+   gtk_switch_set_active (self->power_switch, source);
+   self->updating = FALSE;
+-  gtk_widget_set_sensitive (GTK_WIDGET (self->mtp_switch), mtp || !locked);
+-  gtk_widget_set_sensitive (GTK_WIDGET (self->ncm_switch), ncm || !locked);
+-  gtk_widget_set_sensitive (GTK_WIDGET (self->gateway_switch), gateway || !locked);
+-  gtk_widget_set_sensitive (GTK_WIDGET (self->webcam_switch), webcam || !locked);
++  /* USB off: nothing goes on (what ran ended with it) */
++  gtk_widget_set_sensitive (GTK_WIDGET (self->mtp_switch), mtp || (!locked && !off));
++  gtk_widget_set_sensitive (GTK_WIDGET (self->ncm_switch), ncm || (!locked && !off));
++  gtk_widget_set_sensitive (GTK_WIDGET (self->gateway_switch), gateway || (!locked && !off));
++  gtk_widget_set_sensitive (GTK_WIDGET (self->webcam_switch), webcam || (!locked && !off));
+   gtk_widget_set_visible (self->mtp_row,
+                           g_strv_contains ((const char * const *) available, "mtp"));
+   gtk_widget_set_visible (self->webcam_row,
+@@ -178,7 +200,8 @@ update (PhoshUsbQuickSetting *self)
+     hdy_action_row_set_subtitle (self->power_row, source ?
+                                  _("The phone supplies the power") :
+                                  _("This phone charges from the cable"));
+-  gtk_widget_set_visible (GTK_WIDGET (self->locked_label), locked);
++  gtk_widget_set_visible (GTK_WIDGET (self->off_label), off);
++  gtk_widget_set_visible (GTK_WIDGET (self->locked_label), locked && !off);
+ 
+   if (error && g_variant_is_of_type (error, G_VARIANT_TYPE_STRING) &&
+       *g_variant_get_string (error, NULL)) {
+@@ -384,6 +407,7 @@ phosh_usb_quick_setting_class_init (PhoshUsbQuickSettingClass *klass)
+   gtk_widget_class_bind_template_child (widget_class, PhoshUsbQuickSetting, power_row);
+   gtk_widget_class_bind_template_child (widget_class, PhoshUsbQuickSetting, power_switch);
+   gtk_widget_class_bind_template_child (widget_class, PhoshUsbQuickSetting, locked_label);
++  gtk_widget_class_bind_template_child (widget_class, PhoshUsbQuickSetting, off_label);
+   gtk_widget_class_bind_template_child (widget_class, PhoshUsbQuickSetting, error_label);
+   gtk_widget_class_bind_template_callback (widget_class, on_clicked);
+   gtk_widget_class_bind_template_callback (widget_class, on_switch_toggled);
+-- 
+2.56.1
+
