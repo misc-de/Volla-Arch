@@ -22,10 +22,11 @@ WAYDROID = PKG / "waydroid-plinius"
 DELAY = 0.05
 
 
-def test_waydroid_applies_the_delayed_freeze_last():
+def test_waydroid_applies_the_delayed_freeze_after_the_session_paths():
     pkgbuild = (WAYDROID / "PKGBUILD").read_text()
     order = re.findall(r'patch -d "\$_pkgname" -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert order[-2:] == ["0011", "0012"]
+    # Only the launcher's translations (0013, data/ alone) come after it
+    assert order[-3:] == ["0011", "0012", "0013"]
 
 
 @pytest.fixture(scope="module")

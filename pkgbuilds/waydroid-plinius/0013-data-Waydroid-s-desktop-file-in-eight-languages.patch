@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 13:45:00 +0100
+Subject: [PATCH] data: Waydroid's desktop file in eight languages
+
+Plinius: the actions "Stop Waydroid" and "Initialize Waydroid" showed in
+English in the app grid's long-press menu between Phosh's translated
+entries. They, the generic name and the comment now come in German,
+Spanish, French, Italian, Dutch, Polish, Portuguese and Russian.
+---
+ data/Waydroid.desktop | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/data/Waydroid.desktop b/data/Waydroid.desktop
+index 007a9e7..ff39882 100644
+--- a/data/Waydroid.desktop
++++ b/data/Waydroid.desktop
+@@ -2,8 +2,24 @@
+ Type=Application
+ Name=Waydroid
+ GenericName=Android Container
++GenericName[de]=Android-Container
++GenericName[es]=Contenedor de Android
++GenericName[fr]=Conteneur Android
++GenericName[it]=Contenitore Android
++GenericName[nl]=Android-container
++GenericName[pl]=Kontener Androida
++GenericName[pt]=Contentor Android
++GenericName[ru]=Контейнер Android
+ Exec=waydroid
+ Comment=Run Android apps in a containerized environment.
++Comment[de]=Android-Apps in einem Container ausführen.
++Comment[es]=Ejecuta aplicaciones de Android en un contenedor.
++Comment[fr]=Exécuter des applications Android dans un conteneur.
++Comment[it]=Esegui app Android in un contenitore.
++Comment[nl]=Android-apps in een container uitvoeren.
++Comment[pl]=Uruchamiaj aplikacje Androida w kontenerze.
++Comment[pt]=Executar aplicações Android num contentor.
++Comment[ru]=Запуск приложений Android в контейнере.
+ Icon=waydroid
+ Categories=X-WayDroid-App;Utility;
+ Actions=stop;initialize;
+@@ -15,9 +31,25 @@ X-Plinius-StartsAndroid=true
+ 
+ [Desktop Action stop]
+ Name=Stop Waydroid
++Name[de]=Waydroid beenden
++Name[es]=Detener Waydroid
++Name[fr]=Arrêter Waydroid
++Name[it]=Arresta Waydroid
++Name[nl]=Waydroid stoppen
++Name[pl]=Zatrzymaj Waydroid
++Name[pt]=Parar Waydroid
++Name[ru]=Остановить Waydroid
+ Exec=waydroid session stop
+ Icon=waydroid
+ 
+ [Desktop Action initialize]
+ Name=Initialize Waydroid
++Name[de]=Waydroid einrichten
++Name[es]=Inicializar Waydroid
++Name[fr]=Initialiser Waydroid
++Name[it]=Inizializza Waydroid
++Name[nl]=Waydroid initialiseren
++Name[pl]=Zainicjuj Waydroid
++Name[pt]=Inicializar Waydroid
++Name[ru]=Инициализировать Waydroid
+ Exec=waydroid init --client

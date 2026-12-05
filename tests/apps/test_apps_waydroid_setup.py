@@ -1360,9 +1360,10 @@ def test_the_package_applies_the_session_patch_after_those_it_builds_on():
     assert SESSION_PATCH.name in head
     applied = [line.split('$srcdir/')[1].rstrip('"') for line in body.splitlines() if "patch -d" in line]
     assert applied == sorted(p.name for p in PATCHES.glob("00*.patch"))
-    # Only the delayed freeze (0012: container and hardware manager, not lxc) comes after it
+    # Only the delayed freeze (0012: container and hardware manager, not lxc) and the launcher's
+    # translations (0013: data/ alone) come after it
     later = applied[applied.index(SESSION_PATCH.name) + 1:]
-    assert [p[:4] for p in later] == ["0012"]
+    assert [p[:4] for p in later] == ["0012", "0013"]
 
 
 # --- --bind, --unbind: root's own mounts of the session's paths ---
