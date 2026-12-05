@@ -49,8 +49,8 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 FUNCTIONS = {"mtp": "File Sharing", "ncm": "Network", "gateway": "Internet for the Computer",
              "webcam": "Webcam"}
 POWER = "Power the Connected Device"
-ABOUT = ("Powering applies to every device that supports USB Power Delivery and agrees, also while the "
-         "phone is locked. Others keep charging the phone. At 10 % battery the phone stops powering.")
+# The power row's subtitle, whatever the cable does
+ABOUT = "At 10 % battery the phone stops powering."
 DENIED = {"error": "org.freedesktop.DBus.Error.AccessDenied", "message": "The phone is locked"}
 
 
@@ -65,9 +65,10 @@ def strv(names):
 
 
 def service(world, connected=True, functions=(), available=("mtp", "ncm", "gateway"),
-            network_on_connect=False, role="sink", swappable=True, supply=False, xml=USB_XML,
-            own=True, **replies):
+            network_on_connect=False, role="sink", swappable=True, supply=False, enabled=True,
+            xml=USB_XML, own=True, **replies):
     props = {"Connected": "true" if connected else "false", "Functions": strv(functions),
+             "Enabled": "true" if enabled else "false",
              "AvailableFunctions": strv(available),
              "NetworkOnConnect": "true" if network_on_connect else "false",
              "PowerRole": repr(role), "PowerRoleSwappable": "true" if swappable else "false",
@@ -75,13 +76,23 @@ def service(world, connected=True, functions=(), available=("mtp", "ncm", "gatew
     world.service("system", USB, USB_PATH, xml, properties=props, replies=replies, own=own)
 
 
-def old_xml():
+def old_xml(props=OLD_PROPS + ("Enabled",)):
     """The interface without the properties of plinius-usb 0.4 (and without the preset)."""
     xml = USB_XML
-    for p in OLD_PROPS:
+    for p in props:
         xml, n = re.subn(rf"<property name='{p}'[^>]*/>", "", xml)
         assert n == 1, p
     return xml
+
+
+USB_ON = "Computers and devices plugged into the phone can use USB"
+USB_OFF = ("Only charging: nothing is shared with a computer, and devices plugged into the phone are "
+           "refused")
+
+
+def usb_switch(screen):
+    r = screen.one(type="AdwSwitchRow", text="USB")
+    return r["active"], r.get("sensitive", True), r["subtitle"]
 
 
 def status(screen):
@@ -111,11 +122,6 @@ def power(screen):
     return r["active"], r.get("sensitive", True), r["subtitle"]
 
 
-def now(text):
-    """The power row's subtitle: what the cable does now above what the switch means."""
-    return f"{text}\n{ABOUT}"
-
-
 def toast(screen, text):
     """A toast shows as a label of its own, outside the rows."""
     return screen.has(type="GtkLabel", text=text)
@@ -136,7 +142,7 @@ def test_connected_with_functions_on(program, gcc_world):
     subtitles = {n["text"]: n["subtitle"] for n in screen.find(type="AdwSwitchRow")}
     assert subtitles["File Sharing"] == "The computer sees the files of your home folder (MTP)"
     assert subtitles["Webcam"] == "The computer gets a picture of the phone's camera"
-    assert power(screen) == (False, True, now("This phone takes power from the cable"))
+    assert power(screen) == (False, True, ABOUT)
     assert row(screen, "AdwSwitchRow", "Network Right Away")["active"] is False
     assert [g["text"] for g in screen.find(type="AdwPreferencesGroup") if g.get("text")] == [
         "Use USB For", "When Plugging In"]
@@ -148,6 +154,62 @@ def test_connected_with_functions_on(program, gcc_world):
     # Showing changes nothing
     assert not gcc_world.calls(USB, "SetFunctions") and not sets(gcc_world)
     assert not r.warnings()
+
+
+def test_usb_switch_comes_first(program, gcc_world):
+    service(gcc_world)
+    r = gcc_world.run(program, [settle(), dump("page")])
+    screen = r.dump("page")
+    assert screen.find(type="AdwSwitchRow")[0]["text"] == "USB"
+    assert usb_switch(screen) == (True, True, USB_ON)
+
+
+def test_usb_switched_off_leaves_only_power(program, gcc_world):
+    service(gcc_world, enabled=False, network_on_connect=True)
+    r = gcc_world.run(program, [settle(), dump("page")])
+    screen = r.dump("page")
+    assert usb_switch(screen) == (False, True, USB_OFF)
+    assert all(not sensitive for _a, sensitive in function_rows(screen).values())
+    assert row(screen, "AdwSwitchRow", "Network Right Away").get("sensitive") is False
+    # Powering the device is power, no data: it stays
+    assert power(screen)[1] is True
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_usb_switch_is_set(program, gcc_world, enabled):
+    service(gcc_world, enabled=not enabled)
+    gcc_world.run(program, [settle(), set_active(enabled, type="AdwSwitchRow", text="USB"), settle()])
+    assert sets(gcc_world) == [[USB, "Enabled", enabled]]
+
+
+def test_usb_switch_follows_the_service(program, gcc_world):
+    service(gcc_world)
+    ctl = gcc_world.control("system")
+    r = gcc_world.run(program, [settle(), ctl.set_property(USB_PATH, USB, "Enabled", "false"), settle(),
+                                dump("off")])
+    assert usb_switch(r.dump("off")) == (False, True, USB_OFF)
+    assert function_rows(r.dump("off"))["Network"] == (False, False)
+    # What the service says is not sent back
+    assert not sets(gcc_world)
+
+
+def test_refused_usb_switch_goes_back(program, gcc_world):
+    service(gcc_world)
+    gcc_world.services[-1]["set_errors"] = {
+        "Enabled": ("org.freedesktop.DBus.Error.AccessDenied", "Unlock the phone first")}
+    r = gcc_world.run(program, [settle(), set_active(False, type="AdwSwitchRow", text="USB"), settle(),
+                                dump("page")])
+    assert usb_switch(r.dump("page")) == (True, True, USB_ON)
+    assert toast(r.dump("page"), "Unlock the phone first")
+
+
+def test_old_service_without_the_usb_switch(program, gcc_world):
+    # plinius-usb before 0.5: USB is always on, the switch can't be changed
+    service(gcc_world, xml=old_xml(("Enabled",)))
+    r = gcc_world.run(program, [settle(), dump("page")])
+    screen = r.dump("page")
+    assert usb_switch(screen) == (True, False, USB_ON)
+    assert function_rows(screen)["Network"] == (False, True)
 
 
 def test_functions_the_service_does_not_offer_have_no_row(program, gcc_world):
@@ -260,17 +322,14 @@ def test_power_switch_sets_the_preset(program, gcc_world, value):
     assert not r.warnings()
 
 
-@pytest.mark.parametrize("role, swappable, supply, subtitle", [
-    ("source", True, True, "The phone supplies power to the connected device"),
-    ("source", False, False, "The connected device takes its power from the phone"),
-    ("sink", True, False, "This phone takes power from the cable"),
-    ("sink", False, True, "Only with devices that support USB Power Delivery"),
+@pytest.mark.parametrize("role, swappable, supply", [
+    ("source", True, True), ("source", False, False), ("sink", True, False), ("sink", False, True),
 ])
-def test_power_row_says_where_the_power_goes(program, gcc_world, role, swappable, supply, subtitle):
+def test_power_row_says_only_when_it_stops(program, gcc_world, role, swappable, supply):
     service(gcc_world, role=role, swappable=swappable, supply=supply)
     r = gcc_world.run(program, [settle(), dump("page")])
-    # The switch is the preset, the subtitle what the cable does now
-    assert power(r.dump("page")) == (supply, True, now(subtitle))
+    # The switch is the preset; the subtitle is the same whatever the cable does
+    assert power(r.dump("page")) == (supply, True, ABOUT)
 
 
 @pytest.mark.parametrize("active, role", [(True, "source"), (False, "sink")])
@@ -290,10 +349,8 @@ def test_power_switch_asks_for_a_swap(program, gcc_world, active, role):
     assert power(r.dump("busy"))[:2] == (active, False)
     # Answered but PowerRole unchanged: the preset stays, the cable as it is
     assert power(r.dump("refused-to-change"))[:2] == (active, True)
-    assert power(r.dump("refused-to-change"))[2] == now(
-        "This phone takes power from the cable" if active else "The phone supplies power to the connected device")
-    assert power(r.dump("done")) == (active, True, now(
-        "The phone supplies power to the connected device" if active else "This phone takes power from the cable"))
+    assert power(r.dump("refused-to-change"))[2] == ABOUT
+    assert power(r.dump("done")) == (active, True, ABOUT)
     assert not r.warnings()
 
 
@@ -323,7 +380,7 @@ def test_refused_power_preset_goes_back(program, gcc_world):
                                 settle(), dump("page")])
     # Refused before the partner is asked
     assert not gcc_world.calls(USB, "SetPowerRole")
-    assert power(r.dump("page")) == (False, True, now("This phone takes power from the cable"))
+    assert power(r.dump("page")) == (False, True, ABOUT)
     assert toast(r.dump("page"), "The phone is locked")
     assert [m["message"] for m in r.warnings()] == ["Changing the power supply failed: The phone is locked"]
 
@@ -335,7 +392,7 @@ def test_power_swap_refused_by_the_partner(program, gcc_world):
                                 set_active(True, type="AdwSwitchRow", text=POWER),
                                 settle(), dump("page")])
     # The preset holds for the next plug-in, the cable stays as it is
-    assert power(r.dump("page")) == (True, True, now("This phone takes power from the cable"))
+    assert power(r.dump("page")) == (True, True, ABOUT)
     assert toast(r.dump("page"), "The device refused the power role swap")
     assert [m["message"] for m in r.warnings()] == [
         "Changing the power direction failed: The device refused the power role swap"]

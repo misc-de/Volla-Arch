@@ -1,7 +1,7 @@
 # The phone's options on the Display, Appearance and Search pages (cc-plinius-display.c): Rotation
 # Speed (sensor-proxy-bridge's OrientationSettleTime), Wake Up (plinius-wake), Brightness and Screen
 # Off (GNOME's power and session settings, shown as GNOME's Power page decides from the Shell's
-# brightness control and the light sensor), Always-On Display and Flip Cover, the App Overview and
+# brightness control and the light sensor), Always-On Display (no Flip Cover yet), the App Overview and
 # Home Screen groups (phosh-plinius' org.plinius.display, Phosh's app filter).
 #
 # The settings come from schema directories of the test's own: the host's schemas, ours from
@@ -266,7 +266,7 @@ def test_everything_on_the_display_page(program, gcc_world):
     assert r.value("set_up")["display"] is True and r.value("set_up")["rotation"] is True
     s = r.dump("page")
     # Auto Rotate's group, the box's group, then the box: ours in the order of the page
-    assert groups(s) == [None, None, "Brightness and Screen Off", "Wake Up", None]
+    assert groups(s) == [None, None, "Brightness and Screen Off", "Wake Up"]
     rotation = s.one(type="AdwComboRow", text="Rotation Speed")
     assert rotation["items"] == ["Fast", "Normal", "Slow"] and rotation["selected_text"] == "Normal"
     assert rotation["subtitle"] == "How long the phone must be held turned before the screen follows"
@@ -286,7 +286,8 @@ def test_everything_on_the_display_page(program, gcc_world):
         "The screen also comes on without the power button. Not while the phone is in a pocket.")
     rows = [(n["text"], n.get("subtitle")) for n in s.find(type="AdwSwitchRow")]
     assert ("Always-On Display", "Time and notifications on the dark screen at low power, not during calls") in rows
-    assert ("Flip Cover", "Closing the cover turns the screen off, opening it turns the screen on") in rows
+    # Flip Cover stays hidden until it is proven on the phone, though plinius-assist is there
+    assert not s.has(type="AdwSwitchRow", text="Flip Cover")
     assert not r.warnings()
 
 
@@ -448,17 +449,14 @@ def test_brightness_and_delay_are_gnome_s_settings(program, gcc_world):
     assert ("Dim Screen", True) in switches(group)
 
 
-# ----- Always-on display and flip cover -----
+# ----- Always-on display -----
 
-def test_always_on_and_cover_are_bound(program, gcc_world):
+def test_always_on_is_bound(program, gcc_world):
     use(gcc_world, program, "full")
     r = gcc_world.run(program, [dump("before"), set_active(True, type="AdwSwitchRow", text="Always-On Display"),
-                                set_active(False, type="AdwSwitchRow", text="Flip Cover"),
-                                gs_get("org.plinius.display", "always-on-display", "aod"),
-                                gs_get("org.plinius.assistant-button", "cover")])
+                                gs_get("org.plinius.display", "always-on-display", "aod")])
     assert ("Always-On Display", False) in switches(r.dump("before"))
-    assert ("Flip Cover", True) in switches(r.dump("before"))
-    assert r.value("aod") == "true" and r.value("cover") == "false"
+    assert r.value("aod") == "true"
 
 
 def test_always_on_in_a_group_of_its_own_without_screen_off(program, gcc_world):

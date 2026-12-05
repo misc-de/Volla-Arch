@@ -1563,6 +1563,18 @@ msgid "When Plugging In"
 msgstr "Beim Anstecken"
 
 #: cc-usb-panel.c
+msgid "Computers and devices plugged into the phone can use USB"
+msgstr "Rechner und am Telefon angesteckte Geräte können USB nutzen"
+
+#: cc-usb-panel.c
+msgid "Only charging: nothing is shared with a computer, and devices plugged into the phone are refused"
+msgstr "Nur Laden: Mit einem Rechner wird nichts geteilt, am Telefon angesteckte Geräte werden abgewiesen"
+
+#: cc-usb-panel.c
+msgid "At 10 % battery the phone stops powering."
+msgstr "Bei 10 % Akku hört das Telefon auf, das Gerät zu versorgen."
+
+#: cc-usb-panel.c
 msgid "Network Right Away"
 msgstr "Sofort Netzwerk"
 

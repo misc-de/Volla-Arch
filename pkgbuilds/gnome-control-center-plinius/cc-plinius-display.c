@@ -9,8 +9,8 @@
  *   display settings put right below "Auto Rotate".
  * - Wake up: double tap and tilt, and brightening a dimmed screen when the phone is picked up
  *   (plinius-wake, org.plinius.Wake).
- * - Flip cover: the Hall sensor switches the screen (plinius-assist, key "cover" of
- *   org.plinius.assistant-button).
+ * No row for the flip cover (plinius-assist, key "cover" of org.plinius.assistant-button): it
+ * stays hidden until switching the screen with the Hall sensor is proven on the phone.
  * Display page, moved from Power and Screen Lock so that all of it is in one place:
  * - Brightness and screen off: automatic brightness, dimming and the screen-off delay. GNOME's
  *   own settings with GNOME's strings; the first two only where Power showed them too.
@@ -48,7 +48,6 @@
 #define WAKE_INTERFACE "org.plinius.Wake"
 
 #define DISPLAY_SCHEMA "org.plinius.display"
-#define ASSIST_SCHEMA "org.plinius.assistant-button"
 #define PHOSH_SCHEMA "mobi.phosh.shell"
 #define PHOSH_SCHEMA_OLD "sm.puri.phosh" /* Phosh before 0.59 */
 #define PHOSH_FILTER_KEY "app-filter-mode"
@@ -517,24 +516,6 @@ setup_always_on (GtkBox *box, AdwPreferencesGroup *group)
     return TRUE;
 }
 
-/* ----- Flip cover ----- */
-
-static gboolean
-setup_cover (GtkBox *box)
-{
-    g_autoptr(GSettings) settings = settings_if_installed (ASSIST_SCHEMA, "cover");
-    AdwPreferencesGroup *group;
-
-    if (settings == NULL)
-        return FALSE;
-
-    /* One row, no group title */
-    group = new_group (box, "", NULL);
-    bind_switch (group, settings, "cover", P_("Flip Cover"),
-                 P_("Closing the cover turns the screen off, opening it turns the screen on"));
-    return TRUE;
-}
-
 /**
  * cc_plinius_display_setup:
  * @box: a vertical box on the Display page
@@ -549,6 +530,5 @@ cc_plinius_display_setup (GtkBox *box)
 
     any |= setup_always_on (box, screen_off);
     any |= setup_wake (box);
-    any |= setup_cover (box);
     return any;
 }

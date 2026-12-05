@@ -1563,6 +1563,18 @@ msgid "When Plugging In"
 msgstr "Au branchement"
 
 #: cc-usb-panel.c
+msgid "Computers and devices plugged into the phone can use USB"
+msgstr "Les ordinateurs et les appareils branchés sur le téléphone peuvent utiliser l’USB"
+
+#: cc-usb-panel.c
+msgid "Only charging: nothing is shared with a computer, and devices plugged into the phone are refused"
+msgstr "Recharge uniquement : rien n’est partagé avec un ordinateur et les appareils branchés sur le téléphone sont refusés"
+
+#: cc-usb-panel.c
+msgid "At 10 % battery the phone stops powering."
+msgstr "À 10 % de batterie, le téléphone cesse d’alimenter."
+
+#: cc-usb-panel.c
 msgid "Network Right Away"
 msgstr "Réseau immédiatement"
 

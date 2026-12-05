@@ -1563,6 +1563,18 @@ msgid "When Plugging In"
 msgstr "Bij aansluiten"
 
 #: cc-usb-panel.c
+msgid "Computers and devices plugged into the phone can use USB"
+msgstr "Computers en apparaten die op de telefoon zijn aangesloten kunnen USB gebruiken"
+
+#: cc-usb-panel.c
+msgid "Only charging: nothing is shared with a computer, and devices plugged into the phone are refused"
+msgstr "Alleen opladen: er wordt niets met een computer gedeeld en apparaten die op de telefoon worden aangesloten, worden geweigerd"
+
+#: cc-usb-panel.c
+msgid "At 10 % battery the phone stops powering."
+msgstr "Bij 10 % accu stopt de telefoon met voeden."
+
+#: cc-usb-panel.c
 msgid "Network Right Away"
 msgstr "Direct netwerk"
 
