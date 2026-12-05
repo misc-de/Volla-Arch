@@ -35,13 +35,23 @@ only moves it before the space a suggestion left ("word ." gives
 With org.plinius.keyboard word-suggestions on (the default) completion
 is enabled in every field of purpose "normal" that is neither hidden
 nor sensitive; off, completion-mode decides as before.
+
+The letters of a word reach the field as they are typed, not as a
+preedit: a field never sees a preedit as its text, so a search that
+searches while typing (the notch search of phosh-plinius) found nothing
+until the word ended. The completer keeps the word typed so far for
+itself; a suggestion picked replaces it in the field
+(delete_surrounding_text by its bytes), a backspace takes its last
+character out. A change of the field by anything else than the keyboard
+(a tap elsewhere) makes it forget the word, as Stevia clears the preedit
+then.
 ---
  src/completers/meson.build           |  27 ++
- src/completers/pos-completer-words.c | 537 +++++++++++++++++++++++++++
+ src/completers/pos-completer-words.c | 559 +++++++++++++++++++++++++++
  src/completers/pos-completer-words.h |  23 ++
  src/pos-completer-manager.c          |   6 +
  src/pos-input-surface.c              |  56 +++
- 5 files changed, 649 insertions(+)
+ 5 files changed, 671 insertions(+)
  create mode 100644 src/completers/pos-completer-words.c
  create mode 100644 src/completers/pos-completer-words.h
 
@@ -105,10 +115,10 @@ index 7e0057d..4d19de6 100644
  )
 diff --git a/src/completers/pos-completer-words.c b/src/completers/pos-completer-words.c
 new file mode 100644
-index 0000000..a02d9b6
+index 0000000..a2ca50f
 --- /dev/null
 +++ b/src/completers/pos-completer-words.c
-@@ -0,0 +1,537 @@
+@@ -0,0 +1,559 @@
 +/*
 + * Copyright (C) 2026 misc-de
 + *
@@ -160,12 +170,18 @@ index 0000000..a02d9b6
 + *
 + * Learned words go to $XDG_DATA_HOME/stevia/words/<lang>.learned. GNOME Settings forgets
 + * them: it removes the files and raises org.plinius.keyboard forget-learned-words.
++ *
++ * Every character typed goes into the field at once, with no preedit: a field never sees a
++ * preedit as its text, so a search that searches as it is typed would find nothing until the
++ * word ends. The word typed so far is kept here to complete it; a suggestion picked replaces
++ * it in the field. The word is forgotten when the field changes by something else (a tap
++ * elsewhere, see on_im_text_change_cause_changed) and whenever Stevia sends a key itself.
 + */
 +struct _PosCompleterWords {
 +  PosCompleterBase  parent;
 +
 +  char             *name;
-+  GString          *preedit;
++  GString          *word;      /* typed so far, already in the field */
 +  GStrv             completions;
 +  guint             max_completions;
 +
@@ -264,7 +280,7 @@ index 0000000..a02d9b6
 +  g_autoptr (GStrvBuilder) builder = g_strv_builder_new ();
 +
 +  additional_results = pos_completer_base_get_additional_results (POS_COMPLETER_BASE (self),
-+                                                                  self->preedit->str,
++                                                                  self->word->str,
 +                                                                  MAX_ADDITIONAL_RESULTS);
 +  if (completions)
 +    g_strv_builder_addv (builder, (const char **)completions);
@@ -277,32 +293,27 @@ index 0000000..a02d9b6
 +}
 +
 +
++/* Nothing is held back as a preedit, see PosCompleterWords */
 +static const char *
 +pos_completer_words_get_preedit (PosCompleter *iface)
 +{
-+  PosCompleterWords *self = POS_COMPLETER_WORDS (iface);
-+
-+  return self->preedit->str;
++  return "";
 +}
 +
 +
++/* Stevia clears the preedit when the word ends without us: the word is forgotten. There is no
++ * other preedit to take over: what was typed is in the field. */
 +static void
 +pos_completer_words_set_preedit (PosCompleter *iface, const char *preedit)
 +{
 +  PosCompleterWords *self = POS_COMPLETER_WORDS (iface);
 +
-+  if (g_strcmp0 (self->preedit->str, preedit) == 0)
++  if (self->word->len == 0 && self->completions == NULL)
 +    return;
 +
-+  g_string_truncate (self->preedit, 0);
-+  if (preedit) {
-+    g_string_append (self->preedit, preedit);
-+  } else {
-+    g_clear_pointer (&self->completions, g_strfreev);
-+    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_COMPLETIONS]);
-+  }
-+
-+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PREEDIT]);
++  g_string_truncate (self->word, 0);
++  g_clear_pointer (&self->completions, g_strfreev);
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_COMPLETIONS]);
 +}
 +
 +
@@ -321,23 +332,24 @@ index 0000000..a02d9b6
 +pos_completer_words_feed_symbol (PosCompleter *iface, const char *symbol)
 +{
 +  PosCompleterWords *self = POS_COMPLETER_WORDS (iface);
-+  g_autofree char *preedit = g_strdup (self->preedit->str);
++  g_autoptr (GString) typed = g_string_new (self->word->str);
 +  g_auto (GStrv) completions = NULL;
++  gsize n = self->word->len;
 +
-+  if (pos_completer_add_preedit (POS_COMPLETER (self), self->preedit, symbol)) {
++  if (pos_completer_add_preedit (POS_COMPLETER (self), typed, symbol)) {
 +    PosCompleterBase *base = POS_COMPLETER_BASE (self);
 +    int before = 0;
 +
 +    /* Punctuation right after a suggestion's space goes before it: "word ." gives "word. " */
-+    if (*preedit == '\0' && pos_completer_base_wants_punctuation_swap (base, symbol))
++    if (n == 0 && pos_completer_base_wants_punctuation_swap (base, symbol))
 +      before = 1;
 +    else
-+      pos_words_drop_auto_space (self->preedit, symbol);
++      pos_words_drop_auto_space (typed, symbol);
 +
-+    /* The word ends here, as the user typed it */
-+    learn (self, preedit);
-+
-+    g_signal_emit_by_name (self, "commit-string", self->preedit->str, before, 0);
++    /* The word ends here, as the user typed it; its letters are in the field already */
++    learn (self, self->word->str);
++    if (before || typed->len > n)
++      g_signal_emit_by_name (self, "commit-string", typed->str + n, before, 0);
 +    pos_completer_words_set_preedit (POS_COMPLETER (self), NULL);
 +
 +    /* Make sure enter is processed as raw keystroke */
@@ -347,15 +359,34 @@ index 0000000..a02d9b6
 +    return TRUE;
 +  }
 +
-+  /* preedit didn't change and wasn't committed so we didn't handle it */
-+  if (g_strcmp0 (self->preedit->str, preedit) == 0)
++  /* Not for the word (another key, a backspace without a word): Stevia sends it */
++  if (typed->len == n)
 +    return FALSE;
 +
-+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PREEDIT]);
++  /* A letter more goes into the field, a backspace takes the word's last one out of it */
++  if (typed->len > n)
++    g_signal_emit_by_name (self, "commit-string", typed->str + n, 0, 0);
++  else
++    g_signal_emit_by_name (self, "commit-string", "", (int) (n - typed->len), 0);
++  g_string_assign (self->word, typed->str);
 +
 +  if (self->words)
-+    completions = pos_words_complete (self->words, self->preedit->str, self->max_completions);
++    completions = pos_words_complete (self->words, self->word->str, self->max_completions);
 +  pos_completer_words_set_completions (POS_COMPLETER (self), completions);
++
++  return TRUE;
++}
++
++
++/* A suggestion picked takes the place of the word typed so far, with a space after it */
++static gboolean
++pos_completer_words_set_selected (PosCompleter *iface, const char *selected)
++{
++  PosCompleterWords *self = POS_COMPLETER_WORDS (iface);
++  g_autofree char *text = g_strdup_printf ("%s ", selected);
++
++  g_signal_emit_by_name (self, "commit-string", text, (int) self->word->len, 0);
++  pos_completer_words_set_preedit (POS_COMPLETER (self), NULL);
 +
 +  return TRUE;
 +}
@@ -494,7 +525,7 @@ index 0000000..a02d9b6
 +    g_value_set_string (value, self->name);
 +    break;
 +  case PROP_PREEDIT:
-+    g_value_set_string (value, self->preedit->str);
++    g_value_set_string (value, "");
 +    break;
 +  case PROP_COMPLETIONS:
 +    g_value_set_boxed (value, self->completions);
@@ -536,7 +567,7 @@ index 0000000..a02d9b6
 +  g_clear_pointer (&self->words, pos_words_free);
 +  g_clear_pointer (&self->completions, g_strfreev);
 +  g_clear_pointer (&self->lang, g_free);
-+  g_string_free (self->preedit, TRUE);
++  g_string_free (self->word, TRUE);
 +
 +  G_OBJECT_CLASS (pos_completer_words_parent_class)->finalize (object);
 +}
@@ -622,6 +653,7 @@ index 0000000..a02d9b6
 +  iface->feed_symbol = pos_completer_words_feed_symbol;
 +  iface->get_preedit = pos_completer_words_get_preedit;
 +  iface->set_preedit = pos_completer_words_set_preedit;
++  iface->set_selected = pos_completer_words_set_selected;
 +  iface->set_surrounding_text = pos_completer_words_set_surrounding_text;
 +  iface->set_language = pos_completer_words_set_language;
 +}
@@ -631,7 +663,7 @@ index 0000000..a02d9b6
 +pos_completer_words_init (PosCompleterWords *self)
 +{
 +  self->max_completions = MAX_COMPLETIONS;
-+  self->preedit = g_string_new (NULL);
++  self->word = g_string_new (NULL);
 +  self->name = "words";
 +}
 +
@@ -700,7 +732,7 @@ index bccccb8..e4b475a 100644
    } else if (g_strcmp0 (name, "presage") == 0) {
      completer = pos_completer_presage_new (err);
 diff --git a/src/pos-input-surface.c b/src/pos-input-surface.c
-index 16b20da..3fea7ed 100644
+index 258566f..48de21a 100644
 --- a/src/pos-input-surface.c
 +++ b/src/pos-input-surface.c
 @@ -197,6 +197,9 @@ struct _PosInputSurface {
@@ -756,7 +788,7 @@ index 16b20da..3fea7ed 100644
    if ((self->completion_mode & PHOSH_OSK_COMPLETION_MODE_HINT) == 0)
      return;
  
-@@ -2315,6 +2347,7 @@ pos_input_surface_finalize (GObject *object)
+@@ -2316,6 +2348,7 @@ pos_input_surface_finalize (GObject *object)
    g_cancellable_cancel (self->dictate_cancel);
    g_clear_object (&self->dictate_cancel);
    g_clear_object (&self->dictate_settings);
@@ -764,7 +796,7 @@ index 16b20da..3fea7ed 100644
    g_clear_handle_id (&self->dictate_idle_id, g_source_remove);
    g_clear_handle_id (&self->dictate_tail_id, g_source_remove);
    g_clear_pointer (&self->dictate_activity, g_free);
-@@ -2911,6 +2944,9 @@ on_completion_mode_changed (PosInputSurface *self, const char *key, GSettings *s
+@@ -2912,6 +2945,9 @@ on_completion_mode_changed (PosInputSurface *self, const char *key, GSettings *s
  
    self->completion_mode = mode;
  
@@ -774,7 +806,7 @@ index 16b20da..3fea7ed 100644
    /* In manual mode we don't interfere with the user's choice */
    if (self->completion_mode & PHOSH_OSK_COMPLETION_MODE_MANUAL)
      return;
-@@ -2929,6 +2965,23 @@ on_completion_mode_changed (PosInputSurface *self, const char *key, GSettings *s
+@@ -2930,6 +2966,23 @@ on_completion_mode_changed (PosInputSurface *self, const char *key, GSettings *s
  }
  
  
@@ -798,7 +830,7 @@ index 16b20da..3fea7ed 100644
  static void
  speech_input_change_state (GSimpleAction *action, GVariant *state, gpointer user_data)
  {
-@@ -3060,6 +3113,9 @@ pos_input_surface_init (PosInputSurface *self)
+@@ -3061,6 +3114,9 @@ pos_input_surface_init (PosInputSurface *self)
    self->xkbinfo = gnome_xkb_info_new ();
    self->input_settings = g_settings_new ("org.gnome.desktop.input-sources");
    self->osk_settings = g_settings_new ("mobi.phosh.osk");

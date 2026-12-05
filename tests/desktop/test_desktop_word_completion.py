@@ -330,14 +330,4 @@ def test_the_automatic_space_after_punctuation_is_dropped(harness, preedit, symb
     assert run(harness, "space", preedit, symbol) == [f"space {dropped} [{result}]"]
 
 
-def test_the_completer_drops_it_unless_punctuation_follows_a_suggestion():
-    patch = (STEVIA / "0015-completers-Word-completion-from-frequency-lists.patch").read_text()
-    feed = patch[patch.index("+pos_completer_words_feed_symbol"):]
-    feed = feed[:feed.index("+}\n")]
-    # "word ." after a suggestion's space still becomes "word. ": only from an empty preedit
-    assert ("+    if (*preedit == '\\0' && pos_completer_base_wants_punctuation_swap (base, symbol))\n"
-            "+      before = 1;\n"
-            "+    else\n"
-            "+      pos_words_drop_auto_space (self->preedit, symbol);\n") in feed
-    # before the commit of what was typed
-    assert feed.index("pos_words_drop_auto_space") < feed.index('"commit-string"')
+# How the completer uses it while typing: test_desktop_stevia_typing.py

@@ -278,14 +278,17 @@ def prepared_build():
 
 def harness_program(build, out_dir):
     """c/stevia_dictation_harness.c with c/stevia_osk_access.c and c/stevia_emoji_access.c,
-    linked against the build."""
-    flags = [f"-I{CDIR}", *build.cflags()]
+    linked against the build. The words completer (0015) is compiled in from the tree once more,
+    ahead of the libraries, so their copy stays out: its lists come from
+    $PLINIUS_TEST_WORDS_DIR instead of /usr/share/plinius-words (Session.run(words=...))."""
+    flags = [f"-I{CDIR}", *build.cflags(), '-DPOS_WORDS_DIR=g_getenv ("PLINIUS_TEST_WORDS_DIR")']
     pc = build.pkg_flags(*HOST_PKGS, "libfeedback-0.0", "gmobile")
     libs = [str(p) for p in build.libs()]
     # The static libraries need each other: name them twice
     return compile_c(Path(out_dir) / "stevia_dictation_harness",
                      [CDIR / "stevia_dictation_harness.c", CDIR / "stevia_osk_access.c",
-                      CDIR / "stevia_emoji_access.c"],
+                      CDIR / "stevia_emoji_access.c",
+                      build.src / "src" / "completers" / "pos-completer-words.c"],
                      flags=[*flags, *libs, *libs, *pc, "-lm"])
 
 
@@ -459,10 +462,11 @@ class Session:
             self._schemas[variant] = out
         return self._schemas[variant]
 
-    def run(self, *steps, schemas="plain", service=True, bus=True, timeout=60):
+    def run(self, *steps, schemas="plain", service=True, bus=True, words=None, timeout=60):
         """Runs the program with the steps (see c/stevia_dictation_harness.c) on a private
         session bus (none with bus=False), with the dictation service unless service is
-        False."""
+        False. words: a directory of word lists (<lang>.words) for the words completer;
+        without it the completer finds none, as on a host without plinius-words."""
         work = Path(tempfile.mkdtemp(dir=self.short))
         (work / "services").mkdir()
         (work / "home").mkdir()
@@ -499,6 +503,8 @@ class Session:
                 "GST_PLUGIN_PATH_1_0": str(self.base / "no-gst-plugins"),
                 "GST_REGISTRY_1_0": str(self.base / "gst-registry.bin"),
                 "LC_ALL": "C.UTF-8",
+                "PLINIUS_TEST_WORDS_DIR": str(words) if words else
+                "/nonexistent/plinius-tests/words",
             }
             for name in ("PLINIUS_TEST_GCOV", "GCOV_PREFIX", "GCOV_PREFIX_STRIP"):
                 if name in os.environ:

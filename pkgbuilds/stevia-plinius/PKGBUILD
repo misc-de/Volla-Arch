@@ -2,7 +2,7 @@
 
 pkgname=stevia-plinius
 pkgver=0.59.0
-pkgrel=9
+pkgrel=10
 pkgdesc="On-screen keyboard for Phosh, in its original look or the glass look of the password prompt at startup"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/stevia"
@@ -71,7 +71,7 @@ sha256sums=('SKIP'
 	'11e65c1995b4e8f900611c9b70d602118523406c9c33d79797bcd1c5a8d6650b'
 	'dc8731dc68bb3150c1cee73b332050223d7b970c9e42e089a8e3025a2316dfbf'
 	'e5e688b346b4e8204650f4e4ea8ae6283258453208ec73a8c136bbfb6adb9237'
-	'62c2c90e4bfa8966f965bcc03b5e2063f462f8d841d2ba3a95bee8a00d507064'
+	'186d82294efc0713e1630f40437672e32d1da77c536e5e722026e8367d611ade'
 	'bcf722640be001a3102571f6d9de90365dc03ee29d22d79f3cc179a708c3e9fc'
 	'baeb1ec9db01b504fd92b282a7cd5fc7768613e73939dbd6dbd147e8bbb9b4c5'
 	'199c612534cd0398d36df95205b8297379ab082a2ded896ca2fb93853fbe1b3e'
@@ -115,8 +115,10 @@ prepare() {
 	# nobody has logged in (plinius-greeter)
 	patch -d stevia -Np1 -i "$srcdir/0014-input-surface-No-settings-from-the-keyboard-of-a-greeter.patch"
 	# Word completion from plinius-words' lists by frequency, in every field of purpose
-	# "normal"; punctuation stays as typed, without Stevia's automatic space after it. The core
-	# (pos-words.c, tested on its own in tests/desktop) goes in beside it
+	# "normal"; punctuation stays as typed, without Stevia's automatic space after it. Letters
+	# reach the field as they are typed (no preedit), so a search finds while typing; a
+	# suggestion replaces the word. The core (pos-words.c, tested on its own in tests/desktop)
+	# goes in beside it
 	cp "$srcdir/pos-words.c" "$srcdir/pos-words.h" stevia/src/completers/
 	patch -d stevia -Np1 -i "$srcdir/0015-completers-Word-completion-from-frequency-lists.patch"
 }

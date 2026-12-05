@@ -14,6 +14,11 @@
  *   xkbcommon and every key press is decoded with them, so "typed" is the text an app would get.
  * Feedback (libfeedback) is caught where Stevia triggers it ("feedback <event>").
  *
+ * Typing with word suggestions (stevia-plinius 0015) runs through the same surface: "key" feeds
+ * a symbol as a key of the keyboard does, "pick" taps a suggestion of the bar, "completions"
+ * prints the bar. The words completer is compiled into the program from the tree with its
+ * lists taken from $PLINIUS_TEST_WORDS_DIR (stevia_harness.harness_program()).
+ *
  * The dictation service is a stand-in for org.plinius.Dictate1 on the private session bus the
  * test starts, served from a thread of its own with the introspection XML of the real service
  * (plinius-dictated.c, passed in a file): it prints each call ("call Start"), answers Start as
@@ -765,7 +770,8 @@ print_state (void)
          surface->dictate_held, surface->dictate_activity ?: "-");
 }
 
-/* im:active=1,purpose=7,hint=0xc0,text=Hello,cursor=5 (cursor in bytes, as on the wire) */
+/* im:active=1,purpose=7,hint=0xc0,text=Hello,cursor=5,cause=1 (cursor in bytes, as on the
+   wire; cause 0: the input method changed the text, 1: something else did) */
 static void
 set_field (const char *spec)
 {
@@ -784,6 +790,8 @@ set_field (const char *spec)
       g_set_str (&im->pending.surrounding_text, *kv[1] ? kv[1] : NULL);
     else if (g_str_equal (kv[0], "cursor"))
       im->pending.cursor = im->pending.anchor = atoi (kv[1]);
+    else if (g_str_equal (kv[0], "cause"))
+      im->pending.text_change_cause = atoi (kv[1]);
   }
   im_done (im);
 }
@@ -928,6 +936,21 @@ step (const char *arg)
     draw_hashes (FALSE);
   } else if (g_str_equal (name, "draw-clipped")) {
     draw_hashes (TRUE);
+  } else if (g_str_equal (name, "key")) {
+    pos_input_surface_submit_symbol (surface, val);
+  } else if (g_str_equal (name, "pick")) {
+    on_completion_selected (surface, val);
+  } else if (g_str_equal (name, "completions")) {
+    g_auto (GStrv) completions = surface->completer ?
+      pos_completer_get_completions (surface->completer) : NULL;
+    g_autofree char *joined = completions ? g_strjoinv (" ", completions) : g_strdup ("");
+
+    out ("completions [%s] active=%d", joined, pos_input_surface_is_completion_mode (surface));
+    if (g_getenv ("HARNESS_DEBUG"))
+      out ("completer=%s enabled=%d im=%d purpose=%d child=%s", surface->completer ?
+           pos_completer_get_name (surface->completer) : "-", surface->completion_enabled,
+           pos_input_method_get_active (im), pos_input_method_get_purpose (im),
+           G_OBJECT_TYPE_NAME (hdy_deck_get_visible_child (surface->deck)));
   } else if (g_str_equal (name, "typed")) {
     out ("typed [%s] keymaps=%u", vk->typed->str, vk->n_keymaps);
     g_string_truncate (vk->typed, 0);
