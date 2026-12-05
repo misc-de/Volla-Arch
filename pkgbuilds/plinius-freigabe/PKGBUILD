@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261205.1037
+pkgver=20261205.1135
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -39,6 +39,7 @@ conflicts_aarch64=(
 	"folks>0.15.12-2"  # linked by gnome-calls-plinius
 	"fontconfig>2:2.18.4-1"  # linked by gnome-control-center-plinius
 	"fribidi>1.0.18-1"  # linked by gtk3-plinius
+	"fuse3>3.18.3-1"  # linked by xdg-desktop-portal-plinius
 	"gcr>3.41.2-2"  # linked by gnome-keyring-plinius
 	"gcr-4>4.4.1-1"  # linked by gnome-control-center-plinius
 	"gdk-pixbuf2>2.44.8-1"  # linked by chatty-plinius
