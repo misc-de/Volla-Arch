@@ -342,6 +342,46 @@ def test_size_with_leading_zero_is_consistent(swap):
     assert len(swap.bin.calls("fallocate")) == 1, "the file was made again at the next boot"
 
 
+# --- the unit and its sandbox ---
+
+def unit_settings():
+    out = {}
+    for line in (PKG / "plinius-swap" / "plinius-swap.service").read_text().splitlines():
+        if "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            out.setdefault(key, []).append(value)
+    return out
+
+
+# Each of these gives the service a mount namespace of its own. A swap file turned on in one shows
+# in /proc/swaps under the path the namespace saw ("/swapfile" with the directory bind-mounted),
+# so the script and GNOME Settings no longer find their file and the next start fails deleting it
+# (measured in QEMU, 2026-12-04).
+NAMESPACE_KEYS = ("ProtectSystem", "ProtectHome", "PrivateTmp", "PrivateDevices", "PrivateMounts",
+                  "PrivateNetwork", "PrivateIPC", "PrivateUsers", "ProtectKernelTunables",
+                  "ProtectKernelModules", "ProtectKernelLogs", "ProtectControlGroups",
+                  "ProtectHostname", "ProtectClock", "ProtectProc", "ProcSubset", "ReadWritePaths",
+                  "ReadOnlyPaths", "InaccessiblePaths", "TemporaryFileSystem", "BindPaths",
+                  "BindReadOnlyPaths", "RootDirectory", "RootImage", "MountAPIVFS", "NetworkNamespacePath")
+
+
+def test_unit_turns_swap_on_without_a_mount_namespace():
+    unit = unit_settings()
+    assert not set(NAMESPACE_KEYS) & set(unit), set(NAMESPACE_KEYS) & set(unit)
+
+
+def test_unit_keeps_only_what_swapon_needs():
+    unit = unit_settings()
+    assert unit["ExecStart"] == ["/usr/lib/plinius-swap/plinius-swap-set apply"]
+    assert unit["CapabilityBoundingSet"] == ["CAP_SYS_ADMIN"]
+    assert unit["SystemCallFilter"] == ["@system-service @swap"]
+    assert unit["NoNewPrivileges"] == ["yes"]
+    assert unit["RestrictAddressFamilies"] == ["AF_UNIX"] and unit["IPAddressDeny"] == ["any"]
+    # With a closed device policy lsblk reads no TYPE of a dm-crypt device: encrypted storage
+    # would count as unencrypted
+    assert "DevicePolicy" not in unit and "PrivateDevices" not in unit
+
+
 # --- install script ---
 
 def install_env(tmp_path, fake_bin, booted=True, chroot=False):

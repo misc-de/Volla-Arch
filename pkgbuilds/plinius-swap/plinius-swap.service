@@ -12,3 +12,27 @@ RemainAfterExit=yes
 # No room on the storage, or no suitable storage: a state of this phone, not a failed boot
 SuccessExitStatus=4 5
 ExecStart=/usr/lib/plinius-swap/plinius-swap-set apply
+
+# Sandbox, without a mount namespace: the kernel keeps the path of a swap file as the process
+# that turned it on sees it. Turned on in a namespace of its own, /proc/swaps named the file
+# "/swapfile" for everyone else, so neither this script nor GNOME Settings (pkexec) found it again,
+# and the next start failed deleting the file in use (measured in QEMU, 2026-12-04). So no
+# ProtectSystem=, ProtectHome=, PrivateTmp=, ReadWritePaths= and the like. What works without
+# one: root with no capability but CAP_SYS_ADMIN (swapon), no network, no namespaces, a system
+# call filter. Not DevicePolicy=closed either: lsblk then reads no TYPE of a dm-crypt device, so a
+# swap file on encrypted storage counted as unencrypted (measured on the phone and in QEMU).
+CapabilityBoundingSet=CAP_SYS_ADMIN
+NoNewPrivileges=yes
+# Not PrivateNetwork= or PrivateIPC=: both mount (/sys, /dev/mqueue) in a namespace of their own.
+# No network all the same: no socket but AF_UNIX, no IP traffic.
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @swap
+SystemCallErrorNumber=EPERM
+UMask=0077

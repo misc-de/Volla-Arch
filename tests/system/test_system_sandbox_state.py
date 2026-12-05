@@ -58,3 +58,24 @@ def test_bluebinder_gets_the_bluetooth_directory_from_systemd():
     assert conf["StateDirectoryMode"] == ["0700"]
     assert "ReadWritePaths" not in conf
     assert conf["ProtectSystem"] == ["strict"]
+
+
+def test_preload_reads_only():
+    # plinius-preload.service (own unit, sandbox in the file): reads world-readable files into the
+    # page cache before the session, so it needs no capability and nothing writable
+    conf = settings(DEVICE / "plinius-preload.service")
+    assert conf["CapabilityBoundingSet"] == [""]
+    assert conf["ProtectSystem"] == ["strict"] and conf["ProtectHome"] == ["yes"]
+    assert conf["RestrictAddressFamilies"] == ["none"]
+    assert conf["PrivateDevices"] == ["yes"] and conf["PrivateNetwork"] == ["yes"]
+    assert not any(k.endswith("Paths") or k.endswith("Directory") for k in conf)
+
+
+def test_preload_sandbox_does_not_delay_it():
+    # It has to run right after local-fs.target. PrivateTmp=yes would order it after the /tmp
+    # mount and systemd-tmpfiles-setup.service; "disconnected" needs neither.
+    conf = settings(DEVICE / "plinius-preload.service")
+    text = (DEVICE / "plinius-preload.service").read_text()
+    assert "DefaultDependencies=no" in text and "After=local-fs.target" in text
+    assert conf["PrivateTmp"] == ["disconnected"]
+    assert conf["Type"] == ["exec"]

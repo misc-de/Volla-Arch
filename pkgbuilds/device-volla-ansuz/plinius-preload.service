@@ -12,5 +12,36 @@ After=local-fs.target
 Type=exec
 ExecStart=/bin/sh -c 'find /usr/share/libwacom /etc/libwacom /usr/share/libinput /etc/libinput /usr/share/icons/Adwaita/cursors -type f -print0 2>/dev/null | xargs -0 cat > /dev/null'
 
+# Sandbox: it only reads files everyone may read. Root without any capability, nothing writable,
+# no network, no devices. PrivateTmp=disconnected: a private /tmp without waiting for the real one,
+# so the start stays right after local-fs.target.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=disconnected
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077
+
 [Install]
 WantedBy=sysinit.target

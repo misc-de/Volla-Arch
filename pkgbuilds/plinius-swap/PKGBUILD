@@ -2,7 +2,7 @@
 
 pkgname=plinius-swap
 pkgver=0.1
-pkgrel=3
+pkgrel=4
 pkgdesc="Swap file behind Android's zram, used only when memory runs short, with swappiness setting"
 arch=(any)
 license=(MIT)
@@ -16,7 +16,7 @@ source=(plinius-swap-set
 	org.plinius.swap.policy
 	LICENSE)
 sha256sums=('1f46adb413e42c407a8af38c793264e5c3adc25d12b46d4bc22ed0f0707095c0'
-	'ab07e59ceddf999376aa18222aca595b55c89cea4a8df839c7820bb4032db6ad'
+	'5014844c5851b4dcc1ca21907e73c8fc63a6c2ee04978a00702748c29dd91d57'
 	'a32581ba33abeb8d4b9b1012f974d7aa00fb441b29273f4bd9836ad1150a0f48'
 	'bc8c3dc9a83f3e257cabfde72d609ee34d412973924cb95b9c114264200e8062'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
