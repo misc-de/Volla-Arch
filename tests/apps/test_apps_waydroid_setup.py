@@ -1,6 +1,6 @@
 # waydroid-plinius-setup: the binder protocols for the system image, the VINTF entries of the
 # bridges that run, display_settings.xml, the permission file without LineageOS's Trust,
-# Android's display size in waydroid.cfg and graphics on the GPU through the vendor's HALs.
+# Android's display size and no USB notices in waydroid.cfg and graphics on the GPU through the vendor's HALs.
 # Every path is in tmp; mount, umount, systemctl and waydroid
 # are stubs (the mount stub writes a build.prop with the API level of FAKE_SDK into the mount
 # point and the libraries of FAKE_SYSTEM_LIBS and FAKE_VENDOR_LIBS into the images).
@@ -159,7 +159,8 @@ def test_first_start_sets_everything_up(setup, fake_bin, capsys):
     cfg.optionxform = str
     cfg.read(setup.WAYDROID_CFG)
     assert dict(cfg["properties"]) == {"persist.waydroid.multi_windows": "true",
-                                       "persist.waydroid.width": "476", "persist.waydroid.height": "1012"}
+                                       "persist.waydroid.width": "476", "persist.waydroid.height": "1012",
+                                       "persist.charging.notify": "0", "persist.adb.notify": "0"}
     assert cfg["waydroid"]["vendor_type"] == "HALIUM_14"
     assert fake_bin.calls("waydroid") == [["upgrade", "--offline"]]
     assert "Android API 33: aidl3, aidl3" in out and "476 x 1012" in out
@@ -228,7 +229,8 @@ def test_only_bridges_that_run_get_an_entry(setup, monkeypatch, capsys):
 
 @pytest.mark.parametrize("props", [{"persist.waydroid.width": "500"}, {"persist.waydroid.height": "900"}])
 def test_a_size_set_by_hand_stays(setup, fake_bin, props):
-    props = dict(props, **{"persist.waydroid.multi_windows": "true"})
+    props = dict(props, **{"persist.waydroid.multi_windows": "true", "persist.charging.notify": "0",
+                           "persist.adb.notify": "0"})
     write_cfg(setup, props)
     setup.main()
     cfg = configparser.ConfigParser()
@@ -240,13 +242,39 @@ def test_a_size_set_by_hand_stays(setup, fake_bin, props):
 
 def test_each_app_in_a_window_of_its_own(setup, fake_bin):
     # Waydroid's own default is one window for all of Android
-    write_cfg(setup, {"persist.waydroid.width": "500"})
+    write_cfg(setup, {"persist.waydroid.width": "500", "persist.charging.notify": "0", "persist.adb.notify": "0"})
     setup.main()
     cfg = configparser.ConfigParser()
     cfg.optionxform = str
     cfg.read(setup.WAYDROID_CFG)
-    assert dict(cfg["properties"]) == {"persist.waydroid.width": "500", "persist.waydroid.multi_windows": "true"}
+    assert dict(cfg["properties"]) == {"persist.waydroid.width": "500", "persist.charging.notify": "0",
+                                       "persist.adb.notify": "0", "persist.waydroid.multi_windows": "true"}
     assert fake_bin.calls("waydroid") == [["upgrade", "--offline"]]
+
+
+def test_no_usb_notices_in_android(setup, fake_bin):
+    # Android's USB service posts "Charging this device via USB" and "USB debugging connected"
+    # unless persist.charging.notify and persist.adb.notify are 0
+    write_cfg(setup, {"persist.waydroid.multi_windows": "true", "persist.waydroid.width": "500"})
+    setup.main()
+    cfg = configparser.ConfigParser()
+    cfg.optionxform = str
+    cfg.read(setup.WAYDROID_CFG)
+    assert cfg["properties"]["persist.charging.notify"] == "0"
+    assert cfg["properties"]["persist.adb.notify"] == "0"
+    assert fake_bin.calls("waydroid") == [["upgrade", "--offline"]]
+
+
+def test_a_usb_notice_set_by_hand_stays(setup, fake_bin):
+    props = {"persist.waydroid.multi_windows": "true", "persist.waydroid.width": "500",
+             "persist.charging.notify": "1", "persist.adb.notify": "1"}
+    write_cfg(setup, props)
+    setup.main()
+    cfg = configparser.ConfigParser()
+    cfg.optionxform = str
+    cfg.read(setup.WAYDROID_CFG)
+    assert dict(cfg["properties"]) == props
+    assert fake_bin.calls("waydroid") == []
 
 
 def test_cfg_without_properties_section(setup):

@@ -461,6 +461,23 @@ def setup_display(cfg):
     return True
 
 
+# Android's notices about the phone's USB: it belongs to the host, and Android's USB service skips
+# "Charging this device via USB" and "USB debugging connected" with these properties set to 0
+QUIET_NOTICES = ("persist.charging.notify", "persist.adb.notify")
+
+
+def setup_notices(cfg):
+    """No notices in Android about the phone's USB; a value set by hand stays. True if the
+    properties changed."""
+    props = properties(cfg)
+    changed = False
+    for name in QUIET_NOTICES:
+        if name not in props:
+            props[name] = "0"
+            changed = True
+    return changed
+
+
 def vendor_props():
     """The build properties of the phone's vendor partition."""
     props = {}
@@ -1326,6 +1343,7 @@ def main():
     setup_conflicts(cfg)
     changed = setup_graphics(cfg, api)
     changed = setup_display(cfg) or changed
+    changed = setup_notices(cfg) or changed
     if changed:
         with open(WAYDROID_CFG, "w") as f:
             cfg.write(f)
