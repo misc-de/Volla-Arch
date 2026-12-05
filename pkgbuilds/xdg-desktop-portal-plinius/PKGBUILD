@@ -1,0 +1,108 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on Arch's xdg-desktop-portal (Jan Alexander Steffens (heftig) <heftig@archlinux.org>,
+# Bartłomiej Piotrowski <bpiotrowski@archlinux.org>, Patrick Griffis <tingping@tingping.se>)
+
+pkgname=xdg-desktop-portal-plinius
+pkgver=1.22.1
+pkgrel=1
+pkgdesc="Desktop integration portals for sandboxed apps, which also know the apps Phosh starts by D-Bus activation"
+url="https://flatpak.github.io/xdg-desktop-portal/"
+arch=(aarch64)
+license=(LGPL-2.1-or-later)
+# As Arch's xdg-desktop-portal
+depends=(
+	fuse3
+	gdk-pixbuf2
+	glib2
+	glibc
+	gst-plugins-base-libs
+	gstreamer
+	json-glib
+	libgcc
+	libgudev
+	libpipewire
+	pipewire
+	systemd
+	systemd-libs
+)
+makedepends=(
+	docbook-xsl
+	flatpak
+	gamemode
+	geoclue
+	git
+	glib2-devel
+	gst-plugins-good
+	libportal
+	meson
+	python-dbus
+	python-dbusmock
+	python-docutils
+	python-gobject
+	python-pytest
+	python-sphinx
+	python-sphinx-copybutton
+	python-sphinx-furo
+	python-sphinxext-opengraph
+	rtkit
+	umockdev
+	xmlto
+)
+checkdepends=(
+	python-pytest-xdist
+)
+optdepends=(
+	'gamemode: GameMode portal'
+	'geoclue: Location portal'
+	'rtkit: Realtime portal'
+	'xdg-desktop-portal-impl: Portal backends'
+)
+provides=("xdg-desktop-portal=$pkgver")
+conflicts=(xdg-desktop-portal)
+# An update takes xdg-desktop-portal-plinius in place of xdg-desktop-portal by itself: a plain
+# conflict asks "Remove xdg-desktop-portal?", which --noconfirm (plinius-pkg) answers with no
+replaces=(xdg-desktop-portal)
+source=(
+	"git+https://github.com/flatpak/xdg-desktop-portal#tag=$pkgver"
+	"git+https://gitlab.gnome.org/GNOME/gvdb.git#commit=c6f2359cc1d00f16e0a0e2527fa0bc1882b8b5ab"
+	"git+https://gitlab.gnome.org/GNOME/libglnx.git#commit=ff64d52116ae74f0d25e24f089db28921ea171ff"
+	allow-no-graphical-session-target.patch
+	0001-app-info-host-Take-the-app-id-of-an-app-started-by-D-Bus-activation.patch
+)
+b2sums=('1eb3457bcf2d6db190bd2e9086cec6bbe7e383136f2f5d6fe9b2d637f81143f0361d67fae752f2a1a9a14049fc3ce29b948803513f3d98619a41182dab56bf3d'
+        'd8637ce7c2887fbf34b1d0788d04c9afefbbaa03252360639ee097fc075356876e0800ba9c5eb26c85f9265dcf05d0281aaedce70a953a38530203b7bcc09a9c'
+        '9d4bcd5c69a82fe19fef70d467d07e03daa97d640e1f1fd5bcaef28cb7f3d476b4bb0fdc4b4b7d584c4408082e110dc977cc40a046b1d1ce8e93c34eddd5795c'
+        '02e34f42afde2aee3ce48b30636e9ec5a4697f268778dd8ada88761f1d0c724208c70215eb0f8914c313d7364eb2e88b0dbb402d592bc6ae5b37f950b1086610'
+        'd63cac486f97d373135f5d96ab3e8d9d005033d165dbdb69c28c8a8025ca4efdf85ba36aafc8725e2f6224263917e8caf273470311162d70c12a4d0dbfee1a3c')
+
+prepare() {
+	cd xdg-desktop-portal
+	# Arch: the service starts even if graphical-session.target is not reached
+	# (https://github.com/flatpak/xdg-desktop-portal/issues/1983)
+	git apply -3 ../allow-no-graphical-session-target.patch
+	# An app Phosh starts by D-Bus activation (Fractal, …) runs in dbus-:1.2-<app id>@0.service:
+	# its app id is taken from there too, not "" (then every app without an id shared its camera
+	# and other permissions)
+	git apply -3 ../0001-app-info-host-Take-the-app-id-of-an-app-started-by-D-Bus-activation.patch
+}
+
+build() {
+	# Inject subprojects
+	export MESON_PACKAGE_CACHE_DIR="$srcdir"
+
+	arch-meson xdg-desktop-portal build
+	meson compile -C build
+}
+
+check() {
+	# Only the unit suite: the integration suite starts the portal against dbusmock backends and
+	# needs FUSE, under qemu-user its tests run past meson's timeout and the documents need
+	# /dev/fuse (the app id patch is covered by tests/desktop/test_desktop_xdp_app_id.py)
+	# https://github.com/flatpak/xdg-desktop-portal/issues/1589
+	XDP_VALIDATE_ICON_INSECURE=1 XDP_VALIDATE_SOUND_INSECURE=1 \
+		meson test -C build --print-errorlogs --suite unit
+}
+
+package() {
+	meson install -C build --destdir "$pkgdir"
+}

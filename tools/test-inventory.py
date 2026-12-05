@@ -46,7 +46,7 @@ CATEGORIES = [
         "plinius-remote", "plinius-cardshare", "plinius-screentime", "plinius-ambient",
         "plinius-assist",
         "plinius-apps", "plinius-nfc-lab", "gnome-usage-plinius", "gnome-online-accounts-plinius",
-        "gnome-bluetooth-plinius", "xdg-desktop-portal-wlr-plinius", "mobile-config-firefox",
+        "gnome-bluetooth-plinius", "xdg-desktop-portal-wlr-plinius", "xdg-desktop-portal-plinius", "mobile-config-firefox",
         "muga", "emilia", "schwupp"]),
 ]
 CODE = {".c": "C", ".cc": "C", ".cpp": "C", ".h": "C", ".py": "Python", ".sh": "Shell",

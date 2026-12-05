@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 12:00:00 +0100
+Subject: [PATCH] app-info-host: Take the app id of an app started by D-Bus
+ activation
+
+An app with DBusActivatable=true that its launcher starts over D-Bus
+(Phosh does so) runs in the unit dbus-broker has systemd start for the
+activated name: dbus-:1.2-org.gnome.Fractal@0.service. Only app-* units
+were read, so such an app had the app id "" for every portal it called
+on a connection of its own (GTK's registration with the host registry
+holds for GTK's connection only; ashpd opens another one): its answers
+in the permission store were shared with every other app without an id.
+Seen on the Volla Phone with Fractal's camera permission.
+
+The unit is read as dbus-:<unique name>-<ApplicationID>[@<n>].service;
+as for app-* units, the id counts only with a desktop file of that name.
+---
+ src/xdp-app-info-host.c | 32 ++++++++++++++++++++++++++------
+ tests/test-xdp-utils.c  | 25 +++++++++++++++++++++++++
+ 2 files changed, 51 insertions(+), 6 deletions(-)
+
+diff --git a/src/xdp-app-info-host.c b/src/xdp-app-info-host.c
+index b0d6338..cf3b24b 100644
+--- a/src/xdp-app-info-host.c
++++ b/src/xdp-app-info-host.c
+@@ -116,11 +116,12 @@ _xdp_app_info_host_parse_app_id_from_unit_name (const char *unit)
+ {
+   g_autoptr(GRegex) regex1 = NULL;
+   g_autoptr(GRegex) regex2 = NULL;
++  g_autoptr(GRegex) regex3 = NULL;
+   g_autoptr(GMatchInfo) match = NULL;
+   g_autoptr(GError) error = NULL;
+   g_autofree char *app_id = NULL;
+ 
+-  g_assert (g_str_has_prefix (unit, "app-"));
++  g_assert (g_str_has_prefix (unit, "app-") || g_str_has_prefix (unit, "dbus-:"));
+ 
+   /*
+    * From https://systemd.io/DESKTOP_ENVIRONMENTS/ the format is one of:
+@@ -135,12 +136,28 @@ _xdp_app_info_host_parse_app_id_from_unit_name (const char *unit)
+    */
+   regex2 = g_regex_new ("^app-(?:[[:alnum:]]+\\-)?(.+?)(?:@[[:alnum:]]*|\\-autostart)?\\.service$", 0, 0, &error);
+   g_assert (error == NULL);
++  /*
++   * Plinius: an app started by D-Bus activation (DBusActivatable=true), as dbus-broker has
++   * systemd start it: dbus-:<unique name of the broker's launcher>-<ApplicationID>@<n>.service,
++   * e.g. dbus-:1.2-org.gnome.Fractal@0.service. The application id is the activated bus name;
++   * a dash in it is escaped as \x2d, so the first literal dash ends the unique name.
++   */
++  regex3 = g_regex_new ("^dbus-:[^-]+-(.+?)(?:@[[:alnum:]]*)?\\.service$", 0, 0, &error);
++  g_assert (error == NULL);
+ 
+-  if (!g_regex_match (regex1, unit, 0, &match))
+-    g_clear_pointer (&match, g_match_info_unref);
++  if (g_str_has_prefix (unit, "dbus-:"))
++    {
++      if (!g_regex_match (regex3, unit, 0, &match))
++        g_clear_pointer (&match, g_match_info_unref);
++    }
++  else
++    {
++      if (!g_regex_match (regex1, unit, 0, &match))
++        g_clear_pointer (&match, g_match_info_unref);
+ 
+-  if (match == NULL && !g_regex_match (regex2, unit, 0, &match))
+-    g_clear_pointer (&match, g_match_info_unref);
++      if (match == NULL && !g_regex_match (regex2, unit, 0, &match))
++        g_clear_pointer (&match, g_match_info_unref);
++    }
+ 
+   if (match != NULL)
+     {
+@@ -179,7 +196,10 @@ get_app_from_pid (pid_t      pid,
+    * fetching our own systemd units or the unit might not be started by the
+    * desktop environment (e.g. it's a script run from terminal).
+    */
+-  if (res == -ENODATA || res < 0 || !unit || !g_str_has_prefix (unit, "app-"))
++  /* Plinius: also an app started by D-Bus activation (dbus-:…, see above); as for app-…, only
++   * an application id with a desktop file of that name counts */
++  if (res == -ENODATA || res < 0 || !unit ||
++      !(g_str_has_prefix (unit, "app-") || g_str_has_prefix (unit, "dbus-:")))
+     return FALSE;
+ 
+   app_id = _xdp_app_info_host_parse_app_id_from_unit_name (unit);
+diff --git a/tests/test-xdp-utils.c b/tests/test-xdp-utils.c
+index e98da82..1500d22 100644
+--- a/tests/test-xdp-utils.c
++++ b/tests/test-xdp-utils.c
+@@ -164,6 +164,31 @@ test_app_id_via_systemd_unit (void)
+   g_assert_cmpstr (app_id, ==, "firefox");
+   g_clear_pointer (&app_id, g_free);
+ 
++  /* Plinius: apps started by D-Bus activation, as dbus-broker names their units */
++  app_id = host_parse_app_id ("dbus-:1.2-org.gnome.Fractal@0.service");
++  g_assert_cmpstr (app_id, ==, "org.gnome.Fractal");
++  g_clear_pointer (&app_id, g_free);
++
++  app_id = host_parse_app_id ("dbus-:1.17-org.gnome.Evolution\\x2dalarm\\x2dnotify@3.service");
++  g_assert_cmpstr (app_id, ==, "org.gnome.Evolution-alarm-notify");
++  g_clear_pointer (&app_id, g_free);
++
++  app_id = host_parse_app_id ("dbus-:1.2-org.gnome.Calculator.service");
++  g_assert_cmpstr (app_id, ==, "org.gnome.Calculator");
++  g_clear_pointer (&app_id, g_free);
++
++  app_id = host_parse_app_id ("dbus-:1.2.service");
++  g_assert_cmpstr (app_id, ==, "");
++  g_clear_pointer (&app_id, g_free);
++
++  app_id = host_parse_app_id ("dbus-:1.2-org.gnome.Fractal@0.scope");
++  g_assert_cmpstr (app_id, ==, "");
++  g_clear_pointer (&app_id, g_free);
++
++  app_id = host_parse_app_id ("dbus-:1.2-.service");
++  g_assert_cmpstr (app_id, ==, "");
++  g_clear_pointer (&app_id, g_free);
++
+   app_id = host_parse_app_id ("app-org.kde.amarok.service");
+   g_assert_cmpstr (app_id, ==, "org.kde.amarok");
+   g_clear_pointer (&app_id, g_free);
+-- 
+2.56.1
+
