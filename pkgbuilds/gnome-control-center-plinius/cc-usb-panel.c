@@ -14,8 +14,9 @@
  *   (the phone takes power) or "source" (it powers the device), SetPowerRole(s) asks the partner
  *   for a power role swap and fails with the reason if it refuses. PowerRoleSwappable says
  *   whether the partner can be asked; a device that only takes power gets it anyway.
- *   SupplyPowerOnConnect is the choice under "When Plugging In": power every such device at
- *   plug-in, also while the phone is locked.
+ *   SupplyPowerOnConnect powers every such device at plug-in, also while the phone is locked.
+ *   One switch "Power the Connected Device" below the functions is both: it sets the preset
+ *   and asks a partner on the cable for the swap right away. It works without a computer.
  * A function the service does not list in AvailableFunctions has no row (e.g. "webcam" before
  * the mtu3 patch, "mtp" without umtprd).
  *
@@ -63,12 +64,11 @@ struct _CcUsbPanel {
     AdwSwitchRow *function_rows[G_N_ELEMENTS (functions)];
     AdwSwitchRow *preset_row;
     AdwSwitchRow *power_row;
-    AdwComboRow *power_preset_row;
 
     GDBusProxy *proxy;
     GCancellable *cancellable;
     gboolean updating;
-    /* SetPowerRole is waiting for the partner */
+    /* The preset or SetPowerRole is waiting for an answer */
     gboolean power_busy;
 };
 
@@ -92,29 +92,33 @@ row_of (CcUsbPanel *self, const char *name)
 }
 
 /* All rows from the service's properties */
-/* The power row: what the cable does now, and whether the partner could be asked to change it */
+/* The power row: the preset as the switch, what the cable does now above what the switch means */
 static void
-update_power (CcUsbPanel *self, GVariant *role_value, GVariant *swappable_value)
+update_power (CcUsbPanel *self, GVariant *role_value, GVariant *swappable_value, GVariant *preset_value)
 {
     const char *role = role_value ? g_variant_get_string (role_value, NULL) : "";
     gboolean swappable = swappable_value && g_variant_get_boolean (swappable_value);
     gboolean source = g_str_equal (role, "source");
-    const char *subtitle;
+    const char *about = P_("Powering applies to every device that supports USB Power Delivery and agrees, also while the phone is locked. Others keep charging the phone. At 10 % battery the phone stops powering.");
+    const char *now;
+    g_autofree char *subtitle = NULL;
 
     if (!*role)
-        subtitle = P_("Nothing connected");
+        now = NULL;
     else if (source && swappable)
-        subtitle = P_("The phone supplies power to the connected device");
+        now = P_("The phone supplies power to the connected device");
     else if (source)
-        subtitle = P_("The connected device takes its power from the phone");
+        now = P_("The connected device takes its power from the phone");
     else if (swappable)
-        subtitle = P_("This phone takes power from the cable");
+        now = P_("This phone takes power from the cable");
     else
-        subtitle = P_("Only with devices that support USB Power Delivery");
+        now = P_("Only with devices that support USB Power Delivery");
+    subtitle = now ? g_strdup_printf ("%s\n%s", now, about) : g_strdup (about);
 
-    adw_switch_row_set_active (self->power_row, source);
+    adw_switch_row_set_active (self->power_row, preset_value && g_variant_get_boolean (preset_value));
     adw_action_row_set_subtitle (ADW_ACTION_ROW (self->power_row), subtitle);
-    gtk_widget_set_sensitive (GTK_WIDGET (self->power_row), *role && swappable && !self->power_busy);
+    /* Before plinius-usb 0.4 there is no preset: the row stays insensitive */
+    gtk_widget_set_sensitive (GTK_WIDGET (self->power_row), preset_value && !self->power_busy);
 }
 
 static void
@@ -161,9 +165,7 @@ update (CcUsbPanel *self)
     gtk_widget_set_sensitive (GTK_WIDGET (self->preset_row), preset != NULL);
     adw_switch_row_set_active (self->preset_row, preset && g_variant_get_boolean (preset));
 
-    update_power (self, power_role, swappable);
-    gtk_widget_set_sensitive (GTK_WIDGET (self->power_preset_row), power_preset != NULL);
-    adw_combo_row_set_selected (self->power_preset_row, power_preset && g_variant_get_boolean (power_preset) ? 1 : 0);
+    update_power (self, power_role, swappable, power_preset);
 
     self->updating = FALSE;
 }
@@ -239,31 +241,57 @@ power_role_cb (GObject *source, GAsyncResult *result, gpointer user_data)
     update (self);
 }
 
+/* The preset is set: a partner on the cable that can swap is asked right away */
 static void
-on_power_changed (CcUsbPanel *self)
+power_preset_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
-    gboolean source;
+    g_autoptr(GError) error = NULL;
+    g_autoptr(GVariant) reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), result, &error);
+    g_autoptr(GVariant) role_value = NULL, swappable_value = NULL;
+    CcUsbPanel *self;
+    gboolean supply, swappable;
+    const char *role;
 
-    if (self->updating || !self->proxy)
+    if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
         return;
 
-    source = adw_switch_row_get_active (self->power_row);
+    self = CC_USB_PANEL (user_data);
+    if (!reply) {
+        self->power_busy = FALSE;
+        g_dbus_error_strip_remote_error (error);
+        g_warning ("Changing the power supply failed: %s", error->message);
+        adw_toast_overlay_add_toast (self->toast_overlay, adw_toast_new (error->message));
+        update (self);
+        return;
+    }
+
+    supply = adw_switch_row_get_active (self->power_row);
+    role_value = g_dbus_proxy_get_cached_property (self->proxy, "PowerRole");
+    swappable_value = g_dbus_proxy_get_cached_property (self->proxy, "PowerRoleSwappable");
+    role = role_value ? g_variant_get_string (role_value, NULL) : "";
+    swappable = swappable_value && g_variant_get_boolean (swappable_value);
+    if (!*role || !swappable || g_str_equal (role, "source") == supply) {
+        self->power_busy = FALSE;
+        update (self);
+        return;
+    }
     /* The partner answers the swap, that takes a moment */
-    self->power_busy = TRUE;
-    gtk_widget_set_sensitive (GTK_WIDGET (self->power_row), FALSE);
-    g_dbus_proxy_call (self->proxy, "SetPowerRole", g_variant_new ("(s)", source ? "source" : "sink"),
+    g_dbus_proxy_call (self->proxy, "SetPowerRole", g_variant_new ("(s)", supply ? "source" : "sink"),
                        G_DBUS_CALL_FLAGS_NONE, 15000, self->cancellable, power_role_cb, self);
 }
 
 static void
-on_power_preset_changed (CcUsbPanel *self)
+on_power_changed (CcUsbPanel *self)
 {
     if (self->updating || !self->proxy)
         return;
+
+    self->power_busy = TRUE;
+    gtk_widget_set_sensitive (GTK_WIDGET (self->power_row), FALSE);
     g_dbus_proxy_call (self->proxy, "org.freedesktop.DBus.Properties.Set",
                        g_variant_new ("(ssv)", USB_INTERFACE, "SupplyPowerOnConnect",
-                                      g_variant_new_boolean (adw_combo_row_get_selected (self->power_preset_row) == 1)),
-                       G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable, call_cb, self);
+                                      g_variant_new_boolean (adw_switch_row_get_active (self->power_row))),
+                       G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable, power_preset_cb, self);
 }
 
 static void
@@ -311,9 +339,6 @@ cc_usb_panel_init (CcUsbPanel *self)
     GtkWidget *page = adw_preferences_page_new ();
     GtkWidget *status_group = adw_preferences_group_new ();
     GtkWidget *preset_group = adw_preferences_group_new ();
-    GtkWidget *power_group = adw_preferences_group_new ();
-    /* The order of the choices under "When Plugging In": SupplyPowerOnConnect off, on */
-    const char *power_presets[] = { P_("Charge This Phone"), P_("Power the Connected Device"), NULL };
 
     adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), "USB");
     self->toast_overlay = ADW_TOAST_OVERLAY (adw_toast_overlay_new ());
@@ -333,7 +358,7 @@ cc_usb_panel_init (CcUsbPanel *self)
     self->functions_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_group_set_title (self->functions_group, P_("Use USB For"));
     adw_preferences_group_set_description (self->functions_group,
-                                           P_("Only while a computer is connected and the phone is unlocked. Unplugging switches everything off, so nothing is shared with the next computer by itself."));
+                                           P_("Sharing only while a computer is connected and the phone is unlocked. Unplugging ends it, so nothing is shared with the next computer by itself."));
     for (guint i = 0; i < G_N_ELEMENTS (functions); i++) {
         AdwSwitchRow *row = ADW_SWITCH_ROW (adw_switch_row_new ());
 
@@ -345,17 +370,14 @@ cc_usb_panel_init (CcUsbPanel *self)
         adw_preferences_group_add (self->functions_group, GTK_WIDGET (row));
         self->function_rows[i] = row;
     }
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), self->functions_group);
 
-    /* Charge or discharge: which way the power goes over the cable */
-    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (power_group), P_("Power Supply"));
+    /* Charge or discharge, at every plug-in and right away: the last row of the functions */
     self->power_row = ADW_SWITCH_ROW (adw_switch_row_new ());
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->power_row), P_("Power the Connected Device"));
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->power_row), P_("Nothing connected"));
-    gtk_widget_set_sensitive (GTK_WIDGET (self->power_row), FALSE);
+    update_power (self, NULL, NULL, NULL);
     g_signal_connect_swapped (self->power_row, "notify::active", G_CALLBACK (on_power_changed), self);
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (power_group), GTK_WIDGET (self->power_row));
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (power_group));
+    adw_preferences_group_add (self->functions_group, GTK_WIDGET (self->power_row));
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), self->functions_group);
 
     /* Development preset: network at every plug-in, also while locked (SSH) */
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (preset_group), P_("When Plugging In"));
@@ -367,15 +389,6 @@ cc_usb_panel_init (CcUsbPanel *self)
     g_signal_connect_swapped (self->preset_row, "notify::active", G_CALLBACK (on_preset_changed), self);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (preset_group), GTK_WIDGET (self->preset_row));
 
-    /* The basic choice: charge the phone, or power whatever can take it (also while locked) */
-    self->power_preset_row = ADW_COMBO_ROW (adw_combo_row_new ());
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->power_preset_row), P_("Power Supply"));
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->power_preset_row),
-                                 P_("Powering applies to every device that supports USB Power Delivery and agrees, also while the phone is locked. Others keep charging the phone. At 10 % battery the phone stops powering."));
-    adw_combo_row_set_model (self->power_preset_row, G_LIST_MODEL (gtk_string_list_new (power_presets)));
-    gtk_widget_set_sensitive (GTK_WIDGET (self->power_preset_row), FALSE);
-    g_signal_connect_swapped (self->power_preset_row, "notify::selected", G_CALLBACK (on_power_preset_changed), self);
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (preset_group), GTK_WIDGET (self->power_preset_row));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (preset_group));
 
     self->cancellable = g_cancellable_new ();

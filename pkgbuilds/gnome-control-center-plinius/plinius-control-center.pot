@@ -1453,10 +1453,6 @@ msgid "Sent: %s, waiting: %s"
 msgstr ""
 
 #: cc-plinius-dictate.c
-msgid "Speech to Text"
-msgstr ""
-
-#: cc-plinius-dictate.c
 msgid "Microphone Key"
 msgstr ""
 
@@ -1702,10 +1698,6 @@ msgstr ""
 
 #: cc-usb-panel.c
 msgid "Use USB For"
-msgstr ""
-
-#: cc-usb-panel.c
-msgid "Only while a computer is connected and the phone is unlocked. Unplugging switches everything off, so nothing is shared with the next computer by itself."
 msgstr ""
 
 #: cc-usb-panel.c
@@ -4100,9 +4092,6 @@ msgstr ""
 msgid "Power the Connected Device"
 msgstr ""
 
-msgid "Nothing connected"
-msgstr ""
-
 msgid "The phone supplies power to the connected device"
 msgstr ""
 
@@ -4115,13 +4104,7 @@ msgstr ""
 msgid "Only with devices that support USB Power Delivery"
 msgstr ""
 
-msgid "Charge This Phone"
-msgstr ""
-
 msgid "Powering applies to every device that supports USB Power Delivery and agrees, also while the phone is locked. Others keep charging the phone. At 10 % battery the phone stops powering."
-msgstr ""
-
-msgid "Power Supply"
 msgstr ""
 
 msgid "Video"
@@ -5177,19 +5160,7 @@ msgid "Current network: %s"
 msgstr ""
 
 #: cc-plinius-file-sharing.c
-msgid "The name is set under System › About."
-msgstr ""
-
-#: cc-plinius-file-sharing.c
 msgid "Computers sign in as “guest”"
-msgstr ""
-
-#: cc-plinius-file-sharing.c
-msgid "No Password Set"
-msgstr ""
-
-#: cc-plinius-file-sharing.c
-msgid "No computer gets in until a password is set under Security"
 msgstr ""
 
 #: cc-android-panel.c
@@ -5920,4 +5891,10 @@ msgstr ""
 
 #: cc-password-store-dialog.c
 msgid "Asked once after each start."
+msgstr ""
+
+msgid "Sharing only while a computer is connected and the phone is unlocked. Unplugging ends it, so nothing is shared with the next computer by itself."
+msgstr ""
+
+msgid "Wi-Fi Hotspot"
 msgstr ""

@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=26
+pkgrel=27
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -278,6 +278,10 @@ source=(
 	# Users: how the Password Store opens (plinius-login-keyring), the dialog as a file of its own
 	0114-users-How-the-Password-Store-opens.patch
 	cc-password-store-dialog.c cc-password-store-dialog.h
+	# Wi-Fi: one page for the hotspot on and off, the row "Wi-Fi Hotspot" says "Active"
+	0115-network-Wi-Fi-Hotspot-one-page-for-on-and-off.patch
+	# Keyboard: the microphone key first in "On-Screen Keyboard", no group of its own
+	0116-keyboard-The-microphone-key-first-in-On-Screen-Keybo.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -359,7 +363,7 @@ sha256sums=('SKIP'
 	'7ea2323d00acfcaf8e91a692cee22304b05e4de2840402805876c42cae7f05ce'
 	'2f9a14489deb9cfc94ba37a4243571bc956e49951e0187bc4a8950fd86e64294'
 	'24fbf993d27afb83075e46d90361d145ebac97dda1d1937e3e259a91ba32dac4'
-	'6694883b94d0badd992046d3cc170fdc8dc4f02d09acb65168e09b4039764aa0'
+	'21e185ce7160f57f97f6e55a5790c60407aa9b3f70f8f883d88a9b9420ec4ce2'
 	'ccd571f320ead43c006728345ffc3c25b56c4ba84d1893d84bcebfd6f6a2d48f'
 	'1fd01c615ab85a3cdd656d01a27553b450b5278ebe08e6c9dd59377a831da1ed'
 	'e5bdab8212c0d05a58cce2bb0986f522079ebdbd68da5330d0077012f524e52b'
@@ -384,7 +388,7 @@ sha256sums=('SKIP'
 	'9d2550dd932ddbac1f8b457648a1a674c383152d36d5dbc7076350878a2c50e1'
 	'017cb43a72371b02ce37fccd5c13fd357b511e9192372a4ff1c76d94b23171e1'
 	'fdd28e911455c3a04b2d6c0639d2c28835bdc518ff0a62b6c37e58aceb7de842'
-	'3867c6289dc5a6b89695dc1afc39663611535b35c93b34f46473dc28980d1c6f'
+	'02623878323d84f184c08c84814911aad096c39a963c2fcf44bf23caecb30a49'
 	'd43042eca74deba87734499f373604812705561aaf532cb85f985e6a89fd0945'
 	'462a67062abdc0090803d6a7df7800bed9f19028680d71d2fb43853308559bc9'
 	'3acc8029dafda57660008fdb3dd0326860ecafbd7fe3b4106660c211f9451a89'
@@ -396,13 +400,13 @@ sha256sums=('SKIP'
 	'f2d421855df25b400de79e6bb20222df05435ae494ae1f68e131fda32d1585b7'
 	'b9f540104a1ff81d873e1c847cbf91e19be6e206f64142393f5e84c841750ecc'
 	'970d4fd675613d705dfab7c3adef96dcb6c0f3cffde3fefb753672b40feb6a3e'
-	'34ca180f232a621790cdf8246e42a5988eb438a69de53c8618b0be6d1fd0b17a'
-	'b4b5f01c038e7edd1b2669da5a6391630ec1d72c63bbf9dd9c9bbafcbcf0ff22'
+	'd7e98d7dfd1336247b03adab8936a124b4ab24a6113af345b4da7a7798497ac5'
+	'64d87e4fa07db2e03a7f451da720e9a683d84ac55de9dc8a3d646942bd3ce4a2'
 	'6138d627e7c93478b613f111ac9519a9896344fc24fc7af0a5702aad479b9b1d'
 	'66f3de2789dfd3bcbc8e4623357310020d29e187b935696bad9605683ea28c21'
 	'f5ca6e4fe7b632e19a1a3b0cc767370cc08c881658e29235068c88b6c720a5ad'
 	'844c1b711bf12999af2680c0c5f6ac2102871a90cf2ff49a68b94c348df619d7'
-	'b9a2728366e028e2efe8796d85eb72ca9ff1bd1737bf9607ce966e7bbc6527e3'
+	'a8358cc6aa0f2432f7dbbfecd97486d7524e2377beb3c2e7f80202761001a8fc'
 	'18b307ae157592523e1a15aac55dabce8dffba3207ffd463ff1a1c60fdb5b0db'
 	'78342d52682ae14b8050ff16960e6f7eca7e689fc753d72646e827efbffca8b7'
 	'7c4608483ed898959ad9d791851ff23239004af104a0e141b7791ad3eea57845'
@@ -436,18 +440,18 @@ sha256sums=('SKIP'
 	'f33ce39ab8f1ed676c5eff1487c6a033b94183d9192db7027d7702143e1b6150'
 	'9d6304f9693b7eb5efdb2b86ca010ca2802f9433b297f5f5898a14c4921b9ab6'
 	'84feebf74ebc1cf5c1f0ace73837d642e518f49f99164cbe8c5017e14f4a0953'
-	'fdf89cd16d19cc8a8ed120d9d2ccc0e75e00f9d3f4e60bbc07771e35fb9aa0ca'
+	'8d9afe4bd10f80734fbc359f8d6ce8fd4212655d264248616edb0b0bb5a6641e'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'fabe8bdd72dc5fb53c3d0c6a76af03e727a365385615b4821d42633f3af6c015'
-	'b6aff98c719d6f667e260813e2b47c1d1f76750990e89854765d22daf39f2a64'
-	'4e4431c5e8982dd8e6dd7763d272bed777b679109e914c86873ea7df8a1a4e9d'
-	'40e234ad0f09317ac87baf53fcafa8ee2a3482bb13e215e8a31d04563bf3dadd'
-	'36496b205ea86e2983eca70d3a90482536047eb61ce658293dbb9e58ad4db9a8'
-	'c3d4da12f27d5b37e9425813e6bd377a54d3b3aaf4263a9b73c57d7d877e189f'
-	'f3f96e9d49489d4c10f7d57e557f6373221de6ac226d579bcd3f80deab65b155'
-	'b1befd1917970118a9bbc04793225e6cfbaf053398cc0e652d2bbba9d4764ce2'
+	'28103c50af5be54f39b9f659924ec59121c301582560f7c6c5275a0d87be1f8f'
+	'f2719963d70c8c07baab6f6385903ffc60a2ecc2dfe314ecb70653884f122f73'
+	'1680e70225267ef043e8f1da66c467d2341921d36259e7d36cd23d40354604b3'
+	'466aa60291a59071f2924b1bef83e039737116a1f608e1c73d822506b2985ebb'
+	'f300e1e08eff2c1123715f34c6048c9330521a59b80883bc716390f21c2dbc92'
+	'21290a3417824af31444ccfc97cdaf2ac8fe6ebe952142d3c752571bcda3c2e8'
+	'4f50da9a48de9ff99bc289215d3afd37c37da956f770a153212e1b0bcc4ff59f'
+	'b014d73d247f27164cf791d73e042d93fe9464aa7996f3a3b4ac7399feeb0476'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'84cb30f5deaffd7e0dc8818ba2d85c94e9e573cf43a3a486cbf0b345dda6e0cb'
@@ -508,7 +512,7 @@ sha256sums=('SKIP'
 	'd0a622a3056496436ce0a02fba9eae9a869a72b6b61c85a9d20724faf6ffe24e'
 	'26cd720139fa1a43c4b4104f7263890f92533b3fe2c987321dfddeee1586b551'
 	'8b89056d9dc17214e630bb567025ab415410229d8ee014c776553ea825ba9439'
-	'40a2badbeef81bcade8b82a30671614110ef93ce1caf5b8794a6837714e422a4'
+	'8e116216f3843a23ddfc3a0e345326d297ce855530f696af07fcd4707076c1e6'
 	'e9412e7c5e003880b95ec94ce48e38dd4be9fa55eac312679a70aa67c1d7b137'
 	'c69f48f37b1f4d3943468d13d79c326fdd5f970e13191b7a21421f7ea2cbe49f'
 	'064e93076a1c2e81dbc3007f33f15be5ab9464361ea53faddc38d5ab1c5d7f63'
@@ -527,7 +531,9 @@ sha256sums=('SKIP'
 	'1eeb02b41c3154a2021b474a3263cd1d52002d938d7f32b519edd3e1561959b2'
 	'c5ff89dff0342fce65d12384acabad461eb0ebfec6299cabde2cd7fa6cd8f50f'
 	'76dd3576b244a97bb0e93825ef801a6f2da6919d4116b12e9d7f28a9696cbf36'
-	'3dee9ebbb5d707d3fa806efaeb568e2aecb3d7a6f940b1bd8db0a9a7f324b43d')
+	'3dee9ebbb5d707d3fa806efaeb568e2aecb3d7a6f940b1bd8db0a9a7f324b43d'
+	'7b850465c97e38400c6965ef74a1faf1b45c1e02e9399b16e8f642579e506f5d'
+	'0c2a3059afb70cdd8d0633e5b893dcc0957b8300ac1c312dd115a0b44d57db78')
 
 prepare() {
 	cd gnome-control-center
@@ -907,6 +913,11 @@ prepare() {
 	# password of its own (plinius-login-keyring), the dialog as a file of its own
 	cp "$srcdir"/cc-password-store-dialog.{c,h} panels/system/users/
 	patch -Np1 -i "$srcdir/0114-users-How-the-Password-Store-opens.patch"
+	# Wi-Fi: the row "Wi-Fi Hotspot" ("Active" while it runs) opens one page for the hotspot on
+	# and off; the Wi-Fi page no longer shows the hotspot above the networks
+	patch -Np1 -i "$srcdir/0115-network-Wi-Fi-Hotspot-one-page-for-on-and-off.patch"
+	# Keyboard: the microphone key (cc-plinius-dictate.c) as the first rows of "On-Screen Keyboard"
+	patch -Np1 -i "$srcdir/0116-keyboard-The-microphone-key-first-in-On-Screen-Keybo.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po

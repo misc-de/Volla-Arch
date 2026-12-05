@@ -1,4 +1,5 @@
-# "Speech to Text" on the Keyboard page (cc-plinius-dictate.c): the switch is org.plinius.dictate
+# The microphone key on the Keyboard page (cc-plinius-dictate.c), the first rows of the group
+# "On-Screen Keyboard" (cc-plinius-osk-style.c gives it the group): the switch is org.plinius.dictate
 # enabled; without the speech model it asks pacman for the download size, asks the user, then
 # installs plinius-dictate-models through a fake "pkexec plinius-pkg" and shows the progress from
 # the package file growing in pacman's cache (in the program's root). Removing the model and the
@@ -23,13 +24,17 @@ void
 gcc_test_setup (GccTest *t)
 {
     GtkWidget *sources = adw_preferences_group_new ();
+    GtkWidget *keyboard = adw_preferences_group_new ();
     GtkWidget *other = adw_preferences_group_new ();
 
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (sources), "Input Sources");
+    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (keyboard), "On-Screen Keyboard");
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (other), "Special Character Entry");
     adw_preferences_page_add (t->page, ADW_PREFERENCES_GROUP (sources));
+    adw_preferences_page_add (t->page, ADW_PREFERENCES_GROUP (keyboard));
     adw_preferences_page_add (t->page, ADW_PREFERENCES_GROUP (other));
-    set_up = cc_plinius_dictate_setup (t->page);
+    /* The keyboard's group is new: its first rows are the microphone key's */
+    set_up = cc_plinius_dictate_setup (ADW_PREFERENCES_GROUP (keyboard));
 }
 
 gboolean
@@ -109,7 +114,7 @@ def phone(program, gcc_world):
 
 
 def group(screen):
-    return screen.within(type="AdwPreferencesGroup", text="Speech to Text")
+    return screen.within(type="AdwPreferencesGroup", text="On-Screen Keyboard")
 
 
 def switch(screen):
@@ -124,12 +129,15 @@ def set_enabled(value):
     return {"op": "gsettings_set", "schema": SCHEMA, "key": "enabled", "value": "true" if value else "false"}
 
 
-def test_group_below_the_input_sources(program, gcc_world, phone):
+def test_rows_in_the_keyboard_s_group(program, gcc_world, phone):
     r = gcc_world.run(program, [call("set_up"), dump("main")])
     assert r.value("set_up") is True
     s = r.dump("main")
+    # No group of its own
     titles = [g["text"] for g in s.find(type="AdwPreferencesGroup")]
-    assert titles == ["Input Sources", "Speech to Text", "Special Character Entry"]
+    assert titles == ["Input Sources", "On-Screen Keyboard", "Special Character Entry"]
+    assert switch(group(s))["text"] == "Microphone Key"
+    assert not s.has(text="Speech to Text")
     row = switch(s)
     assert row["subtitle"] == SUBTITLE and row["active"] is False
     # Not installed: nothing to remove, no progress
@@ -149,7 +157,7 @@ def test_nothing_without_plinius_dictate(program, gcc_world, phone, tmp_path):
     gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(d)
     r = gcc_world.run(program, [call("set_up"), dump("main")])
     assert r.value("set_up") is False
-    assert not r.dump("main").has(type="AdwPreferencesGroup", text="Speech to Text")
+    assert not r.dump("main").has(type="AdwSwitchRow", text="Microphone Key")
 
 
 @pytest.mark.parametrize("on, installed, active, remove", [

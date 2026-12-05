@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:11:08 +0100
+Subject: [PATCH] keyboard: The microphone key first in On-Screen Keyboard
+
+Plinius: the microphone key of the on-screen keyboard is no group of
+its own ("Speech to Text") any more. cc-plinius-osk-style.c adds its
+rows (cc-plinius-dictate.c) at the top of the group "On-Screen
+Keyboard", above the keyboard's style and word suggestions; the
+Keyboard page only sets up that group.
+---
+ panels/keyboard/cc-keyboard-panel.c | 5 +----
+ 1 file changed, 1 insertion(+), 4 deletions(-)
+
+diff --git a/panels/keyboard/cc-keyboard-panel.c b/panels/keyboard/cc-keyboard-panel.c
+index 1ea492bc3..09bf67eec 100644
+--- a/panels/keyboard/cc-keyboard-panel.c
++++ b/panels/keyboard/cc-keyboard-panel.c
+@@ -31,7 +31,6 @@
+ #include "cc-keyboard-resources.h"
+ #include "cc-keyboard-shortcut-page.h"
+ #include "cc-list-row.h"
+-#include "cc-plinius-dictate.h"
+ #include "cc-plinius-osk-style.h"
+ #include "shell/cc-plinius-hubs.h"
+ #include "cc-xkb-modifier-page.h"
+@@ -223,9 +222,7 @@ cc_keyboard_panel_init (CcKeyboardPanel *self)
+ 
+     gtk_widget_init_template (GTK_WIDGET (self));
+ 
+-    /* Plinius: speech to text in the on-screen keyboard, below the input sources */
+-    cc_plinius_dictate_setup (self->preferences_page);
+-    /* Plinius: look of the on-screen keyboard, between the input sources and speech to text */
++    /* Plinius: the on-screen keyboard below the input sources, the microphone key first */
+     cc_plinius_osk_style_setup (self->preferences_page);
+     /* Plinius: the assistant button as a page of this panel (cc-plinius-hubs.c) */
+     cc_plinius_hub_add_rows (CC_PANEL (self), self->preferences_page, "keyboard");
+-- 
+2.56.1
+

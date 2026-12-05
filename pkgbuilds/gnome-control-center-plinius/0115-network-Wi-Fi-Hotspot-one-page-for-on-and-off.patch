@@ -1,0 +1,1016 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:16:31 +0100
+Subject: [PATCH] network: Wi-Fi Hotspot, one page for on and off
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Plinius: the Wi-Fi page's row is "Wi-Fi Hotspot" and says "Active"
+while the hotspot runs. It always opens the hotspot's page:
+
+- Off: name and password as before, "Turn On" below. The page stays
+  after "Turn On" and shows the hotspot once it runs; if it does not
+  start, the form can be used again.
+- On: the QR code, "Wi-Fi Hotspot Active", name, security type and
+  password, and "Turn Off Hotspot…" with GNOME's question. Once the
+  hotspot is off the page shows the form again, filled from the saved
+  hotspot connection, so turning it on again changes that connection.
+
+The page follows the hotspot while it is open, also one turned on or
+off elsewhere (Phosh's tile). The Wi-Fi page itself no longer shows
+the hotspot: no QR code above the networks, and the networks stay
+listed instead of the hotspot's details. "gnome-control-center wifi
+hotspot" opens the page also while the hotspot runs.
+---
+ panels/network/cc-wifi-hotspot-dialog.blp | 112 ++++++++++++++++++-
+ panels/network/cc-wifi-hotspot-dialog.c   | 129 +++++++++++++++++++++-
+ panels/network/cc-wifi-hotspot-dialog.h   |   4 +
+ panels/network/cc-wifi-panel.blp          |  68 +-----------
+ panels/network/cc-wifi-panel.c            | 121 --------------------
+ panels/network/net-device-wifi.c          |  96 ++++++++++------
+ panels/network/network-wifi.blp           |  39 +------
+ 7 files changed, 301 insertions(+), 268 deletions(-)
+
+diff --git a/panels/network/cc-wifi-hotspot-dialog.blp b/panels/network/cc-wifi-hotspot-dialog.blp
+index 83f9716e2..864ec09bb 100644
+--- a/panels/network/cc-wifi-hotspot-dialog.blp
++++ b/panels/network/cc-wifi-hotspot-dialog.blp
+@@ -1,12 +1,13 @@
+ using Gtk 4.0;
++using GnomeQRGtk 4.0;
+ using Adw 1;
+ 
++/* Plinius: the title "Wi-Fi Hotspot" is ours (cc_wifi_hotspot_dialog_init) */
+ template $CcWifiHotspotDialog: Adw.Dialog {
+-  title: _("Turn On Wi-Fi Hotspot?");
+-
+   /* Plinius: a page of the window in the list style of the other pages: back (the arrow and the
+    * back swipe) cancels, name and password are rows, the confirming button sits below the form,
+-   * where the thumb is */
++   * where the thumb is. While the hotspot runs the page shows it instead of the form: the QR code,
++   * name, security and password, and the button that turns it off. */
+   child: Adw.ToolbarView toolbar_view {
+     [top]
+     Adw.HeaderBar {
+@@ -15,7 +16,93 @@ template $CcWifiHotspotDialog: Adw.Dialog {
+     }
+ 
+     content: Adw.PreferencesPage {
+-      Adw.PreferencesGroup {
++      /* The hotspot runs */
++      Adw.PreferencesGroup active_group {
++        visible: false;
++
++        Box {
++          orientation: vertical;
++          margin-top: 12;
++
++          GnomeQRGtk.Widget wifi_qr {
++            halign: center;
++            width-request: 180;
++            height-request: 180;
++            margin-bottom: 24;
++
++            styles [
++              "card",
++              "qr-image",
++            ]
++          }
++
++          Label {
++            label: _("Wi-Fi Hotspot Active");
++            margin-bottom: 12;
++            justify: center;
++            wrap: true;
++            wrap-mode: word_char;
++
++            styles [
++              "title-2",
++            ]
++          }
++
++          Label {
++            label: _("Scan with another device to connect to the hotspot.\nTurn off the hotspot to use Wi-Fi with this device.");
++            justify: center;
++            wrap: true;
++            wrap-mode: word_char;
++          }
++        }
++      }
++
++      Adw.PreferencesGroup details_group {
++        visible: false;
++
++        Adw.ActionRow hotspot_name_row {
++          title: C_("Wi-Fi Hotspot", "Network Name");
++
++          styles [
++            "property",
++          ]
++        }
++
++        Adw.ActionRow hotspot_security_row {
++          title: C_("Wi-Fi Hotspot", "Security Type");
++
++          styles [
++            "property",
++          ]
++        }
++
++        Adw.ActionRow hotspot_password_row {
++          title: C_("Wi-Fi Hotspot", "Password");
++
++          styles [
++            "property",
++          ]
++        }
++      }
++
++      Adw.PreferencesGroup turn_off_group {
++        visible: false;
++
++        Button turn_off_button {
++          halign: center;
++          label: _("T_urn Off Hotspot…");
++          use-underline: true;
++          clicked => $adw_dialog_present(stop_hotspot_dialog);
++
++          styles [
++            "destructive-action",
++            "pill",
++          ]
++        }
++      }
++
++      /* The hotspot is off: the form */
++      Adw.PreferencesGroup intro_group {
+         description: _("Wi-Fi hotspot allows others to share your internet connection, by creating a Wi-Fi network that they can connect to. To do this, you must have an internet connection through a source other than Wi-Fi.");
+ 
+         /* set while connected to a Wi-Fi network: that connection ends */
+@@ -31,7 +118,7 @@ template $CcWifiHotspotDialog: Adw.Dialog {
+         }
+       }
+ 
+-      Adw.PreferencesGroup {
++      Adw.PreferencesGroup form_group {
+         Adw.EntryRow name_entry {
+           title: _("Network Name");
+           changed => $hotspot_entry_changed_cb(template);
+@@ -89,7 +176,7 @@ template $CcWifiHotspotDialog: Adw.Dialog {
+         }
+       }
+ 
+-      Adw.PreferencesGroup {
++      Adw.PreferencesGroup turn_on_group {
+         Button ok_button {
+           halign: center;
+           use-underline: true;
+@@ -106,3 +193,16 @@ template $CcWifiHotspotDialog: Adw.Dialog {
+     };
+   };
+ }
++
++Adw.AlertDialog stop_hotspot_dialog {
++  heading: _("Turn Off Hotspot?");
++  body: _("Turning off will disconnect any devices that are using the hotspot.");
++  default-response: "cancel";
++  close-response: "cancel";
++  response::turn-off => $on_stop_hotspot_dialog_response_cb(template);
++
++  responses [
++    cancel: _("_Cancel"),
++    turn-off: _("_Turn Off") destructive,
++  ]
++}
+diff --git a/panels/network/cc-wifi-hotspot-dialog.c b/panels/network/cc-wifi-hotspot-dialog.c
+index d222c67f3..f3975a266 100644
+--- a/panels/network/cc-wifi-hotspot-dialog.c
++++ b/panels/network/cc-wifi-hotspot-dialog.c
+@@ -27,6 +27,7 @@
+ 
+ #include <config.h>
+ #include <glib/gi18n.h>
++#include <gnome-qr-gtk/gnome-qr-widget.h>
+ #include <libmm-glib.h>
+ 
+ #include "cc-network-resources.h"
+@@ -42,6 +43,19 @@ struct _CcWifiHotspotDialog {
+     AdwDialog parent_instance;
+ 
+     AdwToolbarView *toolbar_view;
++    /* Plinius: the hotspot runs */
++    GtkWidget *active_group;
++    GtkWidget *details_group;
++    GtkWidget *turn_off_group;
++    GnomeQrWidget *wifi_qr;
++    AdwActionRow *hotspot_name_row;
++    AdwActionRow *hotspot_security_row;
++    AdwActionRow *hotspot_password_row;
++    AdwDialog *stop_hotspot_dialog;
++    /* Plinius: the hotspot is off */
++    GtkWidget *intro_group;
++    GtkWidget *form_group;
++    GtkWidget *turn_on_group;
+     GtkLabel *connection_label;
+     AdwEntryRow *name_entry;
+     GtkLabel *name_error_label;
+@@ -54,12 +68,17 @@ struct _CcWifiHotspotDialog {
+     NMDeviceWifi *device;
+     NMConnection *connection;
+     gchar *host_name;
++
++    /* Plinius: what the page shows, and whether "Turn On" waits for the hotspot */
++    gboolean active;
++    gboolean starting;
+ };
+ 
+ G_DEFINE_FINAL_TYPE (CcWifiHotspotDialog, cc_wifi_hotspot_dialog, ADW_TYPE_DIALOG)
+ 
+ enum {
+     SIGNAL_HOTSPOT_ENABLED,
++    SIGNAL_HOTSPOT_DISABLED,
+     SIGNAL_LAST
+ };
+ 
+@@ -261,7 +280,8 @@ hotspot_entry_changed_cb (CcWifiHotspotDialog *self)
+     /* Plinius: below the list, only where there is something to say */
+     gtk_widget_set_visible (GTK_WIDGET (self->name_error_label), *ssid_error_label != '\0');
+     gtk_widget_set_visible (GTK_WIDGET (self->password_error_label), *password_error_label != '\0');
+-    gtk_widget_set_sensitive (GTK_WIDGET (self->ok_button), valid_ssid && valid_password);
++    gtk_widget_set_sensitive (GTK_WIDGET (self->ok_button), valid_ssid && valid_password && !self->starting);
++    gtk_widget_set_sensitive (GTK_WIDGET (self->form_group), !self->starting);
+ }
+ 
+ static void
+@@ -410,9 +430,36 @@ on_turn_on_button_clicked_cb (CcWifiHotspotDialog *self)
+     hotspot_update_wireless_settings (self);
+     hotspot_update_wireless_security_settings (self);
+ 
++    /* Plinius: the page stays and shows the hotspot once it runs (cc_wifi_hotspot_dialog_show_active) */
++    self->starting = TRUE;
++    hotspot_entry_changed_cb (self);
++
+     g_signal_emit (self, signals[SIGNAL_HOTSPOT_ENABLED], 0);
++}
++
++/* Plinius: "Turn Off" confirmed; the page shows the form again once the hotspot is off */
++static void
++on_stop_hotspot_dialog_response_cb (CcWifiHotspotDialog *self)
++{
++    g_signal_emit (self, signals[SIGNAL_HOTSPOT_DISABLED], 0);
++}
++
++static void
++show_state (CcWifiHotspotDialog *self)
++{
++    gtk_widget_set_visible (self->active_group, self->active);
++    gtk_widget_set_visible (self->details_group, self->active);
++    gtk_widget_set_visible (self->turn_off_group, self->active);
++    gtk_widget_set_visible (self->intro_group, !self->active);
++    gtk_widget_set_visible (self->form_group, !self->active);
++    gtk_widget_set_visible (self->turn_on_group, !self->active);
++}
+ 
+-    adw_dialog_close (ADW_DIALOG (self));
++static void
++set_property_row (AdwActionRow *row, const gchar *value)
++{
++    adw_action_row_set_subtitle (row, value ? value : "");
++    gtk_widget_set_visible (GTK_WIDGET (row), value != NULL);
+ }
+ 
+ static void
+@@ -428,8 +475,21 @@ cc_wifi_hotspot_dialog_class_init (CcWifiHotspotDialogClass *klass)
+ 
+     signals[SIGNAL_HOTSPOT_ENABLED] = g_signal_new ("hotspot-enabled", CC_TYPE_WIFI_HOTSPOT_DIALOG, G_SIGNAL_RUN_LAST,
+                                                     0, NULL, NULL, NULL, G_TYPE_NONE, 0, NULL);
++    signals[SIGNAL_HOTSPOT_DISABLED] = g_signal_new ("hotspot-disabled", CC_TYPE_WIFI_HOTSPOT_DIALOG,
++                                                     G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0, NULL);
+ 
+     gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, toolbar_view);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, active_group);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, details_group);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, turn_off_group);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, wifi_qr);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, hotspot_name_row);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, hotspot_security_row);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, hotspot_password_row);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, stop_hotspot_dialog);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, intro_group);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, form_group);
++    gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, turn_on_group);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, connection_label);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, name_entry);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiHotspotDialog, name_error_label);
+@@ -440,6 +500,7 @@ cc_wifi_hotspot_dialog_class_init (CcWifiHotspotDialogClass *klass)
+     gtk_widget_class_bind_template_callback (widget_class, hotspot_entry_changed_cb);
+     gtk_widget_class_bind_template_callback (widget_class, generate_password_clicked_cb);
+     gtk_widget_class_bind_template_callback (widget_class, on_turn_on_button_clicked_cb);
++    gtk_widget_class_bind_template_callback (widget_class, on_stop_hotspot_dialog_response_cb);
+ }
+ 
+ static void
+@@ -448,6 +509,7 @@ cc_wifi_hotspot_dialog_init (CcWifiHotspotDialog *self)
+     self->cancellable = g_cancellable_new ();
+ 
+     gtk_widget_init_template (GTK_WIDGET (self));
++    adw_dialog_set_title (ADW_DIALOG (self), P_("Wi-Fi Hotspot"));
+ 
+     /* Plinius: realized as a dialog and as a page */
+     g_signal_connect_object (self->toolbar_view, "realize", G_CALLBACK (cc_wifi_hotspot_dialog_content_realize_cb),
+@@ -500,3 +562,66 @@ cc_wifi_hotspot_dialog_set_connection (CcWifiHotspotDialog *self, NMConnection *
+ 
+     g_set_object (&self->connection, connection);
+ }
++
++/**
++ * cc_wifi_hotspot_dialog_show_active:
++ * @ssid: (nullable): the hotspot's name
++ * @security: (nullable): its security type
++ * @password: (nullable): its password, %NULL until NetworkManager gave it
++ * @qr: (nullable): the QR code's text, %NULL without the password
++ *
++ * Plinius: the hotspot runs, the page shows it instead of the form.
++ */
++void
++cc_wifi_hotspot_dialog_show_active (CcWifiHotspotDialog *self, const gchar *ssid, const gchar *security,
++                                    const gchar *password, const gchar *qr)
++{
++    g_return_if_fail (CC_IS_WIFI_HOTSPOT_DIALOG (self));
++
++    self->active = TRUE;
++    self->starting = FALSE;
++    set_property_row (self->hotspot_name_row, ssid);
++    set_property_row (self->hotspot_security_row, security);
++    set_property_row (self->hotspot_password_row, password);
++    gtk_widget_set_visible (GTK_WIDGET (self->wifi_qr), qr != NULL);
++    if (qr)
++        gnome_qr_widget_set_text (self->wifi_qr, qr);
++    show_state (self);
++}
++
++/**
++ * cc_wifi_hotspot_dialog_show_inactive:
++ * @connection: (nullable): the saved hotspot connection
++ *
++ * Plinius: the hotspot does not run, the page shows the form. After the hotspot ran, the form
++ * is filled anew from @connection (the one "Turn On" saved): turning it on again changes that
++ * connection instead of adding another one.
++ */
++void
++cc_wifi_hotspot_dialog_show_inactive (CcWifiHotspotDialog *self, NMConnection *connection)
++{
++    gboolean was_active;
++
++    g_return_if_fail (CC_IS_WIFI_HOTSPOT_DIALOG (self));
++
++    was_active = self->active;
++    self->active = FALSE;
++    if (connection && connection != self->connection)
++        g_set_object (&self->connection, connection);
++    if (was_active) {
++        wifi_hotspot_dialog_update_main_label (self);
++        wifi_hotspot_dialog_update_entries (self);
++    }
++    hotspot_entry_changed_cb (self);
++    show_state (self);
++}
++
++/* Plinius: "Turn On" did not start the hotspot, the form can be used again */
++void
++cc_wifi_hotspot_dialog_turn_on_failed (CcWifiHotspotDialog *self)
++{
++    g_return_if_fail (CC_IS_WIFI_HOTSPOT_DIALOG (self));
++
++    self->starting = FALSE;
++    hotspot_entry_changed_cb (self);
++}
+diff --git a/panels/network/cc-wifi-hotspot-dialog.h b/panels/network/cc-wifi-hotspot-dialog.h
+index d32d093b9..0f7e5e4a5 100644
+--- a/panels/network/cc-wifi-hotspot-dialog.h
++++ b/panels/network/cc-wifi-hotspot-dialog.h
+@@ -37,5 +37,9 @@ void cc_wifi_hotspot_dialog_set_hostname (CcWifiHotspotDialog *self, const gchar
+ void cc_wifi_hotspot_dialog_set_device (CcWifiHotspotDialog *self, NMDeviceWifi *device);
+ NMConnection *cc_wifi_hotspot_dialog_get_connection (CcWifiHotspotDialog *self);
+ void cc_wifi_hotspot_dialog_set_connection (CcWifiHotspotDialog *self, NMConnection *connection);
++void cc_wifi_hotspot_dialog_show_active (CcWifiHotspotDialog *self, const gchar *ssid, const gchar *security,
++                                         const gchar *password, const gchar *qr);
++void cc_wifi_hotspot_dialog_show_inactive (CcWifiHotspotDialog *self, NMConnection *connection);
++void cc_wifi_hotspot_dialog_turn_on_failed (CcWifiHotspotDialog *self);
+ 
+ G_END_DECLS
+diff --git a/panels/network/cc-wifi-panel.blp b/panels/network/cc-wifi-panel.blp
+index e0c16939c..541cc4e35 100644
+--- a/panels/network/cc-wifi-panel.blp
++++ b/panels/network/cc-wifi-panel.blp
+@@ -1,5 +1,4 @@
+ using Gtk 4.0;
+-using GnomeQRGtk 4.0;
+ using Adw 1;
+ 
+ template $CcWifiPanel: $CcPanel {
+@@ -71,59 +70,7 @@ template $CcWifiPanel: $CcPanel {
+             child: Box {
+               orientation: vertical;
+ 
+-              Box hotspot_box {
+-                orientation: vertical;
+-                margin-start: 12;
+-                margin-end: 12;
+-                margin-top: 36;
+-                margin-bottom: 24;
+-
+-                GnomeQRGtk.Widget wifi_qr {
+-                  halign: center;
+-                  width-request: 180;
+-                  height-request: 180;
+-                  margin-bottom: 36;
+-
+-                  styles [
+-                    "card",
+-                    "qr-image",
+-                  ]
+-                }
+-
+-                Label {
+-                  label: _("Wi-Fi Hotspot Active");
+-                  margin-bottom: 12;
+-                  justify: center;
+-                  wrap: true;
+-                  wrap-mode: word_char;
+-
+-                  styles [
+-                    "title",
+-                    "title-1",
+-                  ]
+-                }
+-
+-                Label {
+-                  label: _("Scan with another device to connect to the hotspot.\nTurn off the hotspot to use Wi-Fi with this device.");
+-                  justify: center;
+-                  wrap: true;
+-                  wrap-mode: word_char;
+-                  margin-bottom: 36;
+-                }
+-
+-                Button hotspot_off_button {
+-                  halign: center;
+-                  label: _("T_urn Off Hotspot…");
+-                  use-underline: true;
+-                  clicked => $adw_dialog_present(stop_hotspot_dialog);
+-
+-                  styles [
+-                    "destructive-action",
+-                    "pill",
+-                  ]
+-                }
+-              }
+-
++              /* Plinius: a running hotspot shows on its own page (row "Wi-Fi Hotspot") */
+               Box {
+                 hexpand: true;
+                 halign: start;
+@@ -165,16 +112,3 @@ template $CcWifiPanel: $CcPanel {
+     };
+   };
+ }
+-
+-Adw.AlertDialog stop_hotspot_dialog {
+-  heading: _("Turn Off Hotspot?");
+-  body: _("Turning off will disconnect any devices that are using the hotspot.");
+-  default-response: "cancel";
+-  close-response: "cancel";
+-  response::turn-off => $on_stop_hotspot_dialog_response_cb(template);
+-
+-  responses [
+-    cancel: _("_Cancel"),
+-    turn-off: _("_Turn Off") destructive,
+-  ]
+-}
+diff --git a/panels/network/cc-wifi-panel.c b/panels/network/cc-wifi-panel.c
+index f871cf24e..716e91d55 100644
+--- a/panels/network/cc-wifi-panel.c
++++ b/panels/network/cc-wifi-panel.c
+@@ -19,7 +19,6 @@
+ 
+ #include "cc-wifi-panel.h"
+ #include "cc-network-resources.h"
+-#include "cc-qr-code.h"
+ #include "net-device-wifi.h"
+ #include "network-dialogs.h"
+ #include "panel-common.h"
+@@ -31,7 +30,6 @@
+ 
+ #include <NetworkManager.h>
+ #include <glib/gi18n.h>
+-#include <gnome-qr-gtk/gnome-qr-widget.h>
+ 
+ typedef enum {
+     OPERATION_NULL,
+@@ -53,14 +51,10 @@ struct _CcWifiPanel {
+     /* Main widgets */
+     GtkStack *center_stack;
+     GtkStack *device_stack;
+-    GtkBox *hotspot_box;
+-    GtkButton *hotspot_off_button;
+     GtkLabel *list_label;
+     GtkStack *main_stack;
+     GtkWidget *spinner;
+     GtkStack *stack;
+-    AdwDialog *stop_hotspot_dialog;
+-    GnomeQrWidget *wifi_qr;
+ 
+     NMClient *client;
+ 
+@@ -144,73 +138,6 @@ cc_wifi_panel_static_init_func (void)
+ 
+ /* Auxiliary methods */
+ 
+-static NMConnection *
+-wifi_device_get_hotspot (CcWifiPanel *self, NMDevice *device)
+-{
+-    NMSettingIPConfig *ip4_setting;
+-    NMConnection *c;
+-
+-    g_assert (CC_IS_WIFI_PANEL (self));
+-    g_assert (NM_IS_DEVICE (device));
+-
+-    if (nm_device_get_active_connection (device) == NULL)
+-        return NULL;
+-
+-    c = net_device_get_find_connection (self->client, device);
+-    if (c == NULL)
+-        return NULL;
+-
+-    ip4_setting = nm_connection_get_setting_ip4_config (c);
+-    if (g_strcmp0 (nm_setting_ip_config_get_method (ip4_setting), NM_SETTING_IP4_CONFIG_METHOD_SHARED) != 0)
+-        return NULL;
+-
+-    return c;
+-}
+-
+-static void
+-wifi_panel_update_qr_image_cb (CcWifiPanel *self)
+-{
+-    NetDeviceWifi *child;
+-    NMConnection *hotspot;
+-    NMDevice *device;
+-
+-    g_assert (CC_IS_WIFI_PANEL (self));
+-
+-    child = NET_DEVICE_WIFI (gtk_stack_get_visible_child (self->stack));
+-    device = net_device_wifi_get_device (child);
+-    hotspot = wifi_device_get_hotspot (self, panel_wifi_get_hotspot_device (self->client, device));
+-
+-    if (hotspot) {
+-        g_autofree gchar *str = NULL;
+-        g_autoptr (GVariant) secrets = NULL;
+-        g_autoptr (GError) error = NULL;
+-
+-        secrets = nm_remote_connection_get_secrets (NM_REMOTE_CONNECTION (hotspot),
+-                                                    NM_SETTING_WIRELESS_SECURITY_SETTING_NAME, NULL, &error);
+-        if (!error) {
+-            nm_connection_update_secrets (hotspot, NM_SETTING_WIRELESS_SECURITY_SETTING_NAME, secrets, &error);
+-
+-            str = get_qr_string_for_connection (hotspot);
+-
+-            gnome_qr_widget_set_text (GNOME_QR_WIDGET (self->wifi_qr), str);
+-        } else {
+-            g_warning ("Error: %s", error->message);
+-        }
+-    }
+-
+-    gtk_widget_set_visible (GTK_WIDGET (self->hotspot_box), hotspot != NULL);
+-    gtk_widget_set_opacity (GTK_WIDGET (self->list_label), hotspot == NULL);
+-    gtk_widget_set_visible (GTK_WIDGET (self->spinner), hotspot == NULL);
+-}
+-
+-/* A hotspot on an interface of its own does not change the state of the shown device */
+-static void
+-active_connections_changed_cb (CcWifiPanel *self)
+-{
+-    if (gtk_stack_get_visible_child (self->stack))
+-        wifi_panel_update_qr_image_cb (self);
+-}
+-
+ static void
+ add_wifi_device (CcWifiPanel *self, NMDevice *device)
+ {
+@@ -233,8 +160,6 @@ add_wifi_device (CcWifiPanel *self, NMDevice *device)
+     /* Needs to be added after the device is added to the self->devices array */
+     gtk_stack_add_titled (self->stack, GTK_WIDGET (net_device), nm_device_get_udi (device),
+                           nm_device_get_description (device));
+-    g_signal_connect_object (device, "state-changed", G_CALLBACK (wifi_panel_update_qr_image_cb), self,
+-                             G_CONNECT_SWAPPED);
+ }
+ 
+ static void
+@@ -257,9 +182,6 @@ remove_wifi_device (CcWifiPanel *self, NMDevice *device)
+         }
+     }
+ 
+-    /* Disconnect the signal to prevent assertion crash */
+-    g_signal_handlers_disconnect_by_func (device, G_CALLBACK (wifi_panel_update_qr_image_cb), self);
+-
+     /* Destroy all stack pages related to this device */
+     child = gtk_stack_get_child_by_name (self->stack, id);
+     is_visible_device = (child == gtk_stack_get_visible_child (self->stack));
+@@ -549,21 +471,9 @@ device_state_changed_cb (CcWifiPanel *self, GParamSpec *pspec, NMDevice *device)
+     }
+ }
+ 
+-/* Plinius: the client's list of active connections may change before the AP-only interface
+- * has its active connection, so follow that interface's own state as well. */
+-static void
+-follow_hotspot_device (CcWifiPanel *self, NMDevice *device)
+-{
+-    if (panel_wifi_device_is_ap_only (device))
+-        g_signal_connect_object (device, "state-changed", G_CALLBACK (active_connections_changed_cb), self,
+-                                 G_CONNECT_SWAPPED);
+-}
+-
+ static void
+ device_added_cb (CcWifiPanel *self, NMDevice *device)
+ {
+-    follow_hotspot_device (self, device);
+-
+     if (!NM_IS_DEVICE_WIFI (device) || panel_wifi_device_is_ap_only (device))
+         return;
+ 
+@@ -640,8 +550,6 @@ on_stack_visible_child_changed_cb (CcWifiPanel *self)
+     const gchar *visible_device_id = NULL;
+     guint i;
+ 
+-    wifi_panel_update_qr_image_cb (self);
+-
+     /* Remove previous bindings */
+     g_clear_pointer (&self->spinner_binding, g_binding_unbind);
+ 
+@@ -658,15 +566,6 @@ on_stack_visible_child_changed_cb (CcWifiPanel *self)
+     }
+ }
+ 
+-static void
+-on_stop_hotspot_dialog_response_cb (CcWifiPanel *self)
+-{
+-    NetDeviceWifi *child;
+-
+-    child = NET_DEVICE_WIFI (gtk_stack_get_visible_child (self->stack));
+-    net_device_wifi_turn_off_hotspot (child);
+-}
+-
+ /* Overrides */
+ 
+ static const gchar *
+@@ -776,17 +675,12 @@ cc_wifi_panel_class_init (CcWifiPanelClass *klass)
+     gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, airplane_page);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, center_stack);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, device_stack);
+-    gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, hotspot_box);
+-    gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, hotspot_off_button);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, list_label);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, main_stack);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, spinner);
+     gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, stack);
+-    gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, stop_hotspot_dialog);
+-    gtk_widget_class_bind_template_child (widget_class, CcWifiPanel, wifi_qr);
+ 
+     gtk_widget_class_bind_template_callback (widget_class, on_stack_visible_child_changed_cb);
+-    gtk_widget_class_bind_template_callback (widget_class, on_stop_hotspot_dialog_response_cb);
+ 
+     g_object_class_override_property (object_class, PROP_PARAMETERS, "parameters");
+ 
+@@ -797,8 +691,6 @@ cc_wifi_panel_class_init (CcWifiPanelClass *klass)
+ static void
+ cc_wifi_panel_init (CcWifiPanel *self)
+ {
+-    GtkLabel *hotspot_off_label;
+-
+     g_resources_register (cc_network_get_resource ());
+ 
+     gtk_widget_init_template (GTK_WIDGET (self));
+@@ -821,14 +713,6 @@ cc_wifi_panel_init (CcWifiPanel *self)
+     g_signal_connect_object (self->client, "notify::wireless-enabled", G_CALLBACK (wireless_enabled_cb), self,
+                              G_CONNECT_SWAPPED);
+ 
+-    g_signal_connect_object (self->client, "notify::active-connections", G_CALLBACK (active_connections_changed_cb),
+-                             self, G_CONNECT_SWAPPED);
+-    {
+-        const GPtrArray *devices = nm_client_get_devices (self->client);
+-
+-        for (guint i = 0; devices && i < devices->len; i++)
+-            follow_hotspot_device (self, g_ptr_array_index (devices, i));
+-    }
+ 
+     /* Load Wi-Fi devices */
+     load_wifi_devices (self);
+@@ -841,9 +725,4 @@ cc_wifi_panel_init (CcWifiPanel *self)
+     /* Handle comment-line arguments after loading devices */
+     handle_argv (self);
+     g_signal_connect (self, "shown", G_CALLBACK (on_panel_shown_cb), NULL);
+-
+-    /* Customize some properties that would lose styling if done in UI */
+-    hotspot_off_label = GTK_LABEL (gtk_button_get_child (self->hotspot_off_button));
+-    gtk_label_set_wrap (hotspot_off_label, TRUE);
+-    gtk_label_set_justify (hotspot_off_label, GTK_JUSTIFY_CENTER);
+ }
+diff --git a/panels/network/net-device-wifi.c b/panels/network/net-device-wifi.c
+index 73b98dd83..c6f1f89ef 100644
+--- a/panels/network/net-device-wifi.c
++++ b/panels/network/net-device-wifi.c
+@@ -31,6 +31,7 @@
+ 
+ #include "cc-hostname.h"
+ #include "cc-list-row.h"
++#include "cc-qr-code.h"
+ #include "cc-qr-code-dialog.h"
+ #include "cc-wifi-hotspot-dialog.h"
+ #include "hostname-helper.h"
+@@ -43,11 +44,16 @@
+ #include "cc-wifi-connection-list.h"
+ #include "cc-wifi-connection-row.h"
+ 
++/* Plinius: our own strings, in the gettext domain plinius-control-center (not GNOME's po/) */
++#define PLINIUS_DOMAIN "plinius-control-center"
++#define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
++
+ #define PERIODIC_WIFI_SCAN_TIMEOUT 15
+ 
+ static void nm_device_wifi_refresh_ui (NetDeviceWifi *self);
+ static void show_wifi_list (NetDeviceWifi *self);
+-static void show_hotspot_ui (NetDeviceWifi *self);
++static NMConnection *net_device_wifi_get_hotspot_connection (NetDeviceWifi *self);
++static void stop_shared_connection (NetDeviceWifi *self);
+ static void nm_client_on_permission_change (NetDeviceWifi *self);
+ 
+ struct _NetDeviceWifi {
+@@ -57,10 +63,6 @@ struct _NetDeviceWifi {
+     AdwPreferencesGroup *details_box;
+     GtkBox *header_box;
+     GtkPopover *header_button_popover;
+-    GtkBox *hotspot_box;
+-    AdwActionRow *hotspot_name_row;
+-    AdwActionRow *hotspot_security_row;
+-    AdwActionRow *hotspot_password_row;
+     GtkBox *listbox_box;
+     GtkStack *stack;
+     AdwPreferencesGroup *saved_networks_box;
+@@ -73,6 +75,8 @@ struct _NetDeviceWifi {
+     CcListRow *saved_network_row;
+     CcListRow *connect_hidden_row;
+     CcListRow *hotspot_row;
++    /* Plinius: the hotspot's page while it is open, for its state */
++    CcWifiHotspotDialog *hotspot_dialog;
+ 
+     CcPanel *panel;
+     NMClient *client;
+@@ -246,31 +250,40 @@ device_get_hotspot_security_details (NetDeviceWifi *self, NMDevice *device, gcha
+         *security = g_strdup (tmp_security);
+ }
+ 
++/* Plinius: "Active" on the row while the hotspot runs; its page, if open, shows the hotspot or
++ * the form */
+ static void
+ nm_device_wifi_refresh_hotspot (NetDeviceWifi *self)
+ {
+     GBytes *ssid;
++    NMConnection *c;
+     g_autofree gchar *hotspot_secret = NULL;
+     g_autofree gchar *hotspot_security = NULL;
+     g_autofree gchar *hotspot_ssid = NULL;
++    g_autofree gchar *qr = NULL;
++    gboolean active = device_is_hotspot (self);
++
++    cc_list_row_set_secondary_label (self->hotspot_row, active ? P_("Active") : "");
++    if (self->hotspot_dialog == NULL)
++        return;
++
++    if (!active) {
++        cc_wifi_hotspot_dialog_show_inactive (self->hotspot_dialog, net_device_wifi_get_hotspot_connection (self));
++        return;
++    }
+ 
+-    /* refresh hotspot ui */
+     ssid = device_get_hotspot_ssid (self, hotspot_device (self));
+     if (ssid)
+         hotspot_ssid = nm_utils_ssid_to_utf8 (g_bytes_get_data (ssid, NULL), g_bytes_get_size (ssid));
++    /* Without the secrets yet this asks NetworkManager for them and comes back here */
+     device_get_hotspot_security_details (self, hotspot_device (self), &hotspot_secret, &hotspot_security);
++    c = find_connection_for_device (self, hotspot_device (self));
++    if (c && hotspot_secret)
++        qr = get_qr_string_for_connection (c);
+ 
+-    g_debug ("Refreshing hotspot labels to name: '%s', security key: '%s', security: '%s'", hotspot_ssid,
+-             hotspot_secret, hotspot_security);
+-
+-    adw_action_row_set_subtitle (self->hotspot_name_row, hotspot_ssid);
+-    gtk_widget_set_visible (GTK_WIDGET (self->hotspot_name_row), hotspot_ssid != NULL);
+-
+-    adw_action_row_set_subtitle (self->hotspot_password_row, hotspot_secret);
+-    gtk_widget_set_visible (GTK_WIDGET (self->hotspot_password_row), hotspot_secret != NULL);
++    g_debug ("Refreshing hotspot labels to name: '%s', security: '%s'", hotspot_ssid, hotspot_security);
+ 
+-    adw_action_row_set_subtitle (self->hotspot_security_row, hotspot_security);
+-    gtk_widget_set_visible (GTK_WIDGET (self->hotspot_security_row), hotspot_security != NULL);
++    cc_wifi_hotspot_dialog_show_active (self->hotspot_dialog, hotspot_ssid, hotspot_security, hotspot_secret, qr);
+ }
+ 
+ static void
+@@ -328,14 +341,13 @@ nm_device_wifi_refresh_ui (NetDeviceWifi *self)
+ {
+     g_autofree gchar *status = NULL;
+ 
+-    if (device_is_hotspot (self)) {
+-        nm_device_wifi_refresh_hotspot (self);
+-        show_hotspot_ui (self);
+-        disable_scan_timeout (self);
+-        return;
+-    }
++    /* Plinius: the hotspot shows on its own page; the networks stay listed */
++    nm_device_wifi_refresh_hotspot (self);
+ 
+-    if (self->scan_id == 0 && nm_client_wireless_get_enabled (self->client)) {
++    /* A hotspot on the shown interface itself: it cannot scan meanwhile */
++    if (device_is_hotspot (self) && hotspot_device (self) == self->device) {
++        disable_scan_timeout (self);
++    } else if (self->scan_id == 0 && nm_client_wireless_get_enabled (self->client)) {
+         self->scan_id = g_timeout_add_seconds (PERIODIC_WIFI_SCAN_TIMEOUT, request_scan, self);
+         request_scan (self);
+     }
+@@ -528,11 +540,14 @@ is_hotspot_connection (NMConnection *connection)
+     return TRUE;
+ }
+ 
++/* Plinius: the page waits for the hotspot after "Turn On"; not when the panel went meanwhile */
+ static void
+-show_hotspot_ui (NetDeviceWifi *self)
++hotspot_turn_on_failed (NetDeviceWifi *self, GError *error)
+ {
+-    /* show hotspot tab */
+-    gtk_stack_set_visible_child (self->stack, GTK_WIDGET (self->hotspot_box));
++    if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++        return;
++    if (self->hotspot_dialog)
++        cc_wifi_hotspot_dialog_turn_on_failed (self->hotspot_dialog);
+ }
+ 
+ static void
+@@ -542,6 +557,7 @@ activate_cb (GObject *source_object, GAsyncResult *res, gpointer user_data)
+ 
+     if (nm_client_activate_connection_finish (NM_CLIENT (source_object), res, &error) == NULL) {
+         g_warning ("Failed to add new connection: (%d) %s", error->code, error->message);
++        hotspot_turn_on_failed (user_data, error);
+         return;
+     }
+ 
+@@ -558,6 +574,7 @@ activate_new_cb (GObject *source_object, GAsyncResult *res, gpointer user_data)
+     conn = nm_client_add_and_activate_connection_finish (NM_CLIENT (source_object), res, &error);
+     if (!conn) {
+         g_warning ("Failed to add new connection: (%d) %s", error->code, error->message);
++        hotspot_turn_on_failed (user_data, error);
+         return;
+     }
+ 
+@@ -597,6 +614,7 @@ overwrite_ssid_cb (GObject *source_object, GAsyncResult *res, gpointer user_data
+     if (!nm_remote_connection_commit_changes_finish (connection, res, &error)) {
+         if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+             g_warning ("Failed to save hotspot's settings to disk: %s", error->message);
++        hotspot_turn_on_failed (user_data, error);
+         return;
+     }
+ 
+@@ -630,6 +648,10 @@ start_hotspot (NetDeviceWifi *self)
+     g_autofree gchar *hostname = NULL;
+     g_autofree gchar *ssid = NULL;
+ 
++    /* Plinius: the page is open already */
++    if (self->hotspot_dialog)
++        return;
++
+     hotspot_dialog = cc_wifi_hotspot_dialog_new ();
+     cc_wifi_hotspot_dialog_set_device (hotspot_dialog, NM_DEVICE_WIFI (hotspot_device (self)));
+     hostname = cc_hostname_get_display_hostname (cc_hostname_get_default ());
+@@ -640,6 +662,12 @@ start_hotspot (NetDeviceWifi *self)
+         cc_wifi_hotspot_dialog_set_connection (hotspot_dialog, c);
+ 
+     g_signal_connect_after (hotspot_dialog, "hotspot-enabled", G_CALLBACK (on_wifi_hotspot_dialog_response_cb), self);
++    /* Plinius: one page for the hotspot on and off, it follows the hotspot while it is open */
++    g_signal_connect_object (hotspot_dialog, "hotspot-disabled", G_CALLBACK (stop_shared_connection), self,
++                             G_CONNECT_SWAPPED);
++    self->hotspot_dialog = hotspot_dialog;
++    g_object_add_weak_pointer (G_OBJECT (hotspot_dialog), (gpointer *) &self->hotspot_dialog);
++    nm_device_wifi_refresh_hotspot (self);
+ 
+     adw_dialog_present (ADW_DIALOG (hotspot_dialog), GTK_WIDGET (self));
+ }
+@@ -687,6 +715,8 @@ net_device_wifi_finalize (GObject *object)
+     g_cancellable_cancel (self->cancellable);
+     g_clear_object (&self->cancellable);
+     disable_scan_timeout (self);
++    if (self->hotspot_dialog)
++        g_object_remove_weak_pointer (G_OBJECT (self->hotspot_dialog), (gpointer *) &self->hotspot_dialog);
+ 
+     g_clear_object (&self->client);
+     g_clear_object (&self->device);
+@@ -893,10 +923,6 @@ net_device_wifi_class_init (NetDeviceWifiClass *klass)
+     gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, connect_hidden_row);
+     gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, hotspot_row);
+     gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, details_box);
+-    gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, hotspot_box);
+-    gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, hotspot_name_row);
+-    gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, hotspot_security_row);
+-    gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, hotspot_password_row);
+     gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, listbox_box);
+     gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, stack);
+     gtk_widget_class_bind_template_child (widget_class, NetDeviceWifi, saved_networks_dialog);
+@@ -913,6 +939,8 @@ static void
+ net_device_wifi_init (NetDeviceWifi *self)
+ {
+     gtk_widget_init_template (GTK_WIDGET (self));
++    /* Plinius: one row for the hotspot on and off */
++    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->hotspot_row), P_("Wi-Fi Hotspot"));
+ 
+     self->cancellable = g_cancellable_new ();
+ }
+@@ -1038,15 +1066,15 @@ net_device_wifi_turn_off_hotspot (NetDeviceWifi *self)
+     stop_shared_connection (self);
+ }
+ 
+-/* Plinius: what the row "Turn On Wi-Fi Hotspot…" does, for "gnome-control-center wifi hotspot"
+- * (a long press of Phosh's hotspot tile). Nothing while the hotspot runs, the page shows it then,
+- * and nothing while the row cannot be used (Wi-Fi off, no permission). */
++/* Plinius: what the row "Wi-Fi Hotspot" does, for "gnome-control-center wifi hotspot" (a long
++ * press of Phosh's hotspot tile): the hotspot's page, also while it runs. Nothing while the row
++ * cannot be used (Wi-Fi off, no permission). */
+ void
+ net_device_wifi_start_hotspot (NetDeviceWifi *self)
+ {
+     g_return_if_fail (NET_IS_DEVICE_WIFI (self));
+ 
+-    if (device_is_hotspot (self) || !gtk_widget_get_sensitive (GTK_WIDGET (self->hotspot_row)))
++    if (!gtk_widget_get_sensitive (GTK_WIDGET (self->hotspot_row)))
+         return;
+ 
+     start_hotspot (self);
+diff --git a/panels/network/network-wifi.blp b/panels/network/network-wifi.blp
+index 14a5d8e09..4a5eed209 100644
+--- a/panels/network/network-wifi.blp
++++ b/panels/network/network-wifi.blp
+@@ -13,43 +13,6 @@ template $NetDeviceWifi: Adw.Bin {
+       };
+     }
+ 
+-    StackPage {
+-      child: ListBox hotspot_box {
+-        selection-mode: none;
+-
+-        styles [
+-          "boxed-list",
+-        ]
+-
+-        accessibility {
+-          label: _("Hotspot details");
+-        }
+-
+-        Adw.ActionRow hotspot_name_row {
+-          title: C_("Wi-Fi Hotspot", "Network Name");
+-
+-          styles [
+-            "property",
+-          ]
+-        }
+-
+-        Adw.ActionRow hotspot_security_row {
+-          title: C_("Wi-Fi Hotspot", "Security Type");
+-
+-          styles [
+-            "property",
+-          ]
+-        }
+-
+-        Adw.ActionRow hotspot_password_row {
+-          title: C_("Wi-Fi Hotspot", "Password");
+-
+-          styles [
+-            "property",
+-          ]
+-        }
+-      };
+-    }
+   }
+ }
+ 
+@@ -75,8 +38,8 @@ Adw.PreferencesGroup details_box {
+     activated => $on_connect_hidden_network(template);
+   }
+ 
++  /* Plinius: title and "Active" are ours (net-device-wifi.c); the page shows the hotspot on and off */
+   $CcListRow hotspot_row {
+-    title: _("_Turn On Wi-Fi Hotspot…");
+     show-arrow: true;
+     activated => $on_wifi_hotspot_network(template);
+   }
+-- 
+2.56.1
+

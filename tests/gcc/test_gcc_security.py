@@ -566,12 +566,15 @@ def issue(cve, severity="Medium", status=None, package="openssl", installed="3.0
     (None, "Not checked yet. The list is loaded four times a day.", WARN),
     ("not json", "Not checked yet. The list is loaded four times a day.", WARN),
     ({"issues": []}, "No known vulnerabilities in the installed packages.", GOOD),
-    ({"issues": [issue("CVE-1", "High", "affected"), issue("CVE-2"), issue("CVE-3", status="not-affected")]},
-     "3 known vulnerabilities in installed packages, 1 not assessed", BAD),
+    # One assessed as no concern for this phone is not counted
+    ({"issues": [issue("CVE-1", "High", "affected"), issue("CVE-2"), issue("CVE-3", status="not_affected")]},
+     "2 known vulnerabilities in installed packages, 1 not assessed", BAD),
     ({"issues": [issue("CVE-1", "Low", "mitigated")]},
      "1 known vulnerability in installed packages, 0 not assessed", WARN),
     ({"issues": [issue("CVE-3", status="fixed")]},
-     "1 known vulnerability in installed packages, 0 not assessed", GOOD),
+     "No known vulnerabilities in the installed packages.", GOOD),
+    ({"issues": [], "kernel": {"cves": {"issues": [issue("CVE-9", "High", "not_affected")]}}},
+     "No known vulnerabilities in the installed packages.", GOOD),
     ({"issues": [], "kernel": {"cves": {"issues": [issue("CVE-9", "High", "affected")]}}},
      "1 known vulnerability (0 in installed packages, 1 in the kernel), 0 not assessed",
      WARN),
@@ -593,7 +596,7 @@ def test_vulnerabilities_page_sorted_by_assessment_and_severity(program, gcc_wor
         issue("CVE-2026-0001", "Low", "affected", fixed="3.1-1", note="Reachable from the network."),
         issue("CVE-2026-0002", "Critical", "mitigated", affected="3.0-1"),
         issue("CVE-2026-0003", "Unknown", type_="unknown", group="", installed=None),
-        issue("CVE-2026-0004", "High", "not-affected"),
+        issue("CVE-2026-0004", "High", "not_affected"),
         issue("CVE-2026-0005", "High", "fixed"),
         issue("XSA-7", "Medium")]})
     netlog(gcc_world)
@@ -602,7 +605,7 @@ def test_vulnerabilities_page_sorted_by_assessment_and_severity(program, gcc_wor
     assert page.one(type="AdwActionRow", text="Last Checked")["subtitle"] == (
         "01/02/26 03:04, list of the tracker from 01/02/26 03:04")
     sections = {}
-    for title in ("Affect This System", "Not Assessed", "Do Not Affect This System"):
+    for title in ("Affect This System", "Not Assessed"):
         g = page.within(type="AdwPreferencesGroup", text=title)
         sections[title] = [(x["text"], x["subtitle"]) for x in g.find(type="AdwExpanderRow")]
     assert sections == {
@@ -611,16 +614,24 @@ def test_vulnerabilities_page_sorted_by_assessment_and_severity(program, gcc_wor
             ("CVE-2026-0001", "openssl 3.0-1 · Low · arbitrary code execution")],
         "Not Assessed": [("XSA-7", "openssl 3.0-1 · Medium · arbitrary code execution"),
                          ("CVE-2026-0003", "openssl")],
-        "Do Not Affect This System": [
-            ("CVE-2026-0005", "openssl 3.0-1 · High · arbitrary code execution"),
-            ("CVE-2026-0004", "openssl 3.0-1 · High · arbitrary code execution")],
     }
+    # Fixed here or no concern for this phone: not listed at all
+    assert not page.has(type="AdwExpanderRow", text="CVE-2026-0004")
+    assert not page.has(type="AdwExpanderRow", text="CVE-2026-0005")
+    assert not page.has(type="AdwPreferencesGroup", text="Do Not Affect This System")
     labels = {x["text"]: x.get("classes") for x in page.find(type="GtkLabel")
-              if x["text"] in ("Affects this system", "Mitigated", "Not assessed", "Fixed here",
-                               "Does not affect this system")}
+              if x["text"] in ("Affects this system", "Mitigated", "Not assessed")}
     assert labels == {"Affects this system": ["error"], "Mitigated": ["warning"],
-                      "Not assessed": ["dimmed"], "Fixed here": ["success"],
-                      "Does not affect this system": ["success"]}
+                      "Not assessed": ["dimmed"]}
+
+
+def test_vulnerabilities_page_with_only_harmless_issues(program, gcc_world, system):
+    cve_file(system, {"checked": 1767323040, "issues": [issue("CVE-2026-0004", "High", "not_affected")]})
+    netlog(gcc_world)
+    r = gcc_world.run(program, [settle(), push("plinius-vulnerabilities"), settle(), dump("vuln")])
+    page = r.dump("vuln").within(type="AdwNavigationPage", tag="plinius-vulnerabilities")
+    assert page.has(type="AdwActionRow", text="No known vulnerabilities in the installed packages.")
+    assert not page.has(type="AdwExpanderRow", text="CVE-2026-0004")
 
 
 def test_an_issue_opened(program, gcc_world, system):
@@ -767,7 +778,7 @@ def test_accept_without_pkexec(program, gcc_world, system):
 
 # ----- The kernel's vulnerabilities -----
 
-def kissue(cve, score=None, title=None, type_=None, fixed=None, status=None):
+def kissue(cve, score=None, title=None, type_=None, fixed=None, status=None, note=None):
     i = {"cve": cve}
     if score is not None:
         i["score"] = score
@@ -778,7 +789,7 @@ def kissue(cve, score=None, title=None, type_=None, fixed=None, status=None):
     if fixed:
         i["fixed"] = fixed
     if status:
-        i["assessment"] = {"status": status}
+        i["assessment"] = {"status": status, **({"note": note} if note else {})}
     return i
 
 
@@ -869,6 +880,9 @@ def test_kernel_issues_built_when_opened(program, gcc_world, system):
                 kissue("CVE-2026-1000", 7.1, "net: fix a leak", "memory leak", "6.1.193"),
                 kissue("CVE-2026-1001", 9.8, title="bt: fix overflow", fixed=None, status="affected"),
                 kissue("CVE-2026-1002", 7.1, status="mitigated"),
+                kissue("CVE-2026-1003", 8.8, "drm: fix a race", status="mitigated",
+                       note="Only the compositor can reach it."),
+                kissue("CVE-2026-1004", 9.9, "bpf: fix a check", status="not_affected"),
                 kissue("GHSA-x")]}}})
     netlog(gcc_world)
     gcc_world.service("session", PORTAL, PORTAL_PATH, PORTAL_XML, properties={"version": "uint32 5"})
@@ -878,19 +892,22 @@ def test_kernel_issues_built_when_opened(program, gcc_world, system):
                                 settle(), dump("open"),
                                 click(type="AdwActionRow", text="CVE-2026-1001"), settle()])
     assert r.dump("main").one(type="AdwActionRow", text="Known Vulnerabilities")["subtitle"] == (
-        "4 known vulnerabilities (0 in installed packages, 4 in the kernel), 2 not assessed")
+        "5 known vulnerabilities (0 in installed packages, 5 in the kernel), 2 not assessed")
     page = r.dump("open").within(type="AdwNavigationPage", tag="plinius-vulnerabilities")
     assert props(page, "Kernel")["Known Issues"] == "3 in kernel 6.1.192"
     rows = page.within(type="AdwExpanderRow", text="Issues with a High Rating").find(type="AdwActionRow")
     got = [(x["text"], x["subtitle"]) for x in rows if x["text"] != "Issues with a High Rating"]
     # Highest score first, the newest CVE first at the same score
+    # Our short explanation in place of the fix's subject; no concern for this phone: left out
     assert got == [("CVE-2026-1001", "bt: fix overflow\nCVSS 9.8 · no fix yet"),
+                   ("CVE-2026-1003", "Only the compositor can reach it.\nCVSS 8.8 · no fix yet"),
                    ("CVE-2026-1002", "CVSS 7.1 · no fix yet"),
                    ("CVE-2026-1000", "net: fix a leak\nCVSS 7.1 · memory leak · fixed in 6.1.193"),
                    ("GHSA-x", "CVSS 0.0 · no fix yet")]
     labels = [(x["text"], x["classes"]) for x in page.find(type="GtkLabel")
               if x["text"] in ("Affects this system", "Mitigated")]
-    assert labels == [("Affects this system", ["error"]), ("Mitigated", ["warning"])]
+    assert labels == [("Affects this system", ["error"]), ("Mitigated", ["warning"]),
+                      ("Mitigated", ["warning"])]
     assert [c["args"][1] for c in gcc_world.calls(PORTAL, "OpenURI")] == [
         "https://www.cve.org/CVERecord?id=CVE-2026-1001"]
     # Before it was opened, no row of an issue existed

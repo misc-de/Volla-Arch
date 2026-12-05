@@ -772,6 +772,17 @@ assessment_status (JsonObject *issue)
     return member_string (member_object (issue, "assessment"), "status");
 }
 
+/* What the page lists: issues nobody has assessed and those that affect this system, also when
+   mitigated. One assessed as fixed here or as no concern for this phone is left out, from the
+   lists and from the sums (plinius-cve-update leaves them out already) */
+static gboolean
+issue_is_listed (JsonObject *issue)
+{
+    const char *status = assessment_status (issue);
+
+    return status == NULL || g_str_equal (status, "affected") || g_str_equal (status, "mitigated");
+}
+
 static VulnSummary
 summarize (JsonArray *issues)
 {
@@ -781,10 +792,12 @@ summarize (JsonArray *issues)
         JsonObject *issue = json_array_get_object_element (issues, i);
         const char *status = assessment_status (issue);
 
+        if (!issue_is_listed (issue))
+            continue;
         s.total++;
         if (status == NULL) {
             s.unassessed++;
-        } else if (g_str_equal (status, "affected") || g_str_equal (status, "mitigated")) {
+        } else {
             s.affecting++;
             if (g_str_equal (status, "affected") && is_severe (member_string (issue, "severity")))
                 s.severe++;
@@ -873,11 +886,7 @@ assessment_label (const char *status)
         return P_("Not assessed");
     if (g_str_equal (status, "affected"))
         return P_("Affects this system");
-    if (g_str_equal (status, "mitigated"))
-        return P_("Mitigated");
-    if (g_str_equal (status, "fixed"))
-        return P_("Fixed here");
-    return P_("Does not affect this system");
+    return P_("Mitigated");
 }
 
 static GtkWidget *
@@ -915,10 +924,8 @@ issue_row_new (JsonObject *issue)
         gtk_widget_add_css_class (label, "dimmed");
     else if (g_str_equal (status, "affected"))
         gtk_widget_add_css_class (label, "error");
-    else if (g_str_equal (status, "mitigated"))
-        gtk_widget_add_css_class (label, "warning");
     else
-        gtk_widget_add_css_class (label, "success");
+        gtk_widget_add_css_class (label, "warning");
     adw_expander_row_add_suffix (ADW_EXPANDER_ROW (row), label);
 
     /* Our assessment */
@@ -971,12 +978,14 @@ compare_kernel_issues (gconstpointer a, gconstpointer b)
 }
 
 /* A plain row per kernel issue: there are hundreds, an expander row each would make the page
-   slow to build. The subject of the fix says what the issue is, the row opens the CVE record. */
+   slow to build. Our assessment explains in short what the issue is and why it matters here or
+   not; without one the subject of the fix says what it is. The row opens the CVE record. */
 static GtkWidget *
 kernel_issue_row_new (JsonObject *issue)
 {
     const char *cve = member_string (issue, "cve");
-    const char *title = member_string (issue, "title");
+    const char *note = member_string (member_object (issue, "assessment"), "note");
+    const char *title = note && *note ? note : member_string (issue, "title");
     const char *type = member_string (issue, "type");
     const char *fixed = member_string (issue, "fixed");
     const char *status = assessment_status (issue);
@@ -1085,7 +1094,7 @@ kernel_issues_expanded_cb (AdwExpanderRow *row, GParamSpec *pspec, gpointer user
     for (guint i = 0; i < json_array_get_length (issues); i++) {
         JsonNode *n = json_array_get_element (issues, i);
 
-        if (JSON_NODE_HOLDS_OBJECT (n))
+        if (JSON_NODE_HOLDS_OBJECT (n) && issue_is_listed (json_node_get_object (n)))
             g_ptr_array_add (sorted, json_node_get_object (n));
     }
     g_ptr_array_sort (sorted, compare_kernel_issues);
@@ -1169,14 +1178,12 @@ update_vulnerabilities_page (SecurityPage *sp)
     JsonObject *kernel = member_object (o, "kernel");
     g_autoptr(GPtrArray) affecting = g_ptr_array_new ();
     g_autoptr(GPtrArray) unassessed = g_ptr_array_new ();
-    g_autoptr(GPtrArray) unaffecting = g_ptr_array_new ();
     struct {
         GPtrArray  *list;
         const char *title;
     } sections[] = {
         { affecting, P_("Affect This System") },
         { unassessed, P_("Not Assessed") },
-        { unaffecting, P_("Do Not Affect This System") },
     };
     AdwPreferencesGroup *group;
     GtkWidget *row;
@@ -1241,12 +1248,12 @@ update_vulnerabilities_page (SecurityPage *sp)
         JsonObject *issue = json_array_get_object_element (issues, i);
         const char *status = assessment_status (issue);
 
+        if (!issue_is_listed (issue))
+            continue;
         if (status == NULL)
             g_ptr_array_add (unassessed, issue);
-        else if (g_str_equal (status, "affected") || g_str_equal (status, "mitigated"))
-            g_ptr_array_add (affecting, issue);
         else
-            g_ptr_array_add (unaffecting, issue);
+            g_ptr_array_add (affecting, issue);
     }
     for (guint s = 0; s < G_N_ELEMENTS (sections); s++) {
         if (sections[s].list->len == 0)
@@ -1256,7 +1263,7 @@ update_vulnerabilities_page (SecurityPage *sp)
         for (guint i = 0; i < sections[s].list->len; i++)
             adw_preferences_group_add (group, issue_row_new (g_ptr_array_index (sections[s].list, i)));
     }
-    if (o && (!issues || json_array_get_length (issues) == 0)) {
+    if (o && affecting->len + unassessed->len == 0) {
         group = add_group (sp->vulnerabilities_prefs, sp->vulnerability_groups, NULL, NULL);
         row = adw_action_row_new ();
         adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("No known vulnerabilities in the installed packages."));

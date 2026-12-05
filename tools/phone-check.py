@@ -840,7 +840,7 @@ def check_keyboard(phone):
         return WARN, "keyboard running, speech model missing (plinius-dictate-models)"
     if out.strip() != "true":
         return WARN, ("keyboard running, microphone key switched off "
-                      "(Settings > Keyboard > Speech to Text)")
+                      "(Settings > Keyboard > On-Screen Keyboard)")
     return OK, "keyboard running, microphone key on"
 
 

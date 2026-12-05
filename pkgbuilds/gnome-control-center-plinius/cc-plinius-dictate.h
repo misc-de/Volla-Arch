@@ -10,6 +10,6 @@
 
 G_BEGIN_DECLS
 
-gboolean cc_plinius_dictate_setup (AdwPreferencesPage *page);
+gboolean cc_plinius_dictate_setup (AdwPreferencesGroup *group);
 
 G_END_DECLS

@@ -1,7 +1,7 @@
-# The look of the on-screen keyboard on the Keyboard page (cc-plinius-osk-style.c): a group right
-# below the input sources with a combo row bound to org.plinius.keyboard style (stevia-plinius'
-# schema, in memory here), then the word suggestions' switch and the row that forgets the
-# learned words.
+# The on-screen keyboard on the Keyboard page (cc-plinius-osk-style.c): a group right below the
+# input sources, first the microphone key (cc-plinius-dictate.c, its own tests in
+# test_gcc_dictate.py), then a combo row bound to org.plinius.keyboard style (stevia-plinius'
+# schema, in memory here), the word suggestions' switch and the row that forgets the learned words.
 
 import re
 import shutil
@@ -48,12 +48,18 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 '''
 
 SCHEMA = "org.plinius.keyboard"
+# The microphone key's paths, inside the program's root (nothing installed there)
+DICTATE_PATHS = ("/usr/share/plinius-dictate/", "/usr/lib/plinius-software/plinius-pkg", "/var/cache/pacman/pkg")
+MIC = "Microphone Key"
+WORDS = "Word Suggestions"
 
 
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
+    reps = [(f'"{p}', f'"{{root}}{p}') for p in DICTATE_PATHS]
     return build_panel(gcc_session, tmp_path_factory.mktemp("osk-style"), "osk-style",
-                       ["cc-plinius-osk-style.c"], GLUE)
+                       ["cc-plinius-osk-style.c", "cc-plinius-dictate.c"], GLUE,
+                       replacements={"cc-plinius-dictate.c": reps})
 
 
 def schema_dir(session, d, change):
@@ -103,6 +109,30 @@ def test_group_right_below_the_input_sources(program, gcc_world):
     # stevia's default
     assert row["selected_text"] == "Original"
     assert r.value("added") is True
+    # The microphone key first, above the style and the word suggestions
+    group = s.within(type="AdwPreferencesGroup", text="On-Screen Keyboard")
+    assert [w["text"] for w in group.find(type=("AdwComboRow", "AdwSwitchRow"))] == [MIC, "Style", WORDS]
+    assert not s.has(text="Speech to Text")
+    assert not r.warnings()
+
+
+@pytest.fixture(scope="module")
+def without_dictate(gcc_session, tmp_path_factory):
+    """No plinius-dictate: its schema is missing."""
+    d = tmp_path_factory.mktemp("schemas-without-dictate")
+    for f in gcc_session.schemas.glob("*.xml"):
+        if f.name != "org.plinius.dictate.gschema.xml":
+            shutil.copy(f, d / f.name)
+    subprocess.run(["glib-compile-schemas", str(d)], check=True, capture_output=True)
+    return d
+
+
+def test_without_plinius_dictate_the_style_comes_first(program, gcc_world, without_dictate):
+    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(without_dictate)
+    r = gcc_world.run(program, [settle(), dump("main"), call("added")])
+    assert r.value("added") is True
+    group = r.dump("main").within(type="AdwPreferencesGroup", text="On-Screen Keyboard")
+    assert [w["text"] for w in group.find(type=("AdwComboRow", "AdwSwitchRow"))] == ["Style", WORDS]
     assert not r.warnings()
 
 
@@ -134,6 +164,8 @@ def test_nothing_without_stevia(program, gcc_world, without_stevia):
     assert r.value("added") is False
     assert [g["text"] for g in r.dump("main").find(type="AdwPreferencesGroup")] == [
         "Input Sources", "Special Character Entry"]
+    # The microphone key is a key of that keyboard: not without it
+    assert not r.dump("main").has(type="AdwSwitchRow", text=MIC)
 
 
 # ---- Word suggestions (stevia-plinius 0015): a switch and a row that forgets learned words ----
@@ -162,21 +194,20 @@ def words_dir(gcc_world):
 def test_word_suggestions_on_by_default(program, gcc_world):
     r = gcc_world.run(program, [settle(), dump("main")])
     s = r.dump("main")
-    row = s.one(type="AdwSwitchRow")
-    assert row["text"] == "Word Suggestions"
+    row = s.one(type="AdwSwitchRow", text=WORDS)
     assert row["subtitle"] == "Suggests words while typing: the most common ones and those you type often"
     assert row["active"] is True
     forget = s.one(type="AdwButtonRow")
     assert forget["text"] == "Forget Learned Words" and "sensitive" not in forget
-    # In the keyboard's group, after the style
+    # In the keyboard's group, after the microphone key and the style
     assert [w["type"] for w in s.find(type=("AdwComboRow", "AdwSwitchRow", "AdwButtonRow"))] == [
-        "AdwComboRow", "AdwSwitchRow", "AdwButtonRow"]
+        "AdwSwitchRow", "AdwComboRow", "AdwSwitchRow", "AdwButtonRow"]
     assert not r.warnings()
 
 
 def test_the_switch_writes_the_setting(program, gcc_world):
-    r = gcc_world.run(program, [settle(), set_active(False, type="AdwSwitchRow"), settle(),
-                                wget("word-suggestions", "off"), set_active(True, type="AdwSwitchRow"),
+    r = gcc_world.run(program, [settle(), set_active(False, type="AdwSwitchRow", text=WORDS), settle(),
+                                wget("word-suggestions", "off"), set_active(True, type="AdwSwitchRow", text=WORDS),
                                 settle(), wget("word-suggestions", "on")])
     assert r.value("off") == "false" and r.value("on") == "true"
 
@@ -218,5 +249,5 @@ def test_no_word_suggestions_with_an_older_stevia(program, gcc_world, older_stev
     r = gcc_world.run(program, [settle(), dump("main")])
     s = r.dump("main")
     assert s.has(type="AdwComboRow")
-    assert not s.has(type="AdwSwitchRow") and not s.has(type="AdwButtonRow")
+    assert not s.has(type="AdwSwitchRow", text=WORDS) and not s.has(type="AdwButtonRow")
     assert not r.warnings()

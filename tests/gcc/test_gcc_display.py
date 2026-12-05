@@ -266,12 +266,16 @@ def test_everything_on_the_display_page(program, gcc_world):
     assert r.value("set_up")["display"] is True and r.value("set_up")["rotation"] is True
     s = r.dump("page")
     # Auto Rotate's group, the box's group, then the box: ours in the order of the page
-    assert groups(s) == [None, None, "Brightness and Screen Off", None, "Wake Up", None]
+    assert groups(s) == [None, None, "Brightness and Screen Off", "Wake Up", None]
     rotation = s.one(type="AdwComboRow", text="Rotation Speed")
     assert rotation["items"] == ["Fast", "Normal", "Slow"] and rotation["selected_text"] == "Normal"
     assert rotation["subtitle"] == "How long the phone must be held turned before the screen follows"
     bright = s.within(type="AdwPreferencesGroup", text="Brightness and Screen Off")
-    assert switches(bright) == [("Automatic Screen Brightness", True), ("Dim Screen", True)]
+    assert switches(bright) == [("Automatic Screen Brightness", True), ("Dim Screen", True),
+                                ("Always-On Display", False)]
+    # Always-On Display is the last row of the group, right below the delay
+    order = [n["text"] for n in bright.find() if n.get("type") in ("AdwSwitchRow", "CcNumberRow")]
+    assert order[-2:] == ["Blank Screen Delay", "Always-On Display"]
     delay = bright.one(type="CcNumberRow", text="Blank Screen Delay")
     assert delay["items"] == ["1 minute", "2 minutes", "3 minutes", "4 minutes", "5 minutes", "8 minutes",
                               "10 minutes", "12 minutes", "15 minutes", "Never"]
@@ -400,7 +404,7 @@ def test_brightness_rows_as_on_the_power_page(program, gcc_world, control, ambie
         brightness(gcc_world, control)
     r = gcc_world.run(program, [settle(200), dump("page")])
     group = r.dump("page").within(type="AdwPreferencesGroup", text="Brightness and Screen Off")
-    assert [n["text"] for n in group.find(type="AdwSwitchRow")] == rows
+    assert [n["text"] for n in group.find(type="AdwSwitchRow")] == rows + ["Always-On Display"]
     assert group.has(type="CcNumberRow", text="Blank Screen Delay")
 
 
@@ -412,16 +416,16 @@ def test_brightness_rows_follow_the_shell(program, gcc_world):
     r = gcc_world.run(program, [settle(200), dump("before"),
                                 ctl.set_property(BRIGHTNESS_PATH, BRIGHTNESS, "HasBrightnessControl", "true"),
                                 settle(300), dump("after")])
-    assert switches(r.dump("before"), "Brightness and Screen Off") == []
+    assert switches(r.dump("before"), "Brightness and Screen Off") == [("Always-On Display", False)]
     assert [t for t, _ in switches(r.dump("after"), "Brightness and Screen Off")] == [
-        "Automatic Screen Brightness", "Dim Screen"]
+        "Automatic Screen Brightness", "Dim Screen", "Always-On Display"]
 
 
 def test_brightness_without_a_session_bus(program, gcc_world):
     use(gcc_world, program, "full")
     r = gcc_world.run(program, [settle(200), dump("page")], session_bus=False, system_bus=False)
     group = r.dump("page").within(type="AdwPreferencesGroup", text="Brightness and Screen Off")
-    assert switches(group) == []
+    assert switches(group) == [("Always-On Display", False)]
     assert group.has(type="CcNumberRow")
 
 
@@ -455,6 +459,17 @@ def test_always_on_and_cover_are_bound(program, gcc_world):
     assert ("Always-On Display", False) in switches(r.dump("before"))
     assert ("Flip Cover", True) in switches(r.dump("before"))
     assert r.value("aod") == "true" and r.value("cover") == "false"
+
+
+def test_always_on_in_a_group_of_its_own_without_screen_off(program, gcc_world):
+    # No power plugin: no "Brightness and Screen Off", the row stands alone
+    use(gcc_world, program, "nophosh")
+    r = gcc_world.run(program, [call("set_up"), dump("page")])
+    s = r.dump("page")
+    assert r.value("set_up")["display"] is True
+    assert not s.has(type="AdwPreferencesGroup", text="Brightness and Screen Off")
+    assert ("Always-On Display", False) in switches(s)
+    assert not s.has(type="AdwSwitchRow", text="Flip Cover")
 
 
 def test_older_phosh_plinius_and_no_plinius_assist(program, gcc_world):

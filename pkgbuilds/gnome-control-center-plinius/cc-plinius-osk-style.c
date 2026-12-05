@@ -1,8 +1,9 @@
 /*
  * cc-plinius-osk-style.c
  *
- * Plinius: "On-Screen Keyboard" on the Keyboard page, a group right below the input sources
- * with the look of the keyboard (stevia-plinius, setting org.plinius.keyboard style):
+ * Plinius: "On-Screen Keyboard" on the Keyboard page, a group right below the input sources.
+ * First the microphone key (cc-plinius-dictate.c, only with plinius-dictate), then the look of
+ * the keyboard (stevia-plinius, setting org.plinius.keyboard style):
  *
  *   Original  Stevia's own dark keys (the default)
  *   Glass     the look of the password prompt at startup: glass keys over the blurred
@@ -23,6 +24,7 @@
 #define G_LOG_DOMAIN "cc-plinius-osk-style"
 
 #include "cc-plinius-osk-style.h"
+#include "cc-plinius-dictate.h"
 
 #include <errno.h>
 #include <glib/gstdio.h>
@@ -132,8 +134,8 @@ add_word_suggestions (AdwPreferencesGroup *group, GSettingsSchema *schema)
  * cc_plinius_osk_style_setup:
  * @page: the Keyboard page
  *
- * Adds the "On-Screen Keyboard" group right below the input sources. Returns %FALSE without
- * stevia-plinius.
+ * Adds the "On-Screen Keyboard" group right below the input sources, the microphone key first.
+ * Returns %FALSE without stevia-plinius.
  */
 gboolean
 cc_plinius_osk_style_setup (AdwPreferencesPage *page)
@@ -153,6 +155,9 @@ cc_plinius_osk_style_setup (AdwPreferencesPage *page)
     group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_group_set_title (group, P_("On-Screen Keyboard"));
     adw_preferences_page_insert (page, group, 1);
+
+    /* The microphone key is a key of this keyboard: its rows come first */
+    cc_plinius_dictate_setup (group);
 
     names = gtk_string_list_new (NULL);
     for (guint i = 0; i < G_N_ELEMENTS (styles); i++)

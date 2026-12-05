@@ -1317,10 +1317,6 @@ msgid "Sent: %s, waiting: %s"
 msgstr "Отправлено: %s, в очереди: %s"
 
 #: cc-plinius-dictate.c
-msgid "Speech to Text"
-msgstr "Голосовой ввод"
-
-#: cc-plinius-dictate.c
 msgid "Microphone Key"
 msgstr "Клавиша микрофона"
 
@@ -1567,10 +1563,6 @@ msgstr "Компьютер"
 #: cc-usb-panel.c
 msgid "Use USB For"
 msgstr "Использовать USB для"
-
-#: cc-usb-panel.c
-msgid "Only while a computer is connected and the phone is unlocked. Unplugging switches everything off, so nothing is shared with the next computer by itself."
-msgstr "Только пока подключён компьютер и телефон разблокирован. Отключение кабеля выключает всё, поэтому следующему компьютеру ничего не открывается само."
 
 #: cc-usb-panel.c
 msgid "When Plugging In"
@@ -3760,9 +3752,6 @@ msgstr "Выключите режим полёта в быстрых настр�
 msgid "Power the Connected Device"
 msgstr "Питать подключённое устройство"
 
-msgid "Nothing connected"
-msgstr "Ничего не подключено"
-
 msgid "The phone supplies power to the connected device"
 msgstr "Телефон питает подключённое устройство"
 
@@ -3775,14 +3764,8 @@ msgstr "Этот телефон получает питание по кабел�
 msgid "Only with devices that support USB Power Delivery"
 msgstr "Только с устройствами, поддерживающими USB Power Delivery"
 
-msgid "Charge This Phone"
-msgstr "Заряжать этот телефон"
-
 msgid "Powering applies to every device that supports USB Power Delivery and agrees, also while the phone is locked. Others keep charging the phone. At 10 % battery the phone stops powering."
 msgstr "Питание подаётся на любое устройство с поддержкой USB Power Delivery, которое на это согласно, в том числе при заблокированном телефоне. Остальные продолжают заряжать телефон. При 10 % заряда телефон перестаёт питать устройство."
-
-msgid "Power Supply"
-msgstr "Питание"
 
 msgid "Video"
 msgstr "Видео"
@@ -4785,20 +4768,8 @@ msgid "Current network: %s"
 msgstr "Текущая сеть: %s"
 
 #: cc-plinius-file-sharing.c
-msgid "The name is set under System › About."
-msgstr "Имя задаётся в разделе Система › О системе."
-
-#: cc-plinius-file-sharing.c
 msgid "Computers sign in as “guest”"
 msgstr "Компьютеры входят как «guest»"
-
-#: cc-plinius-file-sharing.c
-msgid "No Password Set"
-msgstr "Пароль не задан"
-
-#: cc-plinius-file-sharing.c
-msgid "No computer gets in until a password is set under Security"
-msgstr "Ни один компьютер не сможет войти, пока в разделе «Безопасность» не задан пароль"
 
 #: cc-android-panel.c
 msgid "Downloading Android"
@@ -5538,3 +5509,9 @@ msgstr "Собственным паролем"
 #: cc-password-store-dialog.c
 msgid "Asked once after each start."
 msgstr "Запрашивается один раз после каждого запуска."
+
+msgid "Sharing only while a computer is connected and the phone is unlocked. Unplugging ends it, so nothing is shared with the next computer by itself."
+msgstr "Общий доступ только пока подключён компьютер и телефон разблокирован. Отключение кабеля завершает его, поэтому следующему компьютеру ничего не открывается само."
+
+msgid "Wi-Fi Hotspot"
+msgstr "Точка доступа Wi-Fi"

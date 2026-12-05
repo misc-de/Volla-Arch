@@ -1,8 +1,8 @@
 /*
  * cc-plinius-dictate.c
  *
- * Plinius: "Speech to Text" on the Keyboard page, a group right below the input sources.
- * The switch is the setting org.plinius.dictate enabled of plinius-dictate: on, the on-screen
+ * Plinius: the microphone key on the Keyboard page, the first rows of the group "On-Screen
+ * Keyboard" (cc-plinius-osk-style.c adds them). The switch is the setting org.plinius.dictate enabled of plinius-dictate: on, the on-screen
  * keyboard (stevia-plinius) shows a microphone key left of the space bar in normal text
  * fields; tapping it types what one says until it is tapped again. Recognition runs on the
  * phone (plinius-dictated, sherpa-onnx); audio is neither stored nor sent anywhere.
@@ -432,28 +432,22 @@ on_settings_changed (GSettings *settings, const char *key, Dictate *self)
 
 /**
  * cc_plinius_dictate_setup:
- * @page: the Keyboard page
+ * @group: the group "On-Screen Keyboard"
  *
- * Adds the "Speech to Text" group right below the input sources. Returns %FALSE without
- * plinius-dictate.
+ * Adds the microphone key's rows to @group. Returns %FALSE without plinius-dictate.
  */
 gboolean
-cc_plinius_dictate_setup (AdwPreferencesPage *page)
+cc_plinius_dictate_setup (AdwPreferencesGroup *group)
 {
     GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
     g_autoptr(GSettingsSchema) schema = NULL;
     GtkWidget *row, *progress_row, *bar, *remove_row;
-    AdwPreferencesGroup *group;
     Dictate *self;
 
     if (source)
         schema = g_settings_schema_source_lookup (source, DICTATE_SCHEMA, TRUE);
     if (schema == NULL)
         return FALSE;
-
-    group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-    adw_preferences_group_set_title (group, P_("Speech to Text"));
-    adw_preferences_page_insert (page, group, 1);
 
     row = adw_switch_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Microphone Key"));

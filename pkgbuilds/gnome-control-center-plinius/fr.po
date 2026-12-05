@@ -1311,10 +1311,6 @@ msgid "Sent: %s, waiting: %s"
 msgstr "Envoyées : %s, en attente : %s"
 
 #: cc-plinius-dictate.c
-msgid "Speech to Text"
-msgstr "Saisie vocale"
-
-#: cc-plinius-dictate.c
 msgid "Microphone Key"
 msgstr "Touche microphone"
 
@@ -1561,10 +1557,6 @@ msgstr "Ordinateur"
 #: cc-usb-panel.c
 msgid "Use USB For"
 msgstr "Utiliser l’USB pour"
-
-#: cc-usb-panel.c
-msgid "Only while a computer is connected and the phone is unlocked. Unplugging switches everything off, so nothing is shared with the next computer by itself."
-msgstr "Uniquement quand un ordinateur est connecté et le téléphone déverrouillé. Débrancher désactive tout, rien n’est donc partagé d’office avec l’ordinateur suivant."
 
 #: cc-usb-panel.c
 msgid "When Plugging In"
@@ -3743,9 +3735,6 @@ msgstr "Désactivez le mode avion dans les réglages rapides pour utiliser le Wi
 msgid "Power the Connected Device"
 msgstr "Alimenter l'appareil connecté"
 
-msgid "Nothing connected"
-msgstr "Rien n'est connecté"
-
 msgid "The phone supplies power to the connected device"
 msgstr "Le téléphone alimente l'appareil connecté"
 
@@ -3758,14 +3747,8 @@ msgstr "Ce téléphone est alimenté par le câble"
 msgid "Only with devices that support USB Power Delivery"
 msgstr "Uniquement avec les appareils compatibles USB Power Delivery"
 
-msgid "Charge This Phone"
-msgstr "Recharger ce téléphone"
-
 msgid "Powering applies to every device that supports USB Power Delivery and agrees, also while the phone is locked. Others keep charging the phone. At 10 % battery the phone stops powering."
 msgstr "L'alimentation s'applique à tout appareil compatible USB Power Delivery qui l'accepte, même lorsque le téléphone est verrouillé. Les autres continuent de recharger le téléphone. À 10 % de batterie, le téléphone cesse d’alimenter."
-
-msgid "Power Supply"
-msgstr "Alimentation"
 
 msgid "Video"
 msgstr "Vidéo"
@@ -4761,20 +4744,8 @@ msgid "Current network: %s"
 msgstr "Réseau actuel : %s"
 
 #: cc-plinius-file-sharing.c
-msgid "The name is set under System › About."
-msgstr "Le nom se définit dans Système › À propos."
-
-#: cc-plinius-file-sharing.c
 msgid "Computers sign in as “guest”"
 msgstr "Les ordinateurs se connectent en tant que « guest »"
-
-#: cc-plinius-file-sharing.c
-msgid "No Password Set"
-msgstr "Aucun mot de passe défini"
-
-#: cc-plinius-file-sharing.c
-msgid "No computer gets in until a password is set under Security"
-msgstr "Aucun ordinateur ne peut entrer tant qu’un mot de passe n’est pas défini dans Sécurité"
 
 #: cc-android-panel.c
 msgid "Downloading Android"
@@ -5513,3 +5484,9 @@ msgstr "Avec son propre mot de passe"
 #: cc-password-store-dialog.c
 msgid "Asked once after each start."
 msgstr "Demandé une fois après chaque démarrage."
+
+msgid "Sharing only while a computer is connected and the phone is unlocked. Unplugging ends it, so nothing is shared with the next computer by itself."
+msgstr "Partage uniquement quand un ordinateur est connecté et le téléphone déverrouillé. Débrancher y met fin, rien n’est donc partagé d’office avec l’ordinateur suivant."
+
+msgid "Wi-Fi Hotspot"
+msgstr "Point d’accès Wi-Fi"

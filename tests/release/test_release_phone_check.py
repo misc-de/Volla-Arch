@@ -1023,7 +1023,7 @@ def test_keyboard_and_its_microphone_key(pc, phone, tmp_path):
     # Off after a fresh install: the key is gone although everything is there
     phone.answers[key] = (0, "false\n")
     assert pc.check_keyboard(phone) == (
-        "warn", "keyboard running, microphone key switched off (Settings > Keyboard > Speech to Text)")
+        "warn", "keyboard running, microphone key switched off (Settings > Keyboard > On-Screen Keyboard)")
     phone.answers[key] = (0, "true\n")
     (tmp_path / DICTATE_MODEL[1]).unlink()
     assert pc.check_keyboard(phone) == ("warn", "keyboard running, speech model missing "

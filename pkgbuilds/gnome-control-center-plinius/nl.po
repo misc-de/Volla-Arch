@@ -1311,10 +1311,6 @@ msgid "Sent: %s, waiting: %s"
 msgstr "Verzonden: %s, wachtend: %s"
 
 #: cc-plinius-dictate.c
-msgid "Speech to Text"
-msgstr "Spraak naar tekst"
-
-#: cc-plinius-dictate.c
 msgid "Microphone Key"
 msgstr "Microfoontoets"
 
@@ -1561,10 +1557,6 @@ msgstr "Computer"
 #: cc-usb-panel.c
 msgid "Use USB For"
 msgstr "USB gebruiken voor"
-
-#: cc-usb-panel.c
-msgid "Only while a computer is connected and the phone is unlocked. Unplugging switches everything off, so nothing is shared with the next computer by itself."
-msgstr "Alleen zolang er een computer verbonden is en de telefoon ontgrendeld is. Loskoppelen zet alles uit, zo wordt met de volgende computer niets vanzelf gedeeld."
 
 #: cc-usb-panel.c
 msgid "When Plugging In"
@@ -3743,9 +3735,6 @@ msgstr "Zet de vliegtuigmodus uit in de snelle instellingen om wifi te gebruiken
 msgid "Power the Connected Device"
 msgstr "Aangesloten apparaat voeden"
 
-msgid "Nothing connected"
-msgstr "Niets aangesloten"
-
 msgid "The phone supplies power to the connected device"
 msgstr "De telefoon voedt het aangesloten apparaat"
 
@@ -3758,14 +3747,8 @@ msgstr "Deze telefoon krijgt stroom via de kabel"
 msgid "Only with devices that support USB Power Delivery"
 msgstr "Alleen met apparaten die USB Power Delivery ondersteunen"
 
-msgid "Charge This Phone"
-msgstr "Deze telefoon opladen"
-
 msgid "Powering applies to every device that supports USB Power Delivery and agrees, also while the phone is locked. Others keep charging the phone. At 10 % battery the phone stops powering."
 msgstr "Voeden geldt voor elk apparaat dat USB Power Delivery ondersteunt en ermee instemt, ook als de telefoon vergrendeld is. Andere blijven de telefoon opladen. Bij 10 % accu stopt de telefoon met voeden."
-
-msgid "Power Supply"
-msgstr "Stroomvoorziening"
 
 msgid "Video"
 msgstr "Video"
@@ -4761,20 +4744,8 @@ msgid "Current network: %s"
 msgstr "Huidig netwerk: %s"
 
 #: cc-plinius-file-sharing.c
-msgid "The name is set under System › About."
-msgstr "De naam stel je in onder Systeem › Info."
-
-#: cc-plinius-file-sharing.c
 msgid "Computers sign in as “guest”"
 msgstr "Computers melden zich aan als ‘guest’"
-
-#: cc-plinius-file-sharing.c
-msgid "No Password Set"
-msgstr "Geen wachtwoord ingesteld"
-
-#: cc-plinius-file-sharing.c
-msgid "No computer gets in until a password is set under Security"
-msgstr "Geen computer komt erin totdat er onder Beveiliging een wachtwoord is ingesteld"
 
 #: cc-android-panel.c
 msgid "Downloading Android"
@@ -5513,3 +5484,9 @@ msgstr "Met een eigen wachtwoord"
 #: cc-password-store-dialog.c
 msgid "Asked once after each start."
 msgstr "Wordt na elke start één keer gevraagd."
+
+msgid "Sharing only while a computer is connected and the phone is unlocked. Unplugging ends it, so nothing is shared with the next computer by itself."
+msgstr "Delen alleen zolang er een computer verbonden is en de telefoon ontgrendeld is. Loskoppelen beëindigt het, zo wordt met de volgende computer niets vanzelf gedeeld."
+
+msgid "Wi-Fi Hotspot"
+msgstr "Wifi-hotspot"

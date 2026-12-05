@@ -451,7 +451,7 @@ brightness_proxy_ready_cb (GObject *source, GAsyncResult *result, gpointer user_
     sync_brightness_rows (group);
 }
 
-static gboolean
+static AdwPreferencesGroup *
 setup_screen_off (GtkBox *box)
 {
     /* Each row of GNOME's settings; the proxies come later, opening the page does not wait */
@@ -463,7 +463,7 @@ setup_screen_off (GtkBox *box)
     const int delays[] = { 60, 120, 180, 240, 300, 480, 600, 720, 900 };
 
     if (power == NULL || session == NULL)
-        return FALSE;
+        return NULL;
 
     group = new_group (box, P_("Brightness and Screen Off"), NULL);
 
@@ -495,23 +495,23 @@ setup_screen_off (GtkBox *box)
                               g_object_ref (group));
     g_dbus_proxy_new_for_bus (G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START, NULL, SENSORS_NAME, SENSORS_PATH,
                               SENSORS_NAME, NULL, brightness_proxy_ready_cb, g_object_ref (group));
-    return TRUE;
+    return group;
 }
 
 /* ----- Always-on display ----- */
 
+/* The last row of "Brightness and Screen Off", or a group of its own without that group */
 static gboolean
-setup_always_on (GtkBox *box)
+setup_always_on (GtkBox *box, AdwPreferencesGroup *group)
 {
     /* phosh-plinius before 0.57.0-40 has no always-on display */
     g_autoptr(GSettings) settings = settings_if_installed (DISPLAY_SCHEMA, "always-on-display");
-    AdwPreferencesGroup *group;
 
     if (settings == NULL)
         return FALSE;
 
-    /* One row, no group title */
-    group = new_group (box, "", NULL);
+    if (group == NULL)
+        group = new_group (box, "", NULL);
     bind_switch (group, settings, "always-on-display", P_("Always-On Display"),
                  P_("Time and notifications on the dark screen at low power, not during calls"));
     return TRUE;
@@ -544,10 +544,10 @@ setup_cover (GtkBox *box)
 gboolean
 cc_plinius_display_setup (GtkBox *box)
 {
-    gboolean any = FALSE;
+    AdwPreferencesGroup *screen_off = setup_screen_off (box);
+    gboolean any = screen_off != NULL;
 
-    any |= setup_screen_off (box);
-    any |= setup_always_on (box);
+    any |= setup_always_on (box, screen_off);
     any |= setup_wake (box);
     any |= setup_cover (box);
     return any;
