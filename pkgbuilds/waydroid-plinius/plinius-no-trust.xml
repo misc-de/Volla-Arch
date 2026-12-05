@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- LineageOS's Trust in Android under Waydroid: it judges the container's Android (SELinux, root,
+     security patch level), not the phone, and posted its "Discover Trust" notice on Android's
+     first start. Without the feature LineageOS does not start its service. -->
+<permissions>
+    <unavailable-feature name="org.lineageos.trust" />
+</permissions>

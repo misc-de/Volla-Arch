@@ -21,8 +21,6 @@ set where they differ):
   size:       once, on Android's first start: the display size of 432 dpi (9/10 of the phone's
               480) instead of Android's default, which shows everything larger than the phone's
               own apps; a size chosen in Android before or after stays.
-  Trust:      LineageOS's "Discover Trust" notice counts as seen (it would come at every
-              start until it is opened).
   time:       Android asks the phone (the bridge's address) for the time, not time.android.com.
               It can neither set the clock (waydroid-plinius-setup drops the capability) nor
               reach a time server on the phone, so its question goes nowhere: Android's clock is
@@ -73,10 +71,6 @@ STATUS_ICONS = ("clock,battery,wifi,mobile,airplane,ethernet,volume,zen,bluetoot
 # user picks Android's default size)
 DISPLAY_SIZE = 0.9
 DISPLAY_SIZE_SET = "plinius_display_size"
-# LineageOS's settings (its own provider, not Android's settings command) and the one that says
-# its "Discover Trust" notice was seen
-LINEAGE_SYSTEM = "content://lineagesettings/system"
-TRUST_HINTED = "trust_interface_hinted"
 # ~/Android, Android's internal storage, and Android's owner of it (media_rw)
 ANDROID_DIR = "Android"
 AID_MEDIA_RW = 1023
@@ -365,9 +359,7 @@ def apply_settings():
                   "echo \"lcd=$(getprop ro.sf.lcd_density)\"; "
                   "echo \"ntp=$(settings get global ntp_server)\"; "
                   + "".join("echo \"%s=$(settings get global %s)\"; " % (k, k)
-                            for k in (CAPTIVE_MODE,) + CAPTIVE_URLS) +
-                  "echo \"trust=$(content query --uri " + LINEAGE_SYSTEM + " --projection value "
-                  "--where \"name='" + TRUST_HINTED + "'\")\"")
+                            for k in (CAPTIVE_MODE,) + CAPTIVE_URLS))
     if out is None:
         return None
     values = dict(line.partition("=")[::2] for line in out.splitlines() if "=" in line)
@@ -386,12 +378,6 @@ def apply_settings():
         else:
             changes.append("display size chosen in Android kept")
         script.append("settings put global %s 1" % DISPLAY_SIZE_SET)
-    # Only on LineageOS ("No result found." or "Row: 0 value=…"): without its provider the query
-    # says something else and nothing is set
-    trust = values.get("trust", "")
-    if trust.startswith("No result") or (trust.startswith("Row:") and not trust.endswith("value=1")):
-        script.append("content insert --uri %s --bind name:s:%s --bind value:s:1" % (LINEAGE_SYSTEM, TRUST_HINTED))
-        changes.append("no Discover Trust notice")
     address = bridge_address()
     if address and values.get("ntp") != address:
         script.append("settings put global ntp_server " + address)

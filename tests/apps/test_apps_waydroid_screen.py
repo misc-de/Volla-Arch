@@ -29,7 +29,6 @@ if [ "$1" = shell ]; then
 		printf 'api=%s\nuser=%s\nclock=%s\nnight=Night mode: %s\nlocale=%s\n' "${FAKE_API-33}" \
 			"${FAKE_USER-}" "${FAKE_CLOCK-null}" "${FAKE_NIGHT-no}" "${FAKE_LOCALE-}"
 		printf 'size=%s\ndensity=%s\nlcd=%s\n' "${FAKE_SIZE-1}" "${FAKE_DENSITY-null}" "${FAKE_LCD-480}"
-		printf 'trust=%s\n' "${FAKE_TRUST-Row: 0 value=1}"
 		printf 'ntp=%s\ncaptive_portal_mode=%s\n' "${FAKE_NTP-192.168.240.1}" "${FAKE_CP_MODE-0}"
 		printf 'captive_portal_http_url=%s\ncaptive_portal_https_url=%s\n' "${FAKE_CP_HTTP-null}" \
 			"${FAKE_CP_HTTPS-null}"
@@ -312,25 +311,6 @@ def test_display_size_only_once(screen, fake_bin, monkeypatch):
     # Set once already: Android's default size picked later is not undone
     monkeypatch.setenv("FAKE_ICONS", "rotate")
     monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
-    assert screen.apply_settings() == ""
-    assert scripts(fake_bin) == []
-
-
-@pytest.mark.parametrize("trust", ["No result found.", "Row: 0 value=0"], ids=["unset", "not-seen"])
-def test_discover_trust_counts_as_seen(screen, fake_bin, monkeypatch, capsys, trust):
-    monkeypatch.setenv("FAKE_ICONS", "rotate")
-    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
-    monkeypatch.setenv("FAKE_TRUST", trust)
-    assert screen.apply_settings() == ""
-    assert scripts(fake_bin) == ["content insert --uri content://lineagesettings/system "
-                                 "--bind name:s:trust_interface_hinted --bind value:s:1"]
-    assert "Android's settings: no Discover Trust notice" in capsys.readouterr().out
-
-
-def test_no_trust_setting_without_lineageos(screen, fake_bin, monkeypatch):
-    monkeypatch.setenv("FAKE_ICONS", "rotate")
-    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
-    monkeypatch.setenv("FAKE_TRUST", "")
     assert screen.apply_settings() == ""
     assert scripts(fake_bin) == []
 

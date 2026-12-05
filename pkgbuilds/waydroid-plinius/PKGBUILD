@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=26
+pkgrel=27
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -69,6 +69,7 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	plinius-vibrator.xml
 	plinius-health.xml
 	plinius-nfc.xml
+	plinius-no-trust.xml
 	plinius.waydroid
 	stores.json
 	google.json
@@ -87,8 +88,8 @@ sha256sums=('SKIP'
 	'71497f528acbabc31d8c4903653feaf0310ef7d7cd7d64cc65c725e90836b101'
 	'2372c1443930ea2ea7a774f4cca3d5bfa8bc1550eeeea47afcfd6fcf88e88218'
 	'8a19c0ded5da991e89ddf21cfcbd4992620c34bb4160f37bebb1975fb2d476db'
-	'd5af6df28770d2d65e6bf2a6efa44088b9ba0b1f885c520d49f6f8eb75b41c01'
-	'71959757849da62bc3d7ee00567a7a1c8dc0f2286c7d39118d6fc79a4e68f396'
+	'0a4e18eb8e6a8d98b49fe57000135cd43ca31270d29d80accf29f5e58d2fef0f'
+	'9582d739b48dc6b2a97a45ea42736ab48a63a656c89770626fe1ba2b15b2d74c'
 	'a1b70adf318961fa72cd545476a317053faaa5b3ddcbebd2b9fd299c7094c6d6'
 	'89fa3599e3d56b8264f0e3a81347d2dd6fc1bed322dec47bf2039fdfed81433d'
 	'bcb25fee58be06d3900eb35b2eb37e94380e663652f2b47e0ef334edf006bb40'
@@ -106,6 +107,7 @@ sha256sums=('SKIP'
 	'8014f2ab122048c6b0b94f224a28680fc85f64da180400c09c7c312af3a08cf6'
 	'7ae05ae479f7c3292e0bb43f8c761331789eb26b65556236f9b0b17ea50a8a4e'
 	'2623c9a30df1bc691c5adfb45fefff41596c9a8c2ec529e7e939c1b26d6fd791'
+	'3dff51e7f558a02cb5244d5c035a6dc3c1de52b0d96205b43c326e194f8b05b2'
 	'3059509ee5bfccbdc2ff35dbbcf4bbb1b94ec818d4e2732be6cfc1c156627396'
 	'6f9aa104fac228b3e7c7acf644f8897340a9578734c43655e63555d883b658b3'
 	'44659655295edc5471fa2b128b8a714e6d36a3b9133941658c1503c005242034'
@@ -168,7 +170,7 @@ package() {
 	# Android's own address of the session's pipewire-pulse: its clients known as Android's (0011)
 	install -Dm644 pipewire-pulse-android.conf \
 		"$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d/50-waydroid-plinius.conf"
-	install -Dm644 display_settings.xml -t "$pkgdir/usr/share/waydroid-plinius"
+	install -Dm644 display_settings.xml plinius-no-trust.xml -t "$pkgdir/usr/share/waydroid-plinius"
 	# The app stores Settings' Android page offers (waydroid-plinius-stores): each APK fixed by its SHA-256
 	install -Dm644 stores.json -t "$pkgdir/usr/share/waydroid-plinius"
 	# Google's services Settings offers (waydroid-plinius-google): microG and Google's, every file

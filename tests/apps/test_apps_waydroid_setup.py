@@ -1,6 +1,7 @@
 # waydroid-plinius-setup: the binder protocols for the system image, the VINTF entries of the
-# bridges that run, display_settings.xml, Android's display size in waydroid.cfg and graphics on
-# the GPU through the vendor's HALs. Every path is in tmp; mount, umount, systemctl and waydroid
+# bridges that run, display_settings.xml, the permission file without LineageOS's Trust,
+# Android's display size in waydroid.cfg and graphics on the GPU through the vendor's HALs.
+# Every path is in tmp; mount, umount, systemctl and waydroid
 # are stubs (the mount stub writes a build.prop with the API level of FAKE_SDK into the mount
 # point and the libraries of FAKE_SYSTEM_LIBS and FAKE_VENDOR_LIBS into the images).
 
@@ -10,6 +11,7 @@ import stat
 import shutil
 import struct
 import sys
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -83,6 +85,7 @@ def setup(tmp_path, fake_bin, monkeypatch):
     for name in mod.BRIDGES.values():
         (share / "vintf" / name).write_text(f"<manifest>{name}</manifest>\n")
     (share / "display_settings.xml").write_text("<display-settings/>\n")
+    shutil.copyfile(PKG / "waydroid-plinius" / mod.NO_TRUST, share / mod.NO_TRUST)
     fake_bin.stub("mount", MOUNT)
     fake_bin.stub("umount")
     fake_bin.stub("systemctl", SYSTEMCTL)
@@ -145,6 +148,12 @@ def test_first_start_sets_everything_up(setup, fake_bin, capsys):
     assert manifests(setup) == sorted(setup.BRIDGES.values())
     ds = os.path.join(setup.OVERLAY, "vendor", "etc", "display_settings.xml")
     assert open(ds).read() == "<display-settings/>\n"
+    # LineageOS's Trust taken away by its feature, in Android's permission files of the vendor
+    trust = os.path.join(setup.OVERLAY, "vendor", "etc", "permissions", "plinius-no-trust.xml")
+    root = ET.parse(trust).getroot()
+    assert root.tag == "permissions"
+    assert [(e.tag, e.get("name")) for e in root] == [("unavailable-feature", "org.lineageos.trust")]
+    assert oct(os.stat(trust).st_mode & 0o777) == "0o644"
     # The display size, kept with the other properties, then Waydroid makes its properties again
     cfg = configparser.ConfigParser()
     cfg.optionxform = str

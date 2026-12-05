@@ -12,7 +12,9 @@ HAL bridges):
 2. The container's vendor overlay: a VINTF entry for each bridge that runs (Android waits forever
    at boot for a declared service that never registers), display_settings.xml, so that apps are
    no free-form windows with a caption bar of their own on the phone, and the vendor's
-   libnfc-nci.conf, the settings of the phone's NFC controller for Android's NFC stack.
+   libnfc-nci.conf, the settings of the phone's NFC controller for Android's NFC stack, and
+   plinius-no-trust.xml: without its feature, LineageOS's Trust does not run (it judges the
+   container's Android, not the phone, and its "Discover Trust" notice came on the first start).
 3. Android's display in waydroid.cfg: each app in a window of its own, and the size of the
    phone's screen in logical pixels between Phosh's top bar and home bar (Waydroid multiplies it
    by the scale). A size set there already stays.
@@ -103,6 +105,8 @@ WAYDROID_CFG = "/var/lib/waydroid/waydroid.cfg"
 OVERLAY = "/var/lib/waydroid/overlay"
 GBINDER_CONF = "/etc/gbinder.d/60-waydroid-anbox.conf"
 DATA = "/usr/share/waydroid-plinius"
+# Android's permission file that takes LineageOS's Trust away (its vendor/etc/permissions)
+NO_TRUST = "plinius-no-trust.xml"
 VENDOR_ETC = "/vendor/etc"
 VENDOR = "/vendor"
 # Halium's running Android container holds the VNDK APEX of the vendor's Android version
@@ -337,6 +341,11 @@ def setup_overlay():
             print("%s does not run: %s left out" % (unit, name))
     target = os.path.join(OVERLAY, "vendor", "etc", "display_settings.xml")
     shutil.copyfile(os.path.join(DATA, "display_settings.xml"), target)
+    os.chmod(target, 0o644)
+    permissions = os.path.join(OVERLAY, "vendor", "etc", "permissions")
+    os.makedirs(permissions, exist_ok=True)
+    target = os.path.join(permissions, NO_TRUST)
+    shutil.copyfile(os.path.join(DATA, NO_TRUST), target)
     os.chmod(target, 0o644)
     nfc = os.path.join(VENDOR_ETC, "libnfc-nci.conf")
     if os.path.isfile(nfc):
