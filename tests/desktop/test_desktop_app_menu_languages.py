@@ -78,9 +78,17 @@ def keeps_mnemonic(msgid, msgstr):
 
 def test_phosh_applies_the_menu_s_words_last():
     order = applied(PHOSH, r"patch -d phosh")
-    assert order[-1] == "0139"
     assert order[order.index("0138") + 1] == "0139"
     assert MENU.name in (PHOSH / "PKGBUILD").read_text()
+    # What comes after neither changes the menu nor gives its words other translations
+    menu = set(entries(added_to(MENU, "po/de.po")))
+    for number in order[order.index("0139") + 1:]:
+        later = next(PHOSH.glob(f"{number}-*.patch"))
+        text = later.read_text()
+        assert not any(f"+++ b/{source}\n" in text for source in SOURCES), later.name
+        for lang in LANGS:
+            if f"+++ b/po/{lang}.po\n" in text:
+                assert not menu & set(entries(added_to(later, f"po/{lang}.po"))), (later.name, lang)
 
 
 def test_waydroid_applies_the_launcher_s_words_after_the_freeze():
