@@ -50,6 +50,10 @@ ProtectKernelTunables=yes
 ReadWritePaths=/sys/kernel/config /sys/usb/pogo_state /proc/sys/net/ipv4/ip_forward /run/systemd/network
 # The power role of USB-C (powering the device): the port's real path, optional (KVM preview)
 ReadWritePaths=-/sys/devices/platform/rt-pd-manager/typec/port0/power_role
+# USB switched off: usbcore's default for host controllers created later, and the root hub and
+# devices below the phone's controller (the xhci it creates in host mode), optional (KVM preview)
+ReadWritePaths=-/sys/module/usbcore/parameters/authorized_default
+ReadWritePaths=-/sys/devices/platform/soc/11201000.usb0
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 SystemCallFilter=@mount
 

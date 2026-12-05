@@ -100,7 +100,7 @@ def test_start_with_a_computer_attached(phone, start, client):
     assert "Type-C port: none" in d.stderr
     assert "Computer attached" in d.stderr
     xml = call(client, "Introspect", None, "org.freedesktop.DBus.Introspectable")[0]
-    for member in ("SetFunctions", "ChoosePort", "SetPowerRole", "SupplyPowerOnConnect"):
+    for member in ("SetFunctions", "ChoosePort", "SetPowerRole", "SupplyPowerOnConnect", "Enabled"):
         assert f"name=\"{member}\"" in xml
 
     # A method over the bus: the gateway on, its change told as a signal
@@ -152,6 +152,23 @@ def test_start_without_a_computer(phone, start, client):
         time.sleep(0.02)
     assert get(client, "Functions") == []
     d.proc.send_signal(15)
+    assert d.finish() == 0
+
+
+def test_start_with_usb_switched_off(phone, start, client):
+    # USB was switched off before the restart: no preset with a computer attached, and devices
+    # plugged into the phone stay refused
+    phone.computer()
+    phone.put("var/settings", "[usb]\nenabled=false\nnetwork-on-connect=true\n")
+    d = start()
+    d.command("state")
+    assert get(client, "Enabled") is False
+    assert get(client, "Connected") is True
+    assert get(client, "Functions") == []
+    assert not phone.gadget("UDC").exists()
+    assert phone.get("module/authorized_default") == "0"
+    assert "Devices plugged into the phone: refused" in d.stderr
+    d.command("quit")
     assert d.finish() == 0
 
 

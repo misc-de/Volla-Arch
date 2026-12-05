@@ -6,7 +6,7 @@
  * sysfs or iptables; the tests stop before anything would be switched.
  *
  * Commands on stdin, one output line each:
- *   connected 0|1 / functions N / question none|usb-c|pogo     the daemon's state
+ *   connected 0|1 / enabled 0|1 / functions N / question none|usb-c|pogo   the daemon's state
  *   setfn NAME,NAME,...  SetFunctions ("-" for none)            choose PORT   ChoosePort
  *   role ROLE            SetPowerRole
  *   setprop PROP VALUE   Set: "ok" / "error MESSAGE", then the value read back
@@ -95,6 +95,9 @@ main (void)
             continue;
         if (sscanf (line, "connected %ld", &n) == 1) {
             self.connected = n != 0;
+            puts ("ok");
+        } else if (sscanf (line, "enabled %ld", &n) == 1) {
+            self.enabled = n != 0;
             puts ("ok");
         } else if (sscanf (line, "functions %ld", &n) == 1) {
             self.functions = (guint) n;

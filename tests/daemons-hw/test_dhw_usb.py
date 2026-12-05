@@ -798,24 +798,117 @@ def test_release_of_a_node_that_is_gone(phone):
     assert r.of("webcam_release") == []
 
 
+# ---- USB switched off ----
+
+def host_devices(phone):
+    """A device plugged into the phone (1-1, with its interface), one refused while USB was off (1-2)"""
+    phone.put("usbbus/usb1/authorized_default", "1\n")
+    phone.put("usbbus/1-1/authorized", "1\n")
+    phone.put("usbbus/1-1:1.0/authorized", "1\n")
+    phone.put("usbbus/1-2/authorized", "0\n")
+
+
+def host_state(phone):
+    return tuple(phone.get(f) for f in ("module/authorized_default", "usbbus/usb1/authorized_default",
+                                        "usbbus/1-1/authorized", "usbbus/1-1:1.0/authorized",
+                                        "usbbus/1-2/authorized"))
+
+
+def test_usb_off_ends_what_runs_and_refuses_devices(phone):
+    host_devices(phone)
+    r = attached(phone, "call SetFunctions ncm", "setprop Enabled false", "get Enabled")
+    assert r.of("setprop Enabled false") == ["changed Functions []", "changed Enabled false", "setprop ok"]
+    assert r.of("get Enabled") == ["prop Enabled false"]
+    assert phone.gadget("UDC").read_text() == "\n"
+    # New ones are refused, the device in use stays until it is unplugged
+    assert host_state(phone) == ("0", "0", "1\n", "1\n", "0\n")
+    assert "Devices plugged into the phone: refused" in r.stderr
+    assert "enabled=false" in phone.get("var/settings")
+
+
+def test_usb_off_without_functions_leaves_the_gadget_alone(phone):
+    r = phone.run("setprop Enabled false")
+    assert r.of("setprop Enabled false") == ["changed Enabled false", "setprop ok"]
+    assert not phone.gadget("UDC").exists()
+
+
+def test_usb_on_again_takes_the_refused_devices(phone):
+    host_devices(phone)
+    r = phone.run("set enabled 0", "setprop Enabled true")
+    assert r.of("setprop Enabled true") == ["changed Enabled true", "setprop ok"]
+    # The interface is no device of its own
+    assert host_state(phone) == ("-1", "1", "1\n", "1\n", "1")
+    assert "Devices plugged into the phone: allowed" in r.stderr
+
+
+def test_usb_on_again_brings_the_preset_back(phone):
+    r = attached(phone, "setprop Enabled false", "setprop Enabled true", "state")
+    assert r.of("setprop Enabled true") == ["changed Enabled true", "changed Functions ['ncm']", "setprop ok"]
+    assert r.of("state")[0].startswith("state connected=1 functions=ncm ")
+
+
+def test_usb_on_again_without_the_preset(phone):
+    r = attached(phone, "set network_on_connect 0", "setprop Enabled false", "setprop Enabled true")
+    assert r.of("setprop Enabled true") == ["changed Enabled true", "setprop ok"]
+    assert not phone.gadget("UDC").exists()
+
+
+def test_usb_off_without_usb_devices(phone):
+    # No host controller ever registered (nothing plugged in): only usbcore's default
+    (phone.d / "usbbus").rmdir()
+    r = phone.run("setprop Enabled false")
+    assert r.of("setprop Enabled false") == ["changed Enabled false", "setprop ok"]
+    assert phone.get("module/authorized_default") == "0"
+
+
+def test_usb_off_refuses_functions(phone):
+    r = attached(phone, "set enabled 0", "call SetFunctions ncm", "call SetFunctions -")
+    assert r.of("call SetFunctions ncm") == [
+        "reply SetFunctions error g-dbus-error-quark:0: USB is switched off in Settings"]
+    # Nothing to switch on: that answers as always
+    assert r.of("call SetFunctions -") == ["reply SetFunctions ok"]
+
+
+def test_usb_off_plug_in_brings_no_preset(phone):
+    phone.computer()
+    r = phone.run("set enabled 0", "uevent power_supply USB", "advance 1000")
+    assert r.of("advance 1000") == ["changed Connected true", "changed Error ''"]
+    assert not phone.gadget("UDC").exists()
+
+
+@pytest.mark.parametrize("bus", ["bus locked 1", "bus caller 4321"])
+def test_usb_on_and_off_only_by_the_user(phone, bus):
+    r = phone.run(bus, "setprop Enabled false", "setprop Enabled true", "bus locked 0",
+                  f"bus caller {os.getuid()}", "setprop Enabled false", bus, "setprop Enabled true",
+                  "setprop Enabled false")
+    assert r.of("setprop Enabled false")[0].startswith("setprop error ")
+    # The value it has needs nobody
+    assert r.of("setprop Enabled true") == ["setprop ok"]
+    assert r.of("setprop Enabled false", 1) == ["changed Enabled false", "setprop ok"]
+    assert r.of("setprop Enabled true", 1)[0].startswith("setprop error ")
+    assert r.of("setprop Enabled false", 2) == ["setprop ok"]
+    assert phone.get("module/authorized_default") == "0"
+
+
 # ---- Properties ----
 
 def test_properties(phone):
     r = phone.run(*[f"get {p}" for p in ("Connected", "Functions", "NetworkOnConnect", "WebcamDevice",
                                          "WebcamCamera", "Error", "ActivePort", "PortQuestion", "PowerRole",
-                                         "PowerRoleSwappable", "SupplyPowerOnConnect", "Volume")])
+                                         "PowerRoleSwappable", "SupplyPowerOnConnect", "Enabled", "Volume")])
     assert [line for line in r.lines if not line.startswith(">")] == [
         "prop Connected false", "prop Functions []", "prop NetworkOnConnect true",
         "prop WebcamDevice ''", "prop WebcamCamera 'hal_camera_1'", "prop Error ''",
         "prop ActivePort 'none'", "prop PortQuestion ''", "prop PowerRole ''",
-        "prop PowerRoleSwappable false", "prop SupplyPowerOnConnect false",
+        "prop PowerRoleSwappable false", "prop SupplyPowerOnConnect false", "prop Enabled true",
         "prop Volume error Unknown property Volume"]
 
 
 def test_webcam_camera_is_saved(phone):
     r = phone.run("setprop WebcamCamera hal_camera_0", "get WebcamCamera")
     assert r.of("setprop WebcamCamera hal_camera_0") == ["changed WebcamCamera 'hal_camera_0'", "setprop ok"]
-    assert phone.get("var/settings") == ("[usb]\nnetwork-on-connect=true\nsupply-power-on-connect=false\n"
+    assert phone.get("var/settings") == ("[usb]\nenabled=true\nnetwork-on-connect=true\n"
+                                         "supply-power-on-connect=false\n"
                                          "webcam-camera=hal_camera_0\n")
 
 
@@ -859,20 +952,23 @@ def test_read_only_properties(phone, prop):
 
 
 def test_settings_are_loaded(phone):
-    phone.put("var/settings", "[usb]\nnetwork-on-connect=false\nsupply-power-on-connect=true\n"
-                              "webcam-camera=hal_camera_0\n")
-    r = phone.run("load_settings", "get NetworkOnConnect", "get SupplyPowerOnConnect", "get WebcamCamera")
+    phone.put("var/settings", "[usb]\nenabled=false\nnetwork-on-connect=false\n"
+                              "supply-power-on-connect=true\nwebcam-camera=hal_camera_0\n")
+    r = phone.run("load_settings", "get Enabled", "get NetworkOnConnect", "get SupplyPowerOnConnect",
+                  "get WebcamCamera")
     assert [line for line in r.lines if line.startswith("prop")] == [
-        "prop NetworkOnConnect false", "prop SupplyPowerOnConnect true", "prop WebcamCamera 'hal_camera_0'"]
+        "prop Enabled false", "prop NetworkOnConnect false", "prop SupplyPowerOnConnect true",
+        "prop WebcamCamera 'hal_camera_0'"]
 
 
-@pytest.mark.parametrize("text", ["[usb]\nnetwork-on-connect=maybe\nsupply-power-on-connect=7\n"
+@pytest.mark.parametrize("text", ["[usb]\nenabled=no\nnetwork-on-connect=maybe\nsupply-power-on-connect=7\n"
                                   "webcam-camera=\n", "[other]\nx=1\n", "not a key file\x00"])
 def test_settings_that_say_nothing_keep_the_defaults(phone, text):
     phone.put("var/settings", text)
-    r = phone.run("load_settings", "get NetworkOnConnect", "get SupplyPowerOnConnect", "get WebcamCamera")
+    r = phone.run("load_settings", "get Enabled", "get NetworkOnConnect", "get SupplyPowerOnConnect",
+                  "get WebcamCamera")
     assert [line for line in r.lines if line.startswith("prop")] == [
-        "prop NetworkOnConnect true", "prop SupplyPowerOnConnect false", "prop WebcamCamera 'hal_camera_1'"]
+        "prop Enabled true", "prop NetworkOnConnect true", "prop SupplyPowerOnConnect false", "prop WebcamCamera 'hal_camera_1'"]
 
 
 def test_settings_that_cannot_be_saved(phone):

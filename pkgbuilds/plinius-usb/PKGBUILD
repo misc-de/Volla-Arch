@@ -1,9 +1,9 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-usb
-pkgver=0.4
-pkgrel=8
-pkgdesc="USB functions of the Volla Phone Plinius for a computer: file sharing, network, internet and webcam, chosen in the quick settings; whether the phone charges or powers the connected device; which port is active when a pogo accessory is attached"
+pkgver=0.5
+pkgrel=1
+pkgdesc="USB functions of the Volla Phone Plinius for a computer: file sharing, network, internet and webcam, chosen in the quick settings; USB switched off for data altogether; whether the phone charges or powers the connected device; which port is active when a pogo accessory is attached"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
 # dnsmasq: DNS for the computer while it gets internet; iptables-legacy: its NAT (the GKI
@@ -33,12 +33,12 @@ source=(plinius-usb.c
 	40-plinius-usb.network
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('e8764c6db138e2e4f25f527bdb44e4e191c29f6ce7b57c1c4536eae206f5d4ba'
+sha256sums=('b662c0e60297f28caddeb1fd05b747a8d5dfe5444c2c973fb64eac59308b23c8'
 	'b56fc3de4b827e355115330638113419fd7a30ed81f8a84d012a7892ae2f50c5'
 	'90a522ba774c2b61d4e298c441079a590e0fe796aeac760753139790a609956f'
 	'885fd4a589b37ac009cf7bbeb6b7dc7fe0026161ba6fb316da41015688f8ba70'
 	'8cf945f40418b96afa81002b9898ed1ab0da2f6894a79e2a9c4586d21cff2844'
-	'295008dd233ce752eda07ef9c36bb25f462ec7689803d9d65eaeed98850178a1'
+	'e8a4b1df22752f54fc9d2af54c8582a1383eccde18fc9b7787e4250646c8929a'
 	'a7b8b9c3ff3b89f6c1c77387dc94f16ed9061541180c37d7b0e8b43c7a5d74fc'
 	'3e0fe2ceb49369e07dc3035e3dc2fe3f5308e4650b2051677d414c5a13a03a30'
 	'd852c3bb8e8016112d910d989ff7ba8d0471721502364f6cbc3ac0101e164e69'

@@ -18,7 +18,7 @@ USB = PKG / "plinius-usb"
 SRC = USB / "plinius-usb.c"
 
 LAYOUT = ("cfg", "run", "var", "udc", "power_supply", "typec", "v4l", "dev", "proc", "etc", "bin",
-          "lib")
+          "lib", "usbbus", "module")
 
 
 def replacements(d):
@@ -31,6 +31,8 @@ def replacements(d):
         ('"/sys/class/udc"', f'"{d}/udc"'),
         ('"/sys/class/power_supply"', f'"{d}/power_supply"'),
         ('"/sys/class/typec"', f'"{d}/typec"'),
+        ('"/sys/module/usbcore/parameters/authorized_default"', f'"{d}/module/authorized_default"'),
+        ('"/sys/bus/usb/devices"', f'"{d}/usbbus"'),
         ('"/usr/bin/umtprd"', f'"{d}/bin/umtprd"'),
         ('"/run/systemd/network/40-plinius-usb.network.d"', f'"{d}/run/network/40-plinius-usb.network.d"'),
         ('"/proc/sys/net/ipv4/ip_forward"', f'"{d}/ip_forward"'),
@@ -113,6 +115,8 @@ class Phone:
         self.put("etc/machine-id", "0123456789abcdef0123456789abcdef\n")
         self.put("lib/libgstuvcgadget.so", "")
         self.put("ip_forward", "0\n")
+        # usbcore as the kernel starts: devices plugged into the phone are taken
+        self.put("module/authorized_default", "-1\n")
         # iptables-legacy: no rule there to delete, any other change works
         self.bin.stub("iptables-legacy", 'case " $* " in *" -D "*) exit 1 ;; esac\nexit 0')
         self.bin.stub("networkctl")

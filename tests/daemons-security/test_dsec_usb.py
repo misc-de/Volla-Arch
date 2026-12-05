@@ -23,8 +23,8 @@ def harness(tmp_path_factory):
 def run(harness, *cmds):
     """Output lines of the last command (setup commands answer "ok")."""
     out = run_harness(harness, "\n".join(cmds) + "\n")
-    setup = sum(1 for c in cmds[:-1] if c.split()[0] in ("bus", "connected", "functions",
-                                                          "question"))
+    setup = sum(1 for c in cmds[:-1] if c.split()[0] in ("bus", "connected", "enabled",
+                                                          "functions", "question"))
     assert out[:setup] == ["ok"] * setup, out
     return out[setup:]
 
@@ -158,6 +158,31 @@ def test_network_on_connect_switched_on_again(harness):
     assert run(harness, "bus locked 1", "setprop NetworkOnConnect false",
                "setprop NetworkOnConnect true") == [
         "SAVE", "ok false", "error Unlock the phone first | false"]
+
+
+@pytest.mark.parametrize("bus,message", [
+    ("bus locked 1", "Unlock the phone first"),
+    ("bus caller 1002", "Only the user in front of the phone can do this"),
+])
+def test_usb_switched_off_or_on_only_by_the_user(harness, bus, message):
+    # Off refuses devices the user may be typing on, on lets devices in: both are the user's
+    assert run(harness, bus, "setprop Enabled false") == [f"error {message} | true"]
+    out = run(harness, "enabled 0", bus, "setprop Enabled true")
+    assert out == [f"error {message} | false"]
+    # Unchanged needs nobody
+    assert run(harness, bus, "setprop Enabled true") == ["ok true"]
+
+
+def test_usb_switched_off_by_the_user(harness):
+    out = run(harness, "setprop Enabled false")
+    # The harness refuses every write (the host's own USB devices included)
+    assert out[0] == "SAVE" and out[-1] == "ok false"
+    assert "WRITE /sys/module/usbcore/parameters/authorized_default" in out
+
+
+def test_usb_switched_off_refuses_functions(harness):
+    assert run(harness, "enabled 0", "connected 1", "setfn ncm") == [
+        "error g-dbus-error-quark:0: USB is switched off in Settings"]
 
 
 @pytest.mark.parametrize("prop", ["Connected", "Functions", "ActivePort", "Error", "PowerRole"])

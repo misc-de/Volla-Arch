@@ -27,6 +27,11 @@
 //   running when the phone locks.
 // - Unplugging resets everything; after the next plug-in only the presets apply. The port goes
 //   back to sink by itself when the partner goes.
+// - "Enabled" off (GNOME Settings › USB, the first switch): only charging. Nothing is offered to
+//   a computer, the presets do not apply, and the kernel takes no device newly plugged into the
+//   phone (usbcore's authorized_default for host controllers created later, the root hubs' for
+//   those there now); a device in use stays until it is unplugged. Back on, the devices refused
+//   meanwhile are taken. Both ways need the unlocked user or root.
 // - Preset "NetworkOnConnect": NCM on every plug-in, without unlocking (SSH during development,
 //   on by default for now).
 // - Powering the device counts as switching something on: only the unlocked user or root, and
@@ -47,6 +52,7 @@
 //   WebcamDevice s                read only
 //   NetworkOnConnect b, WebcamCamera s
 //                                 read and write
+//   Enabled b                     read and write: USB for data at all, off = charging only (0.5)
 //   PowerRole s                   "" nothing attached (or no Type-C port), "sink", "source" (0.4)
 //   PowerRoleSwappable b          a USB PD partner is attached, SetPowerRole can ask it (0.4)
 //   SupplyPowerOnConnect b        read and write: power every PD partner at plug-in (0.4)
@@ -88,6 +94,9 @@
 #define UDC_CLASS "/sys/class/udc"
 #define POWER_SUPPLY_CLASS "/sys/class/power_supply"
 #define TYPEC_CLASS "/sys/class/typec"
+/* Devices plugged into the phone: the kernel's default for new host controllers, and the devices */
+#define USBCORE_AUTHORIZED_DEFAULT "/sys/module/usbcore/parameters/authorized_default"
+#define USB_DEVICES "/sys/bus/usb/devices"
 
 /* File Sharing */
 #define UMTPRD "/usr/bin/umtprd"
@@ -190,6 +199,7 @@ static const char introspection[] =
 	"  <property name='PowerRole' type='s' access='read'/>"
 	"  <property name='PowerRoleSwappable' type='b' access='read'/>"
 	"  <property name='SupplyPowerOnConnect' type='b' access='readwrite'/>"
+	"  <property name='Enabled' type='b' access='readwrite'/>"
 	" </interface>"
 	"</node>";
 
@@ -198,6 +208,8 @@ static struct {
 	GDBusConnection *bus;
 	GUdevClient *udev;
 	gboolean connected;
+	/* USB for data at all; off = charging only */
+	gboolean enabled;
 	/* What the gadget offers right now */
 	guint functions;
 	gboolean network_on_connect;
@@ -249,6 +261,7 @@ static struct {
 		PogoPort question;
 	} pogo;
 } self = {
+	.enabled = TRUE,
 	.network_on_connect = TRUE,
 };
 
@@ -1685,6 +1698,38 @@ static void power_set_role(const char *sender, const char *role, GDBusMethodInvo
 	power_swap(role, invocation);
 }
 
+/* ---- USB switched off ---- */
+
+/* Devices plugged into the phone. Off: host controllers created later take usbcore's default (the
+ * phone's appears only when something is plugged in), the root hubs there now get it too; a
+ * device in use stays until it is unplugged. On: what was refused meanwhile is taken. */
+static void host_devices_allow(gboolean allow)
+{
+	g_autoptr(GDir) dir = NULL;
+	const char *name;
+
+	write_file(USBCORE_AUTHORIZED_DEFAULT, allow ? "-1" : "0");
+	dir = g_dir_open(USB_DEVICES, 0, NULL);
+	while (dir && (name = g_dir_read_name(dir))) {
+		g_autofree char *path = NULL;
+		g_autofree char *authorized = NULL;
+
+		/* Root hubs are usbN, devices N-P[.P…], their interfaces N-P:C.I */
+		if (g_str_has_prefix(name, "usb")) {
+			path = g_build_filename(USB_DEVICES, name, "authorized_default", NULL);
+			write_file(path, allow ? "1" : "0");
+			continue;
+		}
+		if (!allow || strchr(name, ':'))
+			continue;
+		path = g_build_filename(USB_DEVICES, name, "authorized", NULL);
+		authorized = read_file(path);
+		if (!g_strcmp0(authorized, "0"))
+			write_file(path, "1");
+	}
+	g_message("Devices plugged into the phone: %s", allow ? "allowed" : "refused");
+}
+
 /* ---- Plug-in and unplugging ---- */
 
 static void set_connected(gboolean connected)
@@ -1695,8 +1740,8 @@ static void set_connected(gboolean connected)
 	g_message("Computer %s", connected ? "attached" : "detached");
 	emit_changed("Connected", g_variant_new_boolean(connected));
 	set_error("");
-	/* Unplugging resets everything, plugging in only brings the preset */
-	apply(connected && self.network_on_connect ? FN_NCM : 0, 0, NULL);
+	/* Unplugging resets everything, plugging in only brings the preset (not with USB off) */
+	apply(connected && self.enabled && self.network_on_connect ? FN_NCM : 0, 0, NULL);
 }
 
 static gboolean on_settled(gpointer user_data)
@@ -1750,6 +1795,10 @@ static void load_settings(void)
 	if (!error)
 		self.network_on_connect = on;
 	g_clear_error(&error);
+	on = g_key_file_get_boolean(file, "usb", "enabled", &error);
+	if (!error)
+		self.enabled = on;
+	g_clear_error(&error);
 	on = g_key_file_get_boolean(file, "usb", "supply-power-on-connect", &error);
 	if (!error)
 		self.supply_power_on_connect = on;
@@ -1765,6 +1814,7 @@ static void save_settings(void)
 	g_autoptr(GKeyFile) file = g_key_file_new();
 	g_autoptr(GError) error = NULL;
 
+	g_key_file_set_boolean(file, "usb", "enabled", self.enabled);
 	g_key_file_set_boolean(file, "usb", "network-on-connect", self.network_on_connect);
 	g_key_file_set_boolean(file, "usb", "supply-power-on-connect", self.supply_power_on_connect);
 	g_key_file_set_string(file, "usb", "webcam-camera", self.webcam_camera);
@@ -1825,6 +1875,11 @@ static void on_method_call(GDBusConnection *bus, const char *sender, const char 
 	if (functions & FN_GATEWAY)
 		functions |= FN_NCM;
 
+	if (functions && !self.enabled) {
+		g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_FAILED,
+						      "USB is switched off in Settings");
+		return;
+	}
 	if (!self.connected) {
 		g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_FAILED,
 						      "No computer attached");
@@ -1882,6 +1937,8 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 		return g_variant_new_boolean(self.power.swappable);
 	if (!strcmp(property, "SupplyPowerOnConnect"))
 		return g_variant_new_boolean(self.supply_power_on_connect);
+	if (!strcmp(property, "Enabled"))
+		return g_variant_new_boolean(self.enabled);
 	g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_PROPERTY, "Unknown property %s", property);
 	return NULL;
 }
@@ -1921,6 +1978,24 @@ static gboolean on_set_property(GDBusConnection *bus, const char *sender, const 
 		self.supply_power_on_connect = on;
 		save_settings();
 		emit_changed(property, g_variant_new_boolean(on));
+		return TRUE;
+	}
+	if (!strcmp(property, "Enabled")) {
+		on = g_variant_get_boolean(value);
+		if (on == self.enabled)
+			return TRUE;
+		/* Off cuts devices the user may be typing on: both ways the user's choice */
+		if (!check_caller(sender, &user, error))
+			return FALSE;
+		self.enabled = on;
+		save_settings();
+		if (!on && self.functions)
+			apply(0, 0, NULL);
+		host_devices_allow(on);
+		emit_changed(property, g_variant_new_boolean(on));
+		/* On again with a computer attached: the preset as at plug-in */
+		if (on && self.connected && self.network_on_connect)
+			apply(FN_NCM, 0, NULL);
 		return TRUE;
 	}
 	if (strcmp(property, "NetworkOnConnect")) {
@@ -1986,7 +2061,9 @@ int main(void)
 	power_refresh();
 	self.connected = read_connected();
 	g_message("Computer %s", self.connected ? "attached" : "not attached");
-	if (self.connected && self.network_on_connect)
+	if (!self.enabled)
+		host_devices_allow(FALSE);
+	else if (self.connected && self.network_on_connect)
 		apply(FN_NCM, 0, NULL);
 	pogo_init();
 

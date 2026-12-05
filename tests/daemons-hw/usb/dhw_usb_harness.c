@@ -780,6 +780,8 @@ static void command(char *line)
 			self.functions = (guint)n;
 		else if (!strcmp(a, "user"))
 			self.user = (uid_t)n;
+		else if (!strcmp(a, "enabled"))
+			self.enabled = n != 0;
 		else if (!strcmp(a, "network_on_connect"))
 			self.network_on_connect = n != 0;
 		else if (!strcmp(a, "supply"))
