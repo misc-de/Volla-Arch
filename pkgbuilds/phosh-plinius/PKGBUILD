@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=52
+pkgrel=53
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -202,6 +202,7 @@ source=(
 	0136-torch-manager-Start-at-a-third-of-the-slider-until-a-brightness-is-picked.patch
 	0137-app-grid-Apps-on-pages-that-swipe-sideways.patch
 	0138-access-once-The-camera-allowed-once-stays-while-the-app-has-a-window.patch
+	0139-po-The-app-grid-s-long-press-menu-in-every-language.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -348,6 +349,7 @@ sha256sums=('SKIP'
 	'd5dd88f9cdbca2ca307bebfdc94bf7e18350b5216fca9b4d3860b670a014a681'
 	'e828e6de10c8170f269f9c101f98a60fd76168c29395a7cb51445c8212127e55'
 	'65b8bc69971a305d549a8d4480bd3a87a00c8f7ae756fdcd9e144a48a3c24ad7'
+	'ebee822cf65c34c87f4d5c2e4294235ac5811f7a33c6c5dc8dcc98fb6203a571'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -700,6 +702,9 @@ prepare() {
 	# "Allow Once" for the camera: the portal's entry stays while the app has a window (deleted
 	# at once, OpenPipeWireRemote refused and the app got no camera, e.g. Fractal's QR scanner)
 	patch -d phosh -Np1 -i "$srcdir/0138-access-once-The-camera-allowed-once-stays-while-the-app-has-a-window.patch"
+	# The app grid's long-press menu in every language: "Hide Application", "Manage Hidden Apps",
+	# the folder entries and the notices around them, which upstream has not translated yet
+	patch -d phosh -Np1 -i "$srcdir/0139-po-The-app-grid-s-long-press-menu-in-every-language.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

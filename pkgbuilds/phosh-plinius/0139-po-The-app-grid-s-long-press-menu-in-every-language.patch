@@ -1,0 +1,255 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 13:40:00 +0100
+Subject: [PATCH] po: The app grid's long-press menu in every language
+
+Plinius: "Hide Application" and "Manage Hidden Apps" are new in 0.59 and
+not yet translated into German, Spanish, French and Italian, nor are the
+notices around hiding and uninstalling an app. Spanish and Italian also
+miss the folder entries and "Uninstall", Dutch, Polish, Portuguese (both) and
+Russian the "Dissolve Folder" of a folder's menu. So the menu showed
+English entries between translated ones.
+---
+ po/de.po    | 24 ++++++++++++++++++++++++
+ po/es.po    | 44 ++++++++++++++++++++++++++++++++++++++++++++
+ po/fr.po    | 28 ++++++++++++++++++++++++++++
+ po/it.po    | 44 ++++++++++++++++++++++++++++++++++++++++++++
+ po/nl.po    |  4 ++++
+ po/pl.po    |  4 ++++
+ po/pt.po    |  4 ++++
+ po/pt_BR.po |  4 ++++
+ po/ru.po    |  4 ++++
+ 9 files changed, 160 insertions(+)
+
+diff --git a/po/de.po b/po/de.po
+index 284a3fb1..7e0b2da2 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1786,3 +1786,27 @@ msgstr "Der Ordner „Öffentlich“ für Rechner im aktuellen Netzwerk (gnome-u
+ 
+ msgid "File Sharing"
+ msgstr "Dateifreigabe"
++
++#: src/ui/app-grid-button.ui:51
++msgid "Hide Application"
++msgstr "Anwendung ausblenden"
++
++#: src/ui/app-grid-button.ui:64
++msgid "Manage Hidden Apps"
++msgstr "Ausgeblendete Anwendungen verwalten"
++
++#: src/app-grid-button.c:491
++msgid "Undo"
++msgstr "Rückgängig"
++
++#: src/app-grid-button.c:492
++msgid "Application is now permanently hidden and disabled"
++msgstr "Die Anwendung ist jetzt dauerhaft ausgeblendet und deaktiviert"
++
++#: src/app-grid-button.c:509
++msgid "Failed to hide application"
++msgstr "Anwendung konnte nicht ausgeblendet werden"
++
++#: src/app-grid-button.c:414
++msgid "Can't uninstall application"
++msgstr "Anwendung kann nicht deinstalliert werden"
+diff --git a/po/es.po b/po/es.po
+index 7c3f25f3..c36a6b57 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1096,3 +1096,47 @@ msgstr "La carpeta Público para los ordenadores de la red actual (gnome-user-sh
+ 
+ msgid "File Sharing"
+ msgstr "Compartir archivos"
++
++#: src/ui/app-grid-button.ui:46
++msgid "Uninstall"
++msgstr "Desinstalar"
++
++#: src/ui/app-grid-button.ui:51
++msgid "Hide Application"
++msgstr "Ocultar aplicación"
++
++#: src/app-grid-button.c:145
++msgid "Add to Folder"
++msgstr "Agregar a carpeta"
++
++#: src/app-grid-button.c:169
++msgid "Create new folder"
++msgstr "Crear carpeta nueva"
++
++#: src/ui/app-grid-button.ui:59
++msgid "_Remove from Folder"
++msgstr "_Quitar de la carpeta"
++
++#: src/ui/app-grid-button.ui:64
++msgid "Manage Hidden Apps"
++msgstr "Gestionar aplicaciones ocultas"
++
++#: src/ui/app-grid-folder-button.ui:40
++msgid "_Dissolve Folder"
++msgstr "_Disolver carpeta"
++
++#: src/app-grid-button.c:491
++msgid "Undo"
++msgstr "Deshacer"
++
++#: src/app-grid-button.c:492
++msgid "Application is now permanently hidden and disabled"
++msgstr "La aplicación ahora está oculta y desactivada de forma permanente"
++
++#: src/app-grid-button.c:509
++msgid "Failed to hide application"
++msgstr "No se pudo ocultar la aplicación"
++
++#: src/app-grid-button.c:414
++msgid "Can't uninstall application"
++msgstr "No se puede desinstalar la aplicación"
+diff --git a/po/fr.po b/po/fr.po
+index ab58e2f7..e9f3af16 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1444,3 +1444,31 @@ msgstr "Le dossier Public pour les ordinateurs du réseau actuel (gnome-user-sha
+ 
+ msgid "File Sharing"
+ msgstr "Partage de fichiers"
++
++#: src/ui/app-grid-button.ui:51
++msgid "Hide Application"
++msgstr "Masquer l’application"
++
++#: src/ui/app-grid-button.ui:64
++msgid "Manage Hidden Apps"
++msgstr "Gérer les applications masquées"
++
++#: src/ui/app-grid-folder-button.ui:40
++msgid "_Dissolve Folder"
++msgstr "_Dissoudre le dossier"
++
++#: src/app-grid-button.c:491
++msgid "Undo"
++msgstr "Annuler"
++
++#: src/app-grid-button.c:492
++msgid "Application is now permanently hidden and disabled"
++msgstr "L’application est désormais masquée et désactivée de façon permanente"
++
++#: src/app-grid-button.c:509
++msgid "Failed to hide application"
++msgstr "Impossible de masquer l’application"
++
++#: src/app-grid-button.c:414
++msgid "Can't uninstall application"
++msgstr "Impossible de désinstaller l’application"
+diff --git a/po/it.po b/po/it.po
+index f64ee415..2463d008 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1178,3 +1178,47 @@ msgstr "La cartella Pubblici per i computer della rete attuale (gnome-user-share
+ 
+ msgid "File Sharing"
+ msgstr "Condivisione file"
++
++#: src/ui/app-grid-button.ui:46
++msgid "Uninstall"
++msgstr "Disinstalla"
++
++#: src/ui/app-grid-button.ui:51
++msgid "Hide Application"
++msgstr "Nascondi applicazione"
++
++#: src/app-grid-button.c:145
++msgid "Add to Folder"
++msgstr "Aggiungi alla cartella"
++
++#: src/app-grid-button.c:169
++msgid "Create new folder"
++msgstr "Crea nuova cartella"
++
++#: src/ui/app-grid-button.ui:59
++msgid "_Remove from Folder"
++msgstr "_Rimuovi dalla cartella"
++
++#: src/ui/app-grid-button.ui:64
++msgid "Manage Hidden Apps"
++msgstr "Gestisci applicazioni nascoste"
++
++#: src/ui/app-grid-folder-button.ui:40
++msgid "_Dissolve Folder"
++msgstr "_Sciogli cartella"
++
++#: src/app-grid-button.c:491
++msgid "Undo"
++msgstr "Annulla"
++
++#: src/app-grid-button.c:492
++msgid "Application is now permanently hidden and disabled"
++msgstr "L'applicazione è ora nascosta e disattivata in modo permanente"
++
++#: src/app-grid-button.c:509
++msgid "Failed to hide application"
++msgstr "Impossibile nascondere l'applicazione"
++
++#: src/app-grid-button.c:414
++msgid "Can't uninstall application"
++msgstr "Impossibile disinstallare l'applicazione"
+diff --git a/po/nl.po b/po/nl.po
+index ab0f5b1f..62fb0019 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1789,3 +1789,7 @@ msgstr "De map Openbaar voor computers in het huidige netwerk (gnome-user-share)
+ 
+ msgid "File Sharing"
+ msgstr "Bestanden delen"
++
++#: src/ui/app-grid-folder-button.ui:40
++msgid "_Dissolve Folder"
++msgstr "Map _opheffen"
+diff --git a/po/pl.po b/po/pl.po
+index ebdc208b..02887a9a 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1754,3 +1754,7 @@ msgstr "Folder Publiczny dla komputerów w bieżącej sieci (gnome-user-share)"
+ 
+ msgid "File Sharing"
+ msgstr "Udostępnianie plików"
++
++#: src/ui/app-grid-folder-button.ui:40
++msgid "_Dissolve Folder"
++msgstr "_Rozwiąż katalog"
+diff --git a/po/pt.po b/po/pt.po
+index 515dc3fd..096e1dbd 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1739,3 +1739,7 @@ msgstr "A pasta Público para os computadores da rede atual (gnome-user-share)"
+ 
+ msgid "File Sharing"
+ msgstr "Partilha de ficheiros"
++
++#: src/ui/app-grid-folder-button.ui:40
++msgid "_Dissolve Folder"
++msgstr "_Desfazer pasta"
+diff --git a/po/pt_BR.po b/po/pt_BR.po
+index e0904467..30156632 100644
+--- a/po/pt_BR.po
++++ b/po/pt_BR.po
+@@ -1831,3 +1831,7 @@ msgstr "A pasta Público para os computadores da rede atual (gnome-user-share)"
+ 
+ msgid "File Sharing"
+ msgstr "Compartilhamento de arquivos"
++
++#: src/ui/app-grid-folder-button.ui:40
++msgid "_Dissolve Folder"
++msgstr "_Desfazer pasta"
+diff --git a/po/ru.po b/po/ru.po
+index d7972c6a..3aeecf38 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1851,3 +1851,7 @@ msgstr "Папка «Общедоступные» для компьютеров
+ 
+ msgid "File Sharing"
+ msgstr "Обмен файлами"
++
++#: src/ui/app-grid-folder-button.ui:40
++msgid "_Dissolve Folder"
++msgstr "_Расформировать папку"
