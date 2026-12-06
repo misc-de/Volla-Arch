@@ -102,16 +102,17 @@ for the phone, and a quick menu with everything a phone needs.
 <td align="center" width="25%"><img src="https://plinius.cais.de/images/2_plinius_phosh.png?v=2026112102" width="180" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust"><br><sub>Home screen with open apps</sub></td>
 <td align="center" width="25%"><img src="https://plinius.cais.de/images/5_plinius_quickmenue.png?v=2026120102" width="180" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop"><br><sub>Quick settings</sub></td>
 <td align="center" width="25%"><img src="https://plinius.cais.de/images/14_plinius_mail.png?v=2026120601" width="180" alt="Mail app: inbox with conversations, previews and attachments"><br><sub>Mail app</sub></td>
-<td align="center" width="25%"><img src="https://plinius.cais.de/images/3_plinius_gcc.png?v=2026120101" width="180" alt="Settings app with phone pages"><br><sub>Settings</sub></td>
+<td align="center" width="25%"><img src="https://plinius.cais.de/images/15_plinius_emilia.png?v=2026120601" width="180" alt="Media player Emilia: artists with portraits, the player bar at the bottom"><br><sub>Media player</sub></td>
 </tr>
 <tr>
+<td align="center"><img src="https://plinius.cais.de/images/3_plinius_gcc.png?v=2026120101" width="180" alt="Settings app with phone pages"><br><sub>Settings</sub></td>
 <td align="center"><img src="https://plinius.cais.de/images/4_plinius_security.png?v=2026112102" width="180" alt="Device security checks"><br><sub>Device security at a glance</sub></td>
 <td align="center"><img src="https://plinius.cais.de/images/7_plinius_dnsfilter.png?v=2026112102" width="180" alt="DNS filter with statistics"><br><sub>DNS filter / ad blocker</sub></td>
 <td align="center"><img src="https://plinius.cais.de/images/9_plinius_apps.png?v=2026112102" width="180" alt="App store with categories"><br><sub>App store with Arch and Flathub</sub></td>
-<td align="center"><img src="https://plinius.cais.de/images/10_plinius_battery.png?v=2026112102" width="180" alt="Battery page with charging limit"><br><sub>Battery care and consumption</sub></td>
 </tr>
 <tr>
-<td align="center" colspan="4"><a href="https://plinius.cais.de/#screens">More on <b>plinius.cais.de</b> →</a></td>
+<td align="center"><img src="https://plinius.cais.de/images/10_plinius_battery.png?v=2026112102" width="180" alt="Battery page with charging limit"><br><sub>Battery care and consumption</sub></td>
+<td align="center" colspan="3"><a href="https://plinius.cais.de/#screens">More on <b>plinius.cais.de</b> →</a></td>
 </tr>
 </table>
 
