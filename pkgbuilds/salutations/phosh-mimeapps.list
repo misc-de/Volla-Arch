@@ -1,0 +1,8 @@
+# Mail opens in Salutations: mailto links and saved messages (.eml), the types its desktop file
+# names (net.dunevent.Salutations.desktop). GNOME's own list gives mailto to no app and saved
+# messages to GNOME Web, which the image does not have. Phosh reads this list first
+# (XDG_CURRENT_DESKTOP=Phosh:GNOME); a default chosen in Settings goes to ~/.config/mimeapps.list
+# and wins over it.
+[Default Applications]
+x-scheme-handler/mailto=net.dunevent.Salutations.desktop
+message/rfc822=net.dunevent.Salutations.desktop

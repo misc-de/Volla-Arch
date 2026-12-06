@@ -34,6 +34,9 @@ system-config-printer
 # Web and documents
 firefox
 papers
+# Mail from the accounts in Settings > Online Accounts; the default for mailto links and saved
+# messages (salutations' /etc/xdg/phosh-mimeapps.list)
+salutations
 # Passwords: KeePass databases (.kdbx), adaptive for the phone
 secrets
 

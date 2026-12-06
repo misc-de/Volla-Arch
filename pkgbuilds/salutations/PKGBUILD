@@ -1,0 +1,56 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=salutations
+pkgver=0.6.0
+pkgrel=1
+pkgdesc="Mail for GNOME Online Accounts, adaptive for the phone, the mail app of the Plinius"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+url="https://github.com/ajdunevent/Salutations"
+license=(GPL-3.0-or-later LGPL-2.1-or-later)  # the app; its bindings of EDS and Camel
+# A package and not Salutations' Flatpak: GTK, libadwaita, WebKitGTK and evolution-data-server
+# are on the system anyway, and the accounts are those of GNOME Online Accounts. Outside the
+# sandbox it writes its autostart entry itself and uses the user's own gpg-agent.
+depends=(gcc-libs glibc glib2 cairo gtk4 libadwaita webkitgtk-6.0 gtksourceview5 libspelling
+	evolution-data-server gnome-online-accounts libsoup3 libjpeg-turbo librsvg hicolor-icon-theme)
+makedepends=(cargo git)
+optdepends=('gnupg: signing and encrypting with OpenPGP')
+# Commit of the release: a tag can be moved later, a commit hash cannot.
+_commit=cfbb58cd9d71df3aa7454a7dcb6dfcc0c7881633  # v0.6.0
+source=("git+$url.git#commit=$_commit"
+	phosh-mimeapps.list)
+sha256sums=('SKIP'
+	'aa5dca916fc8183c19c9ea2c14c5b280bf4f4bab62ace5a6d419a9d2d71c0e20')
+# Upgrades must not overwrite a default the user changed
+backup=(etc/xdg/phosh-mimeapps.list)
+
+prepare() {
+	cd Salutations
+	# Fetch the crates now, not during the build
+	CARGO_HOME="$srcdir/cargo-home" \
+		cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+	cd Salutations
+	# As the Flatpak: the background process "salutations" and the window "salutations-window"
+	CARGO_HOME="$srcdir/cargo-home" CARGO_TARGET_DIR=target \
+		cargo build --frozen --release -p salutations -p salutations-daemon
+}
+
+package() {
+	cd Salutations
+	# Both in one directory: the background process starts the window next to its own file,
+	# and the autostart entry names /usr/bin/salutations
+	install -Dm755 target/release/salutations target/release/salutations-window -t "$pkgdir/usr/bin"
+	install -Dm644 crates/salutations/data/net.dunevent.Salutations.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 crates/salutations/data/net.dunevent.Salutations.metainfo.xml -t "$pkgdir/usr/share/metainfo"
+	install -Dm644 crates/salutations/data/icons/scalable/apps/net.dunevent.Salutations.svg \
+		-t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+	install -Dm644 crates/salutations/data/icons/symbolic/apps/net.dunevent.Salutations-symbolic.svg \
+		-t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+	# mailto links and saved messages open in Salutations. /etc/xdg/mimeapps.list belongs to muga,
+	# /etc/xdg/gnome-mimeapps.list to emilia; Phosh's list comes before both.
+	install -Dm644 "$srcdir/phosh-mimeapps.list" -t "$pkgdir/etc/xdg"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 bindings/COPYING.LGPL-2.1 -t "$pkgdir/usr/share/licenses/$pkgname"
+}
