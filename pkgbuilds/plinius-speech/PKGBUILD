@@ -2,22 +2,23 @@
 
 pkgname=plinius-speech
 pkgver=0.1
-pkgrel=6
+pkgrel=7
 pkgdesc="Speech output for the Plinius: one voice and rate for every speech output, and the caller announcement in a Bluetooth headset"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 # The service links libespeak-ng (GPL-3.0-or-later)
 license=(GPL-3.0-or-later)
 # Piper voices run on ONNX Runtime as Piper does (sherpa-onnx cannot load Piper 1.5 voices: their
 # vowel clusters are tokens of two codepoints); espeak-ng turns text into phonemes; pw-cat plays;
-# pactl and BlueZ for the caller announcement
+# pactl and BlueZ for the caller announcement; ptts speaks the Phonon voices GNOME Settings
+# downloads, which no package brings along
 depends=(glib2 glibc json-glib espeak-ng pipewire libpulse 'onnxruntime-plinius>=1.32.0'
-	python python-gobject)
+	python python-gobject ptts)
 # The voices are packages of their own (plinius-speech-voices): the image has the default voice of
 # its language, GNOME Settings (Sound > Speech Output) installs more through plinius-software
-# Pocket TTS and Phonon voices are opened through their libraries when they first speak
+# Pocket TTS and Phonon voices are opened through their libraries when they first speak; the
+# Pocket voice packages bring pocket-tts-plinius along
 optdepends=('plinius-speech-voice-en-us-joe: the default voice for US English'
 	'pocket-tts-plinius: Pocket TTS voices (plinius-speech-pocket-*)'
-	'ptts: Phonon voices, downloaded in GNOME Settings'
 	'speech-dispatcher: speech output of apps (Orca, reading aloud in Firefox) with the same voice')
 makedepends=(gcc pkgconf gettext)
 _langs=(de es fr it nl pl pt ru)

@@ -11,6 +11,7 @@
 import functools
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -1301,3 +1302,22 @@ def test_neural_stopped_before_its_player(service):
     # Stopped while the model loads: no player is started
     out = binary("start", SPEAK, "Stop::1.42:(uint32 1,)", "wait-idle", settings=POCKET).stdout
     assert "Finished(1, false)" in out
+
+
+def depends_in(text):
+    """The packages of the depends=(...) in text: words, quotes dropped"""
+    m = re.search(r"^\s*depends=\(([^)]*)\)", text, re.M)
+    return [w.strip("'\"") for w in m.group(1).split()] if m else []
+
+
+def test_every_engine_comes_with_its_library():
+    """Phonon voices come from GNOME Settings, which installs no package: the service brings ptts.
+    Pocket voices are packages that bring pocket-tts-plinius along. Read as text: a package
+    function is never run here."""
+    assert "ptts" in depends_in((PKG / "plinius-speech" / "PKGBUILD").read_text())
+    pocket = (PKG / "plinius-speech-pocket" / "PKGBUILD").read_text()
+    names = re.search(r"^pkgname=\(([^)]*)\)", pocket, re.M).group(1).split()
+    assert len(names) == 7
+    for name in names:
+        body = re.search(rf"^package_{re.escape(name)}\(\) \{{\n(.*?)^\}}", pocket, re.M | re.S)
+        assert body and "pocket-tts-plinius" in depends_in(body.group(1)), name
