@@ -5527,3 +5527,62 @@ msgstr "Общий доступ только пока подключён ком�
 
 msgid "Wi-Fi Hotspot"
 msgstr "Точка доступа Wi-Fi"
+
+#: cc-ai-panel.c
+msgid "AI"
+msgstr "ИИ"
+
+msgid "Voice Assistant"
+msgstr "Голосовой ассистент"
+
+msgid "Language Model"
+msgstr "Языковая модель"
+
+msgid "Needs a language model"
+msgstr "Нужна языковая модель"
+
+msgid "Press the assistant button and speak"
+msgstr "Нажмите кнопку ассистента и говорите"
+
+msgid "Off: the button does what is set for it"
+msgstr "Выключен: кнопка делает то, что для неё настроено"
+
+#, c-format
+msgid "Keeps %s of memory while the assistant is on"
+msgstr "Занимает %s памяти, пока ассистент включён"
+
+msgid "Everything stays on the phone. What you say and the answers are not saved."
+msgstr "Всё остаётся на телефоне. Сказанное и ответы не сохраняются."
+
+msgid "Conversation"
+msgstr "Разговор"
+
+msgid "Wait for Follow-up Questions"
+msgstr "Ждать уточняющих вопросов"
+
+msgid "After a list of appointments the microphone stays open for a few seconds, for questions like “Where is the second one?”"
+msgstr "После списка встреч микрофон остаётся включённым несколько секунд — для вопросов вроде «Где вторая?»"
+
+msgid "Form of Address"
+msgstr "Обращение"
+
+msgid "Formal"
+msgstr "На «вы»"
+
+msgid "Informal"
+msgstr "На «ты»"
+
+msgid "Automatic answers the way you speak"
+msgstr "«Автоматически» — отвечает так, как говорите вы"
+
+msgid "Language"
+msgstr "Язык"
+
+msgid "Automatic answers in the language you speak"
+msgstr "«Автоматически» — отвечает на языке, на котором вы говорите"
+
+msgid "On the Lock Screen"
+msgstr "На экране блокировки"
+
+msgid "Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"
+msgstr "Время, таймер, фонарик и музыка — и при заблокированном телефоне; контакты, звонки и встречи — только после разблокировки"

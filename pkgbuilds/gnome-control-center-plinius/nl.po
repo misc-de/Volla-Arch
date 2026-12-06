@@ -5502,3 +5502,62 @@ msgstr "Delen alleen zolang er een computer verbonden is en de telefoon ontgrend
 
 msgid "Wi-Fi Hotspot"
 msgstr "Wifi-hotspot"
+
+#: cc-ai-panel.c
+msgid "AI"
+msgstr "AI"
+
+msgid "Voice Assistant"
+msgstr "Spraakassistent"
+
+msgid "Language Model"
+msgstr "Taalmodel"
+
+msgid "Needs a language model"
+msgstr "Heeft een taalmodel nodig"
+
+msgid "Press the assistant button and speak"
+msgstr "Druk op de assistentknop en spreek"
+
+msgid "Off: the button does what is set for it"
+msgstr "Uit: de knop doet wat ervoor is ingesteld"
+
+#, c-format
+msgid "Keeps %s of memory while the assistant is on"
+msgstr "Houdt %s geheugen bezet zolang de assistent aan staat"
+
+msgid "Everything stays on the phone. What you say and the answers are not saved."
+msgstr "Alles blijft op de telefoon. Wat je zegt en de antwoorden worden niet bewaard."
+
+msgid "Conversation"
+msgstr "Gesprek"
+
+msgid "Wait for Follow-up Questions"
+msgstr "Wachten op vervolgvragen"
+
+msgid "After a list of appointments the microphone stays open for a few seconds, for questions like “Where is the second one?”"
+msgstr "Na een lijst met afspraken blijft de microfoon een paar seconden open, voor vragen als ‘Waar is de tweede?’"
+
+msgid "Form of Address"
+msgstr "Aanspreekvorm"
+
+msgid "Formal"
+msgstr "U"
+
+msgid "Informal"
+msgstr "Jij"
+
+msgid "Automatic answers the way you speak"
+msgstr "‘Automatisch’ antwoordt zoals jij praat"
+
+msgid "Language"
+msgstr "Taal"
+
+msgid "Automatic answers in the language you speak"
+msgstr "‘Automatisch’ antwoordt in de taal waarin jij praat"
+
+msgid "On the Lock Screen"
+msgstr "Op het vergrendelscherm"
+
+msgid "Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"
+msgstr "Tijd, timer, zaklamp en muziek ook als de telefoon vergrendeld is; contacten, oproepen en afspraken pas na ontgrendelen"

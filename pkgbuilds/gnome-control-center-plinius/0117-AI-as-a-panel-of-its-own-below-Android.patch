@@ -1,0 +1,94 @@
+From 47e5bdcf90017ccb465836fb2b5d28b009b6afe6 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 11:00:00 +0100
+Subject: [PATCH] AI as a panel of its own below Android
+
+Plinius: a panel "AI" in the list right after Android: the voice
+assistant on and off (its user unit plinius-ai-assistant.service), the
+language model it keeps in memory, and how it talks - follow-up
+listening, form of address, language and the lock screen, the settings
+org.plinius.ai of plinius-ai. The panel (cc-ai-panel.*) and its desktop
+file come as separate files; it is only listed with plinius-ai.
+---
+ panels/ai/meson.build   | 20 ++++++++++++++++++++
+ panels/meson.build      |  1 +
+ shell/cc-panel-list.c   |  1 +
+ shell/cc-panel-loader.c |  4 ++++
+ 4 files changed, 26 insertions(+)
+ create mode 100644 panels/ai/meson.build
+
+diff --git a/panels/ai/meson.build b/panels/ai/meson.build
+new file mode 100644
+index 0000000..98015a3
+--- /dev/null
++++ b/panels/ai/meson.build
+@@ -0,0 +1,20 @@
++# Plinius: AI panel (plinius-ai). The sources and the desktop file (with its translations) come as
++# separate files of gnome-control-center-plinius.
++panels_list += cappletname
++
++install_data(
++  'gnome-ai-panel.desktop',
++  install_dir: control_center_desktopdir,
++)
++
++sources = files(
++  'cc-ai-panel.c',
++)
++
++panels_libs += static_library(
++  cappletname,
++  sources: sources,
++  include_directories: [ top_inc, common_inc ],
++  dependencies: common_deps,
++  c_args: cflags,
++)
+diff --git a/panels/meson.build b/panels/meson.build
+index b8cae44..0dd9e27 100644
+--- a/panels/meson.build
++++ b/panels/meson.build
+@@ -5,6 +5,7 @@ dependent_panels = [
+ ]
+ 
+ panels = [
++  'ai',
+   'android',
+   'applications',
+   'assistant',
+diff --git a/shell/cc-panel-list.c b/shell/cc-panel-list.c
+index 0963b3d..1cab680 100644
+--- a/shell/cc-panel-list.c
++++ b/shell/cc-panel-list.c
+@@ -359,6 +359,7 @@ static const gchar *const panel_order[] = {
+     "#Apps",
+     "applications",
+     "android",
++    "ai",
+     "notifications",
+     "search",
+     "wellbeing",
+diff --git a/shell/cc-panel-loader.c b/shell/cc-panel-loader.c
+index 1448a5f..591411b 100644
+--- a/shell/cc-panel-loader.c
++++ b/shell/cc-panel-loader.c
+@@ -34,6 +34,8 @@
+ extern GType cc_applications_panel_get_type (void);
+ extern GType cc_android_panel_get_type (void);
+ extern void cc_android_panel_static_init_func (void);
++extern GType cc_ai_panel_get_type (void);
++extern void cc_ai_panel_static_init_func (void);
+ extern GType cc_accounts_panel_get_type (void);
+ extern GType cc_connected_devices_panel_get_type (void);
+ extern GType cc_lock_panel_get_type (void);
+@@ -115,6 +117,8 @@ static CcPanelLoaderVtable default_panels[] = {
+     PANEL_TYPE ("applications", cc_applications_panel_get_type, NULL),
+     /* Plinius: Android, below Apps (waydroid-plinius) */
+     PANEL_TYPE ("android", cc_android_panel_get_type, cc_android_panel_static_init_func),
++    /* Plinius: AI, below Android (plinius-ai) */
++    PANEL_TYPE ("ai", cc_ai_panel_get_type, cc_ai_panel_static_init_func),
+     PANEL_TYPE ("assistant", cc_assistant_panel_get_type, cc_assistant_panel_static_init_func),
+     PANEL_TYPE ("background", cc_background_panel_get_type, NULL),
+ #ifdef BUILD_BLUETOOTH
+-- 
+2.56.1
+

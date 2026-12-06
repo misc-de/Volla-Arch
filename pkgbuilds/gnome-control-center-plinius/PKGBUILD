@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=29
+pkgrel=30
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -20,7 +20,8 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-webapps.*, cc-plinius-widevine.*, cc-plinius-appearance.*, cc-plinius-bgcolor.*,
 # cc-plinius-connections.*, cc-plinius-file-sharing.*,
 # cc-plinius-bt-contacts.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
-# cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*, cc-password-store-dialog.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
+# cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*, cc-password-store-dialog.*,
+# cc-ai-panel.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
 license=(GPL-2.0-or-later MIT)
 # Why a custom build: GNOME Settings has no plugins, all pages are compiled in.
 # Our own settings should still live here, not in separate apps.
@@ -69,6 +70,7 @@ optdepends=(
 	'schwupp: Streaming panel (settings for mirroring the screen to TVs)'
 	'plinius-usb: USB panel (file sharing, network and internet for a computer)'
 	'waydroid-plinius>=1.6.3-20: Android panel (set up, versions, storage, reset and remove Android)'
+	'plinius-ai>=0.1-3: AI panel (the voice assistant on and off, its model, how it talks)'
 	'stevia-plinius: look of the on-screen keyboard on the Keyboard page'
 	'plinius-ssh: allowed networks (USB, local, all) on the Secure Shell page'
 	'plinius-forward: Forward Between Networks on the Security page'
@@ -282,6 +284,9 @@ source=(
 	0115-network-Wi-Fi-Hotspot-one-page-for-on-and-off.patch
 	# Keyboard: the microphone key first in "On-Screen Keyboard", no group of its own
 	0116-keyboard-The-microphone-key-first-in-On-Screen-Keybo.patch
+	# AI: a panel of its own below Android (plinius-ai)
+	cc-ai-panel.c cc-ai-panel.h gnome-ai-panel.desktop plinius-ai-symbolic.svg
+	0117-AI-as-a-panel-of-its-own-below-Android.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -444,14 +449,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'7d629d53cef6801e7840bdd0ef5ccf3f9ba5941502ad881d74038dd7f6d48fae'
-	'5654f7d6d7ccdd7a9d1f275583ae48c03fba6e47108e1039e939bd67703bb759'
-	'f425ad2fc3c3d6958df2437bb6128ed5da4f81beaebe33c8591c72c00118a48e'
-	'95d4acb267cb7bb862bfdb44ba91a687fb3827991a77b443b577d418721b40b4'
-	'519e24015cfd3a35f2678dd9750a1f2749bddde2f13b07a4f0ddfc892df2dbea'
-	'ab66e311a1bf01b24222a7d4ee3d25089356296a6ec2988049970cd299d0312e'
-	'4086d5cd6c3103461a23b61dcfab49dfb3bbe48c8f4ae8653a3860d61bef8936'
-	'89e6de2da43c9872e034effacf68568422f4f733166c782e907c750482dd31c7'
+	'0222da21ac410fe67b7c9517d33d2f6bf59731a3cbabb47e3406679c7cacfabd'
+	'95a91c1f3604cd5fe976b099997d172c9d727131767873dc085862823eedfafc'
+	'cfe61afddadcc6795c21c9c47ad74985ebbe30a57341786770d4ce7edfb65a22'
+	'0e1746261c4cc245a4f56ec566541130698bfaac44c9d92f8f5595473fb2758f'
+	'aa0644df48f90ce0419b7ca48a4352d96d80ff7ed72ea76ec26d661b17d845c0'
+	'0e527e64618e502915b5d1ba255232876d8c07029db29669c4d7807bdd7d2720'
+	'6c7f91b940ae6042c7479917f4317360a3cae8d9fd9e4d45e0aee21d8c3f1393'
+	'31208b9d8e49251296c7f922bd87a0c4b59b0af280d6e168f92181d718c02448'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'84cb30f5deaffd7e0dc8818ba2d85c94e9e573cf43a3a486cbf0b345dda6e0cb'
@@ -533,7 +538,12 @@ sha256sums=('SKIP'
 	'76dd3576b244a97bb0e93825ef801a6f2da6919d4116b12e9d7f28a9696cbf36'
 	'3dee9ebbb5d707d3fa806efaeb568e2aecb3d7a6f940b1bd8db0a9a7f324b43d'
 	'7b850465c97e38400c6965ef74a1faf1b45c1e02e9399b16e8f642579e506f5d'
-	'0c2a3059afb70cdd8d0633e5b893dcc0957b8300ac1c312dd115a0b44d57db78')
+	'0c2a3059afb70cdd8d0633e5b893dcc0957b8300ac1c312dd115a0b44d57db78'
+	'3ef237659557ec981549eb3fcc4a0d15296b8b5813d98433340575f23e17bc55'
+	'af8753535db4055cf50d0520a997b90a056e3cc0d7a5a8a953de506ca2e49455'
+	'8a56de9fed6ea7da1acadb661c77b022e4380e09b763ff7b9d53dd282008559f'
+	'ff788184ac5d5d4e06385be7fa6598993a1a9a42615304286d4265e58b0dd933'
+	'91b651d784ff171d6ef943b642a59f0f46f785fc5663b3c4e6b5dddd8b9c363b')
 
 prepare() {
 	cd gnome-control-center
@@ -918,6 +928,11 @@ prepare() {
 	patch -Np1 -i "$srcdir/0115-network-Wi-Fi-Hotspot-one-page-for-on-and-off.patch"
 	# Keyboard: the microphone key (cc-plinius-dictate.c) as the first rows of "On-Screen Keyboard"
 	patch -Np1 -i "$srcdir/0116-keyboard-The-microphone-key-first-in-On-Screen-Keybo.patch"
+	# AI, a panel of its own below Android: the voice assistant on and off, its language model,
+	# and how it talks (org.plinius.ai); listed only with plinius-ai; the patch creates its
+	# meson.build
+	patch -Np1 -i "$srcdir/0117-AI-as-a-panel-of-its-own-below-Android.patch"
+	cp "$srcdir"/cc-ai-panel.{c,h} "$srcdir/gnome-ai-panel.desktop" panels/ai/
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po
@@ -953,9 +968,9 @@ package() {
 		"$pkgdir/usr/share/pkgconfig/gnome-keybindings.pc"
 	rmdir --ignore-fail-on-non-empty -p "$pkgdir/usr/share/gettext/its" "$pkgdir/usr/share/pkgconfig"
 
-	# Sidebar icons of the NFC, Streaming and USB panels (the latter two as in Phosh's tiles), and
-	# Android's icon after the name of Android apps (as GNOME Usage has it)
-	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android,android-app}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+	# Sidebar icons of the NFC, Streaming, USB and AI panels (Streaming and USB as in Phosh's
+	# tiles), and Android's icon after the name of Android apps (as GNOME Usage has it)
+	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android,android-app,ai}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
 
 	# Labels of the SIM cards (Mobile Network and the eSIM page)
 	install -Dm644 org.plinius.sim.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"

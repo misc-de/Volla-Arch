@@ -5502,3 +5502,62 @@ msgstr "Partage uniquement quand un ordinateur est connecté et le téléphone d
 
 msgid "Wi-Fi Hotspot"
 msgstr "Point d’accès Wi-Fi"
+
+#: cc-ai-panel.c
+msgid "AI"
+msgstr "IA"
+
+msgid "Voice Assistant"
+msgstr "Assistant vocal"
+
+msgid "Language Model"
+msgstr "Modèle de langage"
+
+msgid "Needs a language model"
+msgstr "Nécessite un modèle de langage"
+
+msgid "Press the assistant button and speak"
+msgstr "Appuyez sur le bouton d’assistant et parlez"
+
+msgid "Off: the button does what is set for it"
+msgstr "Désactivé : le bouton fait ce qui lui est attribué"
+
+#, c-format
+msgid "Keeps %s of memory while the assistant is on"
+msgstr "Occupe %s de mémoire tant que l’assistant est activé"
+
+msgid "Everything stays on the phone. What you say and the answers are not saved."
+msgstr "Tout reste sur le téléphone. Ce que vous dites et les réponses ne sont pas enregistrés."
+
+msgid "Conversation"
+msgstr "Conversation"
+
+msgid "Wait for Follow-up Questions"
+msgstr "Attendre les questions de suivi"
+
+msgid "After a list of appointments the microphone stays open for a few seconds, for questions like “Where is the second one?”"
+msgstr "Après une liste de rendez-vous, le micro reste ouvert quelques secondes, pour des questions comme « Où est le deuxième ? »"
+
+msgid "Form of Address"
+msgstr "Manière de s’adresser"
+
+msgid "Formal"
+msgstr "Vouvoiement"
+
+msgid "Informal"
+msgstr "Tutoiement"
+
+msgid "Automatic answers the way you speak"
+msgstr "« Automatique » répond comme vous parlez"
+
+msgid "Language"
+msgstr "Langue"
+
+msgid "Automatic answers in the language you speak"
+msgstr "« Automatique » répond dans la langue que vous parlez"
+
+msgid "On the Lock Screen"
+msgstr "Sur l’écran de verrouillage"
+
+msgid "Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"
+msgstr "Heure, minuteur, lampe torche et musique aussi téléphone verrouillé ; contacts, appels et rendez-vous seulement après le déverrouillage"

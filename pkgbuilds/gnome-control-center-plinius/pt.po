@@ -5502,3 +5502,62 @@ msgstr "Partilha só enquanto houver um computador ligado e o telefone estiver d
 
 msgid "Wi-Fi Hotspot"
 msgstr "Ponto de acesso Wi-Fi"
+
+#: cc-ai-panel.c
+msgid "AI"
+msgstr "IA"
+
+msgid "Voice Assistant"
+msgstr "Assistente de voz"
+
+msgid "Language Model"
+msgstr "Modelo de linguagem"
+
+msgid "Needs a language model"
+msgstr "Precisa de um modelo de linguagem"
+
+msgid "Press the assistant button and speak"
+msgstr "Prima o botão do assistente e fale"
+
+msgid "Off: the button does what is set for it"
+msgstr "Desligado: o botão faz o que lhe estiver atribuído"
+
+#, c-format
+msgid "Keeps %s of memory while the assistant is on"
+msgstr "Ocupa %s de memória enquanto o assistente estiver ligado"
+
+msgid "Everything stays on the phone. What you say and the answers are not saved."
+msgstr "Tudo fica no telefone. O que diz e as respostas não são guardados."
+
+msgid "Conversation"
+msgstr "Conversa"
+
+msgid "Wait for Follow-up Questions"
+msgstr "Aguardar perguntas de seguimento"
+
+msgid "After a list of appointments the microphone stays open for a few seconds, for questions like “Where is the second one?”"
+msgstr "Depois de uma lista de compromissos, o microfone fica aberto alguns segundos, para perguntas como «Onde é o segundo?»"
+
+msgid "Form of Address"
+msgstr "Tratamento"
+
+msgid "Formal"
+msgstr "Formal"
+
+msgid "Informal"
+msgstr "Informal"
+
+msgid "Automatic answers the way you speak"
+msgstr "«Automático» responde como fala"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Automatic answers in the language you speak"
+msgstr "«Automático» responde no idioma em que fala"
+
+msgid "On the Lock Screen"
+msgstr "No ecrã de bloqueio"
+
+msgid "Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"
+msgstr "Hora, temporizador, lanterna e música também com o telefone bloqueado; contactos, chamadas e compromissos só depois de desbloquear"
