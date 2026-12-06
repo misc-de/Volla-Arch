@@ -564,6 +564,7 @@ def dialog(ai, cal, monkeypatch):
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, then)))
     monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a follow-up never asks the model"))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
+    monkeypatch.setattr(ai, "duck", lambda: None)
 
     real = ai.Round
 
@@ -631,19 +632,141 @@ def test_button_during_the_open_microphone_starts_a_new_request(ai, dialog):
     assert follow.stopped and ai.CURRENT is rounds[-1] and ai.CURRENT.kind == "command"
 
 
-def test_button_while_answering_is_ignored(ai, dialog):
-    _said, rounds, _logged = dialog
-    busy = ai.Round()
-    busy.listening = False
-    ai.CURRENT = busy
+def keys(ai, *values):
+    """The button as gpio-keys reports it: 1 pressed, 0 released, 2 held (repeat)."""
     rd, wr = os.pipe()
-    os.write(wr, struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, 1))
+    os.write(wr, b"".join(struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, v) for v in values))
     try:
-        ai.on_key(rd, None)
+        return ai.on_key(rd, None)
     finally:
         os.close(rd)
         os.close(wr)
-    assert ai.CURRENT is busy and len(rounds) == 1
+
+
+def test_button_while_answering_interrupts(ai, dialog, monkeypatch):
+    _said, rounds, logged = dialog
+    ducked = []
+    monkeypatch.setattr(ai, "duck", lambda: ducked.append(1))
+    busy = ai.Round()
+    busy.listening = False  # heard, now answering or waiting for its words to end
+    ai.CURRENT = busy
+    keys(ai, 1, 2)
+    assert busy.cancelled and not busy.stopped and ducked == [1]
+    assert logged[-1]["result"] == "interrupted" and logged[-1]["kind"] == "command"
+    assert ai.CURRENT is rounds[-1] and ai.CURRENT is not busy and ai.PRESS["round"] is ai.CURRENT
+
+
+def test_button_while_listening_listens_anew(ai, dialog):
+    _said, rounds, _logged = dialog
+    first = ai.CURRENT = ai.Round()
+    keys(ai, 1)
+    assert first.stopped and first.cancelled and ai.CURRENT is rounds[-1] is not first
+
+
+def test_button_on_a_question_counts_as_no(ai, dialog):
+    _said, rounds, logged = dialog
+    done = []
+    asking = ai.CURRENT = ai.Round("confirm", ai.Confirm("Anrufen?", lambda: done.append(1)))
+    keys(ai, 1)
+    assert asking.stopped and done == [] and logged[-1]["kind"] == "confirm"
+    assert ai.CURRENT.kind == "command"
+
+
+def test_button_when_idle_turns_nothing_down(ai, dialog, monkeypatch):
+    _said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "duck", lambda: pytest.fail("nothing to interrupt"))
+    keys(ai, 1)
+    assert ai.CURRENT is rounds[-1] and logged == []
+
+
+def test_button_while_the_model_thinks_restarts_after_unwinding(ai, dialog, monkeypatch):
+    _said, rounds, logged = dialog
+    cancelled = []
+    monkeypatch.setattr(ai, "cancel_work", lambda: cancelled.append(1))
+    working = ai.CURRENT = ai.Round()
+    working.listening = False
+    monkeypatch.setattr(ai, "WORK", [{}])
+    keys(ai, 1)
+    assert cancelled == [1] and working.cancelled and working.restart
+    assert ai.CURRENT is working and len(rounds) == 1  # its llm() raises Cancelled, Round.run starts anew
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_a_cancelled_step_unwinds_quietly(ai, dialog, monkeypatch, restart):
+    said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "set_phase", lambda phase: logged.append({"phase": phase}))
+    r = ai.CURRENT = ai.Round()
+    r.restart = restart
+
+    def step(text):  # the button came while this step waited for the model
+        raise ai.Cancelled()
+    assert r.run(step, "Wie spät ist es") is False
+    assert said == [] and not any("error" in e for e in logged)
+    if restart:
+        assert ai.CURRENT is rounds[-1] is not r
+    else:
+        assert ai.CURRENT is None and logged[-1] == {"phase": "idle"}
+
+
+def test_a_dropped_round_does_not_work(ai, dialog):
+    _said, _rounds, _logged = dialog
+    r = ai.Round()
+    r.cancelled = True
+    assert r.run(lambda text: pytest.fail("dropped"), "Wie spät ist es") is False
+
+
+def test_long_press_only_stops(ai, dialog, monkeypatch):
+    _said, rounds, logged = dialog
+    clock = iter([100.0, 100.8])
+    monkeypatch.setattr(ai.time, "monotonic", lambda: next(clock))
+    speaking = ai.CURRENT = ai.Round()
+    speaking.listening = False
+    keys(ai, 1, 2, 2, 0)  # held 0.8 s: interrupts, and the round it opened ends again
+    new = rounds[-1]
+    assert speaking.cancelled and new.stopped and new.cancelled
+    assert ai.CURRENT is None and logged[-1]["result"] == "stopped" and ai.PRESS["round"] is None
+
+
+@pytest.mark.parametrize("held, spoke", [(0.3, False), (0.8, True)])
+def test_short_press_or_words_keep_listening(ai, dialog, monkeypatch, held, spoke):
+    _said, rounds, _logged = dialog
+    clock = iter([100.0, 100.0 + held])
+    monkeypatch.setattr(ai.time, "monotonic", lambda: next(clock))
+    keys(ai, 1)
+    if spoke:
+        ai.CURRENT.t["speech"] = 100.2  # talking while holding: the request stands
+    keys(ai, 0)
+    assert ai.CURRENT is rounds[-1] and not rounds[-1].stopped
+
+
+def test_other_keys_are_not_the_button(ai, dialog):
+    _said, rounds, _logged = dialog
+    rd, wr = os.pipe()
+    os.write(wr, struct.pack("llHHi", 0, 0, ai.EV_KEY, 0x74, 1) + struct.pack("llHHi", 0, 0, 4, ai.KEY_ASSISTANT, 1))
+    try:
+        ai.on_key(rd, None)  # the power key, a scan code: neither starts anything
+    finally:
+        os.close(rd)
+        os.close(wr)
+    assert rounds == [] and ai.CURRENT is None
+
+
+def test_release_without_its_round(ai, dialog):
+    _said, rounds, _logged = dialog
+    keys(ai, 0)  # a release whose press came before the service
+    assert ai.CURRENT is None
+    keys(ai, 1)
+    ai.CURRENT = None  # the round ended before the release
+    keys(ai, 0)
+    assert not rounds[-1].stopped
+
+
+def test_end_of_a_round_turns_the_music_up_again(ai, monkeypatch):
+    up = []
+    monkeypatch.setattr(ai, "unduck", lambda: up.append(1))
+    ai.CURRENT = object()
+    ai.end_round()
+    assert ai.CURRENT is None and up == [1]
 
 
 def test_listen_again_when_the_microphone_fails(ai, dialog, monkeypatch):
@@ -1122,3 +1245,244 @@ def test_all_details_of_a_contact_are_read_out(ai):
     assert ai.contact_reply(c, "all", False, "de", Rnd()) == (
         "Eva Beispiel, Mobil: plus 4 9 1 5 1 2 3 4 5 6 7 8. E-Mail: eva ät example Punkt org. Hauptstraße 1 Berlin 10115.")
     assert ai.contact_reply(c, "email", False, "en", Rnd()) == "Eva Beispiel, E-Mail: eva at example dot org."
+
+
+# --- what it says, stopped by the button ------------------------------------------------------------------------
+@pytest.fixture
+def voice(ai, monkeypatch):
+    session, calls = Session(), []
+
+    def call(bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
+        calls.append((method, args.unpack() if args is not None else None))
+        if method == "Speak":
+            return (7,)
+    monkeypatch.setattr(ai, "SESSION", session)
+    monkeypatch.setattr(ai, "GLib", FakeGLib())
+    monkeypatch.setattr(ai, "call", call)
+    monkeypatch.setattr(ai, "voices", lambda: {"de": "de_thorsten"})
+    monkeypatch.setattr(ai, "SPEAKING", None)
+    return session, calls
+
+
+def finished(session, sub, uid):
+    *_, fire, data = session.subs[sub - 1]
+    return fire(None, ":1.5", "/org/plinius/Speech1", "org.plinius.Speech1", "Finished",
+                GLib.Variant("(ub)", (uid, True)), data)
+
+
+def test_spoken_then_what_follows(ai, voice):
+    session, calls = voice
+    after = []
+    assert ai.speak("Zwei Termine.", "de", then=lambda: after.append(1)) is True
+    assert calls == [("Speak", ("Zwei Termine.", {"voice": "de_thorsten"}))] and ai.SPEAKING["id"] == 7
+    finished(session, 1, 3)  # an earlier utterance, stopped: not this one
+    assert session.unsubs == []
+    finished(session, 1, 7)
+    finished(session, 1, 7)
+    assert session.unsubs == [1] and after == []
+    (wait,) = [sid for sid, src in ai.GLib.sources.items() if src[1] == 250]
+    ai.GLib.fire(wait)
+    assert after == [1] and ai.SPEAKING is None
+
+
+def test_speech_ends_by_the_fallback_without_a_voice(ai, voice):
+    session, _calls = voice
+    assert ai.speak("Hello.", "en") is False
+    fallback = max(ai.GLib.of_kind("timeout"))
+    ai.GLib.fire(fallback)
+    ai.GLib.fire(max(ai.GLib.of_kind("timeout")))
+    assert ai.SPEAKING is None and session.unsubs == [1]
+
+
+def test_the_button_stops_speech_and_what_follows(ai, voice):
+    session, calls = voice
+    after = []
+    ai.speak("Daniel anrufen?", "de", then=lambda: after.append(1))
+    assert ai.stop_speaking() is True
+    assert calls[-1] == ("Stop", (7,)) and session.unsubs == [1] and ai.SPEAKING is None
+    for sid in list(ai.GLib.sources):
+        ai.GLib.fire(sid)
+    assert after == [] and ai.stop_speaking() is False
+
+
+def test_stopped_between_the_end_and_what_follows(ai, voice):
+    session, calls = voice
+    after = []
+    ai.speak("Wen meinst du?", "de", then=lambda: after.append(1))
+    finished(session, 1, 7)
+    assert ai.stop_speaking() is True and calls[-1][0] == "Speak"  # nothing left to stop in the voice
+    for sid in list(ai.GLib.sources):
+        ai.GLib.fire(sid)
+    assert after == []
+
+
+def test_stop_when_the_voice_has_gone(ai, voice, monkeypatch):
+    ai.speak("Hallo.", "de")
+
+    def gone(*a, **k):
+        raise GLib.Error("no speech")
+    monkeypatch.setattr(ai, "call", gone)
+    assert ai.stop_speaking() is True and ai.SPEAKING is None
+
+
+def test_speech_that_cannot_start(ai, voice, monkeypatch):
+    session, _calls = voice
+
+    def gone(*a, **k):
+        raise GLib.Error("no speech")
+    monkeypatch.setattr(ai, "call", gone)
+    with pytest.raises(GLib.Error):
+        ai.speak("Hallo.", "de", then=lambda: pytest.fail("never spoken"))
+    assert session.unsubs == [1] and ai.SPEAKING is None
+
+
+def test_interrupting_speech_alone(ai, voice, monkeypatch):
+    _session, calls = voice
+    turned = []
+    monkeypatch.setattr(ai, "duck", lambda: turned.append(1))
+    monkeypatch.setattr(ai, "CURRENT", None)
+    ai.speak("Es ist zehn Uhr.", "de")
+    assert ai.interrupt() is True and turned == [1] and calls[-1] == ("Stop", (7,))
+    assert ai.interrupt() is False
+
+
+# --- the model, asked while the button keeps working --------------------------------------------------------
+@pytest.fixture
+def model(ai, monkeypatch):
+    import http.server
+    import threading
+    gate, seen = threading.Event(), []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            if seen[-1]["max_tokens"] == 1:
+                gate.wait(5)  # thinks until the test lets it go
+            status = 500 if seen[-1]["max_tokens"] == 2 else 200
+            body = json.dumps({"choices": [{"message": {"content": " time - casual de "}}]}).encode()
+            try:
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(ai, "LLM", f"http://127.0.0.1:{server.server_port}/v1/chat/completions")
+    yield seen, gate
+    gate.set()
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_model_answers(ai, model):
+    seen, _gate = model
+    assert ai.llm("system", "Wie spät ist es", 'root ::= "x"', 16) == "time - casual de"
+    assert seen[0]["grammar"] == 'root ::= "x"' and seen[0]["messages"][1]["content"] == "Wie spät ist es"
+    assert ai.WORK == []
+
+
+def test_the_model_failing(ai, model):
+    with pytest.raises(OSError, match="HTTP 500"):
+        ai.llm("system", "Hallo", None, 2)
+    assert ai.WORK == []
+
+
+def test_the_button_while_the_model_thinks(ai, model):
+    seen, gate = model
+
+    def press():
+        if not seen:
+            return True  # not asked yet
+        ai.cancel_work()
+        return False
+    GLib.timeout_add(10, press)
+    with pytest.raises(ai.Cancelled):
+        ai.llm("system", "Wie spät ist es", None, 1)
+    assert ai.WORK == [] and not isinstance(ai.Cancelled(), Exception)
+
+
+def test_cancel_before_or_after_the_connection(ai):
+    class Sock:
+        def shutdown(self, how):
+            raise OSError("not connected")
+
+    class Conn:
+        def __init__(self, sock):
+            self.sock = sock
+    jobs = [{"conn": Conn(None), "cancelled": False}, {"conn": Conn(Sock()), "cancelled": False}]
+    ai.WORK[:] = jobs
+    try:
+        ai.cancel_work()
+    finally:
+        ai.WORK.clear()
+    assert all(j["cancelled"] for j in jobs)
+
+
+# --- music turned down while the button interrupts ----------------------------------------------------------
+@pytest.fixture
+def mpris(ai, monkeypatch):
+    player = {"PlaybackStatus": "Playing", "Volume": 0.8}
+    sets = []
+
+    def get(bus, name, path, iface, prop):
+        if isinstance(player.get(prop), GLib.Error):
+            raise player[prop]
+        return player[prop]
+
+    def put(bus, name, path, iface, prop, variant):
+        if isinstance(player.get("set"), GLib.Error):
+            raise player["set"]
+        sets.append((prop, variant.unpack()))
+    monkeypatch.setattr(ai, "prop_get", get)
+    monkeypatch.setattr(ai, "prop_set", put)
+    return player, sets
+
+
+def test_music_goes_down_and_up_again(ai, mpris):
+    _player, sets = mpris
+    ai.duck()
+    ai.duck()  # already down: never lower it twice
+    assert sets == [("Volume", pytest.approx(0.24))]
+    assert float(open(ai.DUCKED).read()) == 0.8
+    ai.unduck()
+    ai.unduck()
+    assert sets[-1] == ("Volume", 0.8) and len(sets) == 2 and not os.path.exists(ai.DUCKED)
+
+
+@pytest.mark.parametrize("player_state", [{"PlaybackStatus": "Paused"}, {"Volume": GLib.Error("gone")}])
+def test_no_music_nothing_turned_down(ai, mpris, player_state):
+    player, sets = mpris
+    player.update(player_state)
+    ai.duck()
+    assert sets == [] and not os.path.exists(ai.DUCKED)
+
+
+def test_a_player_that_keeps_its_volume(ai, mpris):
+    player, sets = mpris
+    player["set"] = GLib.Error("read-only")
+    ai.duck()
+    assert not os.path.exists(ai.DUCKED)
+
+
+def test_nothing_turned_down_in_a_dry_run(ai, mpris, monkeypatch):
+    _player, sets = mpris
+    monkeypatch.setattr(ai, "DRY", True)
+    ai.duck()
+    assert sets == []
+
+
+@pytest.mark.parametrize("note, error", [("broken", None), ("0.5", GLib.Error("gone"))])
+def test_turning_up_after_a_crash_or_without_the_player(ai, mpris, note, error):
+    player, sets = mpris
+    player["set"] = error
+    os.makedirs(ai.STATE, exist_ok=True)
+    with open(ai.DUCKED, "w") as fh:
+        fh.write(note)
+    ai.unduck()
+    assert sets == [] and not os.path.exists(ai.DUCKED)

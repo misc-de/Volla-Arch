@@ -13,8 +13,12 @@ Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer t
 last answer named; that context stays in memory only, for two minutes, and is dropped when the phone locks.
 What it does now is on the session bus (org.plinius.Assistant1, property State: idle, listening, working):
 Phosh lights the notch from it, a wobbling rim while it listens and pulsing waves while it works.
+The button always interrupts: what the assistant says stops, what it heard or was working on is dropped, a
+question it asked counts as no, and it listens anew; held longer it only stops. Music it interrupts stays
+turned down until the new request is done.
 """
-import collections, datetime, difflib, glob, json, os, re, sqlite3, struct, subprocess, sys, time, unicodedata, urllib.request, uuid
+import collections, datetime, difflib, glob, http.client, json, os, re, socket, sqlite3, struct, subprocess, sys, threading, time
+import unicodedata, urllib.parse, urllib.request, uuid
 import gi
 gi.require_version("Gio", "2.0")
 gi.require_version("EDataServer", "1.2")
@@ -31,6 +35,7 @@ APP_ID = "org.plinius.AI"
 SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
 KEY_ASSISTANT = 0x247
 EV_KEY = 1
+LONG_PRESS = 0.6  # seconds held: only stop, listen to nothing new (plinius-assist counts a long press the same)
 DRY = False
 PERSONAL = {"contact", "call", "email", "message", "calendar", "followup"}
 LOCKED_OK = {"time", "date", "battery", "timer", "question", "other"}
@@ -277,15 +282,62 @@ def locked():
         return False
 
 
+class Cancelled(BaseException):
+    """The button came while the model was thinking. Not an Exception: no "that didn't work" catches it."""
+
+
+WORK = []  # the model's answers being waited for; the button cancels them
+
+
 def llm(system, text, grammar=None, n=16, temp=0.0):
+    """Ask the model. The answer is awaited in a thread while the main loop keeps running, so the button
+    still works: it raises Cancelled here and drops the connection, which ends the model's work on it."""
     body = {"model": "x", "temperature": temp, "max_tokens": n,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
             "chat_template_kwargs": {"enable_thinking": False}}
     if grammar:
         body["grammar"] = grammar
-    req = urllib.request.Request(LLM, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return (json.load(r)["choices"][0]["message"].get("content") or "").strip()
+    url = urllib.parse.urlsplit(LLM)
+    job = {"conn": http.client.HTTPConnection(url.hostname, url.port, timeout=60), "done": False,
+           "cancelled": False, "result": None, "error": None}
+    ctx = GLib.MainContext.default()
+
+    def ask():
+        try:
+            job["conn"].request("POST", url.path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+            r = job["conn"].getresponse()
+            if r.status != 200:
+                raise OSError(f"language model: HTTP {r.status}")
+            job["result"] = (json.load(r)["choices"][0]["message"].get("content") or "").strip()
+        except Exception as e:
+            job["error"] = e
+        finally:
+            job["done"] = True
+            ctx.wakeup()
+
+    WORK.append(job)
+    try:
+        threading.Thread(target=ask, daemon=True).start()
+        while not job["done"] and not job["cancelled"]:
+            ctx.iteration(True)
+    finally:
+        WORK.remove(job)
+    if job["cancelled"]:
+        raise Cancelled()
+    if job["error"] is not None:
+        raise job["error"]
+    return job["result"]
+
+
+def cancel_work():
+    for job in WORK:
+        job["cancelled"] = True
+        sock = job["conn"].sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 def fold(s):
@@ -1458,6 +1510,45 @@ def player():
         return None
 
 
+DUCK = 0.3  # music the button interrupted plays at this share of its volume until the new request is done
+DUCKED = os.path.join(STATE, "ducked-volume")  # the volume to go back to: a restart after a crash restores it
+
+
+def duck():
+    """Turn the music down while the request that interrupted the assistant is heard and answered (the
+    assistant's own speech turns it down only while it speaks)."""
+    if DRY or os.path.exists(DUCKED):
+        return
+    try:
+        if prop_get(SESSION, *MPRIS, "PlaybackStatus") != "Playing":
+            return
+        volume = prop_get(SESSION, *MPRIS, "Volume")
+    except GLib.Error:
+        return
+    os.makedirs(STATE, exist_ok=True)
+    with open(DUCKED, "w") as fh:
+        fh.write(repr(volume))
+    try:
+        prop_set(SESSION, *MPRIS, "Volume", GLib.Variant("d", volume * DUCK))
+    except GLib.Error:  # a player that keeps its volume to itself
+        os.remove(DUCKED)
+
+
+def unduck():
+    try:
+        with open(DUCKED) as fh:
+            raw = fh.read()
+    except OSError:
+        return
+    os.remove(DUCKED)
+    try:
+        prop_set(SESSION, *MPRIS, "Volume", GLib.Variant("d", float(raw)))
+    except ValueError:  # a broken note: leave the volume as it is
+        pass
+    except GLib.Error:  # the player has gone meanwhile
+        pass
+
+
 def launch_app(desktop_id):
     """Start an app in a scope of its own in app.slice, as Phosh does. Started directly it would be a
     child in this service's cgroup, and a restart of the assistant would end the app with it."""
@@ -1730,24 +1821,66 @@ def voices():
     return out
 
 
+SPEAKING = None  # what the assistant says now, until then() has run: the button stops it
+
+
 def speak(text, lang, then=None):
-    """Speak; call then() once the speech has finished (or after a fallback delay)."""
+    """Speak; call then() once the speech has finished (or after a fallback delay), unless the button
+    stopped it."""
+    global SPEAKING
     v = voices()
     opts = {"voice": GLib.Variant("s", v[lang])} if lang in v else {}
-    if then:
-        state_ = {"done": False, "sub": 0}
-        def fire(*_):
-            if not state_["done"]:
-                state_["done"] = True
-                SESSION.signal_unsubscribe(state_["sub"])
-                GLib.timeout_add(250, lambda: (then(), False)[1])
-            return False
-        state_["sub"] = SESSION.signal_subscribe(None, "org.plinius.Speech1", "Finished", "/org/plinius/Speech1",
-                                                 None, 0, fire, None)
-        GLib.timeout_add(int(1500 + 90 * len(text)), fire)
-    call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Speak",
-         GLib.Variant("(sa{sv})", (text, opts)))
+    st = {"id": 0, "done": False, "stopped": False, "sub": 0}
+
+    def after():
+        global SPEAKING
+        if SPEAKING is st:
+            SPEAKING = None
+        if then and not st["stopped"]:
+            then()
+        return False
+
+    def fire(*args):
+        params = args[5] if len(args) > 5 else None  # the signal, not the fallback timeout
+        if params is not None and params.unpack()[0] != st["id"]:
+            return False  # an earlier, stopped utterance
+        if not st["done"]:
+            st["done"] = True
+            SESSION.signal_unsubscribe(st["sub"])
+            GLib.timeout_add(250, after)
+        return False
+    st["sub"] = SESSION.signal_subscribe(None, "org.plinius.Speech1", "Finished", "/org/plinius/Speech1",
+                                         None, 0, fire, None)
+    GLib.timeout_add(int(1500 + 90 * len(text)), fire)
+    try:
+        r = call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Speak",
+                 GLib.Variant("(sa{sv})", (text, opts)), GLib.VariantType("(u)"))
+    except GLib.Error:
+        st["done"] = True
+        SESSION.signal_unsubscribe(st["sub"])
+        raise
+    st["id"] = r[0] if r else 0
+    SPEAKING = st
     return lang in v
+
+
+def stop_speaking():
+    """Stop what the assistant says and what was to follow it (the microphone for an answer). True if
+    it was saying something."""
+    global SPEAKING
+    st, SPEAKING = SPEAKING, None
+    if st is None:
+        return False
+    st["stopped"] = True
+    if not st["done"]:
+        st["done"] = True
+        SESSION.signal_unsubscribe(st["sub"])
+        try:
+            call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Stop",
+                 GLib.Variant("(u)", (st["id"],)))
+        except GLib.Error:
+            pass
+    return True
 
 
 def feedback(event):
@@ -1801,6 +1934,9 @@ class Round:
     """One listening turn. kind 'command' runs the pipeline, 'confirm' waits for yes/no, 'follow' (the microphone
     left open after an answer) takes only follow-up questions: anything else needs the button."""
 
+    cancelled = False  # the button dropped it
+    restart = False  # ... while the model was thinking: a new round starts once this one has unwound
+
     def __init__(self, kind="command", confirm=None, lang=None, style=None, seconds=None):
         self.kind, self.confirm, self.lang, self.style = kind, confirm, lang, style
         self.t = {"press": time.monotonic()}
@@ -1841,7 +1977,7 @@ class Round:
             self.finish_confirm("")
         else:
             log({"result": "no follow-up" if self.kind == "follow" else "nothing heard", "t": self.rel()})
-            CURRENT = None
+            end_round()
         return False
 
     def rel(self):
@@ -1870,12 +2006,22 @@ class Round:
         """A failure anywhere (the language model gone, a broken action) must neither leave the button dead
         nor the notch pulsing."""
         global CURRENT
+        if self.cancelled:  # the button came between hearing and working
+            return False
         try:
             return step(text)
+        except Cancelled:
+            CURRENT = None
+            if self.restart:
+                start_round()  # the music stays down for the new request
+            else:
+                set_phase("idle")
+                end_round()
+            return False
         except Exception as e:
             log({"error": type(e).__name__, "t": self.rel()})
             set_phase("idle")
-            CURRENT = None
+            end_round()
             lang = self.lang or (SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
             try:
                 speak(P(lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
@@ -1899,7 +2045,7 @@ class Round:
         if reply:
             speak(reply, self.lang)
         log({"confirm": yes, "t": self.rel()})
-        CURRENT = None
+        end_round()
         return False
 
     def follow(self, text, is_locked):
@@ -1931,7 +2077,7 @@ class Round:
             # the open microphone heard something else (a TV, a talk nearby): never act on it
             log({"result": "not a follow-up", "t": self.rel()})
             set_phase("idle")
-            CURRENT = None
+            end_round()
             return False
         if fu is not None:
             model, intent, (f, lang, reply) = "-", "followup", fu
@@ -1997,7 +2143,7 @@ class Round:
             log(entry)
             if DRY:
                 print("  ->", reply.question if not personal else "[question]", "(dry: answered no)")
-                CURRENT = None
+                end_round()
                 return False
             confirm = reply
             def listen():
@@ -2015,9 +2161,9 @@ class Round:
             if seconds:
                 entry["listen"] = seconds
                 log(entry)
-                return False  # the button waits until the follow-up round has opened
+                return False  # the round lasts until the follow-up round has opened
         log(entry)
-        CURRENT = None
+        end_round()
         return False
 
 
@@ -2029,7 +2175,45 @@ def listen_again(seconds):
         CURRENT = Round("follow", seconds=seconds)
     except GLib.Error as e:
         log({"result": "dictate failed", "error": e.message})
-        CURRENT = None
+        end_round()
+
+
+def end_round():
+    """The request is done: the button starts a new one, interrupted music plays at its volume again."""
+    global CURRENT
+    CURRENT = None
+    unduck()
+
+
+def start_round():
+    global CURRENT
+    feedback("button-pressed")
+    try:
+        CURRENT = Round()
+    except GLib.Error as e:
+        log({"result": "dictate failed", "error": e.message})
+        end_round()
+    PRESS["round"] = CURRENT
+
+
+def interrupt():
+    """The button while the assistant is busy: what it says stops, what it heard or was about to do is
+    dropped, a question it asked counts as no. The music stays down until the new request is done.
+    True if there was something to interrupt."""
+    global CURRENT
+    r = CURRENT
+    if r is None and SPEAKING is None:
+        return False
+    duck()
+    stop_speaking()
+    if r is not None:
+        r.cancelled = True
+        if r.listening:
+            r.stop()
+        log({"result": "interrupted", "kind": r.kind, "t": r.rel()})
+        if not WORK:  # else the round unwinds first (Round.run)
+            CURRENT = None
+    return True
 
 
 def log(entry):
@@ -2050,24 +2234,44 @@ def key_device(sysfs="/sys/class/input", dev="/dev/input"):
     raise SystemExit("no gpio-keys input device")
 
 
+PRESS = {"t": 0.0, "round": None}  # the last press and the round it started
+
+
 def on_key(source, cond):
-    global CURRENT
     data = os.read(source, 24 * 16)
     for i in range(0, len(data) - 23, 24):
         _s, _us, etype, code, value = struct.unpack("llHHi", data[i:i + 24])
-        if etype != EV_KEY or code != KEY_ASSISTANT or value != 1:
+        if etype != EV_KEY or code != KEY_ASSISTANT:
             continue
-        if CURRENT is not None and CURRENT.kind == "follow" and CURRENT.listening:
-            CURRENT.stop()  # the button during the follow-up window starts a new request
-            CURRENT = None
-        if CURRENT is None:
-            feedback("button-pressed")
-            try:
-                CURRENT = Round()
-            except GLib.Error as e:
-                log({"result": "dictate failed", "error": e.message})
-                CURRENT = None
+        if value == 1:
+            press()
+        elif value == 0:
+            release()
     return True
+
+
+def press():
+    PRESS.update(t=time.monotonic(), round=None)
+    interrupt()
+    if WORK:  # the model is thinking further up this stack: that request unwinds, then the new one starts
+        CURRENT.restart = True
+        cancel_work()
+        return
+    start_round()
+
+
+def release():
+    """Held long and nothing said yet: the press only stopped the assistant, it listens to nothing new."""
+    r, PRESS["round"] = PRESS["round"], None
+    if r is None or r is not CURRENT or not r.listening or "speech" in r.t:
+        return
+    if time.monotonic() - PRESS["t"] < LONG_PRESS:
+        return
+    r.cancelled = True
+    r.stop()
+    set_phase("idle")
+    log({"result": "stopped", "t": r.rel()})
+    end_round()
 
 
 SESSION = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -2097,5 +2301,6 @@ if __name__ == "__main__":
     except GLib.Error as e:
         print("warm-up:", e.message, flush=True)
     export_phase()
+    unduck()  # music a crash left turned down
     log({"started": True, "version": 2, "voices": voices(), "syslang": SYSLANG})
     GLib.MainLoop().run()
