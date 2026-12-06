@@ -2,7 +2,7 @@
 
 pkgname=gnome-usage-plinius
 pkgver=48.0
-pkgrel=14
+pkgrel=15
 pkgdesc="GNOME Usage with system services and hidden launchers kept out of the app list, launchers of the same name told apart, storage counted once per file system, Android listed and quit as Waydroid without host user names, apps Android only caches not listed as running, GPU memory charged to apps and the rest of the memory in use listed under System"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://apps.gnome.org/Usage"

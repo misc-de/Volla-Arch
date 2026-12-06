@@ -2,7 +2,7 @@
 
 pkgname=emilia
 pkgver=0.8.67
-pkgrel=2
+pkgrel=3
 pkgdesc="Music, podcast, audiobook and radio player, the music player of the Plinius"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/misc-de/emilia"
