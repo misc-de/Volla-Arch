@@ -1,0 +1,24 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=plinius-dictate-canary
+pkgver=1
+pkgrel=1
+pkgdesc="Speech model for dictation in a set language on the Plinius: NeMo Canary 180M Flash (int8; de, en, es, fr)"
+arch=(any)
+url="https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models"
+# Canary 180M Flash by NVIDIA: CC-BY-4.0, as converted to ONNX by the sherpa-onnx project.
+# plinius-dictate uses it for an utterance Parakeet took for another language than the one the
+# caller (the voice assistant) expects; about 200 MB, 0.5 GB of memory while loaded.
+license=(CC-BY-4.0)
+depends=('plinius-dictate>=0.3')
+_rel=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+_canary=sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8
+source=("$_rel/$_canary.tar.bz2")
+sha256sums=('7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9')
+# Nothing to strip; the ONNX files hardly compress
+options=(!strip !debug)
+
+package() {
+	install -Dm644 "$_canary"/{encoder,decoder}.int8.onnx "$_canary/tokens.txt" \
+		-t "$pkgdir/usr/share/plinius-dictate/canary-180m-flash-int8"
+}
