@@ -240,6 +240,29 @@ def gset(schema, key, value=None):
         Gio.Settings.sync()
 
 
+AI_SCHEMA = "org.plinius.ai"
+PREFS = {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True}
+
+
+def prefs():
+    """GNOME Settings > AI (org.plinius.ai), read at every press; the defaults without the schema."""
+    source = Gio.SettingsSchemaSource.get_default()
+    if source is None or source.lookup(AI_SCHEMA, True) is None:
+        return dict(PREFS)
+    s = Gio.Settings.new(AI_SCHEMA)
+    return {"follow-up-listening": s.get_boolean("follow-up-listening"), "address": s.get_string("address"),
+            "language": s.get_string("language"), "lock-screen": s.get_boolean("lock-screen")}
+
+
+def apply_prefs(p, f, lang):
+    """A form of address or a language set in Settings wins over the one heard."""
+    if p["address"] != "auto":
+        f = p["address"] == "formal"
+    if p["language"] != "auto":
+        lang = p["language"]
+    return f, lang
+
+
 def locked():
     try:
         return bool(call(SESSION, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver",
@@ -1737,6 +1760,7 @@ class Round:
         self.kind, self.confirm, self.lang, self.style = kind, confirm, lang, style
         self.t = {"press": time.monotonic()}
         self.raw2, self.show, self.silent, self.listen, self.listening = None, None, False, 0, True
+        self.prefs = dict(PREFS)
         self.sub = [SESSION.signal_subscribe(None, "org.plinius.Dictate1", sig, "/org/plinius/Dictate1", None, 0,
                                              self.on_signal, None) for sig in ("Text", "Activity")]
         call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
@@ -1809,17 +1833,23 @@ class Round:
         ctx = context()
         if ctx is None:
             return None
-        f = style_of(text) == "formal"
+        f, lang = apply_prefs(self.prefs, style_of(text) == "formal", ctx.lang)
         try:
-            reply = follow_up(ctx, text, f, ctx.lang, self)
+            reply = follow_up(ctx, text, f, lang, self)
         except Exception as e:
             self.error = f"{type(e).__name__}: {e}"
-            reply = P(ctx.lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.")
-        return None if reply is None else (f, ctx.lang, reply)
+            reply = P(lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.")
+        return None if reply is None else (f, lang, reply)
 
     def handle(self, text):
         global CURRENT
+        self.prefs = prefs()
         is_locked = locked()
+        if is_locked and not self.prefs["lock-screen"]:
+            forget()
+            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
+            self.t["answer"] = time.monotonic()
+            return self.reply(text, "locked", "-", f, lang, unlock_first(f, lang))
         fu = self.follow(text, is_locked)
         if fu is None and self.kind == "follow":
             # the open microphone heard something else (a TV, a talk nearby): never act on it
@@ -1841,6 +1871,7 @@ class Round:
         f = style_of(text) == "formal"
         lang = p[3] if len(p) == 4 and len(text.split()) >= 3 else SYSLANG
         lang = lang if lang in ("de", "en", "fr") else SYSLANG
+        f, lang = apply_prefs(self.prefs, f, lang)
         try:
             if is_locked and intent not in LOCKED_OK | {"setting", "music"}:
                 reply = unlock_first(f, lang)
@@ -1902,7 +1933,8 @@ class Round:
         if DRY:
             print("  ->", "[silent]" if self.silent else "[spoken]", reply if not personal else "[reply]")
         elif not self.silent:  # commands just happen; only answers and failures are spoken
-            seconds = self.listen
+            # a question ("Wen meinst du?") always waits for its answer, a list only with the setting
+            seconds = self.listen if self.listen == FOLLOW_ASK or self.prefs["follow-up-listening"] else 0
             speak(reply, lang, then=(lambda: listen_again(seconds)) if seconds else None)
             if not self.show:
                 notify(text, reply)
@@ -1979,6 +2011,7 @@ if __name__ == "__main__":
             r = Round.__new__(Round)
             r.t = {"press": time.monotonic(), "text": time.monotonic()}
             r.kind, r.raw2, r.show, r.silent, r.listen = "command", None, None, False, 0
+            r.prefs = dict(PREFS)
             r.handle(text)
         sys.exit(0)
     fd = os.open(key_device(), os.O_RDONLY | os.O_NONBLOCK)

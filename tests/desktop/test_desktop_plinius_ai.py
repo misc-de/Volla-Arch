@@ -485,7 +485,7 @@ def test_a_broken_follow_up_says_so(ai, cal, monkeypatch):
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
     monkeypatch.setattr(ai, "follow_up", lambda *a: 1 / 0)
     r = ai.Round.__new__(ai.Round)
-    r.raw2, r.show, r.silent, r.listen, r.kind = None, None, False, 0, "command"
+    r.raw2, r.show, r.silent, r.listen, r.kind, r.prefs = None, None, False, 0, "command", dict(ai.PREFS)
     assert r.follow("Wo ist der erste?", False) == (False, "de", "Das hat nicht geklappt.")
     assert r.error.startswith("ZeroDivisionError")
 
@@ -563,6 +563,7 @@ def dialog(ai, cal, monkeypatch):
     monkeypatch.setattr(ai, "log", logged.append)
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, then)))
     monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a follow-up never asks the model"))
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
 
     real = ai.Round
 
@@ -783,3 +784,114 @@ def test_button_when_the_microphone_cannot_start(ai, dialog, monkeypatch):
         os.close(rd)
         os.close(wr)
     assert ai.CURRENT is None and logged[-1]["result"] == "dictate failed"
+
+
+
+# --- GNOME Settings > AI (org.plinius.ai) ------------------------------------------------------------------
+class FakeSettings:
+    values = {}
+
+    def __init__(self, schema):
+        assert schema == "org.plinius.ai"
+
+    @classmethod
+    def new(cls, schema):
+        return cls(schema)
+
+    def get_boolean(self, key):
+        return self.values[key]
+
+    def get_string(self, key):
+        return self.values[key]
+
+
+class FakeSource:
+    def __init__(self, has):
+        self.has = has
+
+    def lookup(self, schema, recursive):
+        return object() if self.has and schema == "org.plinius.ai" else None
+
+
+@pytest.mark.parametrize("source", [None, FakeSource(False)])
+def test_prefs_without_the_schema_are_the_defaults(ai, monkeypatch, source):
+    monkeypatch.setattr(ai, "Gio", Proxy(Gio, SettingsSchemaSource=Proxy(Gio.SettingsSchemaSource,
+                                                                         get_default=lambda: source)))
+    assert ai.prefs() == {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True}
+
+
+def test_prefs_from_settings(ai, monkeypatch):
+    FakeSettings.values = {"follow-up-listening": False, "address": "formal", "language": "fr", "lock-screen": False}
+    monkeypatch.setattr(ai, "Gio", Proxy(Gio, Settings=FakeSettings, SettingsSchemaSource=Proxy(
+        Gio.SettingsSchemaSource, get_default=lambda: FakeSource(True))))
+    assert ai.prefs() == FakeSettings.values
+
+
+@pytest.mark.parametrize("address, language, heard, result", [
+    ("auto", "auto", (False, "en"), (False, "en")),
+    ("formal", "auto", (False, "en"), (True, "en")),
+    ("informal", "de", (True, "en"), (False, "de")),
+])
+def test_settings_win_over_what_was_heard(ai, address, language, heard, result):
+    p = dict(ai.PREFS, address=address, language=language)
+    assert ai.apply_prefs(p, *heard) == result
+
+
+def test_locked_phone_without_the_lock_screen_setting(ai, dialog, monkeypatch):
+    said, _rounds, logged = dialog
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"lock-screen": False, "address": "formal"}))
+    monkeypatch.setattr(ai, "SYSLANG", "de")
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Wie spät ist es?")  # not even the time: no model asked
+    assert said == [("Bitte entsperren Sie zuerst das Telefon.", None)]
+    assert logged[-1]["intent"] == "locked" and ai.context() is None and ai.CURRENT is None
+
+
+def test_follow_up_in_the_language_set(ai, dialog, monkeypatch):
+    said, _rounds, logged = dialog
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, language="en"))
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Wo ist der zweite?")
+    assert said[-1][0] == "No place saved for Elternabend."
+
+
+def test_no_follow_up_listening_after_a_list_but_after_a_question(ai, dialog, two, monkeypatch):
+    said, _rounds, logged = dialog
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"follow-up-listening": False}))
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Wo ist der erste?")
+    assert said[-1][1] is None and ai.CURRENT is None and "listen" not in logged[-1]
+    # "Wen meinst du?" is a question: its answer is still awaited
+    ai.pick_contact("Daniel", False, "de", Rnd(), lambda c, r: "ok")
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Daniel")
+    assert said[-1][0].startswith("Wen meinst du") and said[-1][1] is not None
+
+
+def test_stage_one_answer_takes_the_settings(ai, dialog, monkeypatch):
+    said, _rounds, logged = dialog
+    ai.forget()
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, address="formal", language="de"))
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "battery - casual en")
+    monkeypatch.setattr(ai, "battery", lambda: (80, False))
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("how much battery is left")
+    assert said[-1][0] == "Der Akku ist zu 80 Prozent geladen."
+    assert logged[-1]["style"] == "formal" and logged[-1]["lang"] == "de"
+
+
+def test_schema_matches_the_assistant():
+    import xml.etree.ElementTree as ET
+    root = ET.parse(DIR / "org.plinius.ai.gschema.xml").getroot()
+    keys = {k.get("name"): k.findtext("default") for k in root.iter("key")}
+    assert keys == {"follow-up-listening": "true", "address": "'auto'", "language": "'auto'", "lock-screen": "true"}
+    assert 'install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"' in (DIR / "PKGBUILD").read_text()
