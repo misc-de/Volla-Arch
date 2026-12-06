@@ -153,3 +153,52 @@ def test_salutations_is_preinstalled():
         if line and not line.startswith("#"):
             preinstalled.append(line)
     assert "salutations" in preinstalled
+
+
+# The launcher as Salutations 0.6.0 ships it (crates/salutations/data/), the parts that matter
+UPSTREAM_LAUNCHER = """[Desktop Entry]
+Type=Application
+Name=Salutations
+Comment=Read mail from your online accounts
+Exec=salutations %U
+Icon=net.dunevent.Salutations
+Keywords=mail;email;imap;
+MimeType=x-scheme-handler/mailto;message/rfc822;
+Actions=new-message;
+
+[Desktop Action new-message]
+Name=New message
+Exec=salutations --compose
+"""
+
+
+def renamed(tmp_path, text):
+    path = tmp_path / APP
+    path.write_text(text)
+    result = subprocess.run(["bash", "-c", 'set -e; source "$1"; _name_mail "$2"', "-", str(PKGBUILD), str(path)],
+                            capture_output=True, text=True)
+    return result.returncode, path.read_text()
+
+
+def test_the_app_grid_shows_it_as_mail(tmp_path):
+    code, text = renamed(tmp_path, UPSTREAM_LAUNCHER)
+    assert code == 0
+    entry = configparser.ConfigParser(interpolation=None, delimiters=("=",))
+    entry.optionxform = str
+    entry.read_string(text)
+    assert entry["Desktop Entry"]["Name"] == "Mail"
+    # Searching for the app's own name still finds it, the action keeps its name
+    assert entry["Desktop Entry"]["Keywords"].split(";")[:2] == ["Salutations", "mail"]
+    assert entry["Desktop Action new-message"]["Name"] == "New message"
+
+
+def test_a_launcher_that_changed_stops_the_build(tmp_path):
+    # Upstream renamed or dropped the line: the package must not ship "Salutations" unnoticed
+    code, text = renamed(tmp_path, UPSTREAM_LAUNCHER.replace("Name=Salutations", "Name=Salutations Mail"))
+    assert code != 0
+    assert "Name=Mail\n" not in text
+
+
+def test_the_package_renames_the_installed_launcher():
+    package = re.search(r"^package\(\) \{\n(.*?)^\}", PKGBUILD.read_text(), re.S | re.M).group(1)
+    assert '_name_mail "$pkgdir/usr/share/applications/net.dunevent.Salutations.desktop"' in package

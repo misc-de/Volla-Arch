@@ -2,7 +2,7 @@
 
 pkgname=salutations
 pkgver=0.6.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Mail for GNOME Online Accounts, adaptive for the phone, the mail app of the Plinius"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/ajdunevent/Salutations"
@@ -22,6 +22,13 @@ sha256sums=('SKIP'
 	'aa5dca916fc8183c19c9ea2c14c5b280bf4f4bab62ace5a6d419a9d2d71c0e20')
 # Upgrades must not overwrite a default the user changed
 backup=(etc/xdg/phosh-mimeapps.list)
+
+# In the app grid it is "Mail", named for what it does as the phone's other apps are; searching
+# for "Salutations" still finds it
+_name_mail() {
+	sed -i -e 's/^Name=Salutations$/Name=Mail/' -e 's/^Keywords=/Keywords=Salutations;/' "$1"
+	grep -qx 'Name=Mail' "$1" && grep -q '^Keywords=Salutations;' "$1"
+}
 
 prepare() {
 	cd Salutations
@@ -43,6 +50,7 @@ package() {
 	# and the autostart entry names /usr/bin/salutations
 	install -Dm755 target/release/salutations target/release/salutations-window -t "$pkgdir/usr/bin"
 	install -Dm644 crates/salutations/data/net.dunevent.Salutations.desktop -t "$pkgdir/usr/share/applications"
+	_name_mail "$pkgdir/usr/share/applications/net.dunevent.Salutations.desktop"
 	install -Dm644 crates/salutations/data/net.dunevent.Salutations.metainfo.xml -t "$pkgdir/usr/share/metainfo"
 	install -Dm644 crates/salutations/data/icons/scalable/apps/net.dunevent.Salutations.svg \
 		-t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
