@@ -1,0 +1,80 @@
+{
+  "engine": "pocket",
+  "language": "fr",
+  "locale": "fr",
+  "config": "config.yaml",
+  "voices": [
+    {
+      "id": "pocket-fr-estelle",
+      "name": "Estelle",
+      "gender": "female",
+      "file": "voices/estelle.safetensors",
+      "license": "CC0-1.0",
+      "default": true
+    },
+    {
+      "id": "pocket-fr-alba",
+      "name": "Alba",
+      "gender": "female",
+      "file": "voices/alba.safetensors",
+      "license": "CC-BY-4.0",
+      "default": false
+    },
+    {
+      "id": "pocket-fr-anna",
+      "name": "Anna",
+      "gender": "female",
+      "file": "voices/anna.safetensors",
+      "license": "CC-BY-4.0",
+      "default": false
+    },
+    {
+      "id": "pocket-fr-eve",
+      "name": "Eve",
+      "gender": "female",
+      "file": "voices/eve.safetensors",
+      "license": "CC-BY-4.0",
+      "default": false
+    },
+    {
+      "id": "pocket-fr-vera",
+      "name": "Vera",
+      "gender": "female",
+      "file": "voices/vera.safetensors",
+      "license": "CC-BY-4.0",
+      "default": false
+    },
+    {
+      "id": "pocket-fr-george",
+      "name": "George",
+      "gender": "male",
+      "file": "voices/george.safetensors",
+      "license": "CC-BY-4.0",
+      "default": false
+    },
+    {
+      "id": "pocket-fr-michael",
+      "name": "Michael",
+      "gender": "male",
+      "file": "voices/michael.safetensors",
+      "license": "CC-BY-4.0",
+      "default": false
+    },
+    {
+      "id": "pocket-fr-paul",
+      "name": "Paul",
+      "gender": "male",
+      "file": "voices/paul.safetensors",
+      "license": "CC-BY-4.0",
+      "default": false
+    },
+    {
+      "id": "pocket-fr-marius",
+      "name": "Marius",
+      "gender": "male",
+      "file": "voices/marius.safetensors",
+      "license": "CC0-1.0",
+      "default": false
+    }
+  ]
+}
