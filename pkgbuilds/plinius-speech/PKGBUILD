@@ -2,7 +2,7 @@
 
 pkgname=plinius-speech
 pkgver=0.1
-pkgrel=5
+pkgrel=6
 pkgdesc="Speech output for the Plinius: one voice and rate for every speech output, and the caller announcement in a Bluetooth headset"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 # The service links libespeak-ng (GPL-3.0-or-later)
@@ -14,12 +14,17 @@ depends=(glib2 glibc json-glib espeak-ng pipewire libpulse 'onnxruntime-plinius>
 	python python-gobject)
 # The voices are packages of their own (plinius-speech-voices): the image has the default voice of
 # its language, GNOME Settings (Sound > Speech Output) installs more through plinius-software
+# Pocket TTS and Phonon voices are opened through their libraries when they first speak
 optdepends=('plinius-speech-voice-en-us-joe: the default voice for US English'
+	'pocket-tts-plinius: Pocket TTS voices (plinius-speech-pocket-*)'
+	'ptts: Phonon voices, downloaded in GNOME Settings'
 	'speech-dispatcher: speech output of apps (Orca, reading aloud in Firefox) with the same voice')
 makedepends=(gcc pkgconf gettext)
 _langs=(de es fr it nl pl pt ru)
 backup=(etc/speech-dispatcher/modules/plinius.conf)
 source=(plinius-speechd.c
+	plinius-speech-numbers.c
+	plinius-speech-numbers.h
 	plinius-speak
 	plinius-callannounce
 	plinius-callannounce.desktop
@@ -28,14 +33,16 @@ source=(plinius-speechd.c
 	plinius.conf
 	voices.json
 	"${_langs[@]/%/.po}")
-sha256sums=('da647ff3eb5797f58d91fa3ab33ad348f67761de0bb232f9ba2b9a8afa6ddc21'
+sha256sums=('545d500536ab795b1ab423b3505e0769459e223ae5dc4abfca9cceab1b54b208'
+	'14607d8a121e0775202c19fa9b174b5f6d0ea6875467b1b768cdbf5b4157625e'
+	'593c81f51058f93c4b4cf9ac7d034b8be34bd87427fa5ef831486457b8900cd5'
 	'ee3404c58abf739b223cbdbbeb12ad3ec041df8fe6d66231d9e51568b4149000'
 	'70c4edb4d4104b2f8321243e4e2317a808560d51cb4c397f1ff66536b5a2d767'
 	'b4c51715817cfa357f825c07129aed6b34e532f35e038513a75c4ea9b205fb77'
 	'2987370b2e9c8b0615cf3b61f47276a5f85b21d7b2ec9c35b4eebacc2c93cf4d'
 	'995fd2f4c44e323a79c3383514f35e43b89cbe6532b45de98dc2f51b2346e5bc'
 	'82f5d7e47bce431ea9691298efcceaced86c068a050f1df62b80943fec4df4a4'
-	'aa0f792d5ca1ed420da0c9c51ee62e64a6aa044d91d79cc125d2ff983ca2f4ea'
+	'919c4c509abe9e73ffb608cda5e312f3c2be6259b3ded9c1786045417f832f9f'
 	'874faf7c71c243eba9f6603e74578d07713cc2bc43bd34daa3641043cd451124'
 	'64c628ce8a96dc0bc4fc57cc95c2f490c7829bb4cf56414b2c53c85d85f91f4c'
 	'712a02ad20be34bfa58ee79bd0f8e676ef1cf3e98d2a20ad73fc72f63b0df9ed'
@@ -47,8 +54,8 @@ sha256sums=('da647ff3eb5797f58d91fa3ab33ad348f67761de0bb232f9ba2b9a8afa6ddc21'
 
 build() {
 	# shellcheck disable=SC2086,SC2046
-	gcc $CPPFLAGS $CFLAGS -Wall -o plinius-speechd plinius-speechd.c \
-		$(pkg-config --cflags --libs gio-unix-2.0 json-glib-1.0 espeak-ng libonnxruntime) -lm $LDFLAGS
+	gcc $CPPFLAGS $CFLAGS -Wall -o plinius-speechd plinius-speechd.c plinius-speech-numbers.c \
+		$(pkg-config --cflags --libs gio-unix-2.0 json-glib-1.0 espeak-ng libonnxruntime) -lm -ldl $LDFLAGS
 	for l in "${_langs[@]}"; do
 		msgfmt --check -o "$l.mo" "$l.po"
 	done

@@ -9,12 +9,23 @@
  *
  * Language: always the system language (the session's locale): the voice chosen for that
  * language in Settings, else the default voice of the locale (pt_BR and pt_PT, en_US and en_GB
- * differ), else of the language. A voice is a Piper model (Piper 1.5: rhasspy/piper-voices,
- * /usr/share/plinius-speech/voices/<id>/ with voice.json, the model and Piper's config; one
- * package per voice), run on the CPU with ONNX Runtime, as Piper does: espeak-ng turns each
- * clause into IPA, the phonemes (NFD, vowel clusters such as "aɪ" as one) become the ids of the
- * voice's phoneme_id_map, framed by "^" and "$" with "_" between, and the model returns the
- * samples of the sentence (peak-normalized as by Piper).
+ * differ), else of the language. Voices live in folders with a voice.json, in
+ * /usr/share/plinius-speech/voices (packages) and in the user's
+ * ~/.local/share/plinius-speech/voices (downloads from GNOME Settings). Three engines:
+ *
+ *  - Piper (Piper 1.5: rhasspy/piper-voices, one voice per folder and package), run on the CPU
+ *    with ONNX Runtime, as Piper does: espeak-ng turns each clause into IPA, the phonemes (NFD,
+ *    vowel clusters such as "aɪ" as one) become the ids of the voice's phoneme_id_map, framed by
+ *    "^" and "$" with "_" between, and the model returns the samples of the sentence
+ *    (peak-normalized as by Piper).
+ *  - Pocket TTS (Kyutai; plinius-speech-pocket-<lang>: one model per language and its voices),
+ *    through libpocket_tts_ffi (pocket-tts-plinius). It cannot read digits outside English, so
+ *    numbers are written out first (plinius-speech-numbers.c).
+ *  - Phonon (Gradium; downloaded into the user's folder, CC BY-NC), through libptts_ffi (ptts).
+ *
+ * Both libraries are opened when a voice of theirs first speaks: without them, their voices
+ * fail and Piper still works. They stream the audio as it is decoded; the speech rate is applied
+ * by a time stretch (WSOLA), as they have no rate of their own.
  *
  * Fast: the voice stays loaded for `keep-voice` seconds after the last use (Prepare() loads it
  * ahead), the player (pw-cat) starts while the first sentence is computed, and every sentence
@@ -35,6 +46,10 @@
 #include <signal.h>
 #include <string.h>
 #include <onnxruntime_c_api.h>
+#include <dlfcn.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include "plinius-speech-numbers.h"
 
 #define BUS_NAME "org.plinius.Speech1"
 #define OBJECT_PATH "/org/plinius/Speech1"
@@ -44,6 +59,10 @@
 #define SETTINGS_SCHEMA "org.plinius.speech"
 
 #define VOICES_DIR "/usr/share/plinius-speech/voices"
+/* Below the user's data folder */
+#define USER_VOICES_SUBDIR "plinius-speech/voices"
+#define POCKET_LIB "libpocket_tts_ffi.so"
+#define PTTS_LIB "libptts_ffi.so"
 
 /* Defaults if the schema is missing */
 #define DEFAULT_RATE 1.2
@@ -63,6 +82,16 @@
 #define PEAK 0.95f
 /* Longest text accepted */
 #define MAX_TEXT 4096
+/* Phonon speaks at 24 kHz; Pocket TTS says its rate */
+#define PTTS_RATE 24000
+/* The time stretch: windows of 40 ms, half overlapping, 10 ms to search either way */
+#define STRETCH_WINDOW_S 0.04
+#define STRETCH_SEARCH_S 0.01
+/* Level of the other engines' audio: at most this gain, held for about this long after a peak */
+#define LEVEL_MAX_GAIN 6.0f
+#define LEVEL_RELEASE_S 2.0
+/* Languages Phonon writes numbers out for; others are spoken with "none" */
+#define PTTS_LANGUAGES "en fr de es pt it nl pl"
 
 static const char introspection_xml[] =
   "<node>"
@@ -81,12 +110,16 @@ static const char introspection_xml[] =
   "  </interface>"
   "</node>";
 
+typedef enum { ENGINE_PIPER, ENGINE_POCKET, ENGINE_PHONON } Engine;
+
 typedef struct {
   char *id;
   char *language;      /* "de" */
   char *locale;        /* "de_DE" */
-  char *model;         /* absolute paths */
-  char *config;
+  Engine engine;
+  char *model;         /* absolute paths: Piper's model; the model folder of the other engines */
+  char *config;        /* Piper's config; Pocket's config.yaml; Phonon: the model folder */
+  char *speaker;       /* Pocket: the voice state file; Phonon: the voice's name; Piper: NULL */
   gboolean is_default;
 } Voice;
 
@@ -99,6 +132,49 @@ typedef struct {
 } VoiceConfig;
 
 typedef struct _Speech Speech;
+
+/* The C interfaces of libpocket_tts_ffi and libptts_ffi (pocket_tts.h, ptts.h) */
+typedef bool (*FrameFunc) (const float *pcm, size_t n, void *user);
+typedef struct {
+  uint32_t frames;
+  size_t samples;
+  double ttfa_ms, total_ms;
+} PttsResult;
+typedef struct {
+  size_t samples;
+  double ttfa_ms, total_ms;
+} PocketResult;
+
+typedef struct {
+  const char *path;
+  void *lib;
+  gboolean tried;
+  /* Pocket TTS */
+  void *(*pocket_new) (const char *config, bool quantize, uint32_t threads);
+  uint32_t (*pocket_sample_rate) (const void *h);
+  bool (*pocket_set_voice) (void *h, const char *path);
+  bool (*pocket_speak) (void *h, const char *text, FrameFunc cb, void *user, PocketResult *out);
+  const char *(*pocket_last_error) (const void *h);
+  void (*pocket_free) (void *h);
+  /* Phonon */
+  void *(*ptts_new) (const char *dir, uint32_t unit, const char *lang);
+  bool (*ptts_set_voice) (void *h, const char *name);
+  bool (*ptts_speak) (void *h, const char *text, FrameFunc cb, void *user, PttsResult *out);
+  const char *(*ptts_last_error) (const void *h);
+  void (*ptts_free) (void *h);
+} Library;
+
+/* WSOLA: the input as it comes, the output hop by hop */
+typedef struct {
+  double rate;         /* > 1 faster */
+  int window, hop, search;
+  GArray *in;          /* float, from the absolute input position in_base on */
+  gint64 in_base;
+  gint64 prev;         /* where the last window was taken, absolute */
+  gint64 frame;        /* windows added */
+  float *acc;          /* window samples: the output still being added to */
+  float *hann;
+} Stretch;
 
 typedef struct {
   Speech *s;
@@ -114,6 +190,11 @@ typedef struct {
   GSubprocess *player; /* pw-cat, under s->lock */
   GOutputStream *player_in;
   OrtRunOptions *run;  /* of the model run, under s->lock: Stop terminates it */
+  Stretch *stretch;    /* the other engines, when the rate is not 1 */
+  int sample_rate;     /* the other engines: of their audio */
+  float level_env;     /* the other engines: recent peak */
+  float level_gain;    /* the other engines: gain of the last piece, 0 before the first */
+  gboolean play_failed;
 } Job;
 
 struct _Speech {
@@ -122,6 +203,7 @@ struct _Speech {
   GDBusNodeInfo *introspection;
   GSettings *settings;              /* NULL if the schema is not installed */
   char *voices_dir;
+  char *user_voices_dir;
   char *language;                   /* "de" */
   char *locale;                     /* "de_DE" */
 
@@ -141,6 +223,11 @@ struct _Speech {
   char *loaded_id;
   gboolean espeak_ready;
   char *espeak_voice;
+  Library pocket, ptts;
+  Engine neural_engine;             /* of the loaded model of another engine */
+  void *neural;                     /* its handle, NULL if none */
+  char *neural_dir;                 /* its folder */
+  int neural_rate;
 };
 
 static void voice_free (Voice *v)
@@ -152,6 +239,7 @@ static void voice_free (Voice *v)
   g_free (v->locale);
   g_free (v->model);
   g_free (v->config);
+  g_free (v->speaker);
   g_free (v);
 }
 
@@ -161,8 +249,10 @@ static Voice *voice_copy (const Voice *v)
   c->id = g_strdup (v->id);
   c->language = g_strdup (v->language);
   c->locale = g_strdup (v->locale);
+  c->engine = v->engine;
   c->model = g_strdup (v->model);
   c->config = g_strdup (v->config);
+  c->speaker = g_strdup (v->speaker);
   c->is_default = v->is_default;
   return c;
 }
@@ -215,8 +305,115 @@ static const char *member_string (JsonObject *o, const char *name)
   return json_node_get_string (n);
 }
 
-/* <dir>/voice.json; NULL if it is missing, broken or names files that are not there */
-static Voice *voice_load (const char *dir)
+static gboolean member_bool (JsonObject *o, const char *name)
+{
+  JsonNode *n = json_object_get_member (o, name);
+  return n && JSON_NODE_TYPE (n) == JSON_NODE_VALUE && json_node_get_value_type (n) == G_TYPE_BOOLEAN &&
+         json_node_get_boolean (n);
+}
+
+/* A file name inside a voice's folder: relative, no "..", nothing hidden */
+static gboolean inside_folder (const char *path)
+{
+  if (!path || !*path || path[0] == '/')
+    return FALSE;
+  g_auto (GStrv) parts = g_strsplit (path, "/", -1);
+  for (char **p = parts; *p; p++)
+    if (!**p || **p == '.')
+      return FALSE;
+  return TRUE;
+}
+
+/* A Phonon voice name: letters, digits, "_" and "-" */
+static gboolean is_voice_name (const char *name)
+{
+  if (!name || !*name)
+    return FALSE;
+  for (const char *p = name; *p; p++)
+    if (!g_ascii_isalnum (*p) && *p != '_' && *p != '-')
+      return FALSE;
+  return TRUE;
+}
+
+/* Piper: one voice in the folder, its model and config beside voice.json */
+static Voice *piper_voice_load (const char *dir, JsonObject *o)
+{
+  const char *id = member_string (o, "id"), *language = member_string (o, "language");
+  const char *model = member_string (o, "model"), *config = member_string (o, "config");
+  const char *locale = member_string (o, "locale");
+  if (!id || !*id || !language || !model || !config || strchr (model, '/') || strchr (config, '/'))
+    return NULL;
+  Voice *v = g_new0 (Voice, 1);
+  v->id = g_strdup (id);
+  v->language = g_strdup (language);
+  v->locale = g_strdup (locale ? locale : language);
+  v->engine = ENGINE_PIPER;
+  v->model = g_build_filename (dir, model, NULL);
+  v->config = g_build_filename (dir, config, NULL);
+  v->is_default = member_bool (o, "default");
+  if (!g_file_test (v->model, G_FILE_TEST_IS_REGULAR) || !g_file_test (v->config, G_FILE_TEST_IS_REGULAR)) {
+    voice_free (v);
+    return NULL;
+  }
+  return v;
+}
+
+/*
+ * Pocket TTS and Phonon: one model in the folder and its voices, listed in "voices" (id, and
+ * "file", a voice state of Pocket TTS, or "voice", the name of a Phonon voice; "locale" if not the
+ * folder's). Pocket's model is
+ * described by "config" (config.yaml), Phonon's is the folder itself (its config.json). Voices
+ * whose file is missing are left out.
+ */
+static GList *neural_voices_load (const char *dir, JsonObject *o, Engine engine)
+{
+  const char *language = member_string (o, "language"), *locale = member_string (o, "locale");
+  const char *config = member_string (o, "config");
+  JsonNode *vn = json_object_get_member (o, "voices");
+  if (!language || !vn || !JSON_NODE_HOLDS_ARRAY (vn))
+    return NULL;
+  g_autofree char *config_path = NULL;
+  if (engine == ENGINE_POCKET) {
+    if (!inside_folder (config))
+      return NULL;
+    config_path = g_build_filename (dir, config, NULL);
+  } else
+    config_path = g_build_filename (dir, "config.json", NULL);
+  if (!g_file_test (config_path, G_FILE_TEST_IS_REGULAR))
+    return NULL;
+  GList *list = NULL;
+  JsonArray *a = json_node_get_array (vn);
+  for (guint i = 0; i < json_array_get_length (a); i++) {
+    JsonNode *n = json_array_get_element (a, i);
+    if (!JSON_NODE_HOLDS_OBJECT (n))
+      continue;
+    JsonObject *e = json_node_get_object (n);
+    const char *id = member_string (e, "id");
+    const char *speaker = member_string (e, engine == ENGINE_POCKET ? "file" : "voice");
+    if (!id || !*id || (engine == ENGINE_POCKET ? !inside_folder (speaker) : !is_voice_name (speaker)))
+      continue;
+    g_autofree char *file = engine == ENGINE_POCKET ? g_build_filename (dir, speaker, NULL)
+                                                    : g_strdup_printf ("%s/voices/%s.safetensors", dir, speaker);
+    if (!g_file_test (file, G_FILE_TEST_IS_REGULAR))
+      continue;
+    /* A voice may speak a locale of its own (en_GB beside en_US) */
+    const char *voice_locale = member_string (e, "locale");
+    Voice *v = g_new0 (Voice, 1);
+    v->id = g_strdup (id);
+    v->language = g_strdup (language);
+    v->locale = g_strdup (voice_locale ? voice_locale : locale ? locale : language);
+    v->engine = engine;
+    v->model = g_strdup (dir);
+    v->config = engine == ENGINE_POCKET ? g_strdup (config_path) : g_strdup (dir);
+    v->speaker = engine == ENGINE_POCKET ? g_steal_pointer (&file) : g_strdup (speaker);
+    v->is_default = member_bool (e, "default");
+    list = g_list_prepend (list, v);
+  }
+  return g_list_reverse (list);
+}
+
+/* The voices of <dir>/voice.json; none if it is missing, broken or names files that are not there */
+static GList *voice_load (const char *dir)
 {
   g_autofree char *path = g_build_filename (dir, "voice.json", NULL);
   g_autoptr (JsonParser) parser = json_parser_new ();
@@ -226,25 +423,16 @@ static Voice *voice_load (const char *dir)
   if (!root || !JSON_NODE_HOLDS_OBJECT (root))
     return NULL;
   JsonObject *o = json_node_get_object (root);
-  const char *id = member_string (o, "id"), *language = member_string (o, "language");
-  const char *model = member_string (o, "model"), *config = member_string (o, "config");
-  const char *locale = member_string (o, "locale");
-  if (!id || !language || !model || !config || strchr (model, '/') || strchr (config, '/'))
-    return NULL;
-  Voice *v = g_new0 (Voice, 1);
-  v->id = g_strdup (id);
-  v->language = g_strdup (language);
-  v->locale = g_strdup (locale ? locale : language);
-  v->model = g_build_filename (dir, model, NULL);
-  v->config = g_build_filename (dir, config, NULL);
-  JsonNode *def = json_object_get_member (o, "default");
-  v->is_default = def && JSON_NODE_TYPE (def) == JSON_NODE_VALUE &&
-                  json_node_get_value_type (def) == G_TYPE_BOOLEAN && json_node_get_boolean (def);
-  if (!g_file_test (v->model, G_FILE_TEST_IS_REGULAR) || !g_file_test (v->config, G_FILE_TEST_IS_REGULAR)) {
-    voice_free (v);
-    return NULL;
+  const char *engine = member_string (o, "engine");
+  if (!engine || !strcmp (engine, "piper")) {
+    Voice *v = piper_voice_load (dir, o);
+    return v ? g_list_append (NULL, v) : NULL;
   }
-  return v;
+  if (!strcmp (engine, "pocket"))
+    return neural_voices_load (dir, o, ENGINE_POCKET);
+  if (!strcmp (engine, "phonon"))
+    return neural_voices_load (dir, o, ENGINE_PHONON);
+  return NULL;
 }
 
 static gint compare_voice_ids (gconstpointer a, gconstpointer b)
@@ -252,19 +440,36 @@ static gint compare_voice_ids (gconstpointer a, gconstpointer b)
   return strcmp (((const Voice *) a)->id, ((const Voice *) b)->id);
 }
 
-/* All installed voices, sorted by id */
-static GList *voices_installed (const char *voices_dir)
+/* The voices of one folder of voice folders, added to @list sorted by id; an id that is there
+ * already (an installed voice) is not added again */
+static GList *voices_add (GList *list, const char *voices_dir)
 {
-  GList *list = NULL;
-  g_autoptr (GDir) d = g_dir_open (voices_dir, 0, NULL);
+  g_autoptr (GDir) d = voices_dir ? g_dir_open (voices_dir, 0, NULL) : NULL;
   const char *name;
   while (d && (name = g_dir_read_name (d))) {
     g_autofree char *dir = g_build_filename (voices_dir, name, NULL);
-    Voice *v = voice_load (dir);
-    if (v)
-      list = g_list_insert_sorted (list, v, compare_voice_ids);
+    GList *found = voice_load (dir);
+    for (GList *l = found; l; l = l->next) {
+      if (g_list_find_custom (list, l->data, compare_voice_ids))
+        voice_free (l->data);
+      else
+        list = g_list_insert_sorted (list, l->data, compare_voice_ids);
+    }
+    g_list_free (found);
   }
   return list;
+}
+
+/* All installed voices, sorted by id */
+static GList *voices_installed (const char *voices_dir)
+{
+  return voices_add (NULL, voices_dir);
+}
+
+/* The installed voices and the user's own */
+static GList *voices_all (Speech *s)
+{
+  return voices_add (voices_installed (s->voices_dir), s->user_voices_dir);
 }
 
 /*
@@ -316,7 +521,7 @@ static char *chosen_voice (Speech *s, const char *language)
 /* Resolves the voice for a request, in the main thread; a copy, or NULL */
 static Voice *resolve_voice (Speech *s, const char *wanted)
 {
-  GList *voices = voices_installed (s->voices_dir);
+  GList *voices = voices_all (s);
   g_autofree char *chosen = chosen_voice (s, s->language);
   Voice *v = voice_pick (voices, s->language, s->locale, chosen, wanted);
   Voice *copy = v ? voice_copy (v) : NULL;
@@ -639,19 +844,10 @@ static gboolean ort_ok (Speech *s, OrtStatus *status, const char *what)
   return FALSE;
 }
 
-static void worker_unload (Speech *s)
-{
-  if (s->session)
-    s->ort->ReleaseSession (s->session);
-  s->session = NULL;
-  g_clear_pointer (&s->config, voice_config_free);
-  g_clear_pointer (&s->loaded_id, g_free);
-}
+static void worker_unload (Speech *s);
 
-static gboolean worker_load (Speech *s, const Voice *v)
+static gboolean worker_load_piper (Speech *s, const Voice *v)
 {
-  if (s->session && !g_strcmp0 (s->loaded_id, v->id))
-    return TRUE;
   if (!s->ort) {
     const OrtApiBase *base = OrtGetApiBase ();
     s->ort = base ? base->GetApi (ORT_API_VERSION) : NULL;
@@ -686,6 +882,112 @@ static gboolean worker_load (Speech *s, const Voice *v)
   s->config = config;
   s->loaded_id = g_strdup (v->id);
   return TRUE;
+}
+
+/* Opens one of the libraries of the other engines once; FALSE if it or a call is missing */
+static gboolean library_open (Library *lib, Engine engine)
+{
+  static const char *const pocket_names[] = {"pocket_new", "pocket_sample_rate", "pocket_set_voice",
+                                             "pocket_speak", "pocket_last_error", "pocket_free"};
+  static const char *const ptts_names[] = {"ptts_new", "ptts_set_voice", "ptts_speak", "ptts_last_error",
+                                           "ptts_free"};
+  if (lib->tried)
+    return lib->lib != NULL;
+  lib->tried = TRUE;
+  void *h = dlopen (lib->path, RTLD_NOW | RTLD_LOCAL);
+  if (!h) {
+    g_warning ("%s: %s", lib->path, dlerror ());
+    return FALSE;
+  }
+  gboolean pocket = engine == ENGINE_POCKET;
+  const char *const *names = pocket ? pocket_names : ptts_names;
+  size_t n = pocket ? G_N_ELEMENTS (pocket_names) : G_N_ELEMENTS (ptts_names);
+  void *sym[G_N_ELEMENTS (pocket_names)] = {NULL};
+  for (size_t i = 0; i < n; i++)
+    if (!(sym[i] = dlsym (h, names[i]))) {
+      g_warning ("%s: no %s", lib->path, names[i]);
+      dlclose (h);
+      return FALSE;
+    }
+  if (pocket) {
+    lib->pocket_new = sym[0];
+    lib->pocket_sample_rate = sym[1];
+    lib->pocket_set_voice = sym[2];
+    lib->pocket_speak = sym[3];
+    lib->pocket_last_error = sym[4];
+    lib->pocket_free = sym[5];
+  } else {
+    lib->ptts_new = sym[0];
+    lib->ptts_set_voice = sym[1];
+    lib->ptts_speak = sym[2];
+    lib->ptts_last_error = sym[3];
+    lib->ptts_free = sym[4];
+  }
+  lib->lib = h;
+  return TRUE;
+}
+
+static void worker_unload (Speech *s)
+{
+  if (s->session)
+    s->ort->ReleaseSession (s->session);
+  s->session = NULL;
+  g_clear_pointer (&s->config, voice_config_free);
+  if (s->neural) {
+    if (s->neural_engine == ENGINE_POCKET)
+      s->pocket.pocket_free (s->neural);
+    else
+      s->ptts.ptts_free (s->neural);
+  }
+  s->neural = NULL;
+  g_clear_pointer (&s->neural_dir, g_free);
+  g_clear_pointer (&s->loaded_id, g_free);
+}
+
+/* The model of a Pocket TTS or Phonon voice; it stays loaded while the next voice is of the
+ * same model, only the voice changes */
+static gboolean worker_load_neural (Speech *s, const Voice *v)
+{
+  gboolean pocket = v->engine == ENGINE_POCKET;
+  Library *lib = pocket ? &s->pocket : &s->ptts;
+  if (!library_open (lib, v->engine))
+    return FALSE;
+  if (!s->neural || s->neural_engine != v->engine || g_strcmp0 (s->neural_dir, v->model)) {
+    worker_unload (s);
+    if (pocket) {
+      s->neural = lib->pocket_new (v->config, true, TTS_THREADS);
+      s->neural_rate = s->neural ? (int) lib->pocket_sample_rate (s->neural) : 0;
+    } else {
+      g_auto (GStrv) known = g_strsplit (PTTS_LANGUAGES, " ", -1);
+      const char *lang = g_strv_contains ((const char * const *) known, v->language) ? v->language : "none";
+      s->neural = lib->ptts_new (v->config, 0, lang);
+      s->neural_rate = PTTS_RATE;
+    }
+    if (!s->neural || s->neural_rate <= 0) {
+      g_warning ("voice %s: %s", v->id,
+                 pocket ? lib->pocket_last_error (s->neural) : lib->ptts_last_error (s->neural));
+      if (s->neural)
+        pocket ? lib->pocket_free (s->neural) : lib->ptts_free (s->neural);
+      s->neural = NULL;
+      return FALSE;
+    }
+    s->neural_engine = v->engine;
+    s->neural_dir = g_strdup (v->model);
+  }
+  g_clear_pointer (&s->loaded_id, g_free);
+  if (!(pocket ? lib->pocket_set_voice (s->neural, v->speaker) : lib->ptts_set_voice (s->neural, v->speaker))) {
+    g_warning ("voice %s: %s", v->id, pocket ? lib->pocket_last_error (s->neural) : lib->ptts_last_error (s->neural));
+    return FALSE;
+  }
+  s->loaded_id = g_strdup (v->id);
+  return TRUE;
+}
+
+static gboolean worker_load (Speech *s, const Voice *v)
+{
+  if ((s->session || s->neural) && !g_strcmp0 (s->loaded_id, v->id))
+    return TRUE;
+  return v->engine == ENGINE_PIPER ? worker_load_piper (s, v) : worker_load_neural (s, v);
 }
 
 /*
@@ -793,7 +1095,7 @@ static void on_player_exit (GObject *source, GAsyncResult *res, gpointer data)
   GSubprocess *p = G_SUBPROCESS (source);
   gboolean ok = g_subprocess_wait_finish (p, res, NULL) && g_subprocess_get_if_exited (p) &&
                 g_subprocess_get_exit_status (p) == 0;
-  job_done_in_main (job, ok && !g_atomic_int_get (&job->cancelled));
+  job_done_in_main (job, ok && !g_atomic_int_get (&job->cancelled) && !job->play_failed);
 }
 
 static gboolean wait_player_idle (gpointer p)
@@ -803,13 +1105,224 @@ static gboolean wait_player_idle (gpointer p)
   return G_SOURCE_REMOVE;
 }
 
+/* ---- The time stretch (WSOLA) ---- */
+
+/*
+ * Pocket TTS and Phonon have no speech rate, so their audio is stretched in time without
+ * changing its pitch: windows of the input, taken @rate times as far apart as they are laid down,
+ * each one moved by up to STRETCH_SEARCH_S to where it fits best onto the end of the last one
+ * (highest correlation), and laid over each other with a Hann window. Input and output stream.
+ */
+static Stretch *stretch_new (double rate, int sample_rate)
+{
+  Stretch *st = g_new0 (Stretch, 1);
+  st->rate = rate;
+  st->window = MAX (4, (int) (STRETCH_WINDOW_S * sample_rate) & ~1);
+  st->hop = st->window / 2;
+  st->search = MAX (1, (int) (STRETCH_SEARCH_S * sample_rate));
+  st->in = g_array_new (FALSE, TRUE, sizeof (float));
+  st->acc = g_new0 (float, st->window);
+  st->hann = g_new (float, st->window);
+  for (int i = 0; i < st->window; i++)
+    st->hann[i] = 0.5f - 0.5f * cosf (2.0f * (float) G_PI * i / st->window);
+  return st;
+}
+
+static void stretch_free (Stretch *st)
+{
+  if (!st)
+    return;
+  g_array_unref (st->in);
+  g_free (st->acc);
+  g_free (st->hann);
+  g_free (st);
+}
+
+static gint64 stretch_nominal (Stretch *st, gint64 frame)
+{
+  return (gint64) llround ((double) frame * st->hop * st->rate);
+}
+
+static const float *stretch_at (Stretch *st, gint64 pos)
+{
+  return &g_array_index (st->in, float, pos - st->in_base);
+}
+
+/* Where around @nominal a window continues the one at @natural best */
+static gint64 stretch_best (Stretch *st, gint64 nominal, gint64 natural)
+{
+  const float *ref = stretch_at (st, natural);
+  gint64 best = nominal, from = MAX (st->in_base, nominal - st->search);
+  double best_score = -INFINITY;
+  for (gint64 pos = from; pos <= nominal + st->search; pos++) {
+    const float *x = stretch_at (st, pos);
+    double dot = 0, energy = 1e-9;
+    for (int i = 0; i < st->window; i += 2) {
+      dot += (double) x[i] * ref[i];
+      energy += (double) x[i] * x[i];
+    }
+    double score = dot / sqrt (energy);
+    if (score > best_score) {
+      best_score = score;
+      best = pos;
+    }
+  }
+  return best;
+}
+
+/* Adds the windows the input is long enough for; their finished output goes to @out */
+static void stretch_run (Stretch *st, GArray *out)
+{
+  for (;;) {
+    gint64 nominal = stretch_nominal (st, st->frame);
+    gint64 natural = st->prev + st->hop;
+    gint64 need = MAX (nominal + st->search, st->frame ? natural : 0) + st->window;
+    if (need > st->in_base + (gint64) st->in->len)
+      return;
+    gint64 pos = st->frame ? stretch_best (st, nominal, natural) : 0;
+    const float *x = stretch_at (st, pos);
+    for (int i = 0; i < st->window; i++)
+      st->acc[i] += st->hann[i] * x[i];
+    g_array_append_vals (out, st->acc, st->hop);
+    memmove (st->acc, st->acc + st->hop, (st->window - st->hop) * sizeof (float));
+    memset (st->acc + st->window - st->hop, 0, st->hop * sizeof (float));
+    st->prev = pos;
+    st->frame++;
+    /* Input before both the next search and the next natural continuation is done with */
+    gint64 keep = MIN (stretch_nominal (st, st->frame) - st->search, st->prev + st->hop);
+    if (keep > st->in_base) {
+      g_array_remove_range (st->in, 0, keep - st->in_base);
+      st->in_base = keep;
+    }
+  }
+}
+
+static void stretch_push (Stretch *st, const float *pcm, gsize n, GArray *out)
+{
+  g_array_append_vals (st->in, pcm, n);
+  stretch_run (st, out);
+}
+
+/* The end of the input: the rest, as long as the input calls for at this rate */
+static void stretch_flush (Stretch *st, GArray *out)
+{
+  gint64 total = (gint64) llround ((double) (st->in_base + st->in->len) / st->rate);
+  g_array_set_size (st->in, st->in->len + st->window + 2 * st->search + (gsize) ceil (st->hop * st->rate));
+  stretch_run (st, out);
+  gint64 written = st->frame * st->hop;
+  if (written < total)
+    g_array_append_vals (out, st->acc, MIN (total - written, (gint64) st->window));
+  else
+    g_array_set_size (out, out->len - MIN (written - total, (gint64) out->len));
+}
+
+/* ---- Pocket TTS and Phonon ---- */
+
+/*
+ * Their audio comes in pieces and some voices are quiet, so it cannot be normalized per sentence
+ * as Piper's is: the gain follows the recent peak instead (at once when it rises, over
+ * LEVEL_RELEASE_S when it falls) and never takes it beyond PEAK.
+ */
+static void level_apply (Job *job, float *x, gsize n)
+{
+  if (n == 0)
+    return;
+  float peak = 0;
+  for (gsize i = 0; i < n; i++)
+    peak = MAX (peak, fabsf (x[i]));
+  float decay = expf (-(float) n / (float) (LEVEL_RELEASE_S * job->sample_rate));
+  job->level_env = MAX (peak, job->level_env * decay);
+  float target = MIN (LEVEL_MAX_GAIN, PEAK / MAX (job->level_env, 1e-4f));
+  /* Down at once, up gradually over the piece */
+  float from = job->level_gain > 0 && job->level_gain < target ? job->level_gain : target;
+  for (gsize i = 0; i < n; i++) {
+    float g = from + (target - from) * (float) (i + 1) / (float) n;
+    x[i] = CLAMP (x[i] * g, -1.0f, 1.0f);
+  }
+  job->level_gain = target;
+}
+
+/* Audio as the engine decodes it (on its thread): to the player, stretched if the rate is not 1.
+ * FALSE stops the engine: Stop(), or the player is gone. */
+static bool neural_frames (const float *pcm, size_t n, void *user)
+{
+  Job *job = user;
+  if (g_atomic_int_get (&job->cancelled) || job->play_failed)
+    return false;
+  g_autofree float *piece = g_memdup2 (pcm, n * sizeof (float));
+  level_apply (job, piece, n);
+  if (!job->stretch) {
+    job->play_failed = !play (job, piece, n);
+    return !job->play_failed;
+  }
+  g_autoptr (GArray) out = g_array_new (FALSE, FALSE, sizeof (float));
+  stretch_push (job->stretch, piece, n, out);
+  job->play_failed = !play (job, (const float *) out->data, out->len);
+  return !job->play_failed;
+}
+
+/* The text for the engine: Pocket TTS cannot read digits outside English */
+static char *neural_text (const Job *job)
+{
+  if (job->voice->engine != ENGINE_POCKET)
+    return g_strdup (job->text);
+  return numbers_spell (job->text, job->voice->language, job->voice->locale);
+}
+
+/* Runs a job on a voice of Pocket TTS or Phonon; its model is loaded */
+static void run_neural (Speech *s, Job *job)
+{
+  g_autoptr (GError) error = NULL;
+  g_mutex_lock (&s->lock);
+  if (!g_atomic_int_get (&job->cancelled)) {
+    job->player = start_player (job, s->neural_rate, &error);
+    if (job->player)
+      job->player_in = g_subprocess_get_stdin_pipe (job->player);
+  }
+  g_mutex_unlock (&s->lock);
+  if (!job->player) {
+    if (error)
+      g_warning ("no player: %s", error->message);
+    finish_from_worker (job, FALSE);
+    return;
+  }
+  job->sample_rate = s->neural_rate;
+  if (fabs (job->rate - 1.0) > 0.01)
+    job->stretch = stretch_new (job->rate, s->neural_rate);
+  g_autofree char *text = neural_text (job);
+  /* libptts_ffi writes its result without looking */
+  PocketResult pocket_result;
+  PttsResult ptts_result;
+  gboolean ok = s->neural_engine == ENGINE_POCKET
+                  ? s->pocket.pocket_speak (s->neural, text, neural_frames, job, &pocket_result)
+                  : s->ptts.ptts_speak (s->neural, text, neural_frames, job, &ptts_result);
+  if (!ok && !g_atomic_int_get (&job->cancelled) && !job->play_failed)
+    g_warning ("voice %s: %s", job->voice->id,
+               s->neural_engine == ENGINE_POCKET ? s->pocket.pocket_last_error (s->neural)
+                                                 : s->ptts.ptts_last_error (s->neural));
+  if (job->stretch && !g_atomic_int_get (&job->cancelled) && !job->play_failed) {
+    g_autoptr (GArray) out = g_array_new (FALSE, FALSE, sizeof (float));
+    stretch_flush (job->stretch, out);
+    play (job, (const float *) out->data, out->len);
+  }
+  g_clear_pointer (&job->stretch, stretch_free);
+  /* End of input: pw-cat plays what it has and exits */
+  g_output_stream_close (job->player_in, NULL, NULL);
+  g_idle_add (wait_player_idle, job);
+}
+
 static void run_job (gpointer data, gpointer user_data)
 {
   Job *job = data;
   Speech *s = job->s;
 
-  if (!worker_load (s, job->voice) || !job->text) {
-    finish_from_worker (job, s->session != NULL && !job->text);
+  gboolean loaded = worker_load (s, job->voice);
+  if (!loaded || !job->text) {
+    finish_from_worker (job, loaded && !job->text);
+    return;
+  }
+  if (job->voice->engine != ENGINE_PIPER) {
+    run_neural (s, job);
     return;
   }
   g_autoptr (GArray) codepoints = g_array_new (FALSE, FALSE, sizeof (gint32));
@@ -1113,6 +1626,9 @@ static void speech_init (Speech *s, const char *voices_dir)
   g_mutex_init (&s->lock);
   g_queue_init (&s->queue);
   s->voices_dir = g_strdup (voices_dir);
+  s->user_voices_dir = g_build_filename (g_get_user_data_dir (), USER_VOICES_SUBDIR, NULL);
+  s->pocket.path = POCKET_LIB;
+  s->ptts.path = PTTS_LIB;
   s->language = system_language ();
   s->locale = territory_of_locale (session_locale ());
   GSettingsSchemaSource *src = g_settings_schema_source_get_default ();

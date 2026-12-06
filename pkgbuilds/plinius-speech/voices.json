@@ -158,5 +158,4811 @@
     "size": 63228898,
     "license": "CC0-1.0",
     "default": false
+  },
+  {
+    "id": "pocket-de-juergen",
+    "name": "Jürgen",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "LicenseRef-unstated",
+    "default": false
+  },
+  {
+    "id": "pocket-de-alba",
+    "name": "Alba",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-de-anna",
+    "name": "Anna",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-de-eve",
+    "name": "Eve",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-de-vera",
+    "name": "Vera",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-de-george",
+    "name": "George",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-de-michael",
+    "name": "Michael",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-de-paul",
+    "name": "Paul",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-de-marius",
+    "name": "Marius",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-de",
+    "size": 278175890,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-alba",
+    "name": "Alba",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-anna",
+    "name": "Anna",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-eve",
+    "name": "Eve",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-vera",
+    "name": "Vera",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-george",
+    "name": "George",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-michael",
+    "name": "Michael",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-paul",
+    "name": "Paul",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-marius",
+    "name": "Marius",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-en-jane",
+    "name": "Jane",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-en",
+    "size": 279403744,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-lola",
+    "name": "Lola",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-alba",
+    "name": "Alba",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-anna",
+    "name": "Anna",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-eve",
+    "name": "Eve",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-vera",
+    "name": "Vera",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-george",
+    "name": "George",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-michael",
+    "name": "Michael",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-paul",
+    "name": "Paul",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-es-marius",
+    "name": "Marius",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-es",
+    "size": 277537558,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-estelle",
+    "name": "Estelle",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-alba",
+    "name": "Alba",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-anna",
+    "name": "Anna",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-eve",
+    "name": "Eve",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-vera",
+    "name": "Vera",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-george",
+    "name": "George",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-michael",
+    "name": "Michael",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-paul",
+    "name": "Paul",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-fr-marius",
+    "name": "Marius",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-fr",
+    "size": 279650887,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-giovanni",
+    "name": "Giovanni",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-alba",
+    "name": "Alba",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-anna",
+    "name": "Anna",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-eve",
+    "name": "Eve",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-vera",
+    "name": "Vera",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-george",
+    "name": "George",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-michael",
+    "name": "Michael",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-paul",
+    "name": "Paul",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-it-marius",
+    "name": "Marius",
+    "language": "it",
+    "locale": "it_IT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-it",
+    "size": 276210422,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-daan",
+    "name": "Daan",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-alba",
+    "name": "Alba",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-anna",
+    "name": "Anna",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-eve",
+    "name": "Eve",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-vera",
+    "name": "Vera",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-george",
+    "name": "George",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-michael",
+    "name": "Michael",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-paul",
+    "name": "Paul",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-nl-marius",
+    "name": "Marius",
+    "language": "nl",
+    "locale": "nl_NL",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-nl",
+    "size": 275963282,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-rafael",
+    "name": "Rafael",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "LicenseRef-unstated",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-alba",
+    "name": "Alba",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-anna",
+    "name": "Anna",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-eve",
+    "name": "Eve",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-vera",
+    "name": "Vera",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "female",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-george",
+    "name": "George",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-michael",
+    "name": "Michael",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-paul",
+    "name": "Paul",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "CC-BY-4.0",
+    "default": false
+  },
+  {
+    "id": "pocket-pt-marius",
+    "name": "Marius",
+    "language": "pt",
+    "locale": "pt_PT",
+    "engine": "pocket",
+    "gender": "male",
+    "package": "plinius-speech-pocket-pt",
+    "size": 278324394,
+    "license": "CC0-1.0",
+    "default": false
+  },
+  {
+    "id": "phonon-de-annika",
+    "name": "Annika",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-de",
+    "voice": "p6Uutkyi3j2iNAUu",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/p6Uutkyi3j2iNAUu.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/p6Uutkyi3j2iNAUu.safetensors",
+        "sha256": "0a4ec738c4222645f175dca1015686b0a628f100650a5e0ab26e88d0a9b60fd4",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-anton",
+    "name": "Anton",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-de",
+    "voice": "3ZKKapPOvuWFcw9f",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/3ZKKapPOvuWFcw9f.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/3ZKKapPOvuWFcw9f.safetensors",
+        "sha256": "b645c79148a02f6cd2ef7a6b3658373166e19a9a1c49fb81408be5d79667e6cb",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-henrik",
+    "name": "Henrik",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-de",
+    "voice": "yyS1KYWs6mXoEw7D",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/yyS1KYWs6mXoEw7D.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/yyS1KYWs6mXoEw7D.safetensors",
+        "sha256": "4a1bea252ee32f44dff1852894a521bb5de0b58a3ba5f18011c84aab0ad45916",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-jette",
+    "name": "Jette",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-de",
+    "voice": "4Mn9VfG2wsLLEzi5",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/4Mn9VfG2wsLLEzi5.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/4Mn9VfG2wsLLEzi5.safetensors",
+        "sha256": "720e656aa74cd81729593e0672a6213f5f9e5480bead08321e2a6a327eb8e453",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-josefine",
+    "name": "Josefine",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-de",
+    "voice": "yadpmqsHVrYC0NJp",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/yadpmqsHVrYC0NJp.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/yadpmqsHVrYC0NJp.safetensors",
+        "sha256": "f0c5e9b03ec651da1b8ae2d76f23b46381c9943e1e7c7ad434f66a6bb1a16d44",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-jule",
+    "name": "Jule",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-de",
+    "voice": "MxhgvuHuUER7qjmL",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/MxhgvuHuUER7qjmL.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/MxhgvuHuUER7qjmL.safetensors",
+        "sha256": "05160ccf33ce0e22da9a2eb601e992bc9fc34e2591e22d3af4f07a07f3731cb7",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-leon",
+    "name": "Leon",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-de",
+    "voice": "20zdyYrQPzKlCwkk",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/20zdyYrQPzKlCwkk.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/20zdyYrQPzKlCwkk.safetensors",
+        "sha256": "28af62a4ed8af73b560dd5f78f48045969a74306f2d85aedcb4c820025f74870",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-lotta",
+    "name": "Lotta",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-de",
+    "voice": "MOrDPn052KUlnKXk",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/MOrDPn052KUlnKXk.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/MOrDPn052KUlnKXk.safetensors",
+        "sha256": "a0f55b29cf02a7bab15a9f8ff961f632e7f7a393b2c69a0ce2c4026e7a9c1742",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-mats",
+    "name": "Mats",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-de",
+    "voice": "Kf5m22mROozoMWj3",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/Kf5m22mROozoMWj3.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/Kf5m22mROozoMWj3.safetensors",
+        "sha256": "1cd9e5471568fe905906742568b5d3d2e89cdac1fa8b8272780d984d7d54ec9a",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-mika",
+    "name": "Mika",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-de",
+    "voice": "R3uU1GTAZJotUhUs",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/R3uU1GTAZJotUhUs.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/R3uU1GTAZJotUhUs.safetensors",
+        "sha256": "36840305b88f217cc20e153276eaaf74718e5e2b50ac05f0dd6c4606b0d576a2",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-mirko",
+    "name": "Mirko",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-de",
+    "voice": "Xn9xDzqSSr4xGTNg",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/Xn9xDzqSSr4xGTNg.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/Xn9xDzqSSr4xGTNg.safetensors",
+        "sha256": "275c9024bf16518fab2c477d4acdc76cad6f2c322ce083ab56238c3856012f57",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-nele",
+    "name": "Nele",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-de",
+    "voice": "2A2fFf8SkDEJ8nzx",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/2A2fFf8SkDEJ8nzx.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/2A2fFf8SkDEJ8nzx.safetensors",
+        "sha256": "5d5ad59fdd4642cd162f082873b27f658705a5d8598957d6274b30bf4bd4dc0b",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-de-svea",
+    "name": "Svea",
+    "language": "de",
+    "locale": "de_DE",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-de",
+    "voice": "Adoh4wA9tp5QXJi9",
+    "size": 75103166,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/config.json",
+        "sha256": "52ce334915c1683710589f982c689c281d090a50e2f6f515099cf606014daeb3",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/model.q8.gguf",
+        "sha256": "f8680286808bccc1a158a4ba5a2a143b17542f84023f4b7ef9f26bd0e1d08cb4",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/tokenizer.json",
+        "sha256": "cfb2f0f21ec5a7e43549a73545af2c9a383fa931a24bad9f476aa10f4af9475f",
+        "size": 278111
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-de/resolve/2b1b7b73dc7f7de43a9468eb4f29c17398c878a2/README.md",
+        "sha256": "fc3253779659eeec251dccf52afe0923bd66ccbcc7e403602886f16bbcbca7be",
+        "size": 10717
+      },
+      {
+        "path": "voices/Adoh4wA9tp5QXJi9.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/Adoh4wA9tp5QXJi9.safetensors",
+        "sha256": "0179a71e0aa1e89320ed35da4c6dea30384f98d24ee931517916742ccf7e6002",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-alfie",
+    "name": "Alfie",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "X6NceqF285Gr04gb",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/X6NceqF285Gr04gb.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/X6NceqF285Gr04gb.safetensors",
+        "sha256": "4de75497fff3030168e8aa6dca23ffeb332b1bc8c25d0bf3507ceadac953ae9c",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-bryony",
+    "name": "Bryony",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "gfP44RlHwr2kEwk7",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/gfP44RlHwr2kEwk7.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/gfP44RlHwr2kEwk7.safetensors",
+        "sha256": "bcc207a73b7885e45b49ab633d3377a10158292e3a7cef9cd6764ad107f1cb9b",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-delia",
+    "name": "Delia",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "nGzMHMPAWGaJFHOo",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/nGzMHMPAWGaJFHOo.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/nGzMHMPAWGaJFHOo.safetensors",
+        "sha256": "a0c3dcb91b2247eca56536be9ae8e8becc1c807b1136c5fe101552d6a155b24a",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-easton",
+    "name": "Easton",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "LMDIYE0Oa377Qh6Z",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/LMDIYE0Oa377Qh6Z.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/LMDIYE0Oa377Qh6Z.safetensors",
+        "sha256": "45c582673cb20edb04ddcca2b5a8865ddfb0a82599efadb269021e87d20fbdd4",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-edwin",
+    "name": "Edwin",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "zUCxzrOrugTSis03",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/zUCxzrOrugTSis03.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/zUCxzrOrugTSis03.safetensors",
+        "sha256": "ff1d0735b8b45710462b1d1f846da040f970c6eb62c7c2f36dbfb8e5bde74f1e",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-elodie-rose",
+    "name": "Elodie-Rose",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "y9bQqIDnyxwqK01t",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/y9bQqIDnyxwqK01t.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/y9bQqIDnyxwqK01t.safetensors",
+        "sha256": "21eade9d83b2e66b9364e1b6cd999a3a6704c000a71f27f34e05ace5cdfd58bb",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-everly",
+    "name": "Everly",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "vjFyp2BcCyTlUmYb",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/vjFyp2BcCyTlUmYb.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/vjFyp2BcCyTlUmYb.safetensors",
+        "sha256": "958ea94da14f46dd48c7f64adac11ed2ad2aa45f7ccd165dfebab5272664402e",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-freya",
+    "name": "Freya",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "GgfEkEJtxZR7gnpy",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/GgfEkEJtxZR7gnpy.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/GgfEkEJtxZR7gnpy.safetensors",
+        "sha256": "eb3cd47418349e618408c16bea7153988b3ad04b41a6033039dd474a9a4dcd23",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-hadley",
+    "name": "Hadley",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "bXwrkHhURL1VFJdG",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/bXwrkHhURL1VFJdG.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/bXwrkHhURL1VFJdG.safetensors",
+        "sha256": "a879938aa9a2df0a8220bdadef88137929f71e887bd91e7db205bd5fa11661d2",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-harper",
+    "name": "Harper",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "4SZHfMpw-p46Ywgs",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/4SZHfMpw-p46Ywgs.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/4SZHfMpw-p46Ywgs.safetensors",
+        "sha256": "6b3da6e2d796a20c51af892c482bd6509fb88267a221aff83c870843dee2a123",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-hugh",
+    "name": "Hugh",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "YyKcxPG7iIgS3jsK",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/YyKcxPG7iIgS3jsK.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/YyKcxPG7iIgS3jsK.safetensors",
+        "sha256": "3169d74b47a54d1eb15e4c243f56393abe9fe90c7e1c308ecf96ee67618b152a",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-imogen",
+    "name": "Imogen",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "gDT1nz7Ie36ZhL-C",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/gDT1nz7Ie36ZhL-C.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/gDT1nz7Ie36ZhL-C.safetensors",
+        "sha256": "1980ab3c35fa98a25b5f3b5e643fd852e14ca8a12a4a26b06aaf1abf2a8c68b1",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-juniper",
+    "name": "Juniper",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "NIWIOv5vTi5eRMj8",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/NIWIOv5vTi5eRMj8.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/NIWIOv5vTi5eRMj8.safetensors",
+        "sha256": "444378eb06b7c492b86e8fc7d13e4db1a3c0cf3e68891a960bf6f0a41a13ef35",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-lottie",
+    "name": "Lottie",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "m9MxpY6IUGXtWp76",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/m9MxpY6IUGXtWp76.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/m9MxpY6IUGXtWp76.safetensors",
+        "sha256": "a906ebf17e43fded12b3d6bd077abb2df33bc86eff51c1beeb82e5d416527db3",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-maeve",
+    "name": "Maeve",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "6PWnV0Nq4wu7RVBT",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/6PWnV0Nq4wu7RVBT.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/6PWnV0Nq4wu7RVBT.safetensors",
+        "sha256": "56494ee67d533ad227ff0dfd0b1c13ff5aa91f1ad6e596e66c2986ba3005e844",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-micah",
+    "name": "Micah",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "40QrMVgAxFiUnP9f",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/40QrMVgAxFiUnP9f.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/40QrMVgAxFiUnP9f.safetensors",
+        "sha256": "0de1098d1051686a138d068e83ff09deb5053328bc74ec9541a1fdb90bfc24da",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-miles",
+    "name": "Miles",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "d9XCyhjo4JhkHF1d",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/d9XCyhjo4JhkHF1d.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/d9XCyhjo4JhkHF1d.safetensors",
+        "sha256": "eab20e4f159b48cfbc01b1885804e24f681f80e7a64f909182763a4e3361bee8",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-pippa",
+    "name": "Pippa",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "uem82D50GRv2Dwma",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/uem82D50GRv2Dwma.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/uem82D50GRv2Dwma.safetensors",
+        "sha256": "d41a8f01d6e33450f1ce062d332914da10beee99e585dab531750706f187c48a",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-preston",
+    "name": "Preston",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "qIxlZ7Ei8KvWlyQH",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/qIxlZ7Ei8KvWlyQH.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/qIxlZ7Ei8KvWlyQH.safetensors",
+        "sha256": "6e04b84d3ae8751b22bca0a4f63936f9cb648f4f2182b2d0788071ea1c0b68a1",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-russell",
+    "name": "Russell",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "_6Aslh2DxfmnRLmP",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/_6Aslh2DxfmnRLmP.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/_6Aslh2DxfmnRLmP.safetensors",
+        "sha256": "beae9e4030efce0a935fcb0f807dc0784d598bcaa87ad4aacb047436b1eaa411",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-spencer",
+    "name": "Spencer",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "JOW0vchyswkQUMDS",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/JOW0vchyswkQUMDS.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/JOW0vchyswkQUMDS.safetensors",
+        "sha256": "cc9ac1107b0ffce282374a19beb7bfa95847724e6b7afbac991b4ae4277d5e6d",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-teddy",
+    "name": "Teddy",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "Zn7g6NxLqXlJb7Qi",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/Zn7g6NxLqXlJb7Qi.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/Zn7g6NxLqXlJb7Qi.safetensors",
+        "sha256": "baea0ea9506f3237a5ebfc61afb7c72dbd189c5603b199ef42fbb00dbda379e0",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-toby",
+    "name": "Toby",
+    "language": "en",
+    "locale": "en_GB",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "dME3IWyZBvmh1n1q",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/dME3IWyZBvmh1n1q.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/dME3IWyZBvmh1n1q.safetensors",
+        "sha256": "09ab315c7f4b72b4d71e66cb756184cedfb1f14d222d096e115bf95bfe7b29dc",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-trevor",
+    "name": "Trevor",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-en",
+    "voice": "0zLApsZfVLLNaEGl",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/0zLApsZfVLLNaEGl.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/0zLApsZfVLLNaEGl.safetensors",
+        "sha256": "dc1341c8937af5534e6bbcc5c0fc5e7c10312229b59061228074f93683fe2261",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-en-zoey",
+    "name": "Zoey",
+    "language": "en",
+    "locale": "en_US",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-en",
+    "voice": "NbpkqMVS3CJeq2j8",
+    "size": 75103026,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/config.json",
+        "sha256": "3e89e90b9e7ae5a74c6b4e694960c37fd2ec85906d84adfcc1440c64307aa4f1",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/model.q8.gguf",
+        "sha256": "f6acc8f43cb296be31341b4428a6f01b6402659cd0039b624c4aea224936cf95",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/tokenizer.json",
+        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936",
+        "size": 277967
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-en/resolve/d6bddbc82c1674cc3fdf81f164fd239687f0e54d/README.md",
+        "sha256": "50af90abc4a001cd39ee76c6c1e4f18a94d774b1352db8a621fb746f531f9237",
+        "size": 10721
+      },
+      {
+        "path": "voices/NbpkqMVS3CJeq2j8.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/NbpkqMVS3CJeq2j8.safetensors",
+        "sha256": "97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-alba",
+    "name": "Alba",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "u2UscyAnHilpiwmf",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/u2UscyAnHilpiwmf.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/u2UscyAnHilpiwmf.safetensors",
+        "sha256": "edd14cc89944ec7a9b1a87cc6be6f371f1a56791d344d921f850e2106e6dee9e",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-aldo",
+    "name": "Aldo",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "ax7dW1XB0eiMfHgO",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/ax7dW1XB0eiMfHgO.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/ax7dW1XB0eiMfHgO.safetensors",
+        "sha256": "128eeba9b5f5c6d336e1246ae20a40765fba8e5ac268aafa691b98bce1e0acfd",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-alicia",
+    "name": "Alicia",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "4701YgRXjkBcg6sL",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/4701YgRXjkBcg6sL.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/4701YgRXjkBcg6sL.safetensors",
+        "sha256": "74c6bf732b76478e77072d21feca13b0bf0c664eccd2186902a63ba0d9effe59",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-azucena",
+    "name": "Azucena",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "KJpIQlbYrZPA4aLq",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/KJpIQlbYrZPA4aLq.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/KJpIQlbYrZPA4aLq.safetensors",
+        "sha256": "b5bcbbce39a6332b2f79067be19688753c28c1fc4053bf41fd4608d54c24e1ee",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-borja",
+    "name": "Borja",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "tIjCgP8v3RY8UpgM",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/tIjCgP8v3RY8UpgM.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/tIjCgP8v3RY8UpgM.safetensors",
+        "sha256": "fc8828dcdad4a09b7066b9008b108b77976ec4880d531da7761ded9a431bd208",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-candela",
+    "name": "Candela",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "c9wqBDmQiBie5q6Y",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/c9wqBDmQiBie5q6Y.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/c9wqBDmQiBie5q6Y.safetensors",
+        "sha256": "4857d013c7502e4d074778b17122e85919bffa52741a0072e412dd3926853dcb",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-celia",
+    "name": "Celia",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "rmLBOdHrfkFym9MM",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/rmLBOdHrfkFym9MM.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/rmLBOdHrfkFym9MM.safetensors",
+        "sha256": "6ed37f47fe59674b0c9f2c099ab983d4a847ca14d09aedf80f1608a11148c757",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-danae",
+    "name": "Danae",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "evfxKSxpDIhmsNoq",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/evfxKSxpDIhmsNoq.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/evfxKSxpDIhmsNoq.safetensors",
+        "sha256": "549f2a8dec851b967edbbd67b29d2da0799eec9ec2fefb5b0ec8aa99436d3eea",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-guillermo",
+    "name": "Guillermo",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "FaLVVqpFQcDOtq45",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/FaLVVqpFQcDOtq45.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/FaLVVqpFQcDOtq45.safetensors",
+        "sha256": "31a3837cc6705f37f95c27282ebeba71609b32204622245a6436258cd3d3497d",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-iker",
+    "name": "Iker",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "t-_TS1e-0GzDAX02",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/t-_TS1e-0GzDAX02.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/t-_TS1e-0GzDAX02.safetensors",
+        "sha256": "25c6df91a261bcb96d9e5152c9b0988398859c0e6f4ee5f08dd577fd3bd0300d",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-izan",
+    "name": "Izan",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "Ejb29qHnSOK0cIHY",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/Ejb29qHnSOK0cIHY.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/Ejb29qHnSOK0cIHY.safetensors",
+        "sha256": "471332253b2f76c406e395230453a7a737708cca18461237cfce0239430cb071",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-jimena",
+    "name": "Jimena",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "qG5BXOJYrKEnXLIX",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/qG5BXOJYrKEnXLIX.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/qG5BXOJYrKEnXLIX.safetensors",
+        "sha256": "3d5590357dbd87b697a14573bbdc1f29e2abc5b6cd8a5e9ed3c98e325dede435",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-lalo",
+    "name": "Lalo",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "F05gqkzX7WhKVpSL",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/F05gqkzX7WhKVpSL.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/F05gqkzX7WhKVpSL.safetensors",
+        "sha256": "08159aad0d92cb391361abaf8c4bf6ac0d8358ab1514cce8cf5c89b448395ce5",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-leonel",
+    "name": "Leonel",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "BkuASiOJRrJEB5qA",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/BkuASiOJRrJEB5qA.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/BkuASiOJRrJEB5qA.safetensors",
+        "sha256": "d32ad93e71b8c726a8f1aac62f276db82346fc1a74a02cfc18ce2b867cf20a07",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-lucia-sol",
+    "name": "Lucía-Sol",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "3p0eIGbkmny71GlA",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/3p0eIGbkmny71GlA.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/3p0eIGbkmny71GlA.safetensors",
+        "sha256": "275928c11b3c8b02e51c72653d060433e1d73a01458ef21b18e9a7f5cbd5205c",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-marcos",
+    "name": "Marcos",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "jvPx8j8zLGQ3utZz",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/jvPx8j8zLGQ3utZz.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/jvPx8j8zLGQ3utZz.safetensors",
+        "sha256": "be8c5f329070f40c39007bea13cee9503fe71599704cfe55c67d6eb51f5e6eb2",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-nerea",
+    "name": "Nerea",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "EQcQFGkYfMn5YJgx",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/EQcQFGkYfMn5YJgx.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/EQcQFGkYfMn5YJgx.safetensors",
+        "sha256": "c419a49606182c98e06c369d0cfb9b66cc0f16bfdbc70490fa7daf2289144986",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-nico",
+    "name": "Nico",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "PwgPEaweQILZdGc4",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/PwgPEaweQILZdGc4.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/PwgPEaweQILZdGc4.safetensors",
+        "sha256": "91af1c0e9233b3069fab26eabd191e6be4d7825eff5d5e1ce3034fbd8f7fcf24",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-noa",
+    "name": "Noa",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "b6FvJAiokjdqIti4",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/b6FvJAiokjdqIti4.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/b6FvJAiokjdqIti4.safetensors",
+        "sha256": "0bc37938a306a35f6c9f8ea53ccca14c5fc8b5575850f0cd15b352f4c3ce826e",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-nuno",
+    "name": "Nuno",
+    "language": "es",
+    "locale": "es_ES",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "fghJGlv90qu8OJ36",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/fghJGlv90qu8OJ36.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/fghJGlv90qu8OJ36.safetensors",
+        "sha256": "60656e9cd518454850a7e6ecacb953572a4a23f0a358fe3b4fb946b67f6bf934",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-rebeca",
+    "name": "Rebeca",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "Sx8m6WdXBG06zwZT",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/Sx8m6WdXBG06zwZT.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/Sx8m6WdXBG06zwZT.safetensors",
+        "sha256": "8756dddf95fa449d0e5a8649c6a242a460329c53e2f870bbe6ed744d0573a251",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-regina",
+    "name": "Regina",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "s58clrg2fe0MO7Y-",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/s58clrg2fe0MO7Y-.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/s58clrg2fe0MO7Y-.safetensors",
+        "sha256": "ab923d4fd9ed09954e3a91c61780bcd536f5bb5787e1d0541cb6ff56dd7ff531",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-ulises",
+    "name": "Ulises",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "G5HLUsQd659UtRe7",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/G5HLUsQd659UtRe7.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/G5HLUsQd659UtRe7.safetensors",
+        "sha256": "fba1a4349c3c86aabc58d6570a82fac0ed643e5e7aa97b52a3ede6b792e6d420",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-ximena",
+    "name": "Ximena",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-es",
+    "voice": "VDwnGxAo68C8U8vC",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/VDwnGxAo68C8U8vC.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/VDwnGxAo68C8U8vC.safetensors",
+        "sha256": "ccb1b88e3899db1cb7ba71007d08ed56dd743882214f0495b67feab89850ffe0",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-es-yael",
+    "name": "Yael",
+    "language": "es",
+    "locale": "es_MX",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-es",
+    "voice": "ALczEazoF4n6PmGl",
+    "size": 75103891,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/config.json",
+        "sha256": "353a6153d9bfacdfe9bd2426e4ae1d1c055c86a17cdb172ca3eacd1dfb454a22",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/model.q8.gguf",
+        "sha256": "b90d5897e5e663c56a8975a8b2d6f7db557b9bad59ad82a82361ac56614c2a5c",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/tokenizer.json",
+        "sha256": "e6a00cd1a15986fa1e79ba338fa8174a2dd8c6c4630a66bf9c36237b2ebc4a15",
+        "size": 278837
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-es/resolve/accdd9f449d31108c24bab0ba122dab61f0ec7f0/README.md",
+        "sha256": "e87b37dc11bd24e1a7ee2994163bb4a7ab0907525c318a19f723a859540e4f8a",
+        "size": 10716
+      },
+      {
+        "path": "voices/ALczEazoF4n6PmGl.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/ALczEazoF4n6PmGl.safetensors",
+        "sha256": "f4ebe6b59ebfa09339cb4c15c9c8f0af72fb6cecd9feb1f550dee0d95c8092c1",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-arnaud",
+    "name": "Arnaud",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-fr",
+    "voice": "aXMVwiUhITMrwPzd",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/aXMVwiUhITMrwPzd.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/aXMVwiUhITMrwPzd.safetensors",
+        "sha256": "22421f1fbb25d325eabc351500fed2e92c53b54facc4bc97ba3bc6cc6e75e42c",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-augustin",
+    "name": "Augustin",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-fr",
+    "voice": "Tek4tJXiX6_yvXq7",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/Tek4tJXiX6_yvXq7.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/Tek4tJXiX6_yvXq7.safetensors",
+        "sha256": "0106f9a0d53685471695a76827f7912e6c890f21fea10b5e5160379da38ffe5b",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-baptiste",
+    "name": "Baptiste",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-fr",
+    "voice": "rqqeErpASHVQXHDd",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/rqqeErpASHVQXHDd.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/rqqeErpASHVQXHDd.safetensors",
+        "sha256": "cce882370d25a3c4d29cb226af218a44274674805e7091447d27d3ad61bb25b3",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-coralie",
+    "name": "Coralie",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "ZeSg853xFACESHHI",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/ZeSg853xFACESHHI.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/ZeSg853xFACESHHI.safetensors",
+        "sha256": "21dd67c10f307aa48e1187f48159bb3d41b07d0cd17a3e6366efd508e6fe83a6",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-helene",
+    "name": "Hélène",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "Vvakv7iWZCUrBooR",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/Vvakv7iWZCUrBooR.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/Vvakv7iWZCUrBooR.safetensors",
+        "sha256": "a8c97074fdb4044fc8da2873bdccd8b2a64beeedab859d241d5fc11c0c400aad",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-jules",
+    "name": "Jules",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-fr",
+    "voice": "YKeBw3OV1RgpdhLh",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/YKeBw3OV1RgpdhLh.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/YKeBw3OV1RgpdhLh.safetensors",
+        "sha256": "16c1df0d46be869159d4a40c81b888eaa8dbc494045e57b24d293384149f008e",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-lilou",
+    "name": "Lilou",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "4iKxBtHBRzr1YOph",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/4iKxBtHBRzr1YOph.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/4iKxBtHBRzr1YOph.safetensors",
+        "sha256": "c93483af64a9dd990e42264d2b6bb68909fcdff66873945acf7701e501d6e849",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-lucien",
+    "name": "Lucien",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-fr",
+    "voice": "LIv4NaG8ay4Mhqtd",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/LIv4NaG8ay4Mhqtd.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/LIv4NaG8ay4Mhqtd.safetensors",
+        "sha256": "4f7f904c976c0b493e9d42654dc81d4f9e686b986fbb3a7d511a7dcc41c7dea6",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-marius",
+    "name": "Marius",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-fr",
+    "voice": "biuhvu17TxVKOcyy",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/biuhvu17TxVKOcyy.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/biuhvu17TxVKOcyy.safetensors",
+        "sha256": "a859356200a33faf75c591d24fc0fbb998aa66b53c2120f392ef6305d824ec9d",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-maelys",
+    "name": "Maëlys",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "s048cR1l2Jmu4k3B",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/s048cR1l2Jmu4k3B.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/s048cR1l2Jmu4k3B.safetensors",
+        "sha256": "f7b80c03210e3fd736de6596586305e9b7eb0e615047dd1cbb1b58fc3f92985f",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-ninon",
+    "name": "Ninon",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "qtPlUYAZ4EJDuWMm",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/qtPlUYAZ4EJDuWMm.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/qtPlUYAZ4EJDuWMm.safetensors",
+        "sha256": "250af13c97fdc3519ccde9c8d5e1ae1953f8ad365fc7d736aa5eae2ad2e14473",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-noemie",
+    "name": "Noémie",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "FXxJ9mANRq6BCTX5",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/FXxJ9mANRq6BCTX5.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/FXxJ9mANRq6BCTX5.safetensors",
+        "sha256": "9f575447f6908727214c2a855e0e33a7c316e9360a0d8b66c6ccaa8f6e15dade",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-orianne",
+    "name": "Orianne",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "TUk4X11S6UytB3G6",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/TUk4X11S6UytB3G6.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/TUk4X11S6UytB3G6.safetensors",
+        "sha256": "cae40431c178258727313c8c4f7c037645ece7fc2f4287644cc7a7138ca4e90c",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-solene",
+    "name": "Solène",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "YhIHaAfQ0cQPDV9R",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/YhIHaAfQ0cQPDV9R.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/YhIHaAfQ0cQPDV9R.safetensors",
+        "sha256": "fbed904e1c25c3410db4adc28b8e27686c9fd9d61353a02a23bcd1a6da054280",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-fr-tiphaine",
+    "name": "Tiphaine",
+    "language": "fr",
+    "locale": "fr_FR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-fr",
+    "voice": "0fvH6XAKvA748v2v",
+    "size": 75102848,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/config.json",
+        "sha256": "57a441f60dfa379692f31e6c47ecbddabb92b602c2b35fc39a897e6d315b6e60",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/model.q8.gguf",
+        "sha256": "e56a68900c0b3883a81e66f2506167f2e48ba7bdd3ce36b5195e24009d484dcb",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/tokenizer.json",
+        "sha256": "a5e8c6060bf927ed367314f21355148fdf4acff6fadb94e49c86bc7182449433",
+        "size": 277749
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-fr/resolve/2aa111b62e40b3a4411d3b3892bfff3bea7bdffb/README.md",
+        "sha256": "6c86f446a745c9e2c611c23cf84aefe2044e7017f57a121af70070b25fa7d150",
+        "size": 10761
+      },
+      {
+        "path": "voices/0fvH6XAKvA748v2v.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/0fvH6XAKvA748v2v.safetensors",
+        "sha256": "5646677e9cf4a517e8cc316f94a34e18fa987e224925d916d6fe13396579b95b",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-clarice",
+    "name": "Clarice",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-pt",
+    "voice": "sGCMzFIA53ppIngM",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/sGCMzFIA53ppIngM.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/sGCMzFIA53ppIngM.safetensors",
+        "sha256": "edbfd1498e78dab5a1f707c4ff5a169e887741abf4e78d2e9759d242cd32b25c",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-davi",
+    "name": "Davi",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-pt",
+    "voice": "NuUr_x5V90hSHzCJ",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/NuUr_x5V90hSHzCJ.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/NuUr_x5V90hSHzCJ.safetensors",
+        "sha256": "593c8c56619008116b30d7ad1bae5433d6834060b5b757e51799574601badd99",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-debora",
+    "name": "Débora",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-pt",
+    "voice": "K8mj96kYHMy8q3Hb",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/K8mj96kYHMy8q3Hb.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/K8mj96kYHMy8q3Hb.safetensors",
+        "sha256": "00d4323db427bb68d8b6eed15b1294840e2037bcabc1d6fe6385191efae414b0",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-flavia",
+    "name": "Flávia",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-pt",
+    "voice": "gOc90Rjmv5CobHCj",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/gOc90Rjmv5CobHCj.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/gOc90Rjmv5CobHCj.safetensors",
+        "sha256": "f6e911481dd0bd60a36d77c1883f2f237b5b78275615498764a07456e8685c7c",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-igor",
+    "name": "Igor",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-pt",
+    "voice": "l7520SIXi14iEamd",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/l7520SIXi14iEamd.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/l7520SIXi14iEamd.safetensors",
+        "sha256": "044d37978b68c5363e0fda99873c9f657323c350d8351b4d266bf03b2f839c30",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-isadora",
+    "name": "Isadora",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-pt",
+    "voice": "CtNvKUUMrx1h56ih",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/CtNvKUUMrx1h56ih.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/CtNvKUUMrx1h56ih.safetensors",
+        "sha256": "ad6f5ca7df38abbb15b85a09613b14ebd76d70108d5420e6f21486a6a10154c9",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-kaua",
+    "name": "Kauã",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-pt",
+    "voice": "6HftnVU1XqVBJS8t",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/6HftnVU1XqVBJS8t.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/6HftnVU1XqVBJS8t.safetensors",
+        "sha256": "b0c3223c6de2597e3eef285e9def7998e9861b2056ee4784cddb29174bfc4dc4",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-manuela-lu",
+    "name": "Manuela-Lu",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-pt",
+    "voice": "KgC2Nqnjj48NUiyV",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/KgC2Nqnjj48NUiyV.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/KgC2Nqnjj48NUiyV.safetensors",
+        "sha256": "f6b455eec3ad536c2c8b7b2f18a5620cb46ebf7576a040299fce4de6376ad3a3",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-marcelo",
+    "name": "Marcelo",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-pt",
+    "voice": "qDeAnE4L4bk0BRz1",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/qDeAnE4L4bk0BRz1.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/qDeAnE4L4bk0BRz1.safetensors",
+        "sha256": "842930df459e1d636cdd3414cd60ab2631ebfdff29460a922415e506b1cc5ed1",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-otavio",
+    "name": "Otávio",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-pt",
+    "voice": "JYtmeaysoaR0Wybf",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/JYtmeaysoaR0Wybf.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/JYtmeaysoaR0Wybf.safetensors",
+        "sha256": "2450c247061a20c202f63caabe4594379a8fc8599f9fcbb28642a2dd3d247ad1",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-rafaela",
+    "name": "Rafaela",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "female",
+    "folder": "phonon-pt",
+    "voice": "6k6cRt7QJfm5ChrH",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/6k6cRt7QJfm5ChrH.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/6k6cRt7QJfm5ChrH.safetensors",
+        "sha256": "96ca40ceb24b3cbbff9868c6a920f6c7ff3d471b76698d8cd8b7c542c38d814f",
+        "size": 256136
+      }
+    ]
+  },
+  {
+    "id": "phonon-pt-vitor",
+    "name": "Vitor",
+    "language": "pt",
+    "locale": "pt_BR",
+    "engine": "phonon",
+    "gender": "male",
+    "folder": "phonon-pt",
+    "voice": "mWgyMRkFED70QxQv",
+    "size": 75104134,
+    "license": "CC-BY-NC-4.0",
+    "default": false,
+    "files": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/config.json",
+        "sha256": "010ea22cfd3857492587e8e73d4f94d01b410b6d3ce4b3245751086d527bb287",
+        "size": 4634
+      },
+      {
+        "path": "model.q8.gguf",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/model.q8.gguf",
+        "sha256": "e1ab3d6a1a6835ab73ac1fc1b326c9a8238292c101d2050296413ab30dba7681",
+        "size": 74553568
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/tokenizer.json",
+        "sha256": "3621ef39ec37357fbcf6b90cc138332917a05680c51a464a59e17570618cb306",
+        "size": 279034
+      },
+      {
+        "path": "README.md",
+        "url": "https://huggingface.co/ldenoue/phonon-40m-pt/resolve/9bb5b952dc8643cc4bba2854271bd3a00666bdf6/README.md",
+        "sha256": "804c97e0ab01a9e8a021a8f1a64c436bd8416b78e95ea0db55f3d22d6faf267a",
+        "size": 10762
+      },
+      {
+        "path": "voices/mWgyMRkFED70QxQv.safetensors",
+        "url": "https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/mWgyMRkFED70QxQv.safetensors",
+        "sha256": "8732e9ed54a3380cf864152d3adfd0ed056af85f5e2f468395244a51a923842e",
+        "size": 256136
+      }
+    ]
   }
 ]

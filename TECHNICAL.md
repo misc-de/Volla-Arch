@@ -81,7 +81,8 @@ image to download yet.
   as a fallback; restarting the UI from the power menu; compressed memory (zram) and a swap file
   as a reserve when memory runs short
 - **Everyday use:** search from the notch across apps; offline speech to text in the on-screen
-  keyboard; online accounts with Nextcloud contacts, calendars and files; a desktop with the
+  keyboard; offline speech output in the system language with natural voices (Pocket TTS, Phonon)
+  or Piper's; online accounts with Nextcloud contacts, calendars and files; a desktop with the
   phone as its computer, on a PC over VNC (USB or Wi-Fi) or streamed to a TV, where running apps
   switch seamlessly between the phone and the desktop view
 
@@ -382,6 +383,8 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | `onnxruntime-plinius` | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT and others, see below | none (own build for aarch64) |
 | `sherpa-onnx` | [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Apache-2.0 | none (speech recognition and VAD only, against `onnxruntime-plinius`) |
 | `llama.cpp` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | none (CPU only, for the Plinius' cores; without the web UI) |
+| `pocket-tts-plinius` | [kyutai-labs/pocket-tts](https://github.com/kyutai-labs/pocket-tts) (its Rust port) | MIT | patch: the model as a shared library with a C interface that reads local files only |
+| `ptts` | [gradium-ai/xn-ptts](https://github.com/gradium-ai/xn-ptts) | MIT OR Apache-2.0 | none (its C interface, for Phonon voices) |
 | `plinius-tflite` | [tensorflow/tensorflow](https://github.com/tensorflow/tensorflow) (TensorFlow Lite) | Apache-2.0 and others, see below | patch: NNAPI delegate outside of Android; own C interface |
 | `plinius-kernel` | UT's Halium kernel [`android14-6.1-halium`](https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common), merged with Google's [ACK `android14-6.1`](https://android.googlesource.com/kernel/common/) and [linux-6.1.y](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git); source in [misc-de/plinius-kernel](https://github.com/misc-de/plinius-kernel) | GPL-2.0-only | the interface of the prebuilt MediaTek modules kept (KMI, every imported CRC checked at build), stable fixes ported where 6.1.y lacks them, a fix for a NULL folio in the ext4 buddy cache of 6.1.y, no f2fs; a pacman hook writes each new kernel as the default and keeps the previous one as a fallback entry in the boot menu |
 | `plinius-kmod` | `uleds` from the [UBports kernel](https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common) | GPL-2.0-only | none; next to our own modules `plinius-backlight`, `plinius-novt` and `plinius-btsuspend` |
@@ -419,6 +422,8 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | geoclue patch `0001` (locked user account) | Arch Linux package `geoclue` 2.8.2-2 | GPL-2.0-or-later (as geoclue) | `geoclue-plinius` |
 | Face detection YuNet, face recognition SFace (converted from ONNX to TFLite by `tools/face-models.sh`) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo) | YuNet MIT, SFace Apache-2.0 | `plinius-face` |
 | Speech recognition NeMo Parakeet TDT 0.6B v3 (int8) and Silero VAD v5, as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [Silero VAD](https://github.com/snakers4/silero-vad) | Parakeet CC-BY-4.0, Silero VAD MIT | `plinius-dictate-models` |
+| Pocket TTS models without voice cloning and their voices (from VCTK, Alba MacKenna, voice donations, Common Voice, CML-TTS and Kyutai's own recordings; juergen and rafael without a stated source; none limited to non-commercial use) | [Kyutai](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) | weights CC-BY-4.0; voices CC-BY-4.0 or CC0-1.0, juergen and rafael unstated | `plinius-speech-pocket-*` |
+| Phonon 40m models and voices, not packaged: GNOME Settings downloads them into the user's folder after saying they are for personal use only | [Gradium](https://huggingface.co/gradium), from public mirrors of its models | weights CC-BY-NC-4.0, voices Apache-2.0 | none |
 | Word lists by frequency (OpenSubtitles 2018) for the keyboard's word completion, cased and filtered with Arch's hunspell dictionaries by `make-words.py` | [FrequencyWords](https://github.com/hermitdave/FrequencyWords), Hermit Dave | CC-BY-SA-4.0 | `plinius-words` |
 | Face Mesh (face landmarker v2) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `plinius-face` |
 | Fonts and icons of the password prompt's keys: Adwaita Sans, ♠ ♣ ♦ from Noto Sans Symbols 2, Stevia's key icons, Adwaita's `edit-clear-symbolic` | [adwaita-fonts](https://gitlab.gnome.org/GNOME/adwaita-fonts), [Noto](https://github.com/notofonts/symbols), [Phosh/stevia](https://gitlab.gnome.org/World/Phosh/stevia), [adwaita-icon-theme](https://gitlab.gnome.org/GNOME/adwaita-icon-theme) | OFL-1.1; OFL-1.1; GPL-3.0-or-later; LGPL-3.0-or-later or CC-BY-SA-3.0 | `buffybox` |

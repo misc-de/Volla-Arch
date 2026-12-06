@@ -4,7 +4,9 @@
 # espeak-ng), and the service as it runs: Speak/Stop/Prepare over a scripted bus, the queue, the
 # player (pw-cat stub on PATH), Stop mid-speech, the settings, the exit after keep-voice; Piper's
 # config (phoneme ids, vowel clusters, inference values). ONNX Runtime is replaced by
-# fakes/onnxruntime_c_api.h.
+# fakes/onnxruntime_c_api.h. Pocket TTS and Phonon: their voice folders (several voices on one
+# model, the user's folder), the time stretch and the level of their audio, and the service with a
+# stand-in for both libraries (FAKE_NEURAL below), opened by dlopen as on the phone.
 
 import functools
 import json
@@ -16,10 +18,21 @@ import sys
 
 import pytest
 
+from conftest import compile_c
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
 SRC = PKG / "plinius-speech" / "plinius-speechd.c"
+NUMBERS = PKG / "plinius-speech" / "plinius-speech-numbers.c"
 PKGS = ("gio-unix-2.0", "json-glib-1.0", "espeak-ng")
+# The numbers module is compiled from its place in pkgbuilds/, so its coverage counts there
+FLAGS = (str(NUMBERS), f"-I{NUMBERS.parent}", "-ldl", "-lpthread")
+
+
+def sandbox(d):
+    """The service's copy in @d, its libraries of the other engines in d/lib"""
+    return sandboxed_source(SRC, d, [("/usr/share/plinius-speech/voices", d / "voices"),
+                                     ('"libpocket_tts_ffi.so"', f'"{d}/lib/libpocket_tts_ffi.so"'),
+                                     ('"libptts_ffi.so"', f'"{d}/lib/libptts_ffi.so"')])
 
 # A Piper 1.5 config: markers, some phonemes, a vowel cluster
 PIPER_MAP = {"_": [0], "^": [1], "$": [2], " ": [3], ".": [10], "a": [14], "ɪ": [74], "aɪ": [160],
@@ -47,6 +60,30 @@ def make_voice(root, vid, language, default=False, locale=None, model="m.onnx", 
     if files:
         (d / model.replace("/", "_")).write_text("")
         (d / config.replace("/", "_")).write_text(json.dumps(piper or piper_config(espeak or language)))
+    return d
+
+
+def make_neural(root, folder, engine, language, voices, locale=None, config=True, files=True):
+    """A Pocket TTS or Phonon folder: voices is a list of (id, speaker, extra) with speaker the
+    voice state file (Pocket) or the voice's name (Phonon)"""
+    d = root / folder
+    (d / "voices").mkdir(parents=True, exist_ok=True)
+    data = {"engine": engine, "language": language, "voices": []}
+    if locale:
+        data["locale"] = locale
+    if engine == "pocket":
+        data["config"] = "config.yaml"
+    if config:
+        (d / ("config.yaml" if engine == "pocket" else "config.json")).write_text("x")
+    for vid, speaker, extra in voices:
+        entry = {"id": vid, "name": vid.title(), ("file" if engine == "pocket" else "voice"): speaker}
+        entry.update(extra or {})
+        data["voices"].append(entry)
+        if files and isinstance(speaker, str) and ".." not in speaker and not speaker.startswith("/"):
+            path = d / speaker if engine == "pocket" else d / "voices" / f"{speaker}.safetensors"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("v")
+    (d / "voice.json").write_text(json.dumps(data))
     return d
 
 
@@ -173,6 +210,82 @@ int main(int argc, char **argv)
 			printf("marks=%s\n", m->str);
 		} else if (!strcmp(a[0], "rate")) {
 			printf("rate=%.2f\n", clamp_rate(g_ascii_strtod(a[1], NULL)));
+		} else if (!strcmp(a[0], "all")) {
+			/* all:<installed dir>:<user dir>: every voice with its engine, locale and files */
+			Speech s = {0};
+			s.voices_dir = a[1];
+			s.user_voices_dir = a[2];
+			GList *v = voices_all(&s);
+			for (GList *l = v; l; l = l->next) {
+				Voice *x = l->data;
+				g_autofree char *m = g_path_get_basename(x->model);
+				g_autofree char *c = g_path_get_basename(x->config);
+				g_autofree char *sp = x->speaker ? g_path_get_basename(x->speaker) : g_strdup("-");
+				printf("voice %s %d %s %s %s %s %s %d\n", x->id, x->engine, x->language, x->locale, m, c,
+				       sp, x->is_default);
+			}
+			g_list_free_full(v, (GDestroyNotify)voice_free);
+		} else if (!strcmp(a[0], "copy")) {
+			/* copy:<dir>: a copy of every voice equals it */
+			GList *v = voices_installed(a[1]);
+			for (GList *l = v; l; l = l->next) {
+				Voice *x = l->data, *c = voice_copy(x);
+				printf("copy %s %d\n", c->id, c->engine == x->engine && !g_strcmp0(c->speaker, x->speaker) &&
+				       !strcmp(c->model, x->model) && !strcmp(c->locale, x->locale));
+				voice_free(c);
+			}
+			g_list_free_full(v, (GDestroyNotify)voice_free);
+		} else if (!strcmp(a[0], "stretch")) {
+			/* stretch:<rate>:<samples>:<hz>: a tone at 24 kHz in pieces of 1000, stretched */
+			double rate = g_ascii_strtod(a[1], NULL), hz = g_ascii_strtod(a[3], NULL);
+			int n = atoi(a[2]);
+			Stretch *st = stretch_new(rate, 24000);
+			g_autoptr(GArray) out = g_array_new(FALSE, FALSE, sizeof(float));
+			float *in = g_new(float, MAX(n, 1));
+			for (int k = 0; k < n; k++)
+				in[k] = 0.5f * sinf(2 * G_PI * hz * k / 24000);
+			for (int k = 0; k < n; k += 1000)
+				stretch_push(st, in + k, MIN(1000, n - k), out);
+			stretch_flush(st, out);
+			/* Zero crossings per second of the output say whether the pitch stayed; the middle
+			 * of the output keeps the tone's level */
+			int crossings = 0;
+			float mid = 0;
+			for (guint k = 1; k < out->len; k++) {
+				float x0 = g_array_index(out, float, k - 1), x1 = g_array_index(out, float, k);
+				crossings += (x0 < 0) != (x1 < 0);
+				if (k > out->len / 4 && k < 3 * out->len / 4)
+					mid = MAX(mid, fabsf(x1));
+			}
+			printf("stretch out=%u hz=%.1f mid=%.2f\n", out->len,
+			       out->len ? crossings / 2.0 * 24000 / out->len : 0.0, mid);
+			stretch_free(st);
+			stretch_free(NULL);
+			g_free(in);
+		} else if (!strcmp(a[0], "level")) {
+			/* level:<value>x<count>,...: pieces of constant value, the largest output of each */
+			Job job = {0};
+			job.sample_rate = 24000;
+			g_auto(GStrv) pieces = g_strsplit(a[1], ",", -1);
+			printf("level=");
+			for (char **p = pieces; *p; p++) {
+				double value = g_ascii_strtod(*p, NULL);
+				int count = atoi(strchr(*p, 'x') + 1);
+				float *x = g_new(float, MAX(count, 1));
+				for (int k = 0; k < count; k++)
+					x[k] = value;
+				level_apply(&job, x, count);
+				float first = count ? x[0] : 0, last = count ? x[count - 1] : 0;
+				printf("%.3f/%.3f,", first, last);
+				g_free(x);
+			}
+			printf("\n");
+		} else if (!strcmp(a[0], "neural-text")) {
+			/* neural-text:<engine>:<language>:<text> */
+			Voice v = {.engine = atoi(a[1]), .language = a[2], .locale = a[2]};
+			Job job = {.voice = &v, .text = argv[i] + strlen(a[0]) + strlen(a[1]) + strlen(a[2]) + 3};
+			g_autofree char *t = neural_text(&job);
+			printf("text=%s\n", t);
 		}
 	}
 	return 0;
@@ -183,8 +296,8 @@ int main(int argc, char **argv)
 @pytest.fixture(scope="module")
 def unit(tmp_path_factory):
     d = tmp_path_factory.mktemp("speech-unit")
-    sandboxed_source(SRC, d, [("/usr/share/plinius-speech/voices", d / "voices")])
-    exe = build_harness(d, "speech_unit", UNIT, pkgs=PKGS)
+    sandbox(d)
+    exe = build_harness(d, "speech_unit", UNIT, pkgs=PKGS, flags=FLAGS)
     return functools.partial(run, exe)
 
 
@@ -214,6 +327,7 @@ def test_voices_installed_skips_broken_ones(unit, tmp_path):
     (tmp_path / "array/voice.json").write_text("[]")
     (tmp_path / "empty").mkdir()
     make_voice(tmp_path, "not-default", "en", extra={"default": "yes"})
+    make_voice(tmp_path, "empty-id", "de", extra={"id": ""})
     out = kv(unit(f"voices:{tmp_path}", f"voices:{tmp_path / 'missing'}").stdout)
     # sorted by id; a missing directory has none
     assert out["voices"] == ""
@@ -352,6 +466,112 @@ def test_espeak_unknown_voice(unit):
     assert kv(unit("espeak:xx-nonexistent:Hallo").stdout)["espeak"] == "failed"
 
 
+def test_pocket_and_phonon_folders(unit, tmp_path):
+    inst, user = tmp_path / "inst", tmp_path / "user"
+    make_voice(inst, "de-thorsten", "de", default=True, locale="de_DE")
+    make_neural(inst, "pocket-de", "pocket", "de", [
+        ("pocket-de-juergen", "voices/juergen.safetensors", {"default": True}),
+        ("pocket-de-anna", "voices/anna.safetensors", {"locale": "de_AT"}),   # a locale of its own
+        ("pocket-de-gone", "voices/gone.safetensors", None),
+        ("pocket-de-up", "../up.safetensors", None),                         # outside the folder
+        ("pocket-de-abs", "/abs.safetensors", None),
+        ("pocket-de-hidden", "voices/.x", None),
+        ("pocket-de-empty", "voices//x", None),
+        ("pocket-de-num", 5, None),
+        ("", "voices/noid.safetensors", None),
+    ], locale="de_DE")
+    (inst / "pocket-de/voices/gone.safetensors").unlink()
+    data = json.loads((inst / "pocket-de/voice.json").read_text())
+    data["voices"].append("not an object")
+    (inst / "pocket-de/voice.json").write_text(json.dumps(data))
+    make_neural(user, "phonon-de", "phonon", "de", [
+        ("phonon-de-henrik", "yyS1KYWs6mXoEw7D", None),
+        ("phonon-de-bad", "a/b", None),                                       # not a voice name
+        ("phonon-de-odd", "x y", None),
+        ("phonon-de-blank", "", None),
+        ("pocket-de-juergen", "dup", None),                                   # installed wins
+    ])
+    out = unit(f"all:{inst}:{user}").stdout.splitlines()
+    assert out == [
+        "voice de-thorsten 0 de de_DE m.onnx m.onnx.json - 1",
+        "voice phonon-de-henrik 2 de de phonon-de phonon-de yyS1KYWs6mXoEw7D 0",
+        "voice pocket-de-anna 1 de de_AT pocket-de config.yaml anna.safetensors 0",
+        "voice pocket-de-juergen 1 de de_DE pocket-de config.yaml juergen.safetensors 1",
+    ]
+    # Without a user folder only the installed ones
+    assert len(unit(f"all:{inst}:{tmp_path / 'none'}").stdout.splitlines()) == 3
+    assert unit(f"copy:{inst}").stdout.splitlines() == [
+        "copy de-thorsten 1", "copy pocket-de-anna 1", "copy pocket-de-juergen 1"]
+
+
+@pytest.mark.parametrize("engine,change", [
+    ("pocket", {"config": "../config.yaml"}),     # the config outside the folder
+    ("pocket", {"config": None}),
+    ("pocket", {"language": None}),
+    ("pocket", {"voices": {"a": 1}}),             # not a list
+    ("pocket", {"engine": "festival"}),           # an engine it does not know
+    ("pocket", {"engine": "piper"}),              # then a Piper voice, which this is not
+    ("phonon", {"voices": None}),
+])
+def test_broken_engine_folders(unit, tmp_path, engine, change):
+    d = make_neural(tmp_path, "x", engine, "de", [("x-a", "voices/a.safetensors" if engine == "pocket" else "a", None)])
+    data = json.loads((d / "voice.json").read_text())
+    for k, v in change.items():
+        if v is None:
+            data.pop(k, None)
+        else:
+            data[k] = v
+    (d / "voice.json").write_text(json.dumps(data))
+    assert unit(f"all:{tmp_path}:{tmp_path / 'none'}").stdout == ""
+
+
+@pytest.mark.parametrize("engine", ["pocket", "phonon"])
+def test_engine_folder_without_its_config(unit, tmp_path, engine):
+    make_neural(tmp_path, "x", engine, "de", [("x-a", "voices/a.safetensors" if engine == "pocket" else "a", None)],
+                config=False)
+    assert unit(f"all:{tmp_path}:{tmp_path / 'none'}").stdout == ""
+
+
+@pytest.mark.parametrize("rate", [1.3, 0.7, 2.0, 0.5])
+def test_stretch_keeps_the_pitch(unit, rate):
+    n = 48000
+    out = unit(f"stretch:{rate}:{n}:220").stdout
+    m = dict(x.split("=") for x in out.split()[1:])
+    # As long as the rate calls for, the tone's pitch and level unchanged
+    assert int(m["out"]) == round(n / rate)
+    assert abs(float(m["hz"]) - 220) < 220 * 0.03
+    assert 0.45 <= float(m["mid"]) <= 0.55
+
+
+def test_stretch_of_very_little(unit):
+    # Shorter than one window: still about as long as asked, and nothing at all from nothing
+    m = dict(x.split("=") for x in unit("stretch:1.5:300:220").stdout.split()[1:])
+    assert int(m["out"]) == 200
+    m = dict(x.split("=") for x in unit("stretch:1.5:0:220").stdout.split()[1:])
+    assert int(m["out"]) == 0
+
+
+def test_level_follows_the_peak(unit):
+    out = kv(unit("level:0.1x480,0.5x480,0.05x480,0.05x96000,1.5x10,0.2x0").stdout)["level"]
+    pieces = [tuple(map(float, p.split("/"))) for p in out.rstrip(",").split(",")]
+    # A quiet start up to the largest gain, a louder piece down at once to the peak, a quiet one
+    # after it held at that gain, then (after the release) back up; never beyond the peak
+    assert pieces[0] == (0.6, 0.6)
+    assert pieces[1] == (0.95, 0.95)
+    assert pieces[2] == pytest.approx((0.095, 0.095), abs=0.002)
+    assert pieces[3][0] < 0.1 and pieces[3][1] == pytest.approx(0.3, abs=0.001)
+    assert pieces[4] == (0.95, 0.95)
+    assert pieces[5] == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("engine,lang,text,said", [
+    (1, "de", "Um 7:30 Uhr", "Um sieben Uhr dreißig"),     # Pocket: numbers written out
+    (2, "de", "Um 7:30 Uhr", "Um 7:30 Uhr"),               # Phonon reads them itself
+])
+def test_text_for_the_engine(unit, engine, lang, text, said):
+    assert kv(unit(f"neural-text:{engine}:{lang}:{text}").stdout)["text"] == said
+
+
 # ---- The service ----
 
 SERVICE = r"""
@@ -421,6 +641,10 @@ static void command(const char *a)
 		}
 	} else if (!strcmp(w[0], "delay")) {
 		fake_ort_delay_ms = atoi(w[1]);
+	} else if (!strcmp(w[0], "setenv")) {
+		/* setenv:NAME=VALUE, read by the stand-in libraries at each call */
+		g_auto(GStrv) kv = g_strsplit(w[1], "=", 2);
+		g_setenv(kv[0], kv[1] ? kv[1] : "", TRUE);
 	} else if (!strcmp(w[0], "value")) {
 		fake_ort_value = g_ascii_strtod(w[1], NULL);
 	} else if (!strcmp(w[0], "fail")) {
@@ -435,11 +659,12 @@ static void command(const char *a)
 		fake_ort_fail_env = fake_ort_fail_memory = fake_ort_no_api = fake_ort_fail_tensor = fake_ort_fail_run = 0;
 	} else if (!strcmp(w[0], "state")) {
 		printf("state current=%d queued=%u keep=%d loaded=%s sessions=%d released=%d threads=%d runs=%d "
-		       "values=%d model=%s scales=%.3f,%.3f,%.3f ids=%s settings=%d\n",
+		       "values=%d model=%s scales=%.3f,%.3f,%.3f ids=%s settings=%d neural=%d nrate=%d\n",
 		       S->current != NULL, S->queue.length, S->keep_source != 0, S->loaded_id ? S->loaded_id : "-",
 		       fake_ort_sessions, fake_ort_released, fake_ort_threads, fake_ort_runs, fake_ort_values,
 		       fake_ort_model ? fake_ort_model : "-", fake_ort_scales[0], fake_ort_scales[1], fake_ort_scales[2],
-		       fake_ort_ids && fake_ort_ids->len ? fake_ort_ids->str : "-", S->settings != NULL);
+		       fake_ort_ids && fake_ort_ids->len ? fake_ort_ids->str : "-", S->settings != NULL, S->neural != NULL,
+		       S->neural_rate);
 	} else if (!strcmp(w[0], "keep-timeout")) {
 		/* keep-voice is at least 10 s: the timer comes sooner */
 		g_source_remove(S->keep_source);
@@ -503,12 +728,15 @@ int main(int argc, char **argv)
 """
 
 # pw-cat: logs its arguments and how many float samples came on stdin; "hang" stays after the
-# end of its input until killed (or the service ends), "fail" exits 1
+# end of its input until killed (or the service ends), "fail" exits 1, "close" exits at once
+# without reading
 PW_CAT = """#!{python}
 import os, select, sys
 log = os.environ["FAKE_PW_LOG"]
 with open(log, "a") as f:
     f.write("start " + " ".join(sys.argv[1:]) + "\\n")
+if os.environ.get("FAKE_PW_MODE") == "close":
+    sys.exit(0)
 data = sys.stdin.buffer.read()
 with open(log, "a") as f:
     f.write("samples %d first %s\\n" % (len(data) // 4, data[:4].hex()))
@@ -522,11 +750,143 @@ if mode == "hang":
 """
 
 
+# libpocket_tts_ffi and libptts_ffi in one: logs every call to FAKE_NEURAL_LOG; speaks three
+# pieces of 1920 samples of 0.1 (Pocket from a thread of its own, as the library does), with
+# FAKE_NEURAL_DELAY_MS before each; FAKE_NEURAL_FAIL=new|voice|speak|rate makes that step fail.
+# ptts_speak writes its result without looking, as the real one does. The broken variant lacks
+# calls.
+FAKE_NEURAL = r"""
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+typedef bool (*FrameFn)(const float *pcm, size_t n, void *user);
+typedef struct { size_t samples; double ttfa_ms, total_ms; } PocketResult;
+typedef struct { uint32_t frames; size_t samples; double ttfa_ms, total_ms; } PttsResult;
+typedef struct { int pocket; } Handle;
+
+static void logf_(const char *fmt, const char *a, const char *b)
+{
+	const char *path = getenv("FAKE_NEURAL_LOG");
+	FILE *f = path ? fopen(path, "a") : NULL;
+	if (!f)
+		return;
+	fprintf(f, fmt, a, b ? b : "");
+	fputc('\n', f);
+	fclose(f);
+}
+
+static bool failing(const char *what)
+{
+	const char *f = getenv("FAKE_NEURAL_FAIL");
+	return f && !strcmp(f, what);
+}
+
+#ifndef BROKEN
+typedef struct { FrameFn cb; void *user; } Speaking;
+
+static void *speak_thread(void *p)
+{
+	Speaking *sp = p;
+	float piece[1920];
+	for (int k = 0; k < 1920; k++)
+		piece[k] = 0.1f;
+	const char *d = getenv("FAKE_NEURAL_DELAY_MS");
+	for (int i = 0; i < 3; i++) {
+		if (d)
+			usleep(atoi(d) * 1000);
+		if (!sp->cb(piece, 1920, sp->user)) {
+			logf_("stopped%s", "", NULL);
+			break;
+		}
+	}
+	return NULL;
+}
+
+static bool speak(Handle *h, const char *text, FrameFn cb, void *user, bool thread)
+{
+	logf_("speak %s%s", text, NULL);
+	if (failing("speak"))
+		return false;
+	Speaking sp = {cb, user};
+	if (thread) {
+		pthread_t t;
+		pthread_create(&t, NULL, speak_thread, &sp);
+		pthread_join(t, NULL);
+	} else
+		speak_thread(&sp);
+	return true;
+}
+
+uint32_t pocket_sample_rate(const Handle *h) { return failing("rate") ? 0 : 24000; }
+
+bool pocket_set_voice(Handle *h, const char *path)
+{
+	logf_("pocket_set_voice %s%s", path, NULL);
+	return !failing("voice");
+}
+
+bool pocket_speak(Handle *h, const char *text, FrameFn cb, void *user, PocketResult *out)
+{
+	return speak(h, text, cb, user, true);
+}
+
+const char *pocket_last_error(const Handle *h) { return h ? "it failed" : "no model"; }
+
+void pocket_free(Handle *h)
+{
+	logf_("pocket_free%s", "", NULL);
+	free(h);
+}
+
+bool ptts_set_voice(Handle *h, const char *name)
+{
+	logf_("ptts_set_voice %s%s", name, NULL);
+	return !failing("voice");
+}
+
+bool ptts_speak(Handle *h, const char *text, FrameFn cb, void *user, PttsResult *out)
+{
+	memset(out, 0, sizeof *out);
+	return speak(h, text, cb, user, false);
+}
+
+const char *ptts_last_error(const Handle *h) { return h ? "it failed" : "no model"; }
+
+void ptts_free(Handle *h)
+{
+	logf_("ptts_free%s", "", NULL);
+	free(h);
+}
+#endif
+
+void *pocket_new(const char *config, bool quantize, uint32_t threads)
+{
+	char opts[32];
+	snprintf(opts, sizeof opts, " q=%d t=%u", quantize, threads);
+	logf_("pocket_new %s%s", config, opts);
+	return failing("new") ? NULL : calloc(1, sizeof(Handle));
+}
+
+void *ptts_new(const char *dir, uint32_t unit, const char *lang)
+{
+	char opts[32];
+	snprintf(opts, sizeof opts, " %u %s", unit, lang);
+	logf_("ptts_new %s%s", dir, opts);
+	return failing("new") ? NULL : calloc(1, sizeof(Handle));
+}
+"""
+
+
 @pytest.fixture(scope="module")
 def service_built(tmp_path_factory):
     d = tmp_path_factory.mktemp("speech-service")
-    sandboxed_source(SRC, d, [("/usr/share/plinius-speech/voices", d / "voices")])
-    exe = build_harness(d, "speech_service", SERVICE, pkgs=PKGS)
+    sandbox(d)
+    exe = build_harness(d, "speech_service", SERVICE, pkgs=PKGS, flags=FLAGS)
     if shutil.which("glib-compile-schemas") is None:
         pytest.skip("no glib-compile-schemas")
     (d / "schemas").mkdir()
@@ -536,13 +896,16 @@ def service_built(tmp_path_factory):
     (d / "bin").mkdir()
     (d / "bin/pw-cat").write_text(PW_CAT.format(python=sys.executable))
     (d / "bin/pw-cat").chmod(0o755)
+    (d / "fake_neural.c").write_text(FAKE_NEURAL)
+    compile_c(d / "fake-neural.so", [d / "fake_neural.c"], flags=["-shared", "-fPIC", "-lpthread"], counted=False)
+    compile_c(d / "fake-broken.so", [d / "fake_neural.c"], flags=["-shared", "-fPIC", "-DBROKEN"], counted=False)
     return d, exe
 
 
 @pytest.fixture
 def service(service_built):
     d, exe = service_built
-    for sub in ("voices", "config"):
+    for sub in ("voices", "config", "data", "lib"):
         shutil.rmtree(d / sub, ignore_errors=True)
     make_voice(d / "voices", "de-thorsten", "de", default=True, locale="de_DE")
     make_voice(d / "voices", "de-kerstin", "de", locale="de_DE", piper=piper_config(rate=16000))
@@ -550,15 +913,28 @@ def service(service_built):
     make_voice(d / "voices", "de-broken", "de", model="broken.onnx", locale="de_DE")
     make_voice(d / "voices", "de-noconfig", "de", piper={"espeak": {"voice": "de"}}, locale="de_DE")
     make_voice(d / "voices", "de-noespeak", "de", espeak="xx-none", locale="de_DE")
+    make_neural(d / "voices", "pocket-de", "pocket", "de", [
+        ("pocket-de-juergen", "voices/juergen.safetensors", None),
+        ("pocket-de-anna", "voices/anna.safetensors", None)], locale="de_DE")
+    make_neural(d / "data/plinius-speech/voices", "phonon-de", "phonon", "de", [
+        ("phonon-de-henrik", "yyS1KYWs6mXoEw7D", None)])
+    make_neural(d / "data/plinius-speech/voices", "phonon-ar", "phonon", "ar", [("phonon-ar-x", "x", None)])
     (d / "config/glib-2.0/settings").mkdir(parents=True)
     (d / "pw.log").write_text("")
+    (d / "neural.log").write_text("")
+    (d / "lib").mkdir()
 
-    def binary(*args, settings="", schema=True, mode="", lang="de_DE", path=True, **kw):
+    def binary(*args, settings="", schema=True, mode="", lang="de_DE", path=True, libs="good", fail="", **kw):
+        for name in ("libpocket_tts_ffi.so", "libptts_ffi.so"):
+            (d / "lib" / name).unlink(missing_ok=True)
+            if libs != "none":
+                shutil.copy(d / f"fake-{'neural' if libs == 'good' else 'broken'}.so", d / "lib" / name)
         (d / "config/glib-2.0/settings/keyfile").write_text(f"[org/plinius/speech]\n{settings}\n")
         env = dict(os.environ, GSETTINGS_SCHEMA_DIR=str(d / ("schemas" if schema else "no-schemas")),
                    XDG_DATA_DIRS=str(d / "no-schemas"), GSETTINGS_BACKEND="keyfile",
                    XDG_CONFIG_HOME=str(d / "config"), FAKE_PW_LOG=str(d / "pw.log"),
-                   FAKE_PW_MODE=mode, LANGUAGE=lang,
+                   FAKE_PW_MODE=mode, LANGUAGE=lang, XDG_DATA_HOME=str(d / "data"),
+                   FAKE_NEURAL_LOG=str(d / "neural.log"), FAKE_NEURAL_FAIL=fail,
                    PATH=str(d / "bin") if path else str(d / "no-schemas"))
         return run(exe, *args, env=env, **kw)
     return d, binary
@@ -776,3 +1152,152 @@ def test_bus_problems(service):
     d, binary = service
     assert "quit at start" in binary("no-name", "start").stdout
     assert "quit at start" in binary("register-fails", "start").stdout
+
+
+# ---- Pocket TTS and Phonon in the service ----
+
+def neural_log(d):
+    return (d / "neural.log").read_text().splitlines()
+
+
+POCKET = "voices={'de': 'pocket-de-juergen'}"
+
+
+def test_pocket_voice_speaks_numbers_in_words(service):
+    d, binary = service
+    out = binary("start", "Speak::1.42:('Um 7:30 Uhr.', @a{sv} {})", "wait-idle", "state",
+                 settings=POCKET + "\nrate=1.0").stdout
+    assert "Finished(1, true)" in out
+    st = state(out)
+    assert st["loaded"] == "pocket-de-juergen" and st["neural"] == "1" and st["nrate"] == "24000"
+    assert st["sessions"] == "0"                                       # no Piper model
+    assert neural_log(d) == [f"pocket_new {d}/voices/pocket-de/config.yaml q=1 t=4",
+                             f"pocket_set_voice {d}/voices/pocket-de/voices/juergen.safetensors",
+                             "speak Um sieben Uhr dreißig."]
+    log = pw_log(d)
+    assert "--rate 24000" in log[0]
+    # Every piece as it came, the quiet voice brought up to its largest gain
+    assert log[1] == "samples %d first %s" % (3 * 1920, struct.pack("<f", 0.6).hex())
+
+
+def test_rate_stretches_the_audio(service):
+    d, binary = service
+    out = binary("start", SPEAK, "wait-idle", settings=POCKET).stdout   # the default rate 1.2
+    assert "Finished(1, true)" in out
+    # As long as the rate calls for; a window starts at silence
+    assert pw_log(d)[1] == "samples %d first %s" % (round(3 * 1920 / 1.2), struct.pack("<f", 0).hex())
+
+
+def test_voices_of_one_model_and_other_engines(service):
+    d, binary = service
+    out = binary("start", SPEAK, "wait-idle", "Speak::1.42:('Hi', {'voice': <'pocket-de-anna'>})", "wait-idle",
+                 "state", "Speak::1.42:('Um 7:30 Uhr', {'voice': <'phonon-de-henrik'>})", "wait-idle", "state",
+                 "Speak::1.42:('Hi', {'voice': <'de-thorsten'>})", "wait-idle", "state",
+                 "Speak::1.42:('Hi', {'voice': <'phonon-ar-x'>})", "wait-idle", settings=POCKET).stdout
+    assert [x.split(None, 4)[4] for x in lines(out, "signal ") if "Finished" in x] == [
+        f"Finished({i}, true)" for i in range(1, 6)]
+    assert state(out, 0)["loaded"] == "pocket-de-anna"
+    assert state(out, 1)["loaded"] == "phonon-de-henrik"
+    last = state(out, 2)
+    assert last["loaded"] == "de-thorsten" and last["neural"] == "0" and last["sessions"] == "1"
+    user = d / "data/plinius-speech/voices"
+    assert neural_log(d) == [
+        f"pocket_new {d}/voices/pocket-de/config.yaml q=1 t=4",
+        f"pocket_set_voice {d}/voices/pocket-de/voices/juergen.safetensors",
+        "speak Daniel Müller ruft an",
+        # the same model: only the voice changes
+        f"pocket_set_voice {d}/voices/pocket-de/voices/anna.safetensors",
+        "speak Hi",
+        "pocket_free",
+        # Phonon reads digits itself, in its language
+        f"ptts_new {user}/phonon-de 0 de",
+        "ptts_set_voice yyS1KYWs6mXoEw7D",
+        "speak Um 7:30 Uhr",
+        "ptts_free",
+        # a language Phonon writes no numbers out for
+        f"ptts_new {user}/phonon-ar 0 none",
+        "ptts_set_voice x",
+        "speak Hi",
+    ]
+
+
+def test_prepare_loads_a_pocket_voice(service):
+    d, binary = service
+    out = binary("start", "Prepare::1.42", "wait-idle", "state", "Prepare::1.42", "wait-idle",
+                 settings=POCKET).stdout
+    assert state(out)["loaded"] == "pocket-de-juergen"
+    # Loaded once, nothing said
+    assert neural_log(d) == [f"pocket_new {d}/voices/pocket-de/config.yaml q=1 t=4",
+                             f"pocket_set_voice {d}/voices/pocket-de/voices/juergen.safetensors"]
+    assert pw_log(d) == []
+
+
+@pytest.mark.parametrize("fail,loaded", [("new", "-"), ("rate", "-"), ("voice", "-")])
+def test_neural_voice_that_does_not_load(service, fail, loaded):
+    d, binary = service
+    out = binary("start", SPEAK, "wait-idle", "state", "setenv:FAKE_NEURAL_FAIL=", SPEAK, "wait-idle", "state",
+                 settings=POCKET, fail=fail).stdout
+    assert "Finished(1, false)" in out and "Finished(2, true)" in out   # the next request loads it
+    assert state(out, 0)["loaded"] == loaded
+    assert state(out)["loaded"] == "pocket-de-juergen"
+
+
+def test_phonon_that_does_not_load(service):
+    d, binary = service
+    out = binary("start", "Speak::1.42:('x', {'voice': <'phonon-de-henrik'>})", "wait-idle", "state",
+                 fail="new").stdout
+    assert "Finished(1, false)" in out and state(out)["neural"] == "0"
+
+
+def test_engine_run_fails(service):
+    d, binary = service
+    out = binary("start", SPEAK, "wait-idle", settings=POCKET, fail="speak").stdout
+    # As with Piper: the player gets nothing and ends normally
+    assert "Finished(1, true)" in out
+    assert pw_log(d)[1].startswith("samples 0 ")
+
+
+@pytest.mark.parametrize("libs", ["none", "broken"])
+def test_without_the_library(service, libs):
+    d, binary = service
+    out = binary("start", SPEAK, "wait-idle", "Speak::1.42:('x', {'voice': <'phonon-de-henrik'>})", "wait-idle",
+                 SPEAK, "wait-idle", "Speak::1.42:('x', {'voice': <'de-thorsten'>})", "wait-idle",
+                 settings=POCKET, libs=libs).stdout
+    # Its voices fail (the library is tried once), Piper still speaks
+    assert [x.split(None, 4)[4] for x in lines(out, "signal ") if "Finished" in x] == [
+        "Finished(1, false)", "Finished(2, false)", "Finished(3, false)", "Finished(4, true)"]
+    assert neural_log(d) == []
+
+
+def test_stop_stops_the_engine(service):
+    d, binary = service
+    out = binary("setenv:FAKE_NEURAL_DELAY_MS=150", "start", SPEAK, "wait-player", "run:200",
+                 "Stop::1.42:(uint32 1,)", "wait-idle", settings=POCKET, mode="hang").stdout
+    assert "Finished(1, false)" in out
+    # The next piece found the job stopped and ended the engine's run
+    assert neural_log(d)[-1] == "stopped"
+    assert [x.split()[0] for x in pw_log(d)] == ["start"]
+
+
+@pytest.mark.parametrize("rate", ["1.0", "1.5"])
+def test_player_gone_mid_speech(service, rate):
+    d, binary = service
+    out = binary("setenv:FAKE_NEURAL_DELAY_MS=100", "start", SPEAK, "wait-idle", settings=f"{POCKET}\nrate={rate}",
+                 mode="close").stdout
+    # The write fails: the engine stops, the speech did not complete
+    assert "Finished(1, false)" in out
+    assert neural_log(d)[-1] == "stopped"
+
+
+def test_neural_player_missing(service):
+    d, binary = service
+    out = binary("start", SPEAK, "wait-idle", settings=POCKET, path=False).stdout
+    assert "Finished(1, false)" in out
+    assert neural_log(d)[-1].startswith("pocket_set_voice")            # loaded, nothing said
+
+
+def test_neural_stopped_before_its_player(service):
+    d, binary = service
+    # Stopped while the model loads: no player is started
+    out = binary("start", SPEAK, "Stop::1.42:(uint32 1,)", "wait-idle", settings=POCKET).stdout
+    assert "Finished(1, false)" in out
