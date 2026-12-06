@@ -8,6 +8,12 @@
  * (NeMo Parakeet TDT, through sherpa-onnx). Every recognized utterance goes to the caller
  * as a Text signal; the keyboard commits it to the focused text field.
  *
+ * A caller that knows the language (the voice assistant, set to one in GNOME Settings > AI) starts
+ * with StartWith({"language": "de"}). Parakeet picks the language itself for every utterance and
+ * now and then takes a short German one for English or Italian ("Ja." as "Yeah."). An utterance
+ * whose words are plainly another language is then recognized again with NeMo Canary, which is
+ * told the language (de, en, es or fr), if that model is installed (plinius-dictate-canary).
+ *
  * Feedback for the microphone key: Activity tells what the service does (loading the model,
  * listening, hearing speech, recognizing), Level the loudness of the microphone about
  * 15 times a second while it is open.
@@ -17,7 +23,8 @@
  * sent to the caller only, not broadcast on the bus.
  *
  * Memory: the recognizer needs about 1 GB. It is loaded on the first Start(), while the user
- * already speaks (audio is buffered meanwhile), and the whole process exits after
+ * already speaks (audio is buffered meanwhile), Canary (about 0.5 GB) the first time an utterance
+ * is recognized again, and the whole process exits after
  * `keep-model` seconds without dictation, which frees it again. D-Bus activation starts the
  * service on the next call.
  *
@@ -39,6 +46,7 @@
 #define DATA_DIR "/usr/share/plinius-dictate"
 #define MODEL_DIR DATA_DIR "/parakeet-tdt-0.6b-v3-int8"
 #define VAD_MODEL DATA_DIR "/silero_vad_v5.onnx"
+#define CANARY_DIR DATA_DIR "/canary-180m-flash-int8"
 
 #define SAMPLE_RATE 16000
 /* The phone's microphone: the source audio-hal-bridge makes of the HAL's input */
@@ -59,6 +67,8 @@ static const char introspection_xml[] =
   "<node>"
   "  <interface name='" IFACE "'>"
   "    <method name='Start'/>"
+  /* options: language (s), the language the caller expects to hear */
+  "    <method name='StartWith'><arg name='options' type='a{sv}' direction='in'/></method>"
   "    <method name='Stop'/>"
   "    <property name='State' type='s' access='read'/>"
   "    <signal name='Text'><arg name='text' type='s'/></signal>"
@@ -78,6 +88,7 @@ typedef struct {
 
   /* Session of the current caller; NULL when idle */
   char *client;                     /* unique bus name of the caller */
+  char *language;                   /* the language it expects (StartWith), NULL if none */
   guint client_watch;
   GSubprocess *recorder;            /* pw-record writing raw float samples to stdout */
   GCancellable *read_cancel;
@@ -93,6 +104,8 @@ typedef struct {
   /* Recognition runs in one worker thread; only that thread touches the recognizer */
   GThreadPool *worker;
   const SherpaOnnxOfflineRecognizer *recognizer;
+  const SherpaOnnxOfflineRecognizer *canary;   /* loaded when first needed, for canary_language */
+  char *canary_language;
   guint pending;                    /* jobs queued or running (main thread) */
   guint utterances;                 /* of these, utterances to recognize */
   gboolean loaded;                  /* the worker tried to load the model (main thread) */
@@ -112,6 +125,7 @@ typedef struct {
   guint session;
   float *samples;                   /* NULL: only load the model */
   gint32 n;
+  char *language;                   /* the caller's language, NULL if none */
 } Job;
 
 typedef struct {
@@ -202,6 +216,127 @@ schedule_exit (Dictate *d)
   d->exit_timeout = g_timeout_add_seconds (keep_model_seconds (d), on_exit_timeout, d);
 }
 
+/* ---- the language of an utterance ------------------------------------------------------ */
+
+/* Frequent short words of the languages Parakeet hears most here, each list without the words
+ * of the others it shares (they are looked up in this order): enough to tell "Ruf Mama an."
+ * from "Yeah." or "We is dying." */
+static const struct {
+  const char *language;
+  const char *words;
+} common_words[] = {
+  { "de", " der die das und ist ich du er sie es wir ihr nicht ein eine einen einem dem den des mit"
+          " von zu zum zur auf für im in an am wie was wer wo warum wann bitte ja nein danke mal noch"
+          " schon auch aus bei nach über um oder aber wenn dass mir mich dir dich mein meine dein"
+          " haben hat habe bin bist sind war gibt kann soll mach stell ruf schreib spiel zeig heute"
+          " morgen uhr " },
+  { "en", " the a and is are am was were be to of on at for with what who where when why how you"
+          " your my me i we they it this that do does did can could would will please yes no not hi"
+          " hello hey yeah okay thanks thank from it's what's i'm don't " },
+  { "fr", " le la les un une des et est je tu il elle nous vous ils c'est pas que qui quoi quel"
+          " quelle où pourquoi comment avec pour dans sur au aux du de oui non merci s'il plaît"
+          " bonjour suis sont fait " },
+  { "es", " el los las unos y son yo tú él ella qué quién dónde cuándo cómo por para con en del al sí"
+          " gracias hola está estoy hay muy pero " },
+  { "it", " lo gli e è sono io lui lei noi che chi dove quando come perché per di da della grazie"
+          " ciao questo " },
+  { "nl", " het een zijn ik jij je hij zij niet wat wie waar wanneer hoe met voor van op dat dit ja"
+          " nee dank alsjeblieft hallo " },
+  { "pt", " o os as um uma eu você ele ela nós quem onde quando como em do da no na sim não obrigado"
+          " olá " },
+  { "pl", " w z na nie to jest się że co jak gdzie kiedy dlaczego tak dziękuję proszę czy jestem " },
+};
+
+/* The languages Canary can be told to hear */
+static gboolean
+canary_language (const char *language)
+{
+  return language != NULL && (g_str_equal (language, "de") || g_str_equal (language, "en") ||
+                              g_str_equal (language, "es") || g_str_equal (language, "fr"));
+}
+
+/*
+ * Whether a recognized text is plainly not in `language`: written in another script, or more of
+ * its words are frequent words of other languages than of this one. Words of no list do not
+ * count, so names, numbers and rare words never make a text foreign.
+ */
+static gboolean
+text_is_foreign (const char *text, const char *language)
+{
+  const char *own = NULL;
+  g_autoptr (GString) clean = g_string_new (" ");
+  g_auto (GStrv) words = NULL;
+  int mine = 0, other = 0;
+
+  for (gsize i = 0; i < G_N_ELEMENTS (common_words); i++)
+    if (g_strcmp0 (common_words[i].language, language) == 0)
+      own = common_words[i].words;
+  if (own == NULL)
+    return FALSE;
+
+  for (const char *p = text; *p; p = g_utf8_next_char (p)) {
+    gunichar c = g_unichar_tolower (g_utf8_get_char (p));
+
+    if (g_unichar_isalpha (c) && g_unichar_get_script (c) != G_UNICODE_SCRIPT_LATIN)
+      return TRUE;
+    if (g_unichar_isalnum (c))
+      g_string_append_unichar (clean, c);
+    else if (c == '\'' || c == 0x2019)
+      g_string_append_c (clean, '\'');
+    else
+      g_string_append_c (clean, ' ');
+  }
+
+  words = g_strsplit (clean->str, " ", -1);
+  for (char **w = words; *w; w++) {
+    g_autofree char *key = NULL;
+
+    if (**w == '\0')
+      continue;
+    key = g_strdup_printf (" %s ", *w);
+    if (strstr (own, key) != NULL) {
+      mine++;
+      continue;
+    }
+    for (gsize i = 0; i < G_N_ELEMENTS (common_words); i++)
+      if (common_words[i].words != own && strstr (common_words[i].words, key) != NULL) {
+        other++;
+        break;
+      }
+  }
+  return other > mine;
+}
+
+/* Canary writes punctuation as words of their own ("morgen ? ?", "an . . ."): each mark goes to
+ * the word before it, and of several in a row only the first stays */
+static char *
+tidy_text (const char *text)
+{
+  static const char marks[] = ".,!?;:";
+  g_auto (GStrv) tokens = g_strsplit (text, " ", -1);
+  GString *out = g_string_new (NULL);
+
+  for (char **t = tokens; *t; t++) {
+    if (**t == '\0')
+      continue;
+    if (strspn (*t, marks) == strlen (*t)) {
+      if (out->len > 0 && strchr (marks, out->str[out->len - 1]) == NULL)
+        g_string_append_c (out, (*t)[0]);
+      continue;
+    }
+    if (out->len > 0)
+      g_string_append_c (out, ' ');
+    g_string_append (out, *t);
+  }
+  return g_string_free (out, FALSE);
+}
+
+static gboolean
+canary_present (void)
+{
+  return g_file_test (CANARY_DIR "/encoder.int8.onnx", G_FILE_TEST_EXISTS);
+}
+
 /* ---- recognition (worker thread) ---------------------------------------------------- */
 
 static const SherpaOnnxOfflineRecognizer *
@@ -230,6 +365,81 @@ load_recognizer (void)
   else
     g_message ("Recognizer loaded in %.1f s", (g_get_monotonic_time () - start) / 1e6);
   return rec;
+}
+
+/* Canary, told the language to hear (it also translates: told de, it writes English as German) */
+static const SherpaOnnxOfflineRecognizer *
+load_canary (const char *language)
+{
+  SherpaOnnxOfflineRecognizerConfig config;
+  const SherpaOnnxOfflineRecognizer *rec;
+  gint64 start = g_get_monotonic_time ();
+
+  memset (&config, 0, sizeof config);
+  config.feat_config.sample_rate = SAMPLE_RATE;
+  config.feat_config.feature_dim = 80;
+  config.model_config.canary.encoder = CANARY_DIR "/encoder.int8.onnx";
+  config.model_config.canary.decoder = CANARY_DIR "/decoder.int8.onnx";
+  config.model_config.canary.src_lang = language;
+  config.model_config.canary.tgt_lang = language;
+  config.model_config.canary.use_pnc = 1;
+  config.model_config.tokens = CANARY_DIR "/tokens.txt";
+  config.model_config.num_threads = 4;
+  config.model_config.provider = "cpu";
+  config.decoding_method = "greedy_search";
+
+  rec = SherpaOnnxCreateOfflineRecognizer (&config);
+  if (rec == NULL)
+    g_warning ("Loading Canary from " CANARY_DIR " failed");
+  else
+    g_message ("Canary (%s) loaded in %.1f s", language, (g_get_monotonic_time () - start) / 1e6);
+  return rec;
+}
+
+static char *
+decode (const SherpaOnnxOfflineRecognizer *rec, const float *samples, gint32 n)
+{
+  const SherpaOnnxOfflineStream *stream = SherpaOnnxCreateOfflineStream (rec);
+  const SherpaOnnxOfflineRecognizerResult *res;
+  char *text = NULL;
+
+  SherpaOnnxAcceptWaveformOffline (stream, SAMPLE_RATE, samples, n);
+  SherpaOnnxDecodeOfflineStream (rec, stream);
+  res = SherpaOnnxGetOfflineStreamResult (stream);
+  if (res != NULL && res->text != NULL) {
+    text = g_strstrip (g_strdup (res->text));
+    if (*text == '\0')
+      g_clear_pointer (&text, g_free);
+  }
+  SherpaOnnxDestroyOfflineRecognizerResult (res);
+  SherpaOnnxDestroyOfflineStream (stream);
+  return text;
+}
+
+/* The utterance once more with Canary in the caller's language; NULL if that fails */
+static char *
+recognize_again (Dictate *d, const char *language, const float *samples, gint32 n)
+{
+  g_autofree char *text = NULL;
+  gint64 start;
+
+  if (d->canary != NULL && g_strcmp0 (d->canary_language, language) != 0) {
+    SherpaOnnxDestroyOfflineRecognizer (d->canary);
+    d->canary = NULL;
+    g_clear_pointer (&d->canary_language, g_free);
+  }
+  if (d->canary == NULL) {
+    d->canary = load_canary (language);
+    if (d->canary == NULL)
+      return NULL;
+    d->canary_language = g_strdup (language);
+  }
+
+  start = g_get_monotonic_time ();
+  text = decode (d->canary, samples, n);
+  g_message ("Heard as another language than %s, recognized again in %.2f s", language,
+             (g_get_monotonic_time () - start) / 1e6);
+  return text ? tidy_text (text) : NULL;
 }
 
 static gboolean
@@ -274,25 +484,25 @@ run_job (gpointer data, gpointer user_data)
     d->recognizer = load_recognizer ();
 
   if (d->recognizer != NULL && job->samples != NULL) {
-    const SherpaOnnxOfflineStream *stream = SherpaOnnxCreateOfflineStream (d->recognizer);
-    const SherpaOnnxOfflineRecognizerResult *res;
     gint64 start = g_get_monotonic_time ();
 
-    SherpaOnnxAcceptWaveformOffline (stream, SAMPLE_RATE, job->samples, job->n);
-    SherpaOnnxDecodeOfflineStream (d->recognizer, stream);
-    res = SherpaOnnxGetOfflineStreamResult (stream);
-    if (res != NULL && res->text != NULL) {
-      r->text = g_strstrip (g_strdup (res->text));
-      if (*r->text == '\0')
-        g_clear_pointer (&r->text, g_free);
-    }
+    r->text = decode (d->recognizer, job->samples, job->n);
     g_debug ("Utterance of %.1f s recognized in %.2f s", (double) job->n / SAMPLE_RATE,
              (g_get_monotonic_time () - start) / 1e6);
-    SherpaOnnxDestroyOfflineRecognizerResult (res);
-    SherpaOnnxDestroyOfflineStream (stream);
+    /* Taken for another language than the caller expects: Canary, told the language */
+    if (r->text != NULL && canary_language (job->language) &&
+        text_is_foreign (r->text, job->language) && canary_present ()) {
+      char *again = recognize_again (d, job->language, job->samples, job->n);
+
+      if (again != NULL) {
+        g_free (r->text);
+        r->text = again;
+      }
+    }
   }
 
   g_free (job->samples);
+  g_free (job->language);
   g_free (job);
   g_idle_add (on_job_done, r);
 }
@@ -307,6 +517,7 @@ queue_job (Dictate *d, const float *samples, gint32 n)
   if (samples != NULL) {
     job->samples = g_memdup2 (samples, n * sizeof (float));
     job->n = n;
+    job->language = g_strdup (d->language);
     d->utterances++;
   }
   d->pending++;
@@ -540,8 +751,9 @@ models_present (void)
          g_file_test (VAD_MODEL, G_FILE_TEST_EXISTS);
 }
 
+/* Start(), or StartWith() with the language the caller expects (NULL: none) */
 static void
-handle_start (Dictate *d, GDBusMethodInvocation *inv)
+handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language)
 {
   const char *sender = g_dbus_method_invocation_get_sender (inv);
   g_autoptr (GError) err = NULL;
@@ -567,6 +779,8 @@ handle_start (Dictate *d, GDBusMethodInvocation *inv)
 
   d->session++;
   d->client = g_strdup (sender);
+  g_free (d->language);
+  d->language = canary_language (language) ? g_strdup (language) : NULL;
   d->client_watch = g_bus_watch_name_on_connection (d->bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE,
                                                     NULL, on_client_vanished, d, NULL);
   if (!start_recording (d, &err)) {
@@ -595,7 +809,13 @@ handle_method (GDBusConnection *bus, const char *sender, const char *path, const
   Dictate *d = data;
 
   if (g_strcmp0 (method, "Start") == 0) {
-    handle_start (d, inv);
+    handle_start (d, inv, NULL);
+  } else if (g_strcmp0 (method, "StartWith") == 0) {
+    g_autoptr (GVariant) options = g_variant_get_child_value (params, 0);
+    const char *language = NULL;
+
+    g_variant_lookup (options, "language", "&s", &language);
+    handle_start (d, inv, language);
   } else if (g_strcmp0 (method, "Stop") == 0) {
     /* Only the caller of Start() may stop its session */
     if (d->client != NULL && g_strcmp0 (sender, d->client) == 0)

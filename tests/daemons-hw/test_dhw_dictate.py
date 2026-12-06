@@ -1,7 +1,8 @@
 # plinius-dictated: the microphone level for the key (RMS in dBFS onto 0..1), cutting the raw
 # float stream from pw-record into VAD windows (also samples split between two reads), the
-# utterance queue to the recognizer and its results, and what Stop finishes. sherpa-onnx is
-# replaced by fakes/sherpa-onnx/c-api/c-api.h, D-Bus signals are printed.
+# utterance queue to the recognizer and its results, what Stop finishes, and an utterance taken
+# for another language than the caller's, recognized again with Canary. sherpa-onnx is replaced
+# by fakes/sherpa-onnx/c-api/c-api.h, D-Bus signals are printed.
 
 import functools
 import os
@@ -42,6 +43,10 @@ static const char *fake_text_for(const float *samples, int32_t n)
 	static __thread char buf[64];
 	if (n == 7)
 		return "   ";            /* nothing recognized */
+	if (n == 11)
+		return " Yeah. ";        /* a short German one taken for English */
+	if (n == 13)
+		return "Ruf Mama an.";
 	g_snprintf(buf, sizeof buf, "  words of %d samples, first %.0f ", n, samples[0]);
 	return buf;
 }
@@ -117,6 +122,19 @@ int main(int argc, char **argv)
 		} else if (!strcmp(a[0], "drain")) {
 			drain_vad(&d);
 			printf("queued: pending=%u utterances=%u\n", d.pending, d.utterances);
+		} else if (!strcmp(a[0], "language")) {
+			g_free(d.language);
+			d.language = a[1][0] ? g_strdup(a[1]) : NULL;
+		} else if (!strcmp(a[0], "canary-fails")) {
+			fake_canary_fails = 1;
+		} else if (!strcmp(a[0], "canary-text")) {
+			fake_canary_text = g_strdup(a[1]);
+		} else if (!strcmp(a[0], "foreign")) {
+			/* foreign:<language>:<text> */
+			printf("foreign=%d\n", text_is_foreign(a[2], a[1]));
+		} else if (!strcmp(a[0], "tidy")) {
+			g_autofree char *t = tidy_text(a[1]);
+			printf("tidy=[%s]\n", t);
 		} else if (!strcmp(a[0], "new-session")) {
 			d.session++;
 		} else if (!strcmp(a[0], "wait")) {
@@ -124,6 +142,8 @@ int main(int argc, char **argv)
 				g_main_context_iteration(NULL, TRUE);
 			printf("done: pending=%u utterances=%u client=%s activity=%s\n", d.pending, d.utterances,
 			       d.client ? d.client : "(none)", d.activity ? d.activity : "");
+			printf("canary: loads=%d freed=%d language=%s\n", fake_canary_loads, fake_canary_freed,
+			       d.canary_language ? d.canary_language : "-");
 		} else if (!strcmp(a[0], "stop")) {
 			stop_session(&d);
 			printf("stopped: window=%zu accepted=%ld flushed=%d reset=%d client=%s state=%s\n", d.n_window,
@@ -146,10 +166,26 @@ int main(int argc, char **argv)
 
 
 @pytest.fixture(scope="module")
-def dictate(tmp_path_factory):
+def dictate_built(tmp_path_factory):
     d = tmp_path_factory.mktemp("dictate")
     sandboxed_source(SRC, d, [("/usr/share/plinius-dictate", d / "data")])
     exe = build_harness(d, "dictate", HARNESS, pkgs=("gio-unix-2.0",))
+    return d, exe
+
+
+@pytest.fixture
+def dictate(dictate_built):
+    d, exe = dictate_built
+    canary = d / "data/canary-180m-flash-int8/encoder.int8.onnx"
+    canary.parent.mkdir(parents=True, exist_ok=True)
+    canary.write_text("")
+    return functools.partial(run, exe)
+
+
+@pytest.fixture
+def no_canary(dictate_built):
+    d, exe = dictate_built
+    (d / "data/canary-180m-flash-int8/encoder.int8.onnx").unlink(missing_ok=True)
     return functools.partial(run, exe)
 
 
@@ -227,6 +263,111 @@ def test_stop_keeps_the_client_until_results_are_delivered(dictate):
     assert "client=(none) activity=idle" in out
 
 
+def texts(out):
+    return [line.split("Text(", 1)[1] for line in out.splitlines() if "Text(" in line]
+
+
+@pytest.mark.parametrize("language,text,foreign", [
+    # What Parakeet made of German on the phone
+    ("de", "Yeah.", True),
+    ("de", "We is dying.", True),
+    ("de", "il fru ampia.", True),
+    ("de", "No.", True),
+    ("de", "Ruf Mama an.", False),
+    ("de", "Nein, danke.", False),
+    ("de", "Wie ist das Wetter morgen?", False),
+    ("de", "Stell einen Wecker auf halb sieben.", False),
+    # An English title in a German request: more German than English words
+    ("de", "Spiel den Song von The Beatles.", False),
+    # Words of no list (names, numbers, rare words) never make it foreign
+    ("de", "Taschenlampe.", False),
+    ("de", "Anna 42", False),
+    ("de", "", False),
+    # Another script
+    ("de", "Привет, как дела?", True),
+    ("fr", "Γεια σου", True),
+    # Words both languages share count for the caller's language
+    ("en", "Was it in the box?", False),
+    ("en", "Wie spät ist es?", True),
+    ("fr", "Quelle heure est-il ?", False),
+    ("fr", "What time is it?", True),
+    ("es", "¿Qué hora es?", False),
+    ("es", "Wie spät ist es?", True),
+    # Apostrophes, also typographic ones
+    ("en", "What’s the time? It's late.", False),
+    ("fr", "C’est l'heure.", False),
+    # A language without a list: nothing to compare with
+    ("ru", "Yeah.", False),
+    ("xx", "Yeah.", False),
+])
+def test_text_is_foreign(dictate, language, text, foreign):
+    assert kv(dictate(f"foreign:{language}:{text}").stdout)["foreign"] == str(int(foreign))
+
+
+@pytest.mark.parametrize("raw,tidy", [
+    # As Canary wrote it on the phone
+    ("Wie ist das Wetter morgen ? ?", "Wie ist das Wetter morgen?"),
+    ("Mach die Taschenlampe an . . .", "Mach die Taschenlampe an."),
+    ("Nein , danke .", "Nein, danke."),
+    ("Wieviel sind siebzehn mal . Dreiundzwanzig .", "Wieviel sind siebzehn mal. Dreiundzwanzig."),
+    ("Ja .", "Ja."),
+    # Nothing to do; marks alone are dropped
+    ("Ruf Mama an.", "Ruf Mama an."),
+    ("  Ja   bitte  ", "Ja bitte"),
+    (". ?", ""),
+    ("", ""),
+])
+def test_tidy_text(dictate, raw, tidy):
+    assert dictate(f"tidy:{raw}").stdout.strip() == f"tidy=[{tidy}]"
+
+
+def test_foreign_utterance_recognized_again(dictate):
+    out = dictate("language:de", "segment:11:1", "segment:13:1", "segment:7:1", "drain", "wait").stdout
+    # Only "Yeah." went to Canary (told German), tidied; "Ruf Mama an." stays as Parakeet heard it,
+    # and an utterance with nothing recognized is not tried again
+    assert texts(out) == ["'de with 11 samples?',)", "'Ruf Mama an.',)"]
+    assert "canary: loads=1 freed=0 language=de" in out
+
+
+def test_canary_loaded_once_and_again_for_another_language(dictate):
+    # The language goes with each utterance when it is queued
+    out = dictate("language:de", "segment:11:1", "segment:11:1", "drain", "language:fr", "segment:11:1", "drain",
+                  "wait").stdout
+    assert texts(out) == ["'de with 11 samples?',)", "'de with 11 samples?',)", "'fr with 11 samples?',)"]
+    # Kept for the same language, replaced for another
+    assert out.splitlines()[-1] == "canary: loads=2 freed=1 language=fr"
+
+
+def test_no_second_try_without_a_language(dictate):
+    out = dictate("segment:11:1", "drain", "wait").stdout
+    assert texts(out) == ["'Yeah.',)"]
+    assert "canary: loads=0" in out
+
+
+def test_no_second_try_for_a_language_canary_lacks(dictate):
+    out = dictate("language:it", "segment:11:1", "drain", "wait").stdout
+    assert texts(out) == ["'Yeah.',)"]
+    assert "canary: loads=0" in out
+
+
+def test_no_second_try_without_the_canary_model(no_canary):
+    out = no_canary("language:de", "segment:11:1", "drain", "wait").stdout
+    assert texts(out) == ["'Yeah.',)"]
+    assert "canary: loads=0" in out
+
+
+def test_canary_that_fails_keeps_parakeets_text(dictate):
+    r = dictate("language:de", "canary-fails", "segment:11:1", "drain", "wait")
+    assert texts(r.stdout) == ["'Yeah.',)"]
+    assert "Loading Canary from " in r.stderr
+
+
+def test_canary_that_hears_nothing_keeps_parakeets_text(dictate):
+    out = dictate("language:de", "canary-text: ", "segment:11:1", "drain", "wait").stdout
+    assert texts(out) == ["'Yeah.',)"]
+    assert "canary: loads=1" in out
+
+
 @pytest.mark.parametrize("state,activity", [
     ("0:0:1:0", "idle"),
     ("1:1:0:0", "speech"),          # speech first, even while loading
@@ -289,6 +430,8 @@ static gssize wrap_read_finish(GInputStream *s, GAsyncResult *res, GError **erro
 static const char *fake_text_for(const float *samples, int32_t n)
 {
 	static __thread char buf[64];
+	if (n == 11)
+		return "Yeah.";
 	g_snprintf(buf, sizeof buf, " heard %d samples ", n);
 	return buf;
 }
@@ -344,9 +487,9 @@ static void print_state(void)
 		return;
 	}
 	printf("state client=%s recording=%d pending=%u utterances=%u exit=%d state=%s activity=%s session=%u "
-	       "watches=%d settings=%d\n", D->client ? D->client : "-", D->recorder != NULL, D->pending,
+	       "watches=%d settings=%d language=%s\n", D->client ? D->client : "-", D->recorder != NULL, D->pending,
 	       D->utterances, D->exit_timeout != 0, D->state ? D->state : "-", D->activity ? D->activity : "-",
-	       D->session, sg_active_watches(), D->settings != NULL);
+	       D->session, sg_active_watches(), D->settings != NULL, D->language ? D->language : "-");
 }
 
 static gboolean lose_name(gpointer data)
@@ -363,6 +506,11 @@ static void command(const char *a)
 	g_auto(GStrv) w = g_strsplit(a, ":", 2);
 	if (!strcmp(w[0], "Start") || !strcmp(w[0], "Stop") || !strcmp(w[0], "Bogus")) {
 		sg_invoke(PATH, IFACE_, w[1], w[0], NULL);
+	} else if (!strcmp(w[0], "StartWith")) {
+		/* StartWith:<options as GVariant text>|<sender> */
+		g_auto(GStrv) o = g_strsplit(w[1], "|", 2);
+		g_autofree char *params = g_strdup_printf("(%s,)", o[0]);
+		sg_invoke(PATH, IFACE_, o[1], "StartWith", params);
 	} else if (!strcmp(w[0], "get")) {
 		sg_get(PATH, IFACE_, w[1]);
 	} else if (!strcmp(w[0], "run")) {
@@ -527,6 +675,8 @@ def service(service_built):
     (d / "data/parakeet-tdt-0.6b-v3-int8").mkdir(parents=True)
     (d / "data/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx").write_text("")
     (d / "data/silero_vad_v5.onnx").write_text("")
+    (d / "data/canary-180m-flash-int8").mkdir(parents=True)
+    (d / "data/canary-180m-flash-int8/encoder.int8.onnx").write_text("")
     (d / "config/glib-2.0/settings").mkdir(parents=True)
     (d / "pw.log").write_text("")
 
@@ -596,6 +746,32 @@ def test_service_utterance_is_recognized_and_sent(service):
     assert level == pytest.approx((20 * math.log10(0.25) + 60) / 48, abs=1e-4)
     final = states(out)[-1]
     assert final["pending"] == "0" and final["client"] == "-"
+
+
+@pytest.mark.parametrize("options,language,text", [
+    ("{'language': <'de'>}", "de", "('de with 11 samples?',)"),
+    ("{'language': <'fr'>, 'other': <1>}", "fr", "('fr with 11 samples?',)"),
+    # A language Canary lacks, no language, a language of the wrong type: as Start()
+    ("{'language': <'it'>}", "-", "('Yeah.',)"),
+    ("@a{sv} {}", "-", "('Yeah.',)"),
+    ("{'language': <7>}", "-", "('Yeah.',)"),
+])
+def test_service_start_with_a_language(service, options, language, text):
+    d, binary = service
+    r = binary("start", "segment:11", f"StartWith:{options}|:1.42", "state", "wait-read:600", "wait-jobs",
+               "Stop::1.42", "wait-jobs", samples=600)
+    assert "reply StartWith ok ()" in r.stdout, r.stdout
+    assert states(r.stdout)[1]["language"] == language
+    assert signals(r.stdout, "Text") == [text]
+
+
+def test_service_start_forgets_the_language(service):
+    d, binary = service
+    r = binary("start", "StartWith:{'language': <'de'>}|:1.42", "state", "Stop::1.42", "wait-jobs", "segment:11",
+               "Start::1.42", "state", "wait-read:600", "wait-jobs", samples=600)
+    first, second = states(r.stdout)[1:3]
+    assert first["language"] == "de" and second["language"] == "-"
+    assert signals(r.stdout, "Text") == ["('Yeah.',)"], r.stdout
 
 
 def test_service_disabled_in_the_settings(service):

@@ -2,12 +2,15 @@
  * Host stand-in for the parts of sherpa-onnx's C API that plinius-dictated uses
  * (tests/daemons-hw). No model is loaded: the voice activity detector reports what the test
  * sets in fake_vad_speech and hands out the segments in fake_vad_segments; the recognizer
- * "recognizes" an utterance as fake_text_for(samples, n).
+ * "recognizes" an utterance as fake_text_for(samples, n). A recognizer made with a Canary
+ * config "recognizes" it as fake_canary_text (its language and the number of samples, with
+ * punctuation as Canary writes it), or fails to load when fake_canary_fails is set.
  */
 #ifndef FAKE_SHERPA_ONNX_C_API_H
 #define FAKE_SHERPA_ONNX_C_API_H
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,9 +24,10 @@ typedef struct {
 	int unused;
 } SherpaOnnxVoiceActivityDetector;
 typedef struct {
-	int unused;
+	char language[8];          /* "" for Parakeet */
 } SherpaOnnxOfflineRecognizer;
 typedef struct {
+	const SherpaOnnxOfflineRecognizer *recognizer;
 	const float *samples;
 	int32_t n;
 } SherpaOnnxOfflineStream;
@@ -54,7 +58,13 @@ typedef struct {
 } SherpaOnnxOfflineTransducerModelConfig;
 
 typedef struct {
+	const char *encoder, *decoder, *src_lang, *tgt_lang;
+	int32_t use_pnc;
+} SherpaOnnxOfflineCanaryModelConfig;
+
+typedef struct {
 	SherpaOnnxOfflineTransducerModelConfig transducer;
+	SherpaOnnxOfflineCanaryModelConfig canary;
 	const char *tokens;
 	int32_t num_threads;
 	int32_t debug;
@@ -75,6 +85,10 @@ static float fake_vad_last[512];     /* the last window */
 static SherpaOnnxSpeechSegment fake_vad_segments[8];
 static int fake_vad_n_segments;
 static const char *fake_text_for(const float *samples, int32_t n);
+static int fake_canary_fails;      /* a Canary config does not load */
+static int fake_canary_loads;      /* Canary recognizers made */
+static int fake_canary_freed;      /* ... and destroyed */
+static const char *fake_canary_text = " %s with %d samples ? ? ";
 
 static const SherpaOnnxVoiceActivityDetector *
 SherpaOnnxCreateVoiceActivityDetector(const SherpaOnnxVadModelConfig *c, float buffer_s)
@@ -122,11 +136,29 @@ static void SherpaOnnxDestroySpeechSegment(const SherpaOnnxSpeechSegment *s)
 
 static const SherpaOnnxOfflineRecognizer *SherpaOnnxCreateOfflineRecognizer(const SherpaOnnxOfflineRecognizerConfig *c)
 {
-	return &fake_recognizer;
+	SherpaOnnxOfflineRecognizer *r;
+
+	if (c->model_config.canary.encoder == NULL)
+		return &fake_recognizer;
+	if (fake_canary_fails)
+		return NULL;
+	r = calloc(1, sizeof *r);
+	snprintf(r->language, sizeof r->language, "%s", c->model_config.canary.src_lang);
+	fake_canary_loads++;
+	return r;
+}
+static void SherpaOnnxDestroyOfflineRecognizer(const SherpaOnnxOfflineRecognizer *r)
+{
+	if (r != &fake_recognizer) {
+		fake_canary_freed++;
+		free((void *)r);
+	}
 }
 static const SherpaOnnxOfflineStream *SherpaOnnxCreateOfflineStream(const SherpaOnnxOfflineRecognizer *r)
 {
-	return calloc(1, sizeof(SherpaOnnxOfflineStream));
+	SherpaOnnxOfflineStream *s = calloc(1, sizeof(SherpaOnnxOfflineStream));
+	s->recognizer = r;
+	return s;
 }
 static void SherpaOnnxAcceptWaveformOffline(const SherpaOnnxOfflineStream *s, int32_t rate, const float *samples,
 					    int32_t n)
@@ -137,8 +169,14 @@ static void SherpaOnnxAcceptWaveformOffline(const SherpaOnnxOfflineStream *s, in
 static void SherpaOnnxDecodeOfflineStream(const SherpaOnnxOfflineRecognizer *r, const SherpaOnnxOfflineStream *s) {}
 static const SherpaOnnxOfflineRecognizerResult *SherpaOnnxGetOfflineStreamResult(const SherpaOnnxOfflineStream *s)
 {
+	static __thread char buf[96];
 	SherpaOnnxOfflineRecognizerResult *r = malloc(sizeof *r);
-	r->text = fake_text_for(s->samples, s->n);
+	if (s->recognizer->language[0]) {
+		snprintf(buf, sizeof buf, fake_canary_text, s->recognizer->language, (int)s->n);
+		r->text = buf;
+	} else {
+		r->text = fake_text_for(s->samples, s->n);
+	}
 	return r;
 }
 static void SherpaOnnxDestroyOfflineRecognizerResult(const SherpaOnnxOfflineRecognizerResult *r)
