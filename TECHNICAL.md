@@ -125,7 +125,8 @@ image to download yet.
   vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
   unless it was just switched on
 - a voice assistant on the assistant button, off by default and not in the image: speech in
-  (plinius-dictate), a local language model (llama.cpp, Gemma 4 E2B as measured; the model is not
+  (plinius-dictate; with a language set, what Parakeet took for another language is recognized
+  again in that one by NeMo Canary), a local language model (llama.cpp, Gemma 4 E2B as measured; the model is not
   packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts, calls and
   calendar entries after a spoken yes, mail and SMS as drafts, music in Emilia by name (plinius-ai,
   prototype)
@@ -422,6 +423,7 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | geoclue patch `0001` (locked user account) | Arch Linux package `geoclue` 2.8.2-2 | GPL-2.0-or-later (as geoclue) | `geoclue-plinius` |
 | Face detection YuNet, face recognition SFace (converted from ONNX to TFLite by `tools/face-models.sh`) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo) | YuNet MIT, SFace Apache-2.0 | `plinius-face` |
 | Speech recognition NeMo Parakeet TDT 0.6B v3 (int8) and Silero VAD v5, as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [Silero VAD](https://github.com/snakers4/silero-vad) | Parakeet CC-BY-4.0, Silero VAD MIT | `plinius-dictate-models` |
+| Speech recognition in a set language: NeMo Canary 180M Flash (int8), as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/canary-180m-flash) | CC-BY-4.0 | `plinius-dictate-canary` |
 | Pocket TTS models without voice cloning and their voices (from VCTK, Alba MacKenna, voice donations, Common Voice, CML-TTS and Kyutai's own recordings; juergen and rafael without a stated source; none limited to non-commercial use) | [Kyutai](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) | weights CC-BY-4.0; voices CC-BY-4.0 or CC0-1.0, juergen and rafael unstated | `plinius-speech-pocket-*` |
 | Phonon 40m models and voices, not packaged: GNOME Settings downloads them into the user's folder after saying they are for personal use only | [Gradium](https://huggingface.co/gradium), from public mirrors of its models | weights CC-BY-NC-4.0, voices Apache-2.0 | none |
 | Word lists by frequency (OpenSubtitles 2018) for the keyboard's word completion, cased and filtered with Arch's hunspell dictionaries by `make-words.py` | [FrequencyWords](https://github.com/hermitdave/FrequencyWords), Hermit Dave | CC-BY-SA-4.0 | `plinius-words` |

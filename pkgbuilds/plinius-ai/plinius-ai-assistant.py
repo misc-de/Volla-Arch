@@ -1930,6 +1930,16 @@ def export_phase():
     EXPORTED = True
 
 
+def start_dictation(language):
+    """Open the microphone (Dictate1). With a language set in Settings, plinius-dictate recognizes an utterance
+    it took for another language once more in this one ("Ja." heard as "Yeah.")."""
+    if language and language != "auto":
+        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "StartWith",
+             GLib.Variant("(a{sv})", ({"language": GLib.Variant("s", language)},)))
+    else:
+        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+
+
 class Round:
     """One listening turn. kind 'command' runs the pipeline, 'confirm' waits for yes/no, 'follow' (the microphone
     left open after an answer) takes only follow-up questions: anything else needs the button."""
@@ -1946,7 +1956,7 @@ class Round:
                                              self.on_signal, None) for sig in ("Text", "Activity", "Level")]
         set_phase("listening")
         try:
-            call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+            start_dictation(prefs()["language"])
         except GLib.Error:
             for s in self.sub:
                 SESSION.signal_unsubscribe(s)

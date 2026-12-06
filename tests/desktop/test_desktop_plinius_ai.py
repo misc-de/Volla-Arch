@@ -1114,6 +1114,26 @@ def test_a_round_listens_works_and_ends(ai, bus, monkeypatch):
     assert len(said) == 1 and ai.CURRENT is None  # the time, spoken once the light is out
 
 
+@pytest.mark.parametrize("language,started", [
+    ("de", ("StartWith", ({"language": "de"},))),
+    ("fr", ("StartWith", ({"language": "fr"},))),
+    # As heard: Parakeet picks the language
+    ("auto", ("Start", None)),
+])
+def test_dictation_starts_in_the_language_set(ai, bus, monkeypatch, language, started):
+    got = []
+    monkeypatch.setattr(ai, "call", lambda bus, name, path, iface, method, args=None, *a, **k:
+                        got.append((method, args.unpack() if args is not None else None)))
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, language=language))
+    ai.CURRENT = ai.Round()
+    assert got == [started]
+
+
+def test_dictation_depends_on_the_second_try():
+    pkgbuild = (PKG / "plinius-ai" / "PKGBUILD").read_text()
+    assert "'plinius-dictate>=0.3'" in pkgbuild and " plinius-dictate-canary " in pkgbuild
+
+
 def test_nothing_heard_ends_the_light(ai, bus):
     session, *_ = bus
     ai.CURRENT = ai.Round("follow", seconds=5)

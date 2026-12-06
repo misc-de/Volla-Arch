@@ -28,7 +28,7 @@
     <key name="language" enum="org.plinius.ai.Language">
       <default>'auto'</default>
       <summary>Language of the answers</summary>
-      <description>auto: the language the user speaks, else the system language; otherwise always this one.</description>
+      <description>auto: the language the user speaks, else the system language; otherwise always this one, and what the user says is recognized in it.</description>
     </key>
     <key name="lock-screen" type="b">
       <default>true</default>
