@@ -895,3 +895,169 @@ def test_schema_matches_the_assistant():
     keys = {k.get("name"): k.findtext("default") for k in root.iter("key")}
     assert keys == {"follow-up-listening": "true", "address": "'auto'", "language": "'auto'", "lock-screen": "true"}
     assert 'install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"' in (DIR / "PKGBUILD").read_text()
+
+
+# --- the state on the bus: Phosh lights the notch from it (phosh-plinius 0142) -------------------------------
+class Session:
+    """The session bus as the assistant uses it: what it exports, owns, emits and subscribes."""
+
+    def __init__(self):
+        self.registered, self.emitted, self.subs, self.unsubs = [], [], [], []
+
+    def register_object(self, path, iface, method, get_property, set_property):
+        self.registered.append((path, iface, method, get_property, set_property))
+        return 1
+
+    def emit_signal(self, dest, path, iface, name, params):
+        self.emitted.append((dest, path, iface, name, params))
+
+    def signal_subscribe(self, *args):
+        self.subs.append(args)
+        return len(self.subs)
+
+    def signal_unsubscribe(self, sub):
+        self.unsubs.append(sub)
+
+    def states(self):
+        return [p.unpack()[1]["State"] for *_, p in self.emitted]
+
+
+@pytest.fixture
+def bus(ai, monkeypatch):
+    session, owned, calls, said, logged = Session(), [], [], [], []
+    monkeypatch.setattr(ai, "SESSION", session)
+    monkeypatch.setattr(ai, "Gio", Proxy(Gio, bus_own_name_on_connection=lambda *a: owned.append(a)))
+    monkeypatch.setattr(ai, "GLib", FakeGLib())
+    monkeypatch.setattr(ai, "call", lambda bus, name, path, iface, method, *a, **k: calls.append(method))
+    monkeypatch.setattr(ai, "locked", lambda: False)
+    monkeypatch.setattr(ai, "notify", lambda *a: None)
+    monkeypatch.setattr(ai, "feedback", lambda e: None)
+    monkeypatch.setattr(ai, "log", logged.append)
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text))
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
+    ai.export_phase()
+    ai.CURRENT = None
+    return session, owned, calls, said, logged
+
+
+def heard(r, text):
+    r.on_signal(None, None, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Text", GLib.Variant("(s)", (text,)), None)
+
+
+def run_idle(ai):
+    glib = ai.GLib
+    (sid,) = glib.of_kind("idle")
+    glib.fire(sid)
+
+
+def test_state_is_exported_and_owned(ai, bus):
+    session, owned, *_ = bus
+    (path, iface, method, get_property, set_property), = session.registered
+    assert path == "/org/plinius/Assistant1" and iface.name == "org.plinius.Assistant1"
+    assert [(p.name, p.signature) for p in iface.properties] == [("State", "s")]
+    assert method is None and set_property is None
+    (conn, name, flags, *_), = owned
+    assert conn is session and name == "org.plinius.Assistant1"
+    assert get_property(None, ":1.9", path, iface.name, "State").unpack() == "idle"
+    assert get_property(None, ":1.9", path, iface.name, "Other") is None
+
+
+def test_state_changes_are_signalled_once(ai, bus):
+    session, *_ = bus
+    ai.set_phase("listening")
+    ai.set_phase("listening")
+    (dest, path, iface, name, params), = session.emitted
+    assert (dest, path, iface, name) == (None, "/org/plinius/Assistant1", "org.freedesktop.DBus.Properties",
+                                        "PropertiesChanged")
+    assert params.get_type_string() == "(sa{sv}as)"
+    assert params.unpack() == ("org.plinius.Assistant1", {"State": "listening"}, [])
+
+
+def test_nothing_signalled_before_the_export(ai, monkeypatch):
+    session = Session()
+    monkeypatch.setattr(ai, "SESSION", session)
+    ai.set_phase("working")
+    assert ai.PHASE == "working" and session.emitted == []
+
+
+def test_a_round_listens_works_and_ends(ai, bus, monkeypatch):
+    session, _owned, calls, said, _logged = bus
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "time - casual de")
+    r = ai.CURRENT = ai.Round()
+    assert ai.PHASE == "listening" and calls == ["Start"]
+    heard(r, "Wie spät ist es")
+    assert ai.PHASE == "working" and calls == ["Start", "Stop"]  # signalled before the model is asked
+    run_idle(ai)
+    assert session.states() == ["listening", "working", "idle"]
+    assert len(said) == 1 and ai.CURRENT is None  # the time, spoken once the light is out
+
+
+def test_nothing_heard_ends_the_light(ai, bus):
+    session, *_ = bus
+    ai.CURRENT = ai.Round("follow", seconds=5)
+    (sid,) = ai.GLib.of_kind("seconds")
+    ai.GLib.fire(sid)
+    assert session.states() == ["listening", "idle"] and ai.CURRENT is None
+
+
+def test_a_confirmation_works_then_ends(ai, bus):
+    session, _owned, _calls, said, _logged = bus
+    done = []
+    r = ai.CURRENT = ai.Round("confirm", ai.Confirm("Anrufen?", lambda: done.append(1) or None), "de", "casual")
+    heard(r, "ja")
+    run_idle(ai)
+    assert done == [1] and said == [] and session.states() == ["listening", "working", "idle"]
+
+
+def test_something_else_on_the_open_microphone_ends_the_light(ai, bus, monkeypatch):
+    session, *_ = bus
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("never asked"))
+    ai.forget()
+    r = ai.CURRENT = ai.Round("follow", seconds=5)
+    heard(r, "Mach das Licht aus")
+    run_idle(ai)
+    assert session.states() == ["listening", "working", "idle"] and ai.CURRENT is None
+
+
+def test_a_question_back_listens_again(ai, bus, monkeypatch):
+    session, _owned, _calls, _said, _logged = bus
+    asked = []
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: asked.append(then))
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "call - casual de")
+    monkeypatch.setattr(ai, "do_call", lambda *a: ai.Confirm("Daniel anrufen?", lambda: None))
+    r = ai.CURRENT = ai.Round()
+    heard(r, "Ruf Daniel an")
+    run_idle(ai)
+    asked[0]()  # the question is spoken: the microphone opens for yes or no
+    assert session.states() == ["listening", "working", "idle", "listening"]
+    assert ai.CURRENT.kind == "confirm"
+
+
+def test_the_microphone_that_cannot_start_leaves_no_light(ai, bus, monkeypatch):
+    session, *_ = bus
+
+    def start(bus_, name, path, iface, method, *a, **k):
+        raise GLib.Error("no dictation")
+    monkeypatch.setattr(ai, "call", start)
+    with pytest.raises(GLib.Error):
+        ai.Round()
+    assert session.states() == ["listening", "idle"] and session.unsubs == [1, 2]
+
+
+@pytest.mark.parametrize("voice", [True, False])
+def test_a_failing_step_frees_the_button_and_the_notch(ai, bus, monkeypatch, voice):
+    session, _owned, _calls, said, logged = bus
+
+    def gone(*a, **k):
+        raise ConnectionRefusedError("llama-server")
+    monkeypatch.setattr(ai, "llm", gone)
+    if not voice:
+        def mute(text, lang, then=None):
+            raise GLib.Error("no speech")
+        monkeypatch.setattr(ai, "speak", mute)
+    r = ai.CURRENT = ai.Round()
+    heard(r, "Was ist die Hauptstadt von Frankreich")
+    run_idle(ai)
+    assert ai.CURRENT is None and session.states()[-1] == "idle"
+    assert logged[-1]["error"] == "ConnectionRefusedError" and "text" not in logged[-1]
+    assert said == (["Das hat nicht geklappt."] if voice else [])

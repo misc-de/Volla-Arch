@@ -11,6 +11,8 @@ Mail and SMS stay drafts. Personal data never reaches the log: for contact, call
 rounds only the category and timings are logged.
 Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer to the events or contacts the
 last answer named; that context stays in memory only, for two minutes, and is dropped when the phone locks.
+What it does now is on the session bus (org.plinius.Assistant1, property State: idle, listening, working):
+Phosh lights the notch from it, a wobbling rim while it listens and pulsing waves while it works.
 """
 import collections, datetime, difflib, glob, json, os, re, sqlite3, struct, subprocess, sys, time, unicodedata, urllib.request, uuid
 import gi
@@ -1752,6 +1754,38 @@ def feedback(event):
         pass
 
 
+ASSISTANT_NAME = "org.plinius.Assistant1"
+ASSISTANT_PATH = "/org/plinius/Assistant1"
+ASSISTANT_XML = """<node><interface name='org.plinius.Assistant1'>
+  <property name='State' type='s' access='read'/>
+</interface></node>"""
+PHASE = "idle"
+EXPORTED = False
+
+
+def set_phase(phase):
+    """idle, listening (the microphone is open) or working (heard, the answer is being worked out)."""
+    global PHASE
+    if phase == PHASE:
+        return
+    PHASE = phase
+    if EXPORTED:
+        SESSION.emit_signal(None, ASSISTANT_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                            GLib.Variant("(sa{sv}as)", (ASSISTANT_NAME, {"State": GLib.Variant("s", phase)}, [])))
+
+
+def on_get_property(conn, sender, path, iface, name):
+    return GLib.Variant("s", PHASE) if name == "State" else None
+
+
+def export_phase():
+    global EXPORTED
+    info = Gio.DBusNodeInfo.new_for_xml(ASSISTANT_XML)
+    SESSION.register_object(ASSISTANT_PATH, info.interfaces[0], None, on_get_property, None)
+    Gio.bus_own_name_on_connection(SESSION, ASSISTANT_NAME, Gio.BusNameOwnerFlags.NONE, None, None)
+    EXPORTED = True
+
+
 class Round:
     """One listening turn. kind 'command' runs the pipeline, 'confirm' waits for yes/no, 'follow' (the microphone
     left open after an answer) takes only follow-up questions: anything else needs the button."""
@@ -1763,7 +1797,14 @@ class Round:
         self.prefs = dict(PREFS)
         self.sub = [SESSION.signal_subscribe(None, "org.plinius.Dictate1", sig, "/org/plinius/Dictate1", None, 0,
                                              self.on_signal, None) for sig in ("Text", "Activity")]
-        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+        set_phase("listening")
+        try:
+            call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+        except GLib.Error:
+            for s in self.sub:
+                SESSION.signal_unsubscribe(s)
+            set_phase("idle")
+            raise
         self.t["listening"] = time.monotonic()
         self.timeout = GLib.timeout_add_seconds(seconds or (12 if kind == "command" else 7), self.give_up)
 
@@ -1784,6 +1825,7 @@ class Round:
         global CURRENT
         self.timeout = 0
         self.stop()
+        set_phase("idle")
         if self.kind == "confirm":
             self.finish_confirm("")
         else:
@@ -1807,7 +1849,26 @@ class Round:
             return
         self.t["text"] = time.monotonic()
         self.stop()
-        GLib.idle_add(self.finish_confirm if self.kind == "confirm" else self.handle, text)
+        set_phase("working")  # sent before the model blocks the main loop: GDBus writes from its own thread
+        GLib.idle_add(self.run, self.finish_confirm if self.kind == "confirm" else self.handle, text)
+
+    def run(self, step, text):
+        """A failure anywhere (the language model gone, a broken action) must neither leave the button dead
+        nor the notch pulsing."""
+        global CURRENT
+        try:
+            return step(text)
+        except Exception as e:
+            log({"error": type(e).__name__, "t": self.rel()})
+            set_phase("idle")
+            CURRENT = None
+            lang = self.lang or (SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
+            try:
+                speak(P(lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
+                        fr="Ça n'a pas marché."), lang)
+            except GLib.Error:
+                pass  # no voice either: the light going out says it
+            return False
 
     def finish_confirm(self, text):
         global CURRENT
@@ -1820,6 +1881,7 @@ class Round:
             reply = P(self.lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
                       fr="Ça n'a pas marché.")
             log({"error": type(e).__name__})
+        set_phase("idle")
         if reply:
             speak(reply, self.lang)
         log({"confirm": yes, "t": self.rel()})
@@ -1854,6 +1916,7 @@ class Round:
         if fu is None and self.kind == "follow":
             # the open microphone heard something else (a TV, a talk nearby): never act on it
             log({"result": "not a follow-up", "t": self.rel()})
+            set_phase("idle")
             CURRENT = None
             return False
         if fu is not None:
@@ -1907,6 +1970,7 @@ class Round:
     def reply(self, text, intent, model, f, lang, reply):
         """Speak or show the reply, ask back, or keep the microphone open for a follow-up question."""
         global CURRENT
+        set_phase("idle")  # worked out: the light goes while the answer is spoken
         personal = intent in PERSONAL
         entry = {"intent": intent, "model": model, "stage2": self.raw2, "style": "formal" if f else "casual",
                  "lang": lang, "t": self.rel(), "silent": self.silent}
@@ -2023,5 +2087,6 @@ if __name__ == "__main__":
         call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Stop")
     except GLib.Error as e:
         print("warm-up:", e.message, flush=True)
+    export_phase()
     log({"started": True, "version": 2, "voices": voices(), "syslang": SYSLANG})
     GLib.MainLoop().run()
