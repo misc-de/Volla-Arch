@@ -5,14 +5,16 @@ import configparser
 import datetime
 import io
 import json
+import os
 import re
 import sqlite3
+import struct
 
 import pytest
 from gi.repository import Gio, GLib
 
 from conftest import PKG
-from desktop_fakes import Proxy, Stub, load_gui
+from desktop_fakes import FakeGLib, Proxy, Stub, load_gui
 
 DIR = PKG / "plinius-ai"
 SCRIPT = DIR / "plinius-ai-assistant.py"
@@ -292,3 +294,492 @@ def test_memlock_dropin_fits_the_model():
     cp.read_string((DIR / "50-plinius-ai-memlock.conf").read_text())
     value = cp["Service"]["LimitMEMLOCK"]
     assert value.endswith("G") and int(value[:-1]) >= 5  # Gemma 4 E2B with its context: about 4.3 GB
+
+
+# --- follow-up questions -----------------------------------------------------------------------------------
+TODAY = datetime.date.today()
+
+
+def at(h, m=0, day=0):
+    d = TODAY + datetime.timedelta(day)
+    return datetime.datetime(d.year, d.month, d.day, h, m).astimezone()
+
+
+class Rnd:
+    """The parts of a round the actions write to."""
+
+    def __init__(self):
+        self.raw2 = self.show = None
+        self.silent, self.listen = False, 0
+
+
+@pytest.fixture
+def cal(ai, monkeypatch):
+    """Two events today, one tomorrow; events() answers by the asked span."""
+    ev = ai.Event
+    days = {0: [ev(at(10), False, "Zahnarzt", at(11), "Praxis Dr. Beispiel, Hauptstraße 1", "Krone nachsehen lassen"),
+                ev(at(15), False, "Elternabend", at(16, 30), None, None)],
+            1: [ev(at(0, day=1), True, "Urlaub", at(0, day=2), None, None)]}
+    asked = []
+
+    def events(start, end):
+        asked.append((start.date(), (end - start).days))
+        first = (start.date() - TODAY).days
+        return [e for d in range(first, first + (end - start).days) for e in days.get(d, [])]
+
+    monkeypatch.setattr(ai, "events", events)
+    ai.forget()
+    return days, asked
+
+
+def ask(ai, text, f=False, lang="de"):
+    rnd = Rnd()
+    ctx = ai.context()
+    reply = ai.follow_up(ctx, text, f, lang, rnd) if ctx else None
+    return reply, rnd
+
+
+def test_list_remembers_and_keeps_the_microphone_open(ai, cal):
+    rnd = Rnd()
+    reply = ai.calendar_list((TODAY, 1), False, "de", rnd)
+    assert reply == "Heute: um 10 Uhr Zahnarzt und um 15 Uhr Elternabend."
+    assert rnd.listen == ai.FOLLOW_LISTEN
+    ctx = ai.context()
+    assert ctx.kind == "events" and ctx.said == 2 and ctx.focus is None and ctx.day == (TODAY, 1)
+
+
+def test_where_is_the_second_then_until_when_is_it(ai, cal):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    reply, rnd = ask(ai, "Wo ist der zweite?")
+    assert reply == "Bei Elternabend steht kein Ort."
+    assert rnd.show == ("Elternabend", "Heute, 15 Uhr bis 16:30 Uhr") and rnd.listen == ai.FOLLOW_LISTEN
+    reply, _ = ask(ai, "Und wann endet der?")  # "der" is the second one now
+    assert reply == "Elternabend: heute, 15 Uhr bis 16:30 Uhr."
+    reply, rnd = ask(ai, "Wo ist der erste?")
+    assert reply == "Zahnarzt: Praxis Dr. Beispiel, Hauptstraße 1."
+    assert rnd.show[1] == "Heute, 10 Uhr bis 11 Uhr\nPraxis Dr. Beispiel, Hauptstraße 1\nKrone nachsehen lassen"
+
+
+@pytest.mark.parametrize("text, reply", [
+    ("Worum geht's beim Zahnarzt?", "Zahnarzt: Krone nachsehen lassen"),        # by a word of the title
+    ("Was ist mit dem um drei?", "Heute um 15 Uhr Elternabend."),               # by its start time
+    ("Und der letzte?", "Heute um 15 Uhr Elternabend."),
+    ("Details zum zweiten", "Zu Elternabend steht nichts."),
+    ("Und der dritte?", "Waren nur 2."),
+    ("Lösch den zweiten", "Verschieben und Löschen kommen im nächsten Test."),
+])
+def test_pointing_at_one_event(ai, cal, text, reply):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    assert ask(ai, text)[0] == reply
+
+
+@pytest.mark.parametrize("text", ["Spiel was von Queen", "Ruf den zweiten an", "Wie spät ist es?",
+                                  "Mach das Licht aus", "Ist es kalt draußen?",
+                                  "Erzähl mir bitte ganz genau und ausführlich, was du über das erste Album weißt"])
+def test_new_requests_are_not_follow_ups(ai, cal, text):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    assert ask(ai, text)[0] is None
+
+
+def test_which_one_when_it_is_unclear(ai, cal):
+    ai.calendar_list((TODAY, 1), True, "de", Rnd())
+    reply, rnd = ask(ai, "Wo ist das?", f=True)
+    assert reply == "Welchen Termin meinen Sie: Zahnarzt oder Elternabend?" and rnd.listen == ai.FOLLOW_ASK
+
+
+def test_one_event_needs_no_count(ai, cal):
+    ai.calendar_list((TODAY + datetime.timedelta(1), 1), False, "en", Rnd())
+    reply, _ = ask(ai, "When does it end?", lang="en")
+    assert reply == "Urlaub is all day."
+    reply, rnd = ask(ai, "What about it?", lang="en")
+    assert reply == "No notes for Urlaub." and rnd.show == ("Urlaub", "Tomorrow, all day")
+
+
+def test_and_tomorrow_asks_the_same_for_another_day(ai, cal):
+    _days, asked = cal
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    reply, rnd = ask(ai, "Und morgen?")
+    assert reply == "Morgen: ganztägig Urlaub."
+    assert asked[-1] == (TODAY + datetime.timedelta(1), 1) and ai.context().day[0] == TODAY + datetime.timedelta(1)
+    assert rnd.listen == ai.FOLLOW_LISTEN
+
+
+def test_an_empty_day_still_takes_and_tomorrow(ai, cal):
+    rnd = Rnd()
+    assert ai.calendar_list((TODAY + datetime.timedelta(5), 1), False, "de", rnd).endswith("hast du nichts vor.")
+    assert rnd.listen == 0  # nothing to ask about: the microphone closes
+    assert ask(ai, "Wo ist der erste?")[0] is None
+    assert ask(ai, "Und morgen?")[0] == "Morgen: ganztägig Urlaub."
+
+
+def test_more_reads_the_rest_then_says_that_was_all(ai, monkeypatch):
+    evs = [ai.Event(at(8 + k), False, f"Punkt {k + 1}") for k in range(6)]
+    monkeypatch.setattr(ai, "events", lambda s, e: evs)
+    assert ai.calendar_list((TODAY, 1), False, "de", Rnd()).endswith("und 2 weitere.")
+    reply, _ = ask(ai, "Welche noch?")
+    assert reply == "Um 12 Uhr Punkt 5 und um 13 Uhr Punkt 6."
+    assert ask(ai, "Und weiter?")[0] == "Das war's."
+
+
+def test_more_over_several_days_names_the_day(ai, monkeypatch):
+    evs = [ai.Event(at(9, day=d), False, f"Punkt {d}") for d in range(1, 4)]
+    monkeypatch.setattr(ai, "events", lambda s, e: evs)
+    reply = ai.calendar_list((TODAY, 7), False, "en", Rnd())
+    assert reply.startswith("3 events, the first")
+    reply, rnd = ask(ai, "and the others?", lang="en")
+    # the first one was read out already
+    second, third = (ai.say_day(TODAY + datetime.timedelta(d), "en", TODAY) for d in (2, 3))
+    assert reply == f"{second[0].upper()}{second[1:]} at 9 am Punkt 2, {third} at 9 am Punkt 3."
+    assert rnd.listen == ai.FOLLOW_LISTEN and ai.context().focus is None
+
+
+def test_more_with_one_left_puts_the_focus_on_it(ai, monkeypatch):
+    evs = [ai.Event(at(8 + k), False, f"Punkt {k + 1}") for k in range(5)]
+    monkeypatch.setattr(ai, "events", lambda s, e: evs)
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    assert ask(ai, "Was noch?")[0] == "Um 12 Uhr Punkt 5."
+    assert ask(ai, "Wann endet der?")[0] == "Bei Punkt 5 ist kein Ende eingetragen."
+
+
+def test_next_appointment_then_after_that(ai, monkeypatch):
+    now = datetime.datetime.now().astimezone()
+    evs = [ai.Event(now + datetime.timedelta(hours=1), False, "Training"),
+           ai.Event(now + datetime.timedelta(days=2), False, "Konzert", None, "Stadthalle")]
+    monkeypatch.setattr(ai, "events", lambda s, e: evs)
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "next | - | -")
+    rnd = Rnd()
+    assert ai.do_calendar("Wann ist mein nächster Termin?", False, "de", rnd).endswith("Training.")
+    assert rnd.listen == ai.FOLLOW_LISTEN and ai.context().focus == 0
+    reply, _ = ask(ai, "Und danach?")
+    day = ai.say_day(evs[1].start.date(), "de", TODAY)
+    assert reply == f"{day.capitalize()} {ai.say_events(evs[1:], 'de', TODAY)}, Stadthalle."
+    assert ask(ai, "Und dann?")[0] == "Danach nichts mehr."
+
+
+def test_event_over_midnight_names_the_end_day(ai, cal):
+    e = ai.Event(at(22), False, "Nachtschicht", at(6, day=1))
+    rnd = Rnd()
+    assert ai.event_detail(e, "bis wann?", True, "de", rnd) == "Nachtschicht: heute, 22 Uhr bis morgen 6 Uhr."
+    long = ai.Event(at(9), False, "Lesen", None, None, "wort " * 60)
+    assert ai.event_detail(long, "worum geht es?", False, "fr", rnd).endswith(" …")
+    assert ai.event_detail(long, "où ?", False, "fr", rnd) == "Pas de lieu pour Lesen."
+
+
+def test_context_ends_after_two_minutes_and_on_lock(ai, cal, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(ai.time, "monotonic", lambda: clock[0])
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    clock[0] += ai.FOLLOW_CONTEXT - 1
+    assert ask(ai, "Wo ist der erste?")[0]  # asking keeps it alive
+    clock[0] += ai.FOLLOW_CONTEXT - 1
+    assert ai.context() is not None
+    clock[0] += ai.FOLLOW_CONTEXT + 1
+    assert ai.context() is None
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    r = ai.Round.__new__(ai.Round)
+    r.raw2, r.show, r.silent, r.listen, r.kind = None, None, False, 0, "command"
+    assert r.follow("Wo ist der erste?", is_locked=True) is None and ai.context() is None
+
+
+def test_a_broken_follow_up_says_so(ai, cal, monkeypatch):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    monkeypatch.setattr(ai, "follow_up", lambda *a: 1 / 0)
+    r = ai.Round.__new__(ai.Round)
+    r.raw2, r.show, r.silent, r.listen, r.kind = None, None, False, 0, "command"
+    assert r.follow("Wo ist der erste?", False) == (False, "de", "Das hat nicht geklappt.")
+    assert r.error.startswith("ZeroDivisionError")
+
+
+# --- follow-ups: which contact --------------------------------------------------------------------------------
+TWO = [("Daniel Müller", [("FN", "", "Daniel Müller"), ("TEL", "CELL", "+49 30 1234567")]),
+       ("Daniel Schmidt", [("FN", "", "Daniel Schmidt"), ("TEL", "WORK", "+49 30 7654321")])]
+
+
+@pytest.fixture
+def two(ai, monkeypatch):
+    monkeypatch.setattr(ai, "find_contacts", lambda name: (name, list(TWO)))
+    ai.forget()
+
+
+def test_several_contacts_ask_who_and_the_answer_calls(ai, two):
+    rnd = Rnd()
+    reply = ai.pick_contact("Daniel", False, "de", rnd, lambda c, r: ai.call_confirm(c, "any", False, "de", r))
+    assert reply == "Hab 2 gefunden: Daniel Müller und Daniel Schmidt. Wen meinst du?"
+    assert rnd.listen == ai.FOLLOW_ASK
+    q, rnd = ask(ai, "Den zweiten")
+    assert isinstance(q, ai.Confirm) and q.question == "Daniel Schmidt anrufen?"
+    assert rnd.show == ("Daniel Schmidt", "+49 30 7654321") and ai.context() is None
+
+
+@pytest.mark.parametrize("text, who", [("Schmidt", "Daniel Schmidt"), ("Müller bitte", "Daniel Müller"),
+                                       ("den letzten", "Daniel Schmidt"), ("the first one", "Daniel Müller")])
+def test_who_by_name_or_count(ai, two, text, who):
+    got = []
+    ai.pick_contact("Daniel", True, "de", Rnd(), lambda c, r: got.append(c[0]) or "ok")
+    assert ask(ai, text, f=True)[0] == "ok" and got == [who]
+
+
+def test_who_unclear_asks_again_or_gives_up(ai, two):
+    ai.pick_contact("Daniel", True, "en", Rnd(), lambda c, r: "called")
+    reply, rnd = ask(ai, "Daniel", f=True, lang="en")
+    assert reply == "Who do you mean: Daniel Müller or Daniel Schmidt?" and rnd.listen == ai.FOLLOW_ASK
+    reply, rnd = ask(ai, "the third", lang="en")
+    assert reply == "There were only 2." and rnd.listen == ai.FOLLOW_ASK
+    assert ask(ai, "Wie ist eigentlich das Wetter heute in Berlin?")[0] is None  # a new request
+    assert ask(ai, "keinen von beiden")[0] == "Abgebrochen." and ai.context() is None
+
+
+def test_contact_lookup_resumes_with_the_chosen_one(ai, two, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "phone Daniel")
+    rnd = Rnd()
+    assert ai.do_contact("Wie ist die Nummer von Daniel?", False, "fr", rnd).endswith("Qui voulez-vous dire ?")
+    reply, rnd = ask(ai, "le deuxième", lang="fr")
+    assert reply == "Les coordonnées de Daniel Schmidt sont à l'écran." and rnd.show == ("Daniel Schmidt", "Travail: +49 30 7654321")
+
+
+def test_drafts_do_not_ask_who(ai, two, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Daniel | Bin unterwegs.")
+    rnd = Rnd()
+    assert ai.do_draft("message", "Schreib Daniel: bin unterwegs", False, "de", rnd).startswith("Entwurf an Daniel:")
+    assert ai.context() is None
+
+
+def test_calling_digits_needs_no_contact(ai, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "any 0 1 2 3 4")
+    rnd = Rnd()
+    q = ai.do_call("Wähl null eins zwei drei vier", False, "de", rnd)
+    assert q.question == "0 1 2 3 4 anrufen?" and rnd.show == ("0 1 2 3 4", "01234")
+
+
+# --- follow-ups: the open microphone and the button -----------------------------------------------------------
+@pytest.fixture
+def dialog(ai, cal, monkeypatch):
+    glib = FakeGLib()
+    said, rounds, logged = [], [], []
+    monkeypatch.setattr(ai, "GLib", glib)
+    monkeypatch.setattr(ai, "locked", lambda: False)
+    monkeypatch.setattr(ai, "notify", lambda *a: None)
+    monkeypatch.setattr(ai, "feedback", lambda e: None)
+    monkeypatch.setattr(ai, "log", logged.append)
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, then)))
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a follow-up never asks the model"))
+
+    real = ai.Round
+
+    def new_round(kind="command", *args, **kw):
+        r = real.__new__(real)
+        r.t = {"press": 0.0}
+        r.kind, r.kw, r.listening, r.stopped = kind, kw, True, False
+        r.raw2, r.show, r.silent, r.listen = None, None, False, 0
+        r.stop = lambda: setattr(r, "stopped", True)
+        rounds.append(r)
+        return r
+
+    monkeypatch.setattr(ai, "Round", new_round)
+    ai.CURRENT = None
+    return said, rounds, logged
+
+
+def test_answer_with_a_list_opens_the_microphone_once_spoken(ai, dialog):
+    said, rounds, logged = dialog
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Wo ist der erste?")
+    (text, then), = said
+    assert text == "Zahnarzt: Praxis Dr. Beispiel, Hauptstraße 1."
+    assert ai.CURRENT is r  # the button waits while the reply is spoken
+    entry = logged[-1]
+    assert entry["intent"] == "followup" and entry["listen"] == ai.FOLLOW_LISTEN and "text" not in entry
+    then()
+    follow = ai.CURRENT
+    assert follow.kind == "follow" and follow.kw == {"seconds": ai.FOLLOW_LISTEN}
+
+
+def test_open_microphone_ignores_anything_else(ai, dialog):
+    said, rounds, logged = dialog
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    r = ai.Round("follow")
+    ai.CURRENT = r
+    r.handle("Mach das Licht aus")  # the TV in the background: nothing switched, no model asked
+    assert said == [] and ai.CURRENT is None and logged[-1]["result"] == "not a follow-up"
+
+
+def test_follow_up_without_listening_ends_the_round(ai, dialog, monkeypatch):
+    said, rounds, logged = dialog
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    monkeypatch.setattr(ai, "follow_up", lambda ctx, text, f, lang, rnd: "Gut.")
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Und der zweite?")
+    assert said == [("Gut.", None)] and ai.CURRENT is None
+
+
+def test_button_during_the_open_microphone_starts_a_new_request(ai, dialog):
+    _said, rounds, _logged = dialog
+    follow = ai.Round("follow")
+    ai.CURRENT = follow
+    rd, wr = os.pipe()
+    os.write(wr, struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, 0) +   # release: ignored
+             struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, 1))
+    try:
+        assert ai.on_key(rd, None) is True
+    finally:
+        os.close(rd)
+        os.close(wr)
+    assert follow.stopped and ai.CURRENT is rounds[-1] and ai.CURRENT.kind == "command"
+
+
+def test_button_while_answering_is_ignored(ai, dialog):
+    _said, rounds, _logged = dialog
+    busy = ai.Round()
+    busy.listening = False
+    ai.CURRENT = busy
+    rd, wr = os.pipe()
+    os.write(wr, struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, 1))
+    try:
+        ai.on_key(rd, None)
+    finally:
+        os.close(rd)
+        os.close(wr)
+    assert ai.CURRENT is busy and len(rounds) == 1
+
+
+def test_listen_again_when_the_microphone_fails(ai, dialog, monkeypatch):
+    _said, _rounds, logged = dialog
+
+    def broken(*a, **k):
+        raise GLib.Error("no dictation")
+    monkeypatch.setattr(ai, "Round", broken)
+    ai.listen_again(5)
+    assert ai.CURRENT is None and logged[-1]["result"] == "dictate failed"
+
+
+def test_round_waits_shorter_after_an_answer(ai, monkeypatch):
+    glib = FakeGLib()
+    monkeypatch.setattr(ai, "GLib", glib)
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+    r = ai.Round("follow", seconds=5)
+    (sid,) = glib.of_kind("seconds")
+    assert glib.sources[sid][1] == 5 and r.listening
+    glib.fire(sid)
+    assert not r.listening and logged[-1]["result"] == "no follow-up" and ai.CURRENT is None
+    ai.Round()
+    assert glib.sources[max(glib.sources)][1] == 12
+
+
+# --- events with place, end and note ------------------------------------------------------------------------
+class ITime:
+    def __init__(self, dt=None, date=False, zone=None, utc=False, null=False):
+        self.dt, self.date, self.zone, self.utc, self.null = dt, date, zone, utc, null
+
+    def is_date(self):
+        return self.date
+
+    def is_null_time(self):
+        return self.null
+
+    def get_timezone(self):
+        return self.zone
+
+    def is_utc(self):
+        return self.utc
+
+    def as_timet_with_zone(self, zone):
+        return int(self.dt.timestamp())
+
+    def get_year(self):
+        return self.dt.year
+
+    def get_month(self):
+        return self.dt.month
+
+    def get_day(self):
+        return self.dt.day
+
+    def get_hour(self):
+        return self.dt.hour
+
+    def get_minute(self):
+        return self.dt.minute
+
+
+class IComp:
+    def __init__(self, summary, location=None, note=None):
+        self.s, self.l, self.n = summary, location, note
+
+    def get_summary(self):
+        return self.s
+
+    def get_location(self):
+        return self.l
+
+    def get_description(self):
+        return self.n
+
+
+def test_events_bring_place_end_and_note(ai, monkeypatch):
+    utc_at = datetime.datetime(2026, 12, 7, 9, 0, tzinfo=datetime.timezone.utc)
+    items = [(IComp("Zahnarzt", " Hauptstraße 1 ", "Krone"), ITime(utc_at, utc=True),
+              ITime(utc_at + datetime.timedelta(hours=1), utc=True)),
+             (IComp("Urlaub", "", None), ITime(datetime.datetime(2026, 12, 8), date=True),
+              ITime(datetime.datetime(2026, 12, 9), date=True)),
+             (IComp(None), ITime(datetime.datetime(2026, 12, 7, 18, 30)), ITime(null=True)),
+             (IComp("Zahnarzt", "doppelt"), ITime(utc_at, utc=True), None)]
+
+    class Client:
+        def generate_instances_sync(self, start, end, cancel, cb, data):
+            for comp, s, e in items:
+                cb(comp, s, e)
+
+    class Broken:
+        def generate_instances_sync(self, *a):
+            raise GLib.Error("offline")
+
+    monkeypatch.setattr(ai, "calendars", lambda: iter([("a", Client()), ("b", Broken())]))
+    monkeypatch.setattr(ai, "ICalGLib", Proxy(Stub(), Timezone=Stub()))
+    now = datetime.datetime.now().astimezone()
+    evs = ai.events(now, now)
+    assert [e.summary for e in evs] == ["Zahnarzt", "?", "Urlaub"]  # by start, the duplicate dropped
+    dentist, floating, holiday = evs
+    assert dentist.start == utc_at and dentist.end == utc_at + datetime.timedelta(hours=1)
+    assert (dentist.location, dentist.note) == ("Hauptstraße 1", "Krone")
+    assert floating.start.hour == 18 and floating.end is None and floating.location is None
+    assert holiday.allday and holiday.end.day == 9 and holiday.location is None and holiday.note is None
+
+
+def test_calling_a_name_with_two_hits_ends_in_a_question_before_dialling(ai, dialog, two, monkeypatch):
+    said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "work Daniel")
+    rnd = Rnd()
+    assert ai.do_call("Ruf Daniel im Büro an", False, "de", rnd).endswith("Wen meinst du?")
+    r = ai.Round()
+    ai.CURRENT = r
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a follow-up never asks the model"))
+    r.handle("Den ersten")  # Daniel Müller has no work number
+    assert said[-1] == ("Für Daniel Müller gibt es diese Nummer nicht.", None)
+    ai.pick_contact("Daniel", False, "de", Rnd(), lambda c, r: ai.call_confirm(c, "work", False, "de", r))
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Schmidt")
+    text, then = said[-1]
+    assert text == "Daniel Schmidt bei der Arbeit anrufen?" and logged[-1]["asks"] is True
+    then()
+    assert ai.CURRENT.kind == "confirm"
+
+
+def test_button_when_the_microphone_cannot_start(ai, dialog, monkeypatch):
+    _said, _rounds, logged = dialog
+
+    def broken(*a, **k):
+        raise GLib.Error("no dictation")
+    monkeypatch.setattr(ai, "Round", broken)
+    rd, wr = os.pipe()
+    os.write(wr, struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, 1))
+    try:
+        ai.on_key(rd, None)
+    finally:
+        os.close(rd)
+        os.close(wr)
+    assert ai.CURRENT is None and logged[-1]["result"] == "dictate failed"

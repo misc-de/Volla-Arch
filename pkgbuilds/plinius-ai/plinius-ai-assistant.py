@@ -9,8 +9,10 @@ stage 2 (details with a grammar per category) -> action -> reply from templates 
 Calls, calendar entries and switching Wi-Fi off ask back ("ja"/"nein") before they act.
 Mail and SMS stay drafts. Personal data never reaches the log: for contact, call, calendar, mail and SMS
 rounds only the category and timings are logged.
+Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer to the events or contacts the
+last answer named; that context stays in memory only, for two minutes, and is dropped when the phone locks.
 """
-import datetime, difflib, glob, json, os, re, sqlite3, struct, subprocess, sys, time, unicodedata, urllib.request, uuid
+import collections, datetime, difflib, glob, json, os, re, sqlite3, struct, subprocess, sys, time, unicodedata, urllib.request, uuid
 import gi
 gi.require_version("Gio", "2.0")
 gi.require_version("EDataServer", "1.2")
@@ -28,7 +30,7 @@ SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
 KEY_ASSISTANT = 0x247
 EV_KEY = 1
 DRY = False
-PERSONAL = {"contact", "call", "email", "message", "calendar"}
+PERSONAL = {"contact", "call", "email", "message", "calendar", "followup"}
 LOCKED_OK = {"time", "date", "battery", "timer", "question", "other"}
 LOCKED_SETTINGS = {"torch", "silent", "volume", "brightness"}
 LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep"}
@@ -848,15 +850,27 @@ def phones(fields):
     return out
 
 
-def pick_contact(name, f, lang):
-    """(fn, fields) or a reply string when nothing or too much was found."""
+def join_names(names, lang, word=None):
+    word = word or {"de": " und ", "en": " and ", "fr": " et "}
+    return ", ".join(names[:-1]) + word.get(lang, word["de"]) + names[-1] if len(names) > 1 else names[0]
+
+
+def pick_contact(name, f, lang, rnd=None, resume=None):
+    """(fn, fields) or a reply string when nothing or too much was found. With resume(contact, round), several
+    hits end in "Wen meinen Sie?" and the answer ("den zweiten", "Schmidt") resumes the action."""
     name, found = find_contacts(name)
     if not found:
         return P(lang, f, de=f"Ich finde keinen Kontakt „{name}“.", en=f"I can't find a contact called {name}.",
                  fr=f"Je ne trouve pas de contact « {name} ».")
     if len(found) > 1:
         names = [fn for fn, _ in found][:3]
-        lst = ", ".join(names[:-1]) + {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " und ") + names[-1]
+        lst = join_names(names, lang)
+        if resume is not None:
+            remember(rnd, "contacts", found[:3], lang, resume=resume, listen=FOLLOW_ASK)
+            return P(lang, f, de=(f"Ich habe {len(found)} gefunden: {lst}. Wen meinen Sie?",
+                                  f"Hab {len(found)} gefunden: {lst}. Wen meinst du?"),
+                     en=f"I found {len(found)}: {lst}. Who do you mean?",
+                     fr=f"J'en ai trouvé {len(found)} : {lst}. Qui voulez-vous dire ?")
         return P(lang, f, de=(f"Ich habe {len(found)} gefunden: {lst}. Bitte sagen Sie den ganzen Namen.",
                               f"Hab {len(found)} gefunden: {lst}. Sag mal den ganzen Namen."),
                  en=f"I found {len(found)}: {lst}. Please say the full name.",
@@ -872,9 +886,11 @@ def do_contact(text, f, lang, rnd):
         return P(lang, f, de="Dazu habe ich nur Nummer, Mail, Adresse und Geburtstag.",
                  en="I only have number, email, address and birthday.",
                  fr="Je n'ai que le numéro, l'e-mail, l'adresse et l'anniversaire.")
-    c = pick_contact(name, f, lang)
-    if isinstance(c, str):
-        return c
+    c = pick_contact(name, f, lang, rnd, lambda c, r: contact_reply(c, field, f, lang, r))
+    return c if isinstance(c, str) else contact_reply(c, field, f, lang, rnd)
+
+
+def contact_reply(c, field, f, lang, rnd):
     fn, fields = c
     kinds = {"mobile": {"de": "Mobil", "en": "Mobile", "fr": "Portable"}, "home": {"de": "Privat", "en": "Home", "fr": "Domicile"},
              "work": {"de": "Arbeit", "en": "Work", "fr": "Travail"}, "other": {"de": "Telefon", "en": "Phone", "fr": "Téléphone"}}
@@ -909,11 +925,16 @@ def do_call(text, f, lang, rnd):
     rnd.raw2 = kind
     digits = re.sub(r"[^\d+]", "", target)
     if len(digits) >= 3 and len(digits) >= len(re.sub(r"\s", "", target)) - 2:
-        number, who = digits, " ".join(digits)
+        return call_confirm(digits, kind, f, lang, rnd)
+    c = pick_contact(target, f, lang, rnd, lambda c, r: call_confirm(c, kind, f, lang, r))
+    return c if isinstance(c, str) else call_confirm(c, kind, f, lang, rnd)
+
+
+def call_confirm(c, kind, f, lang, rnd):
+    """Ask before calling a contact (fn, fields) or a number given as digits."""
+    if isinstance(c, str):
+        number, who = c, " ".join(c)
     else:
-        c = pick_contact(target, f, lang)
-        if isinstance(c, str):
-            return c
         who, fields = c
         nums = phones(fields)
         if not nums:
@@ -1038,21 +1059,29 @@ def calendars():
             continue
 
 
+Event = collections.namedtuple("Event", "start allday summary end location note", defaults=(None, None, None))
+
+
+def local_time(itime, local, utc):
+    """An ICalGLib time as an aware datetime; all-day and floating times count as local."""
+    allday = itime.is_date()
+    zone = itime.get_timezone()
+    if allday or not (zone or itime.is_utc()):
+        return datetime.datetime(itime.get_year(), itime.get_month(), itime.get_day(),
+                                 0 if allday else itime.get_hour(), 0 if allday else itime.get_minute(), tzinfo=local)
+    return datetime.datetime.fromtimestamp(itime.as_timet_with_zone(zone or utc), local)
+
+
 def events(start, end):
-    """[(start datetime, all-day, summary)] of all calendars between two aware datetimes."""
+    """[Event] of all calendars between two aware datetimes, by start."""
     out = []
     local = datetime.datetime.now().astimezone().tzinfo
     utc = ICalGLib.Timezone.get_utc_timezone()
     for src, client in calendars():
         def cb(icomp, istart, iend, *rest):
-            allday = istart.is_date()
-            zone = istart.get_timezone()
-            if allday or not (zone or istart.is_utc()):
-                st = datetime.datetime(istart.get_year(), istart.get_month(), istart.get_day(),
-                                       0 if allday else istart.get_hour(), 0 if allday else istart.get_minute(), tzinfo=local)
-            else:
-                st = datetime.datetime.fromtimestamp(istart.as_timet_with_zone(zone or utc), local)
-            out.append((st, allday, icomp.get_summary() or "?"))
+            fin = local_time(iend, local, utc) if iend is not None and not iend.is_null_time() else None
+            out.append(Event(local_time(istart, local, utc), istart.is_date(), icomp.get_summary() or "?", fin,
+                             (icomp.get_location() or "").strip() or None, (icomp.get_description() or "").strip() or None))
             return True
         try:
             client.generate_instances_sync(int(start.timestamp()), int(end.timestamp()), None, cb, None)
@@ -1068,7 +1097,7 @@ def events(start, end):
 
 def say_events(evs, lang, today):
     parts = []
-    for st, allday, summ in evs[:4]:
+    for st, allday, summ, *_ in evs[:4]:
         when = {"de": "ganztägig", "en": "all day", "fr": "toute la journée"}[lang] if allday else \
             {"de": "um ", "en": "at ", "fr": "à "}[lang] + say_clock(st.hour, st.minute, lang)
         parts.append(f"{when} {summ}")
@@ -1130,14 +1159,22 @@ def do_calendar(text, f, lang, rnd):
             return P(lang, f, de="In den nächsten 30 Tagen steht nichts an.", en="Nothing in the next 30 days.",
                      fr="Rien dans les 30 prochains jours.")
         st = evs[0][0]
+        remember(rnd, "events", evs, lang, said=1)
         return P(lang, f, de=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
                  en=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
                  fr=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.")
-    day = parse_day(when, today) or parse_day(text, today) or (today, 1)
+    return calendar_list(parse_day(when, today) or parse_day(text, today) or (today, 1), f, lang, rnd)
+
+
+def calendar_list(day, f, lang, rnd):
+    """The events of a span (first day, days); remembered for follow-up questions."""
+    today = datetime.date.today()
     start = datetime.datetime(day[0].year, day[0].month, day[0].day).astimezone()
     evs = events(start, start + datetime.timedelta(days=day[1]))
     span = say_day(day[0], lang, today) if day[1] == 1 else {"de": "in dem Zeitraum", "en": "in that time",
                                                              "fr": "sur cette période"}[lang]
+    remember(rnd, "events", evs, lang, said=1 if day[1] > 1 else min(4, len(evs)), day=day,
+             listen=FOLLOW_LISTEN if evs else 0)
     if not evs:
         return P(lang, f, de=(f"{span.capitalize()} haben Sie keine Termine.", f"{span.capitalize()} hast du nichts vor."),
                  en=f"Nothing {span}.", fr=f"Rien {span}.")
@@ -1149,6 +1186,231 @@ def do_calendar(text, f, lang, rnd):
     return P(lang, f, de=(f"{span.capitalize()} haben Sie {len(evs)} Termin{'e' if len(evs) > 1 else ''}: {say_events(evs, lang, today)}.",
                           f"{span.capitalize()}: {say_events(evs, lang, today)}."),
              en=f"{span.capitalize()}: {say_events(evs, lang, today)}.", fr=f"{span.capitalize()} : {say_events(evs, lang, today)}.")
+
+
+# --- follow-up questions -----------------------------------------------------------------------------------
+FOLLOW_CONTEXT = 120  # seconds the last answer can be asked about
+FOLLOW_LISTEN = 5     # seconds the microphone stays open after a list of events; 0 = only the button
+FOLLOW_ASK = 7        # ... after "Wen meinen Sie?"
+LAST = None
+
+
+class Context:
+    """What the last answer named (kind "events" or "contacts"). In memory only, never logged; gone after
+    FOLLOW_CONTEXT seconds and when the phone locks."""
+
+    def __init__(self, kind, items, lang, said=None, day=None, resume=None):
+        self.kind, self.items, self.lang, self.day, self.resume = kind, list(items), lang, day, resume
+        self.said = len(self.items) if said is None else said  # how many of them were read out
+        self.focus = 0 if self.said == 1 else None              # the one asked about last
+        self.at = time.monotonic()
+
+
+def remember(rnd, kind, items, lang, listen=FOLLOW_LISTEN, **kw):
+    global LAST
+    LAST = Context(kind, items, lang, **kw)
+    if rnd is not None:
+        rnd.listen = listen
+
+
+def forget():
+    global LAST
+    LAST = None
+
+
+def context():
+    if LAST is not None and time.monotonic() - LAST.at > FOLLOW_CONTEXT:
+        forget()
+    return LAST
+
+
+ORDINALS = [r"erste[nmrs]?|first|premi(?:er|ère)|nummer eins|number one|numéro un",
+            r"zweite[nmrs]?|second|deuxième|seconde|nummer zwei|number two|numéro deux",
+            r"dritte[nmrs]?|third|troisième|nummer drei|number three|numéro trois",
+            r"vierte[nmrs]?|fourth|quatrième|nummer vier|number four|numéro quatre",
+            r"fünfte[nmrs]?|fifth|cinquième"]
+LAST_ONE = re.compile(r"\b(letzte[nmrs]?|last( one)?|derni(er|ère))\b", re.I)
+# another request, not a question about the last answer
+FOREIGN = re.compile(r"\b(spiel\w*|play|album|lied|song|radio|sender|podcast|playlist|joue|timer|wecker|minuteur|"
+                     r"licht|lampe|taschenlampe|torch|wlan|wi-?fi|bluetooth|lautlos|lauter|leiser|helligkeit|"
+                     r"mail|e-mail|sms|nachricht|schreib\w*|write|écris|uhr ist|spät|time is it|quelle heure|akku|battery)\b", re.I)
+MORE = re.compile(r"\b(welche noch|was noch|sonst noch|die (anderen|restlichen|übrigen)|den rest|und weiter|weitere|"
+                  r"(the )?others|what else|any more|the rest|les autres|quoi d'autre|et encore)\b", re.I)
+AFTER = re.compile(r"^(und )?(danach|dann)\b|\b(der|den|die) nächsten?\b(?!\s+(woche|monat|tag|termin))|what('s| is) (after|next)|"
+                   r"\band then\b|\bafter that\b|\bet après\b|\bensuite\b", re.I)
+WHERE = re.compile(r"\b(wo|wohin|ort|adresse|where|location|place|où|lieu|adresse)\b", re.I)
+UNTIL = re.compile(r"\b(bis wann|wie lange|endet|ende|aufhör\w*|how long|until when|when does it end|ends?|"
+                   r"jusqu'à quand|combien de temps|fin(it)?)\b", re.I)
+ABOUT = re.compile(r"\b(worum|notiz|notizen|beschreibung|details?|einzelheiten|about|notes?|description|"
+                   r"de quoi|détails?)\b", re.I)
+WHEN = re.compile(r"\b(wann|uhrzeit|um wie viel|when|what time|quand|à quelle heure)\b", re.I)
+CALLING = re.compile(r"\b(ruf\w*|anruf\w*|call|appel\w*|wähl\w*)\b", re.I)
+PRONOUN = re.compile(r"\b(der|die|das|den|dem|er|sie|es|ihn|dort|da|it|that|this|there|il|elle|ça|celui|celle|là)\b", re.I)
+CHANGE = re.compile(r"\b(lösch\w*|entfern\w*|streich\w*|verschieb\w*|verleg\w*|delete|remove|cancel|move|"
+                    r"supprim\w*|annul\w*|déplac\w*)\b", re.I)
+NOBODY = re.compile(r"\b(keine[nr]?|niemand\w*|none|neither|nobody|aucun\w*|personne|abbrech\w*|vergiss|egal|"
+                    r"never ?mind|laisse tomber)\b", re.I)
+STOPWORDS = {"termin", "termine", "heute", "morgen", "event", "meeting", "rendez", "vous", "danach", "noch"}
+
+
+def ordinal(text, n):
+    """Index the text counts to ("der zweite" -> 1, "der letzte" -> n - 1), or None."""
+    if LAST_ONE.search(text):
+        return n - 1
+    for i, rx in enumerate(ORDINALS):
+        if re.search(r"\b(" + rx + r")\b", text, re.I):
+            return i
+    return None
+
+
+def words_of(s):
+    return set(re.findall(r"\w+", fold(s)))
+
+
+def only_n(n, f, lang):
+    return P(lang, f, de=(f"Ich hatte nur {n} genannt.", f"Waren nur {n}."), en=f"There were only {n}.",
+             fr=f"Il n'y en avait que {n}.")
+
+
+def follow_up(ctx, text, f, lang, rnd):
+    """Reply to a question about the last answer, or None when the text is a new request."""
+    if len(text.split()) > 10 or FOREIGN.search(text) or TILE.search(text):
+        return None
+    ctx.at = time.monotonic()  # a conversation keeps its context
+    return (follow_contacts if ctx.kind == "contacts" else follow_events)(ctx, text, f, lang, rnd)
+
+
+def follow_contacts(ctx, text, f, lang, rnd):
+    n = len(ctx.items)
+    i = ordinal(text, n)
+    if i is None:
+        names = [words_of(fn) for fn, _ in ctx.items]
+        common = set.intersection(*names)
+        said = words_of(text)
+        hits = [k for k, w in enumerate(names) if (w - common) & said]
+        i = hits[0] if len(hits) == 1 else None
+    if i is None:
+        if NOBODY.search(text):
+            forget()
+            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+        if len(text.split()) > 3:
+            return None
+        rnd.listen = FOLLOW_ASK
+        lst = join_names([fn for fn, _ in ctx.items], lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+        return P(lang, f, de=(f"Wen meinen Sie: {lst}?", f"Wen meinst du: {lst}?"), en=f"Who do you mean: {lst}?",
+                 fr=f"Qui voulez-vous dire : {lst} ?")
+    if i >= n:
+        rnd.listen = FOLLOW_ASK
+        return only_n(n, f, lang)
+    forget()
+    return ctx.resume(ctx.items[i], rnd)
+
+
+def pick_events(ctx, text):
+    """Indexes of the events the text points at: by count, by start time or by a word of the title."""
+    i = ordinal(text, len(ctx.items))
+    if i is not None:
+        return [i]
+    clock = parse_clock(text)
+    if clock:
+        hits = [k for k, e in enumerate(ctx.items)
+                if not e.allday and (e.start.hour % 12, e.start.minute) == (clock[0] % 12, clock[1])]
+        if hits:
+            return hits
+    said = words_of(text) - STOPWORDS
+    return [k for k, e in enumerate(ctx.items) if said & {w for w in words_of(e.summary) if len(w) >= 4}]
+
+
+def say_dated(evs, lang, today):
+    return ", ".join(f"{say_day(e.start.date(), lang, today)} {say_events([e], lang, today)}" for e in evs)
+
+
+def follow_events(ctx, text, f, lang, rnd):
+    today = datetime.date.today()
+    if re.match(r"\s*(und|and|et)\b", text, re.I) and len(text.split()) <= 5:
+        day = parse_day(text, today)
+        if day:
+            return calendar_list(day, f, lang, rnd)
+    if not ctx.items or CALLING.search(text):
+        return None
+    n = len(ctx.items)
+    dated = ctx.day is None or ctx.day[1] > 1
+    if MORE.search(text):
+        part = ctx.items[ctx.said:ctx.said + 4]
+        if not part:
+            return P(lang, f, de=("Das waren alle.", "Das war's."), en="That was all.", fr="C'est tout.")
+        ctx.said += len(part)
+        ctx.focus = ctx.said - 1 if len(part) == 1 else None
+        rnd.listen = FOLLOW_LISTEN
+        s = say_dated(part, lang, today) if dated else say_events(part, lang, today)
+        rest = n - ctx.said
+        s += {"de": f", und {rest} weitere", "en": f", and {rest} more", "fr": f", et {rest} autres"}[lang] if rest else ""
+        return s[0].upper() + s[1:] + "."
+    if AFTER.search(text):
+        k = (ctx.focus if ctx.focus is not None else ctx.said - 1) + 1
+        if k >= n:
+            return P(lang, f, de=("Danach kommt nichts mehr.", "Danach nichts mehr."), en="Nothing after that.",
+                     fr="Rien après.")
+        picked = [k]
+        ctx.said = max(ctx.said, k + 1)
+    else:
+        picked = pick_events(ctx, text)
+        short = len(text.split()) <= 6 and any(rx.search(text) for rx in (WHEN, WHERE, UNTIL, ABOUT))
+        if not picked and short and ctx.focus is not None:
+            picked = [ctx.focus]
+        elif not picked and short and PRONOUN.search(text):
+            rnd.listen = FOLLOW_ASK
+            names = join_names([e.summary for e in ctx.items[:min(ctx.said, 4)]], lang,
+                               {"de": " oder ", "en": " or ", "fr": " ou "})
+            return P(lang, f, de=(f"Welchen Termin meinen Sie: {names}?", f"Welchen: {names}?"),
+                     en=f"Which one: {names}?", fr=f"Lequel : {names} ?")
+    if not picked:
+        return None
+    if picked[0] >= n:
+        return only_n(n, f, lang)
+    ctx.focus = picked[0]
+    rnd.listen = FOLLOW_LISTEN
+    if CHANGE.search(text):
+        return P(lang, f, de="Verschieben und Löschen kommen im nächsten Test.", en="Moving and deleting come in the next test.",
+                 fr="Déplacer et supprimer viendront au prochain essai.")
+    return event_detail(ctx.items[picked[0]], text, f, lang, rnd)
+
+
+def event_detail(e, text, f, lang, rnd):
+    """Where, until when, what about, or just when: one event, spoken and on the screen."""
+    today = datetime.date.today()
+    day = say_day(e.start.date(), lang, today)
+    if e.allday:
+        span = {"de": "ganztägig", "en": "all day", "fr": "toute la journée"}[lang]
+    else:
+        span = say_clock(e.start.hour, e.start.minute, lang)
+        if e.end and e.end > e.start:
+            to = say_clock(e.end.hour, e.end.minute, lang)
+            if e.end.date() != e.start.date():
+                to = f"{say_day(e.end.date(), lang, today)} {to}"
+            span += {"de": " bis ", "en": " to ", "fr": " à "}[lang] + to
+    rnd.show = (e.summary, "\n".join(x for x in (f"{day.capitalize()}, {span}", e.location, e.note) if x))
+    s = e.summary
+    if WHERE.search(text):
+        if not e.location:
+            return P(lang, f, de=(f"Bei {s} ist kein Ort eingetragen.", f"Bei {s} steht kein Ort."),
+                     en=f"No place saved for {s}.", fr=f"Pas de lieu pour {s}.")
+        return f"{s}: {e.location}."
+    if UNTIL.search(text):
+        if e.allday:
+            return P(lang, f, de=f"{s} geht den ganzen Tag.", en=f"{s} is all day.", fr=f"{s} dure toute la journée.")
+        if not (e.end and e.end > e.start):
+            return P(lang, f, de=f"Bei {s} ist kein Ende eingetragen.", en=f"No end saved for {s}.",
+                     fr=f"Pas de fin pour {s}.")
+        return P(lang, f, de=f"{s}: {day}, {span}.", en=f"{s}: {day}, {span}.", fr=f"{s} : {day}, {span}.")
+    if ABOUT.search(text):
+        if not e.note:
+            return P(lang, f, de=(f"Zu {s} ist nichts notiert.", f"Zu {s} steht nichts."), en=f"No notes for {s}.",
+                     fr=f"Pas de note pour {s}.")
+        note = e.note if len(e.note) <= 200 else e.note[:200].rsplit(" ", 1)[0] + " …"
+        return f"{s}: {note}"
+    where = f", {e.location}" if e.location else ""
+    return f"{day.capitalize()} {say_events([e], lang, today)}{where}."
 
 
 # --- music: MPRIS for the transport, Emilia's MCP for anything by name --------------------------------------
@@ -1468,19 +1730,21 @@ def feedback(event):
 
 
 class Round:
-    """One listening turn. kind 'command' runs the pipeline, 'confirm' waits for yes/no."""
+    """One listening turn. kind 'command' runs the pipeline, 'confirm' waits for yes/no, 'follow' (the microphone
+    left open after an answer) takes only follow-up questions: anything else needs the button."""
 
-    def __init__(self, kind="command", confirm=None, lang=None, style=None):
+    def __init__(self, kind="command", confirm=None, lang=None, style=None, seconds=None):
         self.kind, self.confirm, self.lang, self.style = kind, confirm, lang, style
         self.t = {"press": time.monotonic()}
-        self.raw2, self.show, self.silent = None, None, False
+        self.raw2, self.show, self.silent, self.listen, self.listening = None, None, False, 0, True
         self.sub = [SESSION.signal_subscribe(None, "org.plinius.Dictate1", sig, "/org/plinius/Dictate1", None, 0,
                                              self.on_signal, None) for sig in ("Text", "Activity")]
         call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
         self.t["listening"] = time.monotonic()
-        self.timeout = GLib.timeout_add_seconds(12 if kind == "command" else 7, self.give_up)
+        self.timeout = GLib.timeout_add_seconds(seconds or (12 if kind == "command" else 7), self.give_up)
 
     def stop(self):
+        self.listening = False
         for s in self.sub:
             SESSION.signal_unsubscribe(s)
         self.sub = []
@@ -1499,7 +1763,7 @@ class Round:
         if self.kind == "confirm":
             self.finish_confirm("")
         else:
-            log({"result": "nothing heard", "t": self.rel()})
+            log({"result": "no follow-up" if self.kind == "follow" else "nothing heard", "t": self.rel()})
             CURRENT = None
         return False
 
@@ -1538,8 +1802,34 @@ class Round:
         CURRENT = None
         return False
 
+    def follow(self, text, is_locked):
+        """(f, lang, reply) when the text asks about the last answer, else None."""
+        if is_locked:
+            forget()  # what the last answer named is personal
+        ctx = context()
+        if ctx is None:
+            return None
+        f = style_of(text) == "formal"
+        try:
+            reply = follow_up(ctx, text, f, ctx.lang, self)
+        except Exception as e:
+            self.error = f"{type(e).__name__}: {e}"
+            reply = P(ctx.lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.")
+        return None if reply is None else (f, ctx.lang, reply)
+
     def handle(self, text):
         global CURRENT
+        is_locked = locked()
+        fu = self.follow(text, is_locked)
+        if fu is None and self.kind == "follow":
+            # the open microphone heard something else (a TV, a talk nearby): never act on it
+            log({"result": "not a follow-up", "t": self.rel()})
+            CURRENT = None
+            return False
+        if fu is not None:
+            model, intent, (f, lang, reply) = "-", "followup", fu
+            self.t["answer"] = time.monotonic()
+            return self.reply(text, intent, model, f, lang, reply)
         raw = llm(S1, text, G1, 16)
         self.t["stage1"] = time.monotonic()
         p = raw.split()
@@ -1552,7 +1842,7 @@ class Round:
         lang = p[3] if len(p) == 4 and len(text.split()) >= 3 else SYSLANG
         lang = lang if lang in ("de", "en", "fr") else SYSLANG
         try:
-            if locked() and intent not in LOCKED_OK | {"setting", "music"}:
+            if is_locked and intent not in LOCKED_OK | {"setting", "music"}:
                 reply = unlock_first(f, lang)
             elif intent in ("time", "date", "battery"):
                 reply = reply_basic(intent, f, lang)
@@ -1581,6 +1871,11 @@ class Round:
             reply = P(lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.")
             self.error = f"{type(e).__name__}: {e}"
         self.t["answer"] = time.monotonic()
+        return self.reply(text, intent, model, f, lang, reply)
+
+    def reply(self, text, intent, model, f, lang, reply):
+        """Speak or show the reply, ask back, or keep the microphone open for a follow-up question."""
+        global CURRENT
         personal = intent in PERSONAL
         entry = {"intent": intent, "model": model, "stage2": self.raw2, "style": "formal" if f else "casual",
                  "lang": lang, "t": self.rel(), "silent": self.silent}
@@ -1607,12 +1902,28 @@ class Round:
         if DRY:
             print("  ->", "[silent]" if self.silent else "[spoken]", reply if not personal else "[reply]")
         elif not self.silent:  # commands just happen; only answers and failures are spoken
-            speak(reply, lang)
+            seconds = self.listen
+            speak(reply, lang, then=(lambda: listen_again(seconds)) if seconds else None)
             if not self.show:
                 notify(text, reply)
+            if seconds:
+                entry["listen"] = seconds
+                log(entry)
+                return False  # the button waits until the follow-up round has opened
         log(entry)
         CURRENT = None
         return False
+
+
+def listen_again(seconds):
+    """After an answer that names things: the microphone stays open a few seconds for a follow-up."""
+    global CURRENT
+    feedback("button-pressed")
+    try:
+        CURRENT = Round("follow", seconds=seconds)
+    except GLib.Error as e:
+        log({"result": "dictate failed", "error": e.message})
+        CURRENT = None
 
 
 def log(entry):
@@ -1638,7 +1949,12 @@ def on_key(source, cond):
     data = os.read(source, 24 * 16)
     for i in range(0, len(data) - 23, 24):
         _s, _us, etype, code, value = struct.unpack("llHHi", data[i:i + 24])
-        if etype == EV_KEY and code == KEY_ASSISTANT and value == 1 and CURRENT is None:
+        if etype != EV_KEY or code != KEY_ASSISTANT or value != 1:
+            continue
+        if CURRENT is not None and CURRENT.kind == "follow" and CURRENT.listening:
+            CURRENT.stop()  # the button during the follow-up window starts a new request
+            CURRENT = None
+        if CURRENT is None:
             feedback("button-pressed")
             try:
                 CURRENT = Round()
@@ -1662,7 +1978,7 @@ if __name__ == "__main__":
         for text in sys.argv[2:]:
             r = Round.__new__(Round)
             r.t = {"press": time.monotonic(), "text": time.monotonic()}
-            r.raw2, r.show, r.silent = None, None, False
+            r.kind, r.raw2, r.show, r.silent, r.listen = "command", None, None, False, 0
             r.handle(text)
         sys.exit(0)
     fd = os.open(key_device(), os.O_RDONLY | os.O_NONBLOCK)
