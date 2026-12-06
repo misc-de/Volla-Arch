@@ -2,7 +2,7 @@
 
 pkgname=libhybris
 pkgver=0.1.0.20260624
-pkgrel=9
+pkgrel=10
 pkgdesc="Use Android (bionic) drivers from glibc userspace (upstream, glvnd vendor)"
 arch=(aarch64)
 url="https://github.com/libhybris/libhybris"
@@ -20,6 +20,7 @@ source=(
 	0005-egl-route-eglSwapBuffersWithDamageKHR-through-the-wi.patch
 	0006-egl-the-driver-s-shader-cache-on-disk-as-Android-s-framework.patch
 	0007-egl-release-the-windows-of-surfaces-that-eglTerminat.patch
+	0008-egl-offer-no-window-configs-whose-buffers-cannot-be-.patch
 	hybris-tls-padding.c
 )
 sha256sums=('SKIP'
@@ -30,6 +31,7 @@ sha256sums=('SKIP'
             'a1ca72f02368e0a390d95649c7959a565b89614c3662b0180138cf9f85541b45'
             '1c906a492001f7f916658d0f20de3b5756612270bffe233eb553b539bd6283d0'
             '9595c2041ae37257fe7c83e707d44a60b2fc1e120654a9d96dfbebf79e7f94e4'
+            '218802a367be761cc20d3fee7bdfba3d4ceedbbec8f6e3bc70b3f7a8c00e6e58'
             '35b754c3be546de8cd1288a3bcabacb34853fe2eceee912edc3c91350347d0cd')
 
 prepare() {
@@ -49,6 +51,9 @@ prepare() {
 	# A surface that eglTerminate ended kept its window mapping; when the driver reused its address,
 	# eglCreateWindowSurface aborted (SDL3 programs falling back from one renderer to another)
 	patch -Np1 -i ../0007-egl-release-the-windows-of-surfaces-that-eglTerminat.patch
+	# Window configs in FP16/1010102 cannot go out as dma-bufs (0004); GTK 4 picked FP16 for a
+	# 16-bit icon and aborted on the first frame. Programs fall back to an 8-bit config
+	patch -Np1 -i ../0008-egl-offer-no-window-configs-whose-buffers-cannot-be-.patch
 	cd hybris
 	# test_audio is built with -std=c99, where glibc hides strdup, which the
 	# Halium header system/audio.h uses. GCC >= 14 errors out on implicit
