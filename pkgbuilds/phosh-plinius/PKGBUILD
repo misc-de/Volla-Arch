@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=55
+pkgrel=56
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -355,7 +355,7 @@ sha256sums=('SKIP'
 	'ebee822cf65c34c87f4d5c2e4294235ac5811f7a33c6c5dc8dcc98fb6203a571'
 	'c4abf5cde4cb3754e8b97c4c88031906c721dd5a304f08a81b6c9c5c7abd6522'
 	'e656044a02225b295b1d63791abb15ce67c0dd5725a72bbe0d759c623af55029'
-	'aabf035424135c8465f6f4b5a4c78c07d4d328034542729f374e53964a879ef6'
+	'8bae9df001ae846d80e76ca0f879bb3f616d3b49dcaceaab36251b82662b0dcf'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -717,8 +717,8 @@ prepare() {
 	# The USB tile in every language: its state, rows, notices and name (only the webcam and
 	# power texts were translated)
 	patch -d phosh -Np1 -i "$srcdir/0141-po-The-USB-tile-in-every-language.patch"
-	# Light around the notch while the voice assistant (plinius-ai) listens (a wobbling rim) or
-	# thinks (waves pulsing outward)
+	# Light at the notch while the voice assistant (plinius-ai) listens (a beam that moves with the
+	# voice like an equalizer) or thinks (a wobbling rim); white in dark mode
 	patch -d phosh -Np1 -i "$srcdir/0142-assistant-glow-Light-the-notch-while-the-voice-assis.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po

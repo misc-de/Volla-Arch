@@ -6,30 +6,33 @@ Subject: [PATCH] assistant-glow: Light the notch while the voice assistant
 
 Plinius: one presses the assistant button and speaks, and nothing on the
 screen said whether the assistant still listened or was already working
-out the answer. Now a soft rim of light wobbles around the camera while
-it listens, and while it thinks, waves pulse outward from the notch (a
-waiting animation, no spinner). plinius-ai tells its state on the session
-bus (org.plinius.Assistant1, property State: idle, listening, working);
-the looks fade in and out and into each other, the surface takes no
-input and turns with the screen like the camera glow, whose hole
-placement it shares. An assistant that goes away takes its light along.
+out the answer. Now, while it listens, a beam runs out of the camera to
+both sides along the screen's edge, up to a centimetre each way, and
+moves with the voice like an equalizer; while it thinks, a soft rim
+wobbles around the camera. plinius-ai tells its state on the session bus
+(org.plinius.Assistant1, property State: idle, listening, working) and
+passes on the microphone's loudness (signal Level). The looks fade in
+and out and into each other; in dark mode the light is white. The
+surface takes no input and turns with the screen like the camera glow,
+whose hole placement it shares. An assistant that goes away takes its
+light along.
 ---
- src/assistant-glow.c | 441 +++++++++++++++++++++++++++++++++++++++++++
+ src/assistant-glow.c | 586 +++++++++++++++++++++++++++++++++++++++++++
  src/assistant-glow.h |  19 ++
  src/camera-glow.c    |   6 +-
  src/camera-glow.h    |   6 +
  src/meson.build      |   1 +
  src/shell.c          |   4 +
- 6 files changed, 474 insertions(+), 3 deletions(-)
+ 6 files changed, 619 insertions(+), 3 deletions(-)
  create mode 100644 src/assistant-glow.c
  create mode 100644 src/assistant-glow.h
 
 diff --git a/src/assistant-glow.c b/src/assistant-glow.c
 new file mode 100644
-index 00000000..38d5913f
+index 00000000..e2a149e3
 --- /dev/null
 +++ b/src/assistant-glow.c
-@@ -0,0 +1,441 @@
+@@ -0,0 +1,586 @@
 +/*
 + * Copyright (C) 2026 misc-de
 + *
@@ -46,44 +49,59 @@ index 00000000..38d5913f
 +#include "layout-manager.h"
 +#include "shell-priv.h"
 +
++#include <gdesktop-enums.h>
 +#include <math.h>
 +
 +/**
 + * PhoshAssistantGlow:
 + *
-+ * Plinius: light around the notch while the voice assistant (plinius-ai) is busy, so that one
-+ * sees what it does: while it listens, a soft rim wobbles around the camera; while it works out
-+ * the answer, waves pulse outward from the notch (a waiting animation, not a spinner). The
-+ * assistant tells on the session bus (org.plinius.Assistant1, property State: "idle",
-+ * "listening" or "working"). Each look fades in and out, from one into the other too. The
-+ * surface takes no input, so the notch stays tappable, and it follows the camera when the screen
-+ * turns, as the camera glow does. Without a notch (no panel data) there is no glow.
++ * Plinius: light at the notch while the voice assistant (plinius-ai) is busy, so that one sees
++ * what it does. While it listens, a beam runs out of the camera to both sides along the screen's
++ * edge, up to a centimetre each way, and moves with the voice like an equalizer: plinius-ai
++ * passes on the microphone's loudness (signal Level). While it works out the answer, a soft rim
++ * wobbles around the camera. The assistant tells on the session bus (org.plinius.Assistant1,
++ * property State: "idle", "listening" or "working"). Each look fades in and out, from one into
++ * the other too. In dark mode the light is white, otherwise light blue to violet. The surface
++ * takes no input, so the notch stays tappable, and it follows the camera when the screen turns,
++ * as the camera glow does. Without a notch (no panel data) there is no light.
 + */
 +
 +#define ASSISTANT_NAME      "org.plinius.Assistant1"
 +#define ASSISTANT_PATH      "/org/plinius/Assistant1"
 +#define ASSISTANT_INTERFACE "org.plinius.Assistant1"
++#define INTERFACE_SCHEMA    "org.gnome.desktop.interface"
 +
-+#define GLOW_SPREAD 18       /* how far the light reaches beyond the notch, logical px */
-+#define FADE_US     250000   /* in or out */
-+#define WAVE_US     1100000  /* one wave from the notch to the outer edge */
-+#define WAVES       2        /* waves on the way at once */
-+#define RIM_LAYERS  9        /* the wobbling rim: layers of light, each reaching a bit further */
-+#define RIM_POINTS  96
++#define GLOW_SPREAD    18      /* how far the wobbling rim reaches beyond the notch, logical px */
++#define BEAM_MM        10      /* how far the beam reaches on each side of the notch */
++#define BEAM_FALLBACK  74      /* logical px for BEAM_MM when the output tells no size */
++#define BAR_MAX        9       /* equalizer bars reach this far above and below the beam, px */
++#define BAR_STEP       4       /* a bar of 2 px every 4 px */
++#define FADE_US        250000  /* a look in or out */
++#define LEVEL_FALL_US  300000  /* the bars fall from full to nothing in this time; they rise at once */
++#define LEVEL_STALE_US 200000  /* no loudness for this long: the voice is gone */
++#define RIM_LAYERS     9       /* the wobbling rim: layers of light, each reaching a bit further */
++#define RIM_POINTS     96
 +
 +struct _PhoshAssistantGlow {
 +  GObject           parent;
 +
 +  GDBusProxy       *proxy;
 +  GCancellable     *cancel;
++  GSettings        *interface_settings;
 +
-+  PhoshMonitor     *monitor;   /* watched for turns of the screen */
-+  GtkWidget        *surface;   /* while shown or fading out */
-+  GdkRectangle      notch;     /* in surface coordinates */
++  PhoshMonitor     *monitor;      /* watched for turns of the screen */
++  GtkWidget        *surface;      /* while shown or fading out */
++  GdkRectangle      notch;        /* in surface coordinates */
++  double            reach;        /* the beam's length on each side, logical px */
++  gboolean          vertical;     /* the camera at a side edge: the beam runs up and down */
++  gboolean          dark;
 +  gboolean          want_listening;
 +  gboolean          want_working;
-+  double            listening; /* 0 … 1, how much of each look shows now */
++  double            listening;    /* 0 … 1, how much of each look shows now */
 +  double            working;
++  double            level_target; /* the microphone's loudness as last told, 0 … 1 */
++  double            level;        /* as the bars show it */
++  gint64            level_time;
 +  guint             tick_id;
 +  gint64            first_frame;
 +  gint64            last_frame;
@@ -92,12 +110,16 @@ index 00000000..38d5913f
 +G_DEFINE_TYPE (PhoshAssistantGlow, phosh_assistant_glow, G_TYPE_OBJECT)
 +
 +
-+/* The assistant's colour, drifting slowly between a light blue and a violet */
++/* The assistant's colour: white in dark mode, else drifting slowly between light blue and violet */
 +static void
-+glow_color (double t, double *r, double *g, double *b)
++glow_color (double t, gboolean dark, double *r, double *g, double *b)
 +{
 +  double mix = 0.5 + 0.5 * sin (t * 0.9);
 +
++  if (dark) {
++    *r = *g = *b = 1.0;
++    return;
++  }
 +  *r = 0.45 + 0.27 * mix;
 +  *g = 0.66 - 0.12 * mix;
 +  *b = 1.0;
@@ -117,10 +139,107 @@ index 00000000..38d5913f
 +}
 +
 +
++/* How tall equalizer bar @i stands at time @t, as a share of the loudness: each at its own pace */
++static double
++bar_share (int i, double t)
++{
++  double pace = 5.0 + fmod (i * 2.39, 5.0);
++  double phase = fmod (i * 1.73, 2 * G_PI);
++
++  return 0.6 + 0.4 * sin (pace * t + phase);
++}
++
++
++/* The loudness the bars show next: up at once, down by @step (a share of LEVEL_FALL_US) */
++static double
++follow_level (double shown, double target, double step)
++{
++  if (target >= shown)
++    return target;
++  return MAX (target, shown - step);
++}
++
++
++/* BEAM_MM in logical px on an output @width_px wide (native) that measures @width_mm */
++static double
++beam_reach_for (int width_px, int width_mm, double scale)
++{
++  if (width_px <= 0 || width_mm <= 0 || scale <= 0)
++    return BEAM_FALLBACK;
++  /* An output that tells nonsense (some report 1 mm or the size in cm) gets the fallback too */
++  if (width_px / (double) width_mm < 4 || width_px / (double) width_mm > 40)
++    return BEAM_FALLBACK;
++  return BEAM_MM * (width_px / (double) width_mm) / scale;
++}
++
++
++/* The wobbling rim around the notch's centre (@cx, @cy) */
++static void
++paint_rim (cairo_t *cr, double cx, double cy, double inner, double spread, double weight, double t,
++           double r, double g, double b)
++{
++  /* Layer on layer, each wobbling a little further out: thick light at the notch, a soft,
++   * moving edge */
++  for (int layer = 1; layer <= RIM_LAYERS; layer++) {
++    double share = (double) layer / RIM_LAYERS;
++
++    cairo_new_path (cr);
++    for (int i = 0; i < RIM_POINTS; i++) {
++      double angle = 2 * G_PI * i / RIM_POINTS;
++      double reach = inner + spread * share * rim_reach (angle, t + layer * 0.15);
++
++      cairo_line_to (cr, cx + reach * sin (angle), cy - reach * cos (angle));
++    }
++    cairo_close_path (cr);
++    cairo_set_source_rgba (cr, r, g, b, 0.14 * weight);
++    cairo_fill (cr);
++  }
++}
++
++
 +/*
-+ * The glow around the notch's center (@cx, @cy), whose hole has the radius @inner, reaching
-+ * @spread beyond it: the wobbling rim with the weight @listening, the waves with @working, both
-+ * at time @t (seconds).
++ * The beam out of the notch to both sides, @reach long beyond the hole, with equalizer bars that
++ * stand as tall as @level allows, tallest at the camera. Mirrored: both sides move alike.
++ */
++static void
++paint_beam (cairo_t *cr, double cx, double cy, double inner, double reach, gboolean vertical,
++            double weight, double level, double t, double r, double g, double b)
++{
++  cairo_save (cr);
++  cairo_translate (cr, cx, cy);
++  if (vertical)
++    cairo_rotate (cr, G_PI / 2);
++
++  for (int side = -1; side <= 1; side += 2) {
++    cairo_pattern_t *line = cairo_pattern_create_linear (side * inner, 0, side * (inner + reach), 0);
++
++    /* The beam itself: bright at the camera, gone at its end */
++    cairo_pattern_add_color_stop_rgba (line, 0, r, g, b, 0.9 * weight);
++    cairo_pattern_add_color_stop_rgba (line, 1, r, g, b, 0);
++    cairo_rectangle (cr, side > 0 ? inner : -inner - reach, -0.75, reach, 1.5);
++    cairo_set_source (cr, line);
++    cairo_fill (cr);
++    cairo_pattern_destroy (line);
++
++    for (int i = 0; inner + 2 + i * BAR_STEP + 2 <= inner + reach; i++) {
++      double x = inner + 2 + i * BAR_STEP;
++      double along = (x + 1 - inner) / reach;
++      double envelope = cos (G_PI / 2 * along);
++      double h = MAX (0.75, BAR_MAX * level * envelope * bar_share (i, t));
++
++      cairo_rectangle (cr, side > 0 ? x : -x - 2, -h, 2, 2 * h);
++      cairo_set_source_rgba (cr, r, g, b, weight * (0.3 + 0.6 * envelope));
++      cairo_fill (cr);
++    }
++  }
++  cairo_restore (cr);
++}
++
++
++/*
++ * The light at the notch's centre (@cx, @cy), whose hole has the radius @inner: the beam with the
++ * weight @listening (@reach to each side, up and down when @vertical, bars after @level), the
++ * wobbling rim with the weight @working (reaching @spread beyond the hole), at time @t (seconds).
 + */
 +static void
 +paint_glow (cairo_t *cr,
@@ -128,62 +247,28 @@ index 00000000..38d5913f
 +            double   cy,
 +            double   inner,
 +            double   spread,
++            double   reach,
++            gboolean vertical,
 +            double   listening,
 +            double   working,
-+            double   t)
++            double   level,
++            double   t,
++            gboolean dark)
 +{
 +  double r, g, b;
 +
-+  glow_color (t, &r, &g, &b);
++  glow_color (t, dark, &r, &g, &b);
 +
++  /* The surface keeps its last frame: each one starts clear */
 +  cairo_set_operator (cr, CAIRO_OPERATOR_SOURCE);
 +  cairo_set_source_rgba (cr, 0, 0, 0, 0);
 +  cairo_paint (cr);
 +  cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
 +
-+  if (listening > 0) {
-+    /* Layer on layer, each wobbling a little further out: thick light at the notch, a soft,
-+     * moving edge */
-+    for (int layer = 1; layer <= RIM_LAYERS; layer++) {
-+      double share = (double) layer / RIM_LAYERS;
-+
-+      cairo_new_path (cr);
-+      for (int i = 0; i < RIM_POINTS; i++) {
-+        double angle = 2 * G_PI * i / RIM_POINTS;
-+        double reach = inner + spread * share * rim_reach (angle, t + layer * 0.15);
-+
-+        cairo_line_to (cr, cx + reach * sin (angle), cy - reach * cos (angle));
-+      }
-+      cairo_close_path (cr);
-+      cairo_set_source_rgba (cr, r, g, b, 0.14 * listening);
-+      cairo_fill (cr);
-+    }
-+  }
-+
-+  if (working > 0) {
-+    double breath = 0.5 + 0.5 * sin (2 * G_PI * t / (WAVE_US / (double) G_USEC_PER_SEC));
-+    cairo_pattern_t *core = cairo_pattern_create_radial (cx, cy, inner, cx, cy, inner + spread * 0.45);
-+
-+    /* A breathing light at the notch … */
-+    cairo_pattern_add_color_stop_rgba (core, 0, r, g, b, (0.45 + 0.35 * breath) * working);
-+    cairo_pattern_add_color_stop_rgba (core, 1, r, g, b, 0);
-+    cairo_arc (cr, cx, cy, inner + spread * 0.45, 0, 2 * G_PI);
-+    cairo_set_source (cr, core);
-+    cairo_fill (cr);
-+    cairo_pattern_destroy (core);
-+
-+    /* … and waves leaving it, fading as they go */
-+    for (int i = 0; i < WAVES; i++) {
-+      double phase = fmod (t / (WAVE_US / (double) G_USEC_PER_SEC) + (double) i / WAVES, 1.0);
-+      double fade = pow (1 - phase, 1.5);
-+
-+      cairo_new_path (cr);
-+      cairo_arc (cr, cx, cy, inner + spread * phase, 0, 2 * G_PI);
-+      cairo_set_line_width (cr, 1.5 + 3 * (1 - phase));
-+      cairo_set_source_rgba (cr, r, g, b, 0.9 * fade * working);
-+      cairo_stroke (cr);
-+    }
-+  }
++  if (working > 0)
++    paint_rim (cr, cx, cy, inner, spread, working, t, r, g, b);
++  if (listening > 0)
++    paint_beam (cr, cx, cy, inner, reach, vertical, listening, level, t, r, g, b);
 +}
 +
 +
@@ -197,7 +282,8 @@ index 00000000..38d5913f
 +              self->notch.x + self->notch.width / 2.0,
 +              self->notch.y + self->notch.height / 2.0,
 +              MIN (self->notch.width, self->notch.height) / 2.0,
-+              GLOW_SPREAD, self->listening, self->working, t);
++              GLOW_SPREAD, self->reach, self->vertical,
++              self->listening, self->working, self->level, t, self->dark);
 +
 +  return GDK_EVENT_STOP;
 +}
@@ -253,13 +339,16 @@ index 00000000..38d5913f
 +{
 +  PhoshAssistantGlow *self = PHOSH_ASSISTANT_GLOW (user_data);
 +  gint64 now = gdk_frame_clock_get_frame_time (clock);
-+  double step = self->last_frame ? (double) (now - self->last_frame) / FADE_US : 0;
++  gint64 frame = self->last_frame ? now - self->last_frame : 0;
 +
 +  if (!self->first_frame)
 +    self->first_frame = now;
 +  self->last_frame = now;
-+  self->listening = fade (self->listening, self->want_listening, step);
-+  self->working = fade (self->working, self->want_working, step);
++  self->listening = fade (self->listening, self->want_listening, (double) frame / FADE_US);
++  self->working = fade (self->working, self->want_working, (double) frame / FADE_US);
++  if (g_get_monotonic_time () - self->level_time > LEVEL_STALE_US)
++    self->level_target = 0;
++  self->level = follow_level (self->level, self->level_target, (double) frame / LEVEL_FALL_US);
 +  gtk_widget_queue_draw (surface);
 +
 +  if (!self->want_listening && !self->want_working && self->listening <= 0 && self->working <= 0) {
@@ -287,8 +376,9 @@ index 00000000..38d5913f
 +  PhoshShell *shell = phosh_shell_get_default ();
 +  PhoshMonitor *monitor = phosh_shell_get_builtin_monitor (shell);
 +  PhoshWayland *wl = phosh_wayland_get_default ();
-+  GdkRectangle upright, hole, box, screen = { 0 };
++  GdkRectangle upright, hole, box, beam, screen = { 0 };
 +  float scale;
++  int across;
 +  GtkWidget *area;
 +
 +  if (!monitor ||
@@ -296,20 +386,41 @@ index 00000000..38d5913f
 +      !phosh_camera_glow_get_turned_hole (monitor, &upright, &hole))
 +    return FALSE;
 +
-+  /* The surface covers the hole and the light around it, as far as it is on the screen */
 +  scale = phosh_monitor_get_fractional_scale (monitor);
 +  screen.width = monitor->width / scale;
 +  screen.height = monitor->height / scale;
-+  if (phosh_monitor_transform_is_tilted (phosh_monitor_get_transform (monitor))) {
++  self->vertical = phosh_monitor_transform_is_tilted (phosh_monitor_get_transform (monitor));
++  if (self->vertical) {
 +    screen.width = monitor->height / scale;
 +    screen.height = monitor->width / scale;
 +  }
++  self->reach = beam_reach_for (monitor->width, monitor->width_mm, scale);
++
++  /* The surface covers the hole with the rim around it and the beam on both sides, as far as
++   * that is on the screen */
 +  box = (GdkRectangle) {
 +    .x = hole.x - GLOW_SPREAD,
 +    .y = hole.y - GLOW_SPREAD,
 +    .width = hole.width + 2 * GLOW_SPREAD,
 +    .height = hole.height + 2 * GLOW_SPREAD,
 +  };
++  across = BAR_MAX + 1;
++  if (self->vertical) {
++    beam = (GdkRectangle) {
++      .x = hole.x + hole.width / 2 - across,
++      .y = hole.y + hole.height / 2 - MIN (hole.width, hole.height) / 2 - (int) ceil (self->reach),
++      .width = 2 * across,
++      .height = MIN (hole.width, hole.height) + 2 * (int) ceil (self->reach),
++    };
++  } else {
++    beam = (GdkRectangle) {
++      .x = hole.x + hole.width / 2 - MIN (hole.width, hole.height) / 2 - (int) ceil (self->reach),
++      .y = hole.y + hole.height / 2 - across,
++      .width = MIN (hole.width, hole.height) + 2 * (int) ceil (self->reach),
++      .height = 2 * across,
++    };
++  }
++  gdk_rectangle_union (&box, &beam, &box);
 +  if (!gdk_rectangle_intersect (&box, &screen, &box))
 +    return FALSE;
 +
@@ -347,7 +458,7 @@ index 00000000..38d5913f
 +}
 +
 +
-+/* The screen turned (or changed otherwise): the glow moves to where the camera is now */
++/* The screen turned (or changed otherwise): the light moves to where the camera is now */
 +static void
 +on_monitor_configured (PhoshAssistantGlow *self)
 +{
@@ -378,6 +489,16 @@ index 00000000..38d5913f
 +
 +
 +static void
++on_color_scheme_changed (PhoshAssistantGlow *self)
++{
++  self->dark = g_settings_get_enum (self->interface_settings, "color-scheme") ==
++    G_DESKTOP_COLOR_SCHEME_PREFER_DARK;
++  if (self->surface)
++    gtk_widget_queue_draw (self->surface);
++}
++
++
++static void
 +update (PhoshAssistantGlow *self)
 +{
 +  g_autoptr (GVariant) state = NULL;
@@ -392,6 +513,8 @@ index 00000000..38d5913f
 +
 +  self->want_listening = g_str_equal (s, "listening");
 +  self->want_working = g_str_equal (s, "working");
++  if (!self->want_listening)
++    self->level_target = 0;
 +  g_debug ("Assistant %s", s);
 +
 +  if (!self->want_listening && !self->want_working) {
@@ -402,6 +525,22 @@ index 00000000..38d5913f
 +  if (!self->surface && !create_surface (self))
 +    return;
 +  start_ticking (self);
++}
++
++
++/* The microphone's loudness while the assistant listens */
++static void
++on_assistant_signal (PhoshAssistantGlow *self,
++                     const char         *sender,
++                     const char         *signal_name,
++                     GVariant           *parameters)
++{
++  if (!g_str_equal (signal_name, "Level") ||
++      !g_variant_is_of_type (parameters, G_VARIANT_TYPE ("(d)")) || !self->want_listening)
++    return;
++  g_variant_get (parameters, "(d)", &self->level_target);
++  self->level_target = CLAMP (self->level_target, 0, 1);
++  self->level_time = g_get_monotonic_time ();
 +}
 +
 +
@@ -424,6 +563,8 @@ index 00000000..38d5913f
 +                           G_CONNECT_SWAPPED);
 +  g_signal_connect_object (proxy, "notify::g-name-owner", G_CALLBACK (update), self,
 +                           G_CONNECT_SWAPPED);
++  g_signal_connect_object (proxy, "g-signal", G_CALLBACK (on_assistant_signal), self,
++                           G_CONNECT_SWAPPED);
 +  update (self);
 +}
 +
@@ -436,6 +577,7 @@ index 00000000..38d5913f
 +  g_cancellable_cancel (self->cancel);
 +  g_clear_object (&self->cancel);
 +  g_clear_object (&self->proxy);
++  g_clear_object (&self->interface_settings);
 +  if (self->monitor)
 +    g_signal_handlers_disconnect_by_data (self->monitor, self);
 +  g_clear_weak_pointer (&self->monitor);
@@ -457,6 +599,12 @@ index 00000000..38d5913f
 +static void
 +phosh_assistant_glow_init (PhoshAssistantGlow *self)
 +{
++  self->reach = BEAM_FALLBACK;
++  self->interface_settings = g_settings_new (INTERFACE_SCHEMA);
++  g_signal_connect_object (self->interface_settings, "changed::color-scheme",
++                           G_CALLBACK (on_color_scheme_changed), self, G_CONNECT_SWAPPED);
++  on_color_scheme_changed (self);
++
 +  self->cancel = g_cancellable_new ();
 +  /* Watch without starting anything: the assistant is a user service, off by default */
 +  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION,

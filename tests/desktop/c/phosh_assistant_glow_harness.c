@@ -1,15 +1,17 @@
 /*
- * Harness for phosh-plinius 0142 (src/assistant-glow.c): the drawing of the light around the notch
- * and the fading between the looks, taken from the patch as they are (GLOW_DEFINES: the #defines,
- * GLOW_PAINT: glow_color … paint_glow, GLOW_FADE: fade).
+ * Harness for phosh-plinius 0142 (src/assistant-glow.c): the drawing of the light at the notch,
+ * the fading between the looks, the loudness the bars follow and the beam's length, taken from
+ * the patch as they are (GLOW_DEFINES: the #defines, GLOW_PAINT: glow_color … paint_glow,
+ * GLOW_FADE: fade).
  *
- *   harness paint W H CX CY INNER SPREAD LISTENING WORKING T [X,Y …]
+ *   harness paint W H CX CY INNER SPREAD REACH VERTICAL LISTENING WORKING LEVEL T DARK [X,Y …]
  *       paints into a W × H ARGB surface and prints "X Y A R G B" (0 … 255, not premultiplied)
  *       for each point; with GLOW_PNG set in the environment the picture goes there too
- *   harness fade LEVEL WANT STEP
- *       prints the next level
- *   harness defines
- *       prints the constants: "GLOW_SPREAD 18" …
+ *   harness fade LEVEL WANT STEP        prints the next level of a look
+ *   harness level SHOWN TARGET STEP     prints the loudness the bars show next
+ *   harness reach WIDTH_PX WIDTH_MM SCALE
+ *                                       prints the beam's length in logical px
+ *   harness defines                     prints the constants: "GLOW_SPREAD 18" …
  */
 
 #include <cairo.h>
@@ -22,6 +24,12 @@
 #include GLOW_PAINT
 #include GLOW_FADE
 
+static double
+arg (const char *s)
+{
+  return g_ascii_strtod (s, NULL);
+}
+
 static int
 paint (int argc, char **argv)
 {
@@ -30,27 +38,28 @@ paint (int argc, char **argv)
   cairo_t *cr;
   const char *png = g_getenv ("GLOW_PNG");
 
-  if (argc < 11)
+  if (argc < 15)
     return 2;
 
   w = atoi (argv[2]);
   h = atoi (argv[3]);
   surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, w, h);
   cr = cairo_create (surface);
-  paint_glow (cr, g_ascii_strtod (argv[4], NULL), g_ascii_strtod (argv[5], NULL),
-              g_ascii_strtod (argv[6], NULL), g_ascii_strtod (argv[7], NULL),
-              g_ascii_strtod (argv[8], NULL), g_ascii_strtod (argv[9], NULL),
-              g_ascii_strtod (argv[10], NULL));
+  paint_glow (cr, arg (argv[4]), arg (argv[5]), arg (argv[6]), arg (argv[7]), arg (argv[8]),
+              atoi (argv[9]), arg (argv[10]), arg (argv[11]), arg (argv[12]), arg (argv[13]),
+              atoi (argv[14]));
   cairo_destroy (cr);
   cairo_surface_flush (surface);
 
-  for (int i = 11; i < argc; i++) {
+  for (int i = 15; i < argc; i++) {
     int x, y;
     guint32 px;
     int a, r, g, b;
 
-    if (sscanf (argv[i], "%d,%d", &x, &y) != 2 || x < 0 || y < 0 || x >= w || y >= h)
+    if (sscanf (argv[i], "%d,%d", &x, &y) != 2 || x < 0 || y < 0 || x >= w || y >= h) {
+      cairo_surface_destroy (surface);
       return 2;
+    }
     px = *(guint32 *) (cairo_image_surface_get_data (surface) + y * cairo_image_surface_get_stride (surface) + 4 * x);
     a = px >> 24;
     r = (px >> 16) & 0xff;
@@ -77,13 +86,25 @@ main (int argc, char **argv)
     return paint (argc, argv);
 
   if (argc == 5 && g_str_equal (argv[1], "fade")) {
-    printf ("%.6f\n", fade (g_ascii_strtod (argv[2], NULL), atoi (argv[3]), g_ascii_strtod (argv[4], NULL)));
+    printf ("%.6f\n", fade (arg (argv[2]), atoi (argv[3]), arg (argv[4])));
+    return 0;
+  }
+
+  if (argc == 5 && g_str_equal (argv[1], "level")) {
+    printf ("%.6f\n", follow_level (arg (argv[2]), arg (argv[3]), arg (argv[4])));
+    return 0;
+  }
+
+  if (argc == 5 && g_str_equal (argv[1], "reach")) {
+    printf ("%.6f\n", beam_reach_for (atoi (argv[2]), atoi (argv[3]), arg (argv[4])));
     return 0;
   }
 
   if (argc == 2 && g_str_equal (argv[1], "defines")) {
-    printf ("GLOW_SPREAD %d\nFADE_US %d\nWAVE_US %d\nWAVES %d\nRIM_LAYERS %d\n",
-            GLOW_SPREAD, FADE_US, WAVE_US, WAVES, RIM_LAYERS);
+    printf ("GLOW_SPREAD %d\nBEAM_MM %d\nBEAM_FALLBACK %d\nBAR_MAX %d\nBAR_STEP %d\nFADE_US %d\n"
+            "LEVEL_FALL_US %d\nLEVEL_STALE_US %d\nRIM_LAYERS %d\n",
+            GLOW_SPREAD, BEAM_MM, BEAM_FALLBACK, BAR_MAX, BAR_STEP, FADE_US, LEVEL_FALL_US,
+            LEVEL_STALE_US, RIM_LAYERS);
     return 0;
   }
 
