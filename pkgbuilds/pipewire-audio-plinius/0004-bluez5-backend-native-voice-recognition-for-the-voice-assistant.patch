@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 23:30:00 +0100
+Subject: [PATCH] bluez5: backend-native: voice recognition for the voice
+ assistant
+
+A headset asks the phone for voice recognition with AT+BVRA=1, mostly on
+a long press of its button. The hands-free gateway did not offer the
+feature and answered ERROR, so the headset could not start the phone's
+voice assistant.
+
+Offer it. AT+BVRA=1 and AT+BVRA=0 go to the assistant as the signal
+org.plinius.HandsFree1.VoiceRecognition (address, active) on the session
+bus; when no org.plinius.Assistant1 runs, the headset gets ERROR. The
+assistant records from the headset, which opens the audio connection;
+when that is released, the headset learns that voice recognition is
+over (+BVRA: 0).
+
+While voice recognition holds the audio connection there is no dummy
+call: in a call the headset's button hangs up (AT+CHUP) instead of
+ending voice recognition.
+---
+ spa/plugins/bluez5/backend-native.c | 69 ++++++++++++++++++++++++++++-
+ 1 file changed, 68 insertions(+), 1 deletion(-)
+
+diff --git a/spa/plugins/bluez5/backend-native.c b/spa/plugins/bluez5/backend-native.c
+index 61ce8d7b2..c262e7c73 100644
+--- a/spa/plugins/bluez5/backend-native.c
++++ b/spa/plugins/bluez5/backend-native.c
+@@ -130,6 +130,7 @@ struct impl {
+ 	void *modemmanager;
+ 	struct spa_source *ring_timer;
+ 	unsigned int rings;
++	struct spa_dbus_connection *session;	/* the voice assistant's bus */
+ 	void *upower;
+ 	struct spa_bt_telephony *telephony;
+ 	bool pts;
+@@ -236,6 +237,7 @@ struct rfcomm {
+ 	unsigned int hfp_hf_cme:1;
+ 	unsigned int hfp_hf_in_progress:1;
+ 	unsigned int chld_supported:1;
++	unsigned int voice_recognition:1;
+ 	unsigned int codec;
+ 	uint32_t cind_enabled_indicators;
+ 	char *hf_indicators[MAX_HF_INDICATORS];
+@@ -1116,6 +1118,51 @@ static bool rfcomm_in_band_ring(struct rfcomm *rfcomm)
+ 	return ff == SPA_BT_FORM_FACTOR_HEADSET || ff == SPA_BT_FORM_FACTOR_HEADPHONE;
+ }
+ 
++/*
++ * Voice recognition: a headset asks for it with AT+BVRA=1, mostly on a long
++ * press of its button. The voice assistant (org.plinius.Assistant1 on the
++ * session bus) takes it from the signal VoiceRecognition and records from the
++ * headset, which opens the audio connection; when that is released, the
++ * headset learns that voice recognition is over (+BVRA: 0). AT+BVRA=0 (the
++ * button again) ends it at the assistant.
++ */
++#define VOICE_RECOGNITION_ASSISTANT	"org.plinius.Assistant1"
++#define VOICE_RECOGNITION_PATH		"/org/plinius/HandsFree1"
++#define VOICE_RECOGNITION_INTERFACE	"org.plinius.HandsFree1"
++
++static DBusConnection *session_bus(struct impl *backend)
++{
++	if (backend->session == NULL && backend->dbus != NULL)
++		backend->session = spa_dbus_get_connection(backend->dbus, SPA_DBUS_TYPE_SESSION);
++	return backend->session ? spa_dbus_connection_get(backend->session) : NULL;
++}
++
++/* Tell the assistant; false if nobody can take it (the headset gets ERROR then) */
++static bool voice_recognition_signal(struct rfcomm *rfcomm, bool active)
++{
++	struct impl *backend = rfcomm->backend;
++	DBusConnection *conn = session_bus(backend);
++	spa_autoptr(DBusMessage) m = NULL;
++	const char *address = rfcomm->device && rfcomm->device->address ? rfcomm->device->address : "";
++	dbus_bool_t value = active;
++
++	if (conn == NULL) {
++		spa_log_warn(backend->log, "RFCOMM: no session bus for voice recognition");
++		return false;
++	}
++	/* A round trip to the local session bus: no assistant, no voice recognition */
++	if (active && !dbus_bus_name_has_owner(conn, VOICE_RECOGNITION_ASSISTANT, NULL)) {
++		spa_log_info(backend->log, "RFCOMM: voice recognition asked for, but no assistant runs");
++		return false;
++	}
++	m = dbus_message_new_signal(VOICE_RECOGNITION_PATH, VOICE_RECOGNITION_INTERFACE, "VoiceRecognition");
++	if (m == NULL || !dbus_message_append_args(m, DBUS_TYPE_STRING, &address,
++						   DBUS_TYPE_BOOLEAN, &value, DBUS_TYPE_INVALID))
++		return false;
++	spa_log_info(backend->log, "RFCOMM: voice recognition %s", active ? "on" : "off");
++	return dbus_connection_send(conn, m, NULL);
++}
++
+ static bool rfcomm_hfp_ag(struct rfcomm *rfcomm, char* buf)
+ {
+ 	struct impl *backend = rfcomm->backend;
+@@ -1168,6 +1215,7 @@ static bool rfcomm_hfp_ag(struct rfcomm *rfcomm, char* buf)
+ 		/* send reply to HF with the features supported by Audio Gateway (=computer) */
+ 		ag_features |= mm_supported_features();
+ 		ag_features |= SPA_BT_HFP_AG_FEATURE_HF_INDICATORS | SPA_BT_HFP_AG_FEATURE_ESCO_S4;
++		ag_features |= SPA_BT_HFP_AG_FEATURE_VOICE_RECOG;
+ 		rfcomm->in_band_ring = rfcomm_in_band_ring(rfcomm);
+ 		if (rfcomm->in_band_ring)
+ 			ag_features |= SPA_BT_HFP_AG_FEATURE_IN_BAND_RING_TONE;
+@@ -1539,6 +1587,17 @@ next_indicator:
+ 			rfcomm_send_error(rfcomm, error);
+ 			return true;
+ 		}
++	} else if (sscanf(buf, "AT+BVRA=%u", &value) == 1) {
++		/* Enhanced voice recognition (2) is not offered */
++		if (value > 1)
++			return false;
++		if ((value == 1) != rfcomm->voice_recognition &&
++		    !voice_recognition_signal(rfcomm, value == 1)) {
++			rfcomm_send_error(rfcomm, CMEE_AG_FAILURE);
++			return true;
++		}
++		rfcomm->voice_recognition = value == 1;
++		rfcomm_send_reply(rfcomm, "OK");
+ 	} else {
+ 		return false;
+ 	}
+@@ -2856,7 +2915,9 @@ static int sco_acquire_cb(void *data, bool optional)
+ 		goto fail;
+ 
+ #ifdef HAVE_BLUEZ_5_BACKEND_HFP_NATIVE
+-	if (!td->rfcomm->device->disable_dummy_call)
++	/* Not for voice recognition: in a call the headset's button would hang up
++	 * (AT+CHUP) instead of ending voice recognition (AT+BVRA=0) */
++	if (!td->rfcomm->device->disable_dummy_call && !td->rfcomm->voice_recognition)
+ 		rfcomm_hfp_ag_set_cind(td->rfcomm, true);
+ #endif
+ 
+@@ -2913,6 +2974,11 @@ static int sco_release_cb(void *data)
+ #ifdef HAVE_BLUEZ_5_BACKEND_HFP_NATIVE
+ 	if (!td->rfcomm->device->disable_dummy_call)
+ 		rfcomm_hfp_ag_set_cind(td->rfcomm, false);
++	/* The assistant is done with the headset's audio: voice recognition ends */
++	if (td->rfcomm->voice_recognition) {
++		td->rfcomm->voice_recognition = false;
++		rfcomm_send_reply(td->rfcomm, "+BVRA: 0");
++	}
+ #endif
+ 
+ 	sco_destroy_cb(t);
+@@ -4156,6 +4222,7 @@ static int backend_native_free(void *data)
+ 	}
+ 
+ 	spa_clear_ptr(backend->telephony, telephony_free);
++	spa_clear_ptr(backend->session, spa_dbus_connection_destroy);
+ 
+ 	if (backend->ring_timer)
+ 		spa_loop_utils_destroy_source(backend->loop_utils, backend->ring_timer);

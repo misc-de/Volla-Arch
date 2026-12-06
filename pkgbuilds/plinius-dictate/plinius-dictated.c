@@ -14,6 +14,13 @@
  * whose words are plainly another language is then recognized again with NeMo Canary, which is
  * told the language (de, en, es or fr), if that model is installed (plinius-dictate-canary).
  *
+ * The voice assistant, while a Bluetooth headset or car kit is the input, starts with
+ * StartWith({"microphone": "headset"}): the service records from the headset's microphone
+ * (audio-hal-bridge's source hal_headset_input), which puts the headset into hands-free. That
+ * source carries silence until the voice link stands (a second or two): meanwhile Activity says
+ * "connecting", nothing is recognized and no silence counts; the first sound of the link makes
+ * it "listening". When no link comes within HEADSET_WAIT_S, the phone's microphone takes over.
+ *
  * Feedback for the microphone key: Activity tells what the service does (loading the model,
  * listening, hearing speech, recognizing), Level the loudness of the microphone about
  * 15 times a second while it is open.
@@ -51,6 +58,12 @@
 #define SAMPLE_RATE 16000
 /* The phone's microphone: the source audio-hal-bridge makes of the HAL's input */
 #define MICROPHONE "hal_input"
+/* A Bluetooth headset's microphone, through the bridge (PipeWire's own records silence here) */
+#define HEADSET_MICROPHONE "hal_headset_input"
+/* The headset's voice link stands within this, else the phone's microphone takes over */
+#ifndef HEADSET_WAIT_S
+#define HEADSET_WAIT_S 4
+#endif
 /* Silero VAD works on windows of 512 samples (32 ms) at 16 kHz */
 #define VAD_WINDOW 512
 /* Stop listening by itself after this much silence (seconds) */
@@ -67,13 +80,14 @@ static const char introspection_xml[] =
   "<node>"
   "  <interface name='" IFACE "'>"
   "    <method name='Start'/>"
-  /* options: language (s), the language the caller expects to hear */
+  /* options: language (s), the language the caller expects to hear;
+   * microphone (s), "headset" for a Bluetooth headset's (else the phone's) */
   "    <method name='StartWith'><arg name='options' type='a{sv}' direction='in'/></method>"
   "    <method name='Stop'/>"
   "    <property name='State' type='s' access='read'/>"
   "    <signal name='Text'><arg name='text' type='s'/></signal>"
   "    <signal name='StateChanged'><arg name='state' type='s'/></signal>"
-  /* idle, loading, listening, speech or recognizing */
+  /* idle, connecting (a headset's voice link), loading, listening, speech or recognizing */
   "    <signal name='Activity'><arg name='activity' type='s'/></signal>"
   /* Loudness of the microphone from 0 to 1 */
   "    <signal name='Level'><arg name='level' type='d'/></signal>"
@@ -90,6 +104,8 @@ typedef struct {
   char *client;                     /* unique bus name of the caller */
   char *language;                   /* the language it expects (StartWith), NULL if none */
   guint client_watch;
+  gboolean connecting;              /* recording from the headset, its voice link not there yet */
+  guint headset_wait;               /* HEADSET_WAIT_S for the link */
   GSubprocess *recorder;            /* pw-record writing raw float samples to stdout */
   GCancellable *read_cancel;
   guint8 readbuf[16384];
@@ -173,6 +189,8 @@ update_activity (Dictate *d)
 
   if (d->recorder == NULL && d->utterances == 0)
     activity = "idle";
+  else if (d->recorder != NULL && d->connecting)
+    activity = "connecting";
   else if (d->recorder != NULL && d->speech)
     activity = "speech";
   else if (!d->loaded)
@@ -590,6 +608,28 @@ feed_samples (Dictate *d, const float *samples, gsize n)
 
 static void read_more (Dictate *d);
 
+/*
+ * Recording from a headset whose voice link is not there yet: its source delivers digital
+ * silence (exact zeros) until then. Returns how many samples at the start are that silence;
+ * at the first other sample the link stands and listening begins.
+ */
+static gsize
+link_silence (Dictate *d, const float *samples, gsize n)
+{
+  gsize i = 0;
+
+  while (i < n && samples[i] == 0.0f)
+    i++;
+  if (i == n)
+    return n;
+  g_message ("The headset's voice link stands");
+  d->connecting = FALSE;
+  g_clear_handle_id (&d->headset_wait, g_source_remove);
+  d->last_voice = g_get_monotonic_time ();
+  update_activity (d);
+  return i;
+}
+
 static void
 on_read (GObject *source, GAsyncResult *res, gpointer data)
 {
@@ -629,7 +669,13 @@ on_read (GObject *source, GAsyncResult *res, gpointer data)
   memcpy (samples, bytes, n * sizeof (float));
   g_free (bytes);
 
-  feed_samples (d, samples, n);
+  if (d->connecting) {
+    gsize skip = link_silence (d, samples, n);
+
+    feed_samples (d, samples + skip, n - skip);
+  } else {
+    feed_samples (d, samples, n);
+  }
   read_more (d);
 }
 
@@ -650,8 +696,9 @@ on_silence_check (gpointer data)
 {
   Dictate *d = data;
 
-  /* Long silence: the user probably forgot to switch the microphone off */
-  if (g_get_monotonic_time () - d->last_voice > SILENCE_STOP_S * G_USEC_PER_SEC &&
+  /* Long silence: the user probably forgot to switch the microphone off (a headset's link that
+   * is not there yet is no silence of the user's: HEADSET_WAIT_S looks after that) */
+  if (!d->connecting && g_get_monotonic_time () - d->last_voice > SILENCE_STOP_S * G_USEC_PER_SEC &&
       !SherpaOnnxVoiceActivityDetectorDetected (d->vad)) {
     g_message ("No speech for %d s, stopping", SILENCE_STOP_S);
     d->silence_check = 0;
@@ -661,24 +708,29 @@ on_silence_check (gpointer data)
   return G_SOURCE_CONTINUE;
 }
 
+static gboolean on_headset_wait (gpointer data);
+
 static gboolean
-start_recording (Dictate *d, GError **error)
+start_recording (Dictate *d, gboolean headset, GError **error)
 {
   /*
    * Raw 16 kHz mono float32 to stdout; the role marks it as voice input for the session.
-   * Always the phone's own microphone (the HAL's input, also a wired headset's): the default
-   * source of a Bluetooth headset or car kit would switch it from music to hands-free for
-   * every dictation, and its microphone only opens about a second later, while the user
-   * already speaks into the phone that shows the keyboard.
+   * The phone's own microphone (the HAL's input, also a wired headset's) unless the caller asks
+   * for the headset: the default source of a Bluetooth headset or car kit would switch it from
+   * music to hands-free for every dictation, and its microphone only opens about a second
+   * later, while the user already speaks into the phone that shows the keyboard.
    */
   d->recorder = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE, error,
                                   "pw-record", "--raw", "--rate", "16000", "--channels", "1",
                                   "--format", "f32", "--media-role", "Communication",
-                                  "--latency", "64ms", "--target", MICROPHONE,
+                                  "--latency", "64ms", "--target", headset ? HEADSET_MICROPHONE : MICROPHONE,
                                   "-P", "{ application.name = \"Dictation\" node.description = \"Dictation\" }",
                                   "-", NULL);
   if (d->recorder == NULL)
     return FALSE;
+  d->connecting = headset;
+  if (headset)
+    d->headset_wait = g_timeout_add_seconds (HEADSET_WAIT_S, on_headset_wait, d);
   d->read_cancel = g_cancellable_new ();
   d->n_window = d->n_partial = 0;
   d->speech = FALSE;
@@ -691,6 +743,43 @@ start_recording (Dictate *d, GError **error)
   return TRUE;
 }
 
+/* The microphone closes; what was read stays */
+static void
+stop_recorder (Dictate *d)
+{
+  g_clear_handle_id (&d->silence_check, g_source_remove);
+  g_clear_handle_id (&d->headset_wait, g_source_remove);
+  d->connecting = FALSE;
+  if (d->read_cancel)
+    g_cancellable_cancel (d->read_cancel);
+  g_clear_object (&d->read_cancel);
+  if (d->recorder) {
+    g_subprocess_send_signal (d->recorder, SIGTERM);
+    g_clear_object (&d->recorder);
+  }
+}
+
+/* No voice link from the headset in HEADSET_WAIT_S (it went away, or its microphone does not
+ * open): the phone's microphone, rather than nothing */
+static gboolean
+on_headset_wait (gpointer data)
+{
+  Dictate *d = data;
+  g_autoptr (GError) err = NULL;
+
+  d->headset_wait = 0;
+  g_message ("No voice link from the headset in %d s, taking the phone's microphone", HEADSET_WAIT_S);
+  stop_recorder (d);
+  if (!start_recording (d, FALSE, &err)) {
+    g_warning ("Recording failed: %s", err->message);
+    set_state (d, "error");
+    stop_session (d);
+    return G_SOURCE_REMOVE;
+  }
+  update_activity (d);
+  return G_SOURCE_REMOVE;
+}
+
 /* ---- sessions ------------------------------------------------------------------------- */
 
 static void
@@ -699,14 +788,7 @@ stop_session (Dictate *d)
   if (d->client == NULL)
     return;
 
-  g_clear_handle_id (&d->silence_check, g_source_remove);
-  if (d->read_cancel)
-    g_cancellable_cancel (d->read_cancel);
-  g_clear_object (&d->read_cancel);
-  if (d->recorder) {
-    g_subprocess_send_signal (d->recorder, SIGTERM);
-    g_clear_object (&d->recorder);
-  }
+  stop_recorder (d);
 
   /* The last utterance may still be open: finish it, it is recognized like the others */
   if (d->n_window > 0)
@@ -751,9 +833,9 @@ models_present (void)
          g_file_test (VAD_MODEL, G_FILE_TEST_EXISTS);
 }
 
-/* Start(), or StartWith() with the language the caller expects (NULL: none) */
+/* Start(), or StartWith() with the language the caller expects (NULL: none) and the microphone */
 static void
-handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language)
+handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboolean headset)
 {
   const char *sender = g_dbus_method_invocation_get_sender (inv);
   g_autoptr (GError) err = NULL;
@@ -783,7 +865,7 @@ handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language)
   d->language = canary_language (language) ? g_strdup (language) : NULL;
   d->client_watch = g_bus_watch_name_on_connection (d->bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE,
                                                     NULL, on_client_vanished, d, NULL);
-  if (!start_recording (d, &err)) {
+  if (!start_recording (d, headset, &err)) {
     g_dbus_method_invocation_return_dbus_error (inv, IFACE ".Error.Microphone", err->message);
     g_clear_handle_id (&d->client_watch, g_bus_unwatch_name);
     g_clear_pointer (&d->client, g_free);
@@ -809,13 +891,14 @@ handle_method (GDBusConnection *bus, const char *sender, const char *path, const
   Dictate *d = data;
 
   if (g_strcmp0 (method, "Start") == 0) {
-    handle_start (d, inv, NULL);
+    handle_start (d, inv, NULL, FALSE);
   } else if (g_strcmp0 (method, "StartWith") == 0) {
     g_autoptr (GVariant) options = g_variant_get_child_value (params, 0);
-    const char *language = NULL;
+    const char *language = NULL, *microphone = NULL;
 
     g_variant_lookup (options, "language", "&s", &language);
-    handle_start (d, inv, language);
+    g_variant_lookup (options, "microphone", "&s", &microphone);
+    handle_start (d, inv, language, g_strcmp0 (microphone, "headset") == 0);
   } else if (g_strcmp0 (method, "Stop") == 0) {
     /* Only the caller of Start() may stop its session */
     if (d->client != NULL && g_strcmp0 (sender, d->client) == 0)

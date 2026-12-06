@@ -566,6 +566,7 @@ def dialog(ai, cal, monkeypatch):
     monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a follow-up never asks the model"))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
     monkeypatch.setattr(ai, "duck", lambda: None)
+    monkeypatch.setattr(ai, "default_source", lambda: "hal_input")  # no headset
 
     real = ai.Round
 
@@ -1117,6 +1118,7 @@ def bus(ai, monkeypatch):
     monkeypatch.setattr(ai, "log", logged.append)
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
+    monkeypatch.setattr(ai, "default_source", lambda: "hal_input")  # no headset
     ai.export_phase()
     ai.CURRENT = None
     return session, owned, calls, said, logged
@@ -1191,7 +1193,7 @@ def test_dictation_starts_in_the_language_set(ai, bus, monkeypatch, language, st
 
 def test_dictation_depends_on_the_second_try():
     pkgbuild = (PKG / "plinius-ai" / "PKGBUILD").read_text()
-    assert "'plinius-dictate>=0.3'" in pkgbuild and " plinius-dictate-canary " in pkgbuild
+    assert "'plinius-dictate>=0.4'" in pkgbuild and " plinius-dictate-canary " in pkgbuild
 
 
 def test_nothing_heard_ends_the_light(ai, bus):
@@ -1645,3 +1647,266 @@ def test_turning_up_after_a_crash_or_without_the_player(ai, mpris, note, error):
         fh.write(note)
     ai.unduck()
     assert sets == [] and not os.path.exists(ai.DUCKED)
+
+
+# --- a Bluetooth headset: its microphone, its long press, the conversation in hands-free -----------------------
+class FakeSub:
+    """Gio.Subprocess as the assistant starts players and the headset's hold: nothing runs."""
+    started = []
+    fail = False
+
+    def __init__(self, argv, flags):
+        self.argv, self.flags, self.signals, self.fed = argv, flags, [], None
+
+    @classmethod
+    def new(cls, argv, flags):
+        if cls.fail:
+            raise GLib.Error("no pw-record")
+        p = cls(argv, flags)
+        cls.started.append(p)
+        return p
+
+    def send_signal(self, sig):
+        self.signals.append(sig)
+
+    def communicate_async(self, data, cancellable, callback, user_data):
+        self.fed = data.get_data()
+
+
+@pytest.fixture
+def subs(ai, monkeypatch):
+    monkeypatch.setattr(FakeSub, "started", [])
+    monkeypatch.setattr(FakeSub, "fail", False)
+    monkeypatch.setattr(ai, "Gio", Proxy(ai.Gio, Subprocess=FakeSub))
+    return FakeSub.started
+
+
+class Ran:
+    def __init__(self, stdout):
+        self.stdout = stdout
+
+
+@pytest.mark.parametrize("out,name", [
+    ('id 57, type PipeWire:Interface:Node\n  * node.description = "Liberty"\n'
+     '  * node.name = "hal_headset_input"\n', "hal_headset_input"),
+    ('id 41, type PipeWire:Interface:Node\n  * node.name = "hal_input"\n', "hal_input"),
+    ("", ""),
+])
+def test_default_source_is_read_from_wireplumber(ai, monkeypatch, out, name):
+    got = []
+    monkeypatch.setattr(ai.subprocess, "run", lambda argv, **kw: got.append(argv) or Ran(out))
+    assert ai.default_source() == name
+    assert got == [["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"]]
+
+
+def test_default_source_without_wpctl(ai, monkeypatch):
+    def gone(argv, **kw):
+        raise FileNotFoundError(argv[0])
+    monkeypatch.setattr(ai.subprocess, "run", gone)
+    assert ai.default_source() == ""
+
+
+@pytest.mark.parametrize("language,started", [
+    ("auto", ("StartWith", ({"microphone": "headset"},))),
+    ("de", ("StartWith", ({"language": "de", "microphone": "headset"},))),
+])
+def test_dictation_through_the_headset(ai, monkeypatch, language, started):
+    got = []
+    monkeypatch.setattr(ai, "call", lambda bus, name, path, iface, method, args=None, *a, **k:
+                        got.append((method, args.unpack() if args is not None else None)))
+    ai.start_dictation(language, headset=True)
+    assert got == [started]
+
+
+@pytest.fixture
+def linking(ai, monkeypatch):
+    glib = FakeGLib()
+    monkeypatch.setattr(ai, "GLib", glib)
+    monkeypatch.setattr(ai, "call", lambda *a, **k: None)
+    logged, tones = [], []
+    monkeypatch.setattr(ai, "log", logged.append)
+    monkeypatch.setattr(ai, "ready_tone", lambda: tones.append(1))
+    monkeypatch.setitem(ai.HEADSET, "on", True)
+    return glib, logged, tones
+
+
+def test_headset_round_listens_once_the_link_stands(ai, linking):
+    glib, logged, tones = linking
+    r = ai.CURRENT = ai.Round()
+    # Only the wait for the link: no word can come before it
+    (wait,) = glib.of_kind("seconds")
+    assert glib.sources[wait][1] == ai.HEADSET_WAIT and r.connecting and r.quiet == 0
+    activity(r, "connecting")
+    assert tones == [] and glib.of_kind("seconds") == [wait]
+    activity(r, "loading")  # the link stands, the model still loads: the headset says "speak now"
+    assert tones == [1] and not r.connecting and wait in glib.removed and "linked" in r.t
+    assert sorted(glib.sources[s][1] for s in glib.of_kind("seconds")) == [ai.QUIET, 12]
+    activity(r, "listening")
+    activity(r, "speech")
+    assert tones == [1]
+
+
+def test_headset_answer_rounds_keep_their_window(ai, linking):
+    glib, logged, tones = linking
+    r = ai.Round("follow", seconds=5)
+    activity(r, "listening")  # the link held from the question: at once
+    assert tones == [1] and [glib.sources[s][1] for s in glib.of_kind("seconds")] == [5] and r.quiet == 0
+
+
+def test_headset_without_a_link_ends_the_request(ai, linking):
+    glib, logged, tones = linking
+    r = ai.CURRENT = ai.Round()
+    (wait,) = glib.of_kind("seconds")
+    glib.fire(wait)
+    assert not r.listening and ai.CURRENT is None and logged[-1]["result"] == "no voice link" and tones == []
+
+
+def test_headset_conversation_holds_hands_free(ai, dialog, subs, monkeypatch):
+    _said, rounds, _logged = dialog
+    monkeypatch.setattr(ai, "default_source", lambda: ai.HEADSET_SOURCE)
+    keys(ai, 1)
+    (hold,) = subs
+    assert ai.HEADSET["on"] and ai.HEADSET["hold"] is hold and ai.CURRENT is rounds[-1]
+    # A recording from the headset's source to nowhere: the bridge keeps the voice link for it
+    assert hold.argv[0] == "pw-record" and hold.argv[-1] == "/dev/null"
+    assert hold.argv[hold.argv.index("--target") + 1] == "hal_headset_input"
+    # The next turn while it holds: through the headset, whatever the input is, without a second hold
+    monkeypatch.setattr(ai, "default_source", lambda: "hal_input")
+    ai.CURRENT = None
+    ai.start_round()
+    assert ai.HEADSET["on"] and subs == [hold]
+
+
+def test_phone_microphone_without_a_headset(ai, dialog, subs):
+    keys(ai, 1)
+    assert subs == [] and not ai.HEADSET["on"]
+
+
+def test_hold_that_cannot_start(ai, dialog, subs):
+    _said, _rounds, logged = dialog
+    FakeSub.fail = True
+    ai.HEADSET["on"] = True
+    ai.hold_headset()
+    assert ai.HEADSET["hold"] is None and logged[-1]["headset"] == "hold failed"
+
+
+def test_headset_goes_back_to_music_once_the_answer_is_spoken(ai, dialog, subs, monkeypatch):
+    _said, _rounds, _logged = dialog
+    glib = ai.GLib
+    ai.HEADSET["on"] = True
+    ai.hold_headset()
+    (hold,) = subs
+    monkeypatch.setattr(ai, "SPEAKING", {"id": 1})  # the answer is still being spoken
+    ai.end_round()
+    (release,) = glib.of_kind("timeout")
+    assert glib.sources[release][1] == ai.HOLD_AFTER * 1000
+    ai.end_round()  # armed once
+    assert glib.of_kind("timeout") == [release]
+    assert glib.fire(release) is True and hold.signals == []
+    monkeypatch.setattr(ai, "SPEAKING", None)
+    assert glib.fire(release) is False
+    assert hold.signals == [ai.signal.SIGTERM] and ai.HEADSET == {"on": False, "hold": None, "release": 0}
+    ai.end_round()  # nothing held: nothing to release
+    assert glib.of_kind("timeout") == []
+
+
+def test_a_new_turn_keeps_the_hold(ai, dialog, subs):
+    glib = ai.GLib
+    ai.HEADSET["on"] = True
+    ai.hold_headset()
+    ai.end_round()
+    (release,) = glib.of_kind("timeout")
+    ai.hold_headset()  # the next turn came first
+    assert release in glib.removed and ai.HEADSET["release"] == 0 and len(subs) == 1
+    ai.end_round()
+    ai.CURRENT = object()  # a turn running when the release looks
+    assert glib.fire(glib.of_kind("timeout")[0]) is True and ai.HEADSET["hold"] is not None
+
+
+def test_dry_runs_hold_nothing(ai, subs, monkeypatch):
+    monkeypatch.setattr(ai, "DRY", True)
+    ai.hold_headset()
+    ai.ready_tone()
+    assert subs == [] and ai.HEADSET["hold"] is None
+
+
+def test_ready_tone_plays_two_notes(ai, subs):
+    ai.ready_tone()
+    (p,) = subs
+    assert p.argv[0] == "pw-play" and p.argv[-1] == "-" and "--raw" in p.argv
+    assert p.argv[p.argv.index("--rate") + 1] == "16000" and p.argv[p.argv.index("--format") + 1] == "s16"
+    samples = struct.unpack("<%dh" % (len(p.fed) // 2), p.fed)
+    assert len(samples) == 16000 * 160 // 1000  # 70 ms and 90 ms
+    # Soft edges, no clicks; loud enough, never clipping
+    assert samples[0] == 0 and abs(samples[-1]) < 100 and 7000 < max(samples) <= 8000
+
+
+def test_ready_tone_without_a_player(ai, subs, monkeypatch):
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+    FakeSub.fail = True
+    ai.ready_tone()
+    assert logged == [{"headset": "tone failed", "error": "no pw-record"}]
+
+
+def voice_recognition(ai, active):
+    ai.on_voice_recognition(None, ":1.7", "/org/plinius/HandsFree1", "org.plinius.HandsFree1", "VoiceRecognition",
+                            GLib.Variant("(sb)", ("00:11:22:33:44:55", active)), None)
+
+
+def test_headset_long_press_starts_a_request_through_it(ai, dialog, subs, monkeypatch):
+    _said, rounds, logged = dialog
+    felt = []
+    monkeypatch.setattr(ai, "feedback", felt.append)
+    voice_recognition(ai, True)
+    assert ai.CURRENT is rounds[-1] and ai.HEADSET["on"] and len(subs) == 1
+    assert felt == []  # nothing vibrates in the pocket
+    assert logged[0] == {"headset": "voice recognition on"}  # no address in the log
+    voice_recognition(ai, True)  # again while it listens: nothing new
+    assert len(rounds) == 1
+
+
+def test_headset_long_press_again_ends_listening(ai, dialog, subs):
+    _said, rounds, logged = dialog
+    voice_recognition(ai, True)
+    first = ai.CURRENT
+    voice_recognition(ai, False)
+    assert first.stopped and first.cancelled and ai.CURRENT is None and logged[-1]["result"] == "stopped"
+
+
+def test_headset_long_press_again_stops_an_answer(ai, dialog, monkeypatch):
+    _said, rounds, logged = dialog
+    up = []
+    monkeypatch.setattr(ai, "unduck", lambda: up.append(1))
+    busy = ai.CURRENT = ai.Round()
+    busy.listening = False
+    voice_recognition(ai, False)
+    assert busy.cancelled and ai.CURRENT is None and up == [1] and len(rounds) == 1
+
+
+def test_headset_long_press_again_while_the_model_thinks(ai, dialog, monkeypatch):
+    _said, rounds, _logged = dialog
+    cancelled = []
+    monkeypatch.setattr(ai, "cancel_work", lambda: cancelled.append(1))
+    working = ai.CURRENT = ai.Round()
+    working.listening = False
+    monkeypatch.setattr(ai, "WORK", [{}])
+    voice_recognition(ai, False)
+    assert cancelled == [1] and working.cancelled and not working.restart and len(rounds) == 1
+
+
+def test_headset_long_press_while_the_model_thinks_restarts_through_it(ai, dialog, subs, monkeypatch):
+    _said, rounds, _logged = dialog
+    cancelled = []
+    monkeypatch.setattr(ai, "cancel_work", lambda: cancelled.append(1))
+    working = ai.CURRENT = ai.Round()
+    working.listening = False
+    monkeypatch.setattr(ai, "WORK", [{}])
+    voice_recognition(ai, True)
+    assert cancelled == [1] and working.restart and ai.HEADSET["on"] and len(subs) == 1 and len(rounds) == 1
+
+
+def test_headset_long_press_off_when_idle(ai, dialog):
+    _said, rounds, _logged = dialog
+    voice_recognition(ai, False)
+    assert rounds == [] and ai.CURRENT is None

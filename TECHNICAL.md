@@ -129,7 +129,8 @@ image to download yet.
   again in that one by NeMo Canary), a local language model (llama.cpp, Gemma 4 E2B as measured; the model is not
   packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts, calls and
   calendar entries after a spoken yes, mail and SMS as drafts, music in Emilia by name (plinius-ai,
-  prototype)
+  prototype); with a Bluetooth headset it listens through the headset's microphone, a long press on
+  the headset starts it, and the conversation stays in hands-free
 
 ### Open
 
@@ -374,7 +375,7 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | `geoclue-plinius` | [geoclue/geoclue](https://gitlab.freedesktop.org/geoclue/geoclue), PKGBUILD based on Arch's | LGPL-2.1-or-later (library), GPL-2.0-or-later (service) | Arch's patch, own patch: apps using its simple API (GNOME Maps) get every location after the first |
 | `gnome-bluetooth-plinius` | [GNOME/gnome-bluetooth](https://gitlab.gnome.org/GNOME/gnome-bluetooth) (in place of Arch's `gnome-bluetooth-3.0`), PKGBUILD based on Arch's | LGPL-2.1-or-later | patch: headphone settings on the device page (codec, battery, the phone's equalizer, the headphones' own settings from `plinius-headset`), categories as pages of their own |
 | `openscq30-cli` | [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), only the command line program | GPL-3.0-or-later | none; its translations of the settings' names installed for `plinius-headset` |
-| `pipewire-audio-plinius` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-audio`), PKGBUILD based on Arch's | MIT | patches: calls numbered from 1 for car kits, AT commands answered when their call goes away, in-band ringing for headsets and headphones |
+| `pipewire-audio-plinius` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-audio`), PKGBUILD based on Arch's | MIT | patches: calls numbered from 1 for car kits, AT commands answered when their call goes away, in-band ringing for headsets and headphones, voice recognition (a headset's long press) for the voice assistant |
 | `pipewire-pulse-plinius` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-pulse`), PKGBUILD based on Arch's | MIT | patch: the source list holds only microphones (no monitors of the sinks, not the FM tuner); named, they are still there |
 | `wayvnc-plinius` | [any1/wayvnc](https://github.com/any1/wayvnc) | ISC | patch: a resize keeps the output where it is; own PAM service |
 | `lpac` | [estkme-group/lpac](https://github.com/estkme-group/lpac) | AGPL-3.0-only, LGPL-2.1-only | patch: APDU backend for oFono |

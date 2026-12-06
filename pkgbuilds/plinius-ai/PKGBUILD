@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=9
+pkgrel=10
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -17,19 +17,23 @@ license=(MIT)
 # Speech in from plinius-dictate (Dictate1; with a language set, what it took for another language is
 # recognized again in that one by plinius-dictate-canary), speech out from plinius-speech (Speech1), contacts and
 # calendar from evolution-data-server, settings switched the way Phosh's quick settings do.
-depends=(python python-gobject glib2 llama.cpp 'plinius-dictate>=0.3' plinius-dictate-models plinius-dictate-canary plinius-speech
-	evolution-data-server libical libsecret wireplumber networkmanager systemd)
+# With a Bluetooth headset as the input it listens through the headset's microphone (plinius-dictate 0.4,
+# audio-hal-bridge's hal_headset_input), the conversation stays in hands-free (pw-record holds the link),
+# two notes (pw-play) say when to speak; the headset's long press starts it (pipewire-audio-plinius 0004).
+depends=(python python-gobject glib2 llama.cpp 'plinius-dictate>=0.4' plinius-dictate-models plinius-dictate-canary plinius-speech
+	evolution-data-server libical libsecret pipewire wireplumber networkmanager systemd)
 optdepends=('emilia: playing music, radio and podcasts by name (MCP interface switched on in Emilia)'
 	'playerctl: pause, resume and skip for any player'
 	'feedbackd: a click when the assistant listens'
-	'phosh-plinius>=0.59.0-56: light at the notch while it listens and thinks')
+	'phosh-plinius>=0.59.0-56: light at the notch while it listens and thinks'
+	'pipewire-audio-plinius>=1:1.6.12-5: a long press on a Bluetooth headset starts it')
 source=(plinius-ai-assistant.py
 	plinius-ai-assistant.service
 	plinius-ai-llm.service
 	50-plinius-ai-memlock.conf
 	org.plinius.ai.gschema.xml
 	LICENSE)
-sha256sums=('f8355c2119fa1ebcca3be2cca81f3c22fab9edb6b45aa621d1c65c0ce1305f8f'
+sha256sums=('6efbd2c52e0bfbdd0648c3d4852802df90d62945fb2fdfe96672f09a968d2f3c'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'c0e932ff5a38a5e99df597b224763f9ee4be7130ffef1cb9ec4cb0f5db4ea414'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'

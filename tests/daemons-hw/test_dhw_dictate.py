@@ -150,14 +150,31 @@ int main(int argc, char **argv)
 			       fake_vad_accepted, fake_vad_flushed, fake_vad_reset, d.client ? d.client : "(none)",
 			       d.state ? d.state : "");
 		} else if (!strcmp(a[0], "activity")) {
-			/* activity:<recorder>:<speech>:<loaded>:<utterances> */
+			/* activity:<recorder>:<speech>:<loaded>:<utterances>[:<connecting>] */
 			d.recorder = atoi(a[1]) ? (GSubprocess *)&d : NULL;
 			d.speech = atoi(a[2]);
 			d.loaded = atoi(a[3]);
 			d.utterances = atoi(a[4]);
+			d.connecting = a[5] && atoi(a[5]);
 			update_activity(&d);
 			printf("activity=%s\n", d.activity);
 			d.recorder = NULL;
+			d.connecting = FALSE;
+		} else if (!strcmp(a[0], "link")) {
+			/* link:<zeros>:<sounds>:<time ms>: a headset's samples while its voice link is awaited */
+			gsize zeros = atoi(a[1]), n = zeros + atoi(a[2]);
+			float *s = g_new0(float, MAX(n, 1));
+			for (gsize k = zeros; k < n; k++)
+				s[k] = 0.5f;
+			fake_now = g_ascii_strtoll(a[3], NULL, 10) * 1000;
+			d.connecting = TRUE;
+			d.recorder = (GSubprocess *)&d;
+			gsize skip = link_silence(&d, s, n);
+			printf("skip=%zu connecting=%d last-voice=%lld activity=%s\n", skip, d.connecting,
+			       (long long)(d.last_voice / 1000), d.activity ? d.activity : "-");
+			d.recorder = NULL;
+			d.connecting = FALSE;
+			g_free(s);
 		}
 	}
 	return 0;
@@ -375,9 +392,30 @@ def test_canary_that_hears_nothing_keeps_parakeets_text(dictate):
     ("1:0:1:2", "recognizing"),
     ("0:0:1:1", "recognizing"),     # stopped, last utterances still queued
     ("1:0:1:0", "listening"),
+    # A headset's voice link awaited: before speech (none can be heard yet) and loading
+    ("1:1:0:0:1", "connecting"),
+    ("1:0:1:2:1", "connecting"),
+    ("0:0:1:1:1", "recognizing"),   # no recorder: not connecting
 ])
 def test_activity(dictate, state, activity):
     assert kv(dictate(f"activity:{state}").stdout)["activity"] == activity
+
+
+@pytest.mark.parametrize("zeros,sounds,skip,connecting", [
+    (512, 0, 512, 1),     # only the link's silence: all of it skipped, still connecting
+    (300, 212, 300, 0),   # the link stands at the first sound: the rest is heard
+    (0, 100, 0, 0),
+    (0, 0, 0, 1),         # an empty read changes nothing
+])
+def test_link_silence(dictate, zeros, sounds, skip, connecting):
+    line = next(x for x in dictate(f"link:{zeros}:{sounds}:5000").stdout.splitlines() if x.startswith("skip="))
+    k = dict(x.split("=", 1) for x in line.split())
+    assert int(k["skip"]) == skip and int(k["connecting"]) == connecting
+    if not connecting:
+        # Listening begins now: the silence timeout counts from the link, not from Start()
+        assert k["last-voice"] == "5000" and k["activity"] == "listening"
+    else:
+        assert k["activity"] == "-"
 
 
 # ---- The service as it runs: main(), Start/Stop over a scripted bus, pw-record, the settings ----
@@ -399,6 +437,8 @@ SERVICE = r"""
 
 static gint64 fake_now;
 #define g_get_monotonic_time() (fake_now)
+/* The wait for a headset's voice link, short for the tests */
+#define HEADSET_WAIT_S 1
 
 static int recognizer_fails, vad_fails, read_error;
 static gssize bytes_read;
@@ -627,7 +667,12 @@ def leave():
         with open(log, "a") as f:
             f.write("terminated %d\\n" % os.getpid())
     sys.exit(0)
+# A headset's source: digital silence until its voice link stands (only there)
+zeros = int(os.environ.get("FAKE_PW_ZEROS", "0")) if "hal_headset_input" in sys.argv else 0
+sys.stdout.buffer.write(struct.pack("<%df" % zeros, *[0.0] * zeros))
 n = int(os.environ.get("FAKE_PW_SAMPLES", "0"))
+if "hal_headset_input" in sys.argv and os.environ.get("FAKE_PW_NO_LINK"):
+    n = 0
 sys.stdout.buffer.write(struct.pack("<%df" % n, *[0.25 if i % 2 else -0.25 for i in range(n)]))
 sys.stdout.flush()
 if os.environ.get("FAKE_PW_MODE") == "exit":
@@ -680,12 +725,14 @@ def service(service_built):
     (d / "config/glib-2.0/settings").mkdir(parents=True)
     (d / "pw.log").write_text("")
 
-    def binary(*args, settings="enabled=true", schema=True, samples=0, mode="stay", path=True, **kw):
+    def binary(*args, settings="enabled=true", schema=True, samples=0, mode="stay", path=True, zeros=0,
+               no_link=False, **kw):
         (d / "config/glib-2.0/settings/keyfile").write_text(f"[org/plinius/dictate]\n{settings}\n")
         env = dict(os.environ, GSETTINGS_SCHEMA_DIR=str(d / ("schemas" if schema else "no-schemas")),
                    XDG_DATA_DIRS=str(d / "no-schemas"), GSETTINGS_BACKEND="keyfile",
                    XDG_CONFIG_HOME=str(d / "config"), FAKE_PW_LOG=str(d / "pw.log"),
-                   FAKE_PW_SAMPLES=str(samples), FAKE_PW_MODE=mode,
+                   FAKE_PW_SAMPLES=str(samples), FAKE_PW_MODE=mode, FAKE_PW_ZEROS=str(zeros),
+                   FAKE_PW_NO_LINK="1" if no_link else "",
                    PATH=str(d / "bin") if path else str(d / "no-schemas"))
         return run(exe, *args, env=env, **kw)
     return d, binary
@@ -772,6 +819,53 @@ def test_service_start_forgets_the_language(service):
     first, second = states(r.stdout)[1:3]
     assert first["language"] == "de" and second["language"] == "-"
     assert signals(r.stdout, "Text") == ["('Yeah.',)"], r.stdout
+
+
+def pw_log(d):
+    """pw-record's starts (their arguments) and ends, in order."""
+    return [line.split(" ", 2)[2] if line.startswith("start ") else line.split()[0]
+            for line in (d / "pw.log").read_text().splitlines()]
+
+
+def test_service_headset_waits_for_the_voice_link(service):
+    d, binary = service
+    r = binary("start", "StartWith:{'microphone': <'headset'>}|:1.42", "state", "wait-read:700", "state",
+               "Stop::1.42", "wait-jobs", zeros=600, samples=100)
+    assert "reply StartWith ok ()" in r.stdout, r.stdout
+    # The headset's microphone through the bridge, not the phone's
+    log = pw_log(d)
+    assert len([x for x in log if x != "terminated"]) == 1
+    assert "--media-role Communication --latency 64ms --target hal_headset_input -P" in log[0]
+    # Connecting while the link's silence comes, then the service listens
+    acts = signals(r.stdout, "Activity")
+    assert acts[0] == "('connecting',)" and acts.count("('connecting',)") == 1
+    started, linked = states(r.stdout)[1:3]
+    assert started["activity"] == "connecting" and started["state"] == "listening"
+    assert linked["activity"] in ("listening", "loading") and linked["recording"] == "1"
+    assert "No voice link" not in r.stderr
+
+
+def test_service_headset_without_a_link_takes_the_phone_microphone(service):
+    d, binary = service
+    r = binary("start", "StartWith:{'microphone': <'headset'>, 'language': <'de'>}|:1.42", "run:1600", "wait-read:200", "state",
+               "Stop::1.42", "wait-jobs", zeros=100, samples=100, no_link=True)
+    log = pw_log(d)
+    starts = [x for x in log if x != "terminated"]
+    assert len(starts) == 2 and "--target hal_headset_input" in starts[0] and "--target hal_input" in starts[1]
+    # The headset's recording ended before the phone's began
+    assert log.index("terminated") < log.index(starts[1])
+    now = states(r.stdout)[-1]
+    assert now["recording"] == "1" and now["activity"] != "connecting" and now["language"] == "de"
+    assert "No voice link from the headset in 1 s, taking the phone's microphone" in r.stderr
+
+
+@pytest.mark.parametrize("options", ["{'microphone': <'phone'>}", "{'microphone': <42>}", "{'language': <'de'>}"])
+def test_service_other_microphones_are_the_phones(service, options):
+    d, binary = service
+    r = binary("start", f"StartWith:{options}|:1.42", "wait-read:100", "Stop::1.42", zeros=100, samples=100)
+    assert "reply StartWith ok ()" in r.stdout, r.stdout
+    assert "--target hal_input -P" in pw_log(d)[0]
+    assert "('connecting',)" not in signals(r.stdout, "Activity")
 
 
 def test_service_disabled_in_the_settings(service):

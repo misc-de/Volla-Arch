@@ -18,8 +18,14 @@ three seconds without a word after the button end it too. While the assistant th
 interrupts: what it says stops, what it heard or was working on is dropped, a question it asked counts as no,
 and it listens anew; held longer it only stops. Music it interrupts stays turned down until the new request
 is done.
+With a Bluetooth headset or car kit as the input (audio-hal-bridge's source hal_headset_input), it listens
+through the headset's microphone, and a long press on the headset (AT+BVRA, pipewire-audio-plinius 0004:
+signal org.plinius.HandsFree1.VoiceRecognition) starts a request as the button does; pressed again it ends it.
+The whole conversation then stays in hands-free (a recording to nowhere holds the voice link), the windows for
+words start once the link stands, and two short notes in the headset say so.
 """
-import collections, datetime, difflib, glob, http.client, json, os, re, socket, sqlite3, struct, subprocess, sys, threading, time
+import collections, datetime, difflib, glob, http.client, json, math, os, re, signal, socket, sqlite3, struct, subprocess, sys
+import threading, time
 import unicodedata, urllib.parse, urllib.request, uuid
 import gi
 gi.require_version("Gio", "2.0")
@@ -1960,14 +1966,98 @@ def export_phase():
     EXPORTED = True
 
 
-def start_dictation(language):
+def start_dictation(language, headset=False):
     """Open the microphone (Dictate1). With a language set in Settings, plinius-dictate recognizes an utterance
-    it took for another language once more in this one ("Ja." heard as "Yeah.")."""
+    it took for another language once more in this one ("Ja." heard as "Yeah."); with headset, it records from
+    the Bluetooth headset's microphone (plinius-dictate 0.4)."""
+    opts = {}
     if language and language != "auto":
+        opts["language"] = GLib.Variant("s", language)
+    if headset:
+        opts["microphone"] = GLib.Variant("s", "headset")
+    if opts:
         call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "StartWith",
-             GLib.Variant("(a{sv})", ({"language": GLib.Variant("s", language)},)))
+             GLib.Variant("(a{sv})", (opts,)))
     else:
         call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+
+
+# --- a Bluetooth headset: its microphone, the whole conversation in hands-free ------------------------------
+HEADSET_SOURCE = "hal_headset_input"  # audio-hal-bridge's source of a headset's (or car kit's) microphone
+HEADSET_WAIT = 8  # seconds for the voice link; plinius-dictate takes the phone's microphone after 4 itself
+HOLD_AFTER = 1.5  # seconds hands-free stays after the last word spoken: the next turn needs no new link
+HEADSET = {"on": False, "hold": None, "release": 0}  # this conversation uses the headset; its hold
+PLAYER_PROPS = '{ application.name = "Assistant" node.description = "Assistant" }'
+
+
+def default_source():
+    """node.name of the default audio source ('' if unknown): the headset's when it is the input."""
+    try:
+        out = subprocess.run(["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"], capture_output=True, text=True,
+                             timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r'node\.name = "([^"]*)"', out)
+    return m.group(1) if m else ""
+
+
+def hold_headset():
+    """Keep the headset in hands-free for the whole conversation. A recording from its source is what makes
+    audio-hal-bridge open the voice link and keep it; this one goes to /dev/null, nothing is kept. Without it
+    every turn (question, answer, "ja") would switch the headset from music to hands-free and back, and an
+    answer would start on a link going away."""
+    if HEADSET["release"]:
+        GLib.source_remove(HEADSET["release"])
+        HEADSET["release"] = 0
+    if HEADSET["hold"] is not None or DRY:
+        return
+    try:
+        HEADSET["hold"] = Gio.Subprocess.new(
+            ["pw-record", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--media-role",
+             "Communication", "--target", HEADSET_SOURCE, "-P", PLAYER_PROPS, "/dev/null"], Gio.SubprocessFlags.NONE)
+    except GLib.Error as e:
+        log({"headset": "hold failed", "error": e.message})
+
+
+def release_headset():
+    """The conversation is over: once nothing is said any more, HOLD_AFTER later, the headset goes back to
+    music (and learns that voice recognition is over)."""
+    if HEADSET["hold"] is not None and not HEADSET["release"]:
+        HEADSET["release"] = GLib.timeout_add(int(HOLD_AFTER * 1000), release_when_quiet)
+
+
+def release_when_quiet():
+    if CURRENT is not None or SPEAKING is not None:
+        return True  # a new turn or the answer still runs: look again
+    HEADSET["release"] = 0
+    hold, HEADSET["hold"] = HEADSET["hold"], None
+    HEADSET["on"] = False
+    if hold is not None:
+        hold.send_signal(signal.SIGTERM)
+    return False
+
+
+def tone():
+    """Two short rising notes, 16 kHz mono s16, with soft edges (no clicks)."""
+    rate, out = 16000, []
+    for freq, ms in ((880, 70), (1320, 90)):
+        n = rate * ms // 1000
+        out += [int(8000 * min(1.0, i / 80, (n - i) / 160) * math.sin(2 * math.pi * freq * i / rate))
+                for i in range(n)]
+    return struct.pack("<%dh" % len(out), *out)
+
+
+def ready_tone():
+    """In the headset: the voice link stands, the assistant listens now. The user cannot see the notch."""
+    if DRY:
+        return
+    try:
+        p = Gio.Subprocess.new(["pw-play", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16",
+                                "--media-role", "Notification", "-P", PLAYER_PROPS, "-"],
+                               Gio.SubprocessFlags.STDIN_PIPE)
+        p.communicate_async(GLib.Bytes.new(tone()), None, None, None)
+    except GLib.Error as e:
+        log({"headset": "tone failed", "error": e.message})
 
 
 class Round:
@@ -1983,20 +2073,38 @@ class Round:
         self.t = {"press": time.monotonic()}
         self.raw2, self.silent, self.listen, self.listening = None, False, 0, True
         self.prefs = dict(PREFS)
+        self.connecting = HEADSET["on"]  # the headset's voice link is not there yet
+        self.seconds = seconds or (12 if kind == "command" else 7)
         self.sub = [SESSION.signal_subscribe(None, "org.plinius.Dictate1", sig, "/org/plinius/Dictate1", None, 0,
                                              self.on_signal, None) for sig in ("Text", "Activity", "Level")]
         set_phase("listening")
         try:
-            start_dictation(prefs()["language"])
+            start_dictation(prefs()["language"], self.connecting)
         except GLib.Error:
             for s in self.sub:
                 SESSION.signal_unsubscribe(s)
             set_phase("idle")
             raise
         self.t["listening"] = time.monotonic()
-        self.timeout = GLib.timeout_add_seconds(seconds or (12 if kind == "command" else 7), self.give_up)
-        if kind == "command":
+        if self.connecting:  # the windows for words start once the link stands
+            self.timeout = GLib.timeout_add_seconds(HEADSET_WAIT, self.give_up)
+        else:
+            self.open_windows()
+
+    def open_windows(self):
+        self.timeout = GLib.timeout_add_seconds(self.seconds, self.give_up)
+        if self.kind == "command":
             self.wait_quiet()
+
+    def linked(self):
+        """The headset's voice link stands (or plinius-dictate took the phone's microphone instead): a tone
+        in the headset says "speak now", and the windows for words start."""
+        self.connecting = False
+        self.t["linked"] = time.monotonic()
+        if self.timeout:
+            GLib.source_remove(self.timeout)
+        self.open_windows()
+        ready_tone()
 
     def wait_quiet(self):
         """Nothing said within QUIET seconds after the button: the request ends (follow-up and yes/no
@@ -2031,7 +2139,8 @@ class Round:
         if self.kind == "confirm":
             self.finish_confirm("")
         else:
-            log({"result": "no follow-up" if self.kind == "follow" else "nothing heard", "t": self.rel()})
+            log({"result": "no voice link" if self.connecting else "no follow-up" if self.kind == "follow"
+                 else "nothing heard", "t": self.rel()})
             end_round()
         return False
 
@@ -2044,6 +2153,8 @@ class Round:
             return
         if signal == "Activity":
             a = params.unpack()[0]
+            if self.connecting and a != "connecting":
+                self.linked()
             if a == "speech":
                 self.t.setdefault("speech", time.monotonic())
                 if self.quiet:  # words come: the request runs until the utterance is heard
@@ -2240,15 +2351,25 @@ def listen_again(seconds):
 
 
 def end_round():
-    """The request is done: the button starts a new one, interrupted music plays at its volume again."""
+    """The request is done: the button starts a new one, interrupted music plays at its volume again, and a
+    headset goes back to music once the answer is spoken."""
     global CURRENT
     CURRENT = None
     unduck()
+    release_headset()
 
 
-def start_round():
+def start_round(headset=None, touch=True):
+    """A new request. headset: through the headset's microphone (its long press); None: so while a conversation
+    holds the headset still, or the headset is the input. touch: the button, felt in the hand."""
     global CURRENT
-    feedback("button-pressed")
+    if headset is None:
+        headset = HEADSET["hold"] is not None or default_source() == HEADSET_SOURCE
+    HEADSET["on"] = headset
+    if headset:
+        hold_headset()
+    if touch:
+        feedback("button-pressed")
     try:
         CURRENT = Round()
     except GLib.Error as e:
@@ -2331,6 +2452,32 @@ def press():
     start_round()
 
 
+def on_voice_recognition(conn, sender, path, iface, name, params, data):
+    """A headset's long press (AT+BVRA through pipewire-audio-plinius 0004). On: a request through its
+    microphone, as the button starts one. Off (pressed again): listening ends, or what the assistant says or
+    works on stops, and nothing new starts."""
+    _address, active = params.unpack()
+    log({"headset": "voice recognition " + ("on" if active else "off")})
+    if active:
+        if CURRENT is not None and CURRENT.listening:
+            return
+        interrupt()
+        if WORK:  # the request being worked on unwinds, then the new one starts, through the headset
+            HEADSET["on"] = True
+            hold_headset()
+            CURRENT.restart = True
+            cancel_work()
+            return
+        start_round(headset=True, touch=False)
+    elif CURRENT is not None and CURRENT.listening:
+        stop_listening(CURRENT, "stopped")
+    elif interrupt():
+        if WORK:
+            cancel_work()  # Round.run unwinds it and ends the round
+        else:
+            end_round()
+
+
 def release():
     """Held long and nothing said yet: the press only stopped the assistant, it listens to nothing new."""
     r, PRESS["round"] = PRESS["round"], None
@@ -2360,6 +2507,8 @@ if __name__ == "__main__":
         sys.exit(0)
     fd = os.open(key_device(), os.O_RDONLY | os.O_NONBLOCK)
     GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, fd, GLib.IOCondition.IN, on_key)
+    SESSION.signal_subscribe(None, "org.plinius.HandsFree1", "VoiceRecognition", "/org/plinius/HandsFree1", None, 0,
+                             on_voice_recognition, None)
     call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Prepare")
     try:  # warm up the microphone path once, so the first press keeps its first words
         call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
