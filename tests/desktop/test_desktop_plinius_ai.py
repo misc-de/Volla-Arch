@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 import struct
+import types
 
 import pytest
 from gi.repository import Gio, GLib
@@ -1265,6 +1266,85 @@ def test_all_details_of_a_contact_are_read_out(ai):
     assert ai.contact_reply(c, "all", False, "de", Rnd()) == (
         "Eva Beispiel, Mobil: plus 4 9 1 5 1 2 3 4 5 6 7 8. E-Mail: eva ät example Punkt org. Hauptstraße 1 Berlin 10115.")
     assert ai.contact_reply(c, "email", False, "en", Rnd()) == "Eva Beispiel, E-Mail: eva at example dot org."
+
+
+# --- which voice speaks -------------------------------------------------------------------------------------------
+def voice_dirs(tmp_path, monkeypatch, ai, chosen=None):
+    system, user = tmp_path / "system", tmp_path / "user"
+    monkeypatch.setattr(ai, "SPEECH_VOICES", (str(system), str(user)))
+    monkeypatch.setattr(ai, "chosen_voices", lambda: dict(chosen or {}))
+
+    def put(root, folder, data):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "voice.json").write_text(data if isinstance(data, str) else json.dumps(data))
+    return system, user, put
+
+
+def test_voices_of_piper_and_pocket_tts(ai, tmp_path, monkeypatch):
+    system, user, put = voice_dirs(tmp_path, monkeypatch, ai)
+    # As plinius-speech installs them: Piper one voice per folder, Pocket TTS a list per language
+    put(system, "de_DE-thorsten-medium", {"id": "de_DE-thorsten-medium", "language": "de", "default": True})
+    put(system, "en_US-joe-medium", {"id": "en_US-joe-medium", "language": "en", "default": True})
+    put(system, "pocket-fr", {"engine": "pocket", "language": "fr", "voices": [
+        {"id": "pocket-fr-a", "file": "voices/a.safetensors"},
+        {"id": "pocket-fr-b", "file": "voices/b.safetensors", "default": True}]})
+    assert ai.voices() == {"de": "de_DE-thorsten-medium", "en": "en_US-joe-medium", "fr": "pocket-fr-b"}
+
+
+def test_voices_the_one_chosen_in_settings(ai, tmp_path, monkeypatch):
+    system, user, put = voice_dirs(tmp_path, monkeypatch, ai,
+                                   chosen={"de": "pocket-de-juergen", "en": "gone", "fr": "phonon-fr-x"})
+    put(system, "de_DE-thorsten-medium", {"id": "de_DE-thorsten-medium", "language": "de", "default": True})
+    put(system, "pocket-de", {"language": "de", "voices": [{"id": "pocket-de-juergen", "default": True}]})
+    put(system, "en_US-joe-medium", {"id": "en_US-joe-medium", "language": "en"})
+    # Phonon voices downloaded into the user's folder count too
+    put(user, "phonon-fr", {"engine": "phonon", "language": "fr", "voices": [{"id": "phonon-fr-x", "voice": "x"}]})
+    # A chosen voice that is no longer installed is not asked for: plinius-speech would refuse it
+    assert ai.voices() == {"de": "pocket-de-juergen", "en": "en_US-joe-medium", "fr": "phonon-fr-x"}
+
+
+def test_voices_without_a_default_the_first(ai, tmp_path, monkeypatch):
+    system, user, put = voice_dirs(tmp_path, monkeypatch, ai)
+    put(system, "a", {"id": "de-a", "language": "de"})
+    put(system, "b", {"id": "de-b", "language": "de"})
+    put(system, "c", {"language": "de", "voices": [{"id": "de-c", "default": True}, {"id": "de-d", "default": True}]})
+    # The first default wins over the first voice; a second default does not replace it
+    assert ai.voices() == {"de": "de-c"}
+
+
+@pytest.mark.parametrize("data", [
+    "{ broken", "[]", {"id": "x"}, {"language": "de"}, {"language": "de", "id": 3},
+    {"language": "de", "voices": ["x", {"name": "no id"}]},
+])
+def test_voices_broken_files_are_skipped(ai, tmp_path, monkeypatch, data):
+    system, user, put = voice_dirs(tmp_path, monkeypatch, ai)
+    put(system, "broken", data)
+    put(system, "ok", {"id": "en-ok", "language": "en"})
+    assert ai.voices() == {"en": "en-ok"}
+
+
+def test_voices_without_any(ai, tmp_path, monkeypatch):
+    voice_dirs(tmp_path, monkeypatch, ai)
+    assert ai.voices() == {}
+
+
+def test_chosen_voices_from_the_settings(ai, monkeypatch):
+    class Source:
+        def __init__(self, has):
+            self.has = has
+
+        def lookup(self, schema, recursive):
+            return object() if self.has and schema == "org.plinius.speech" else None
+
+    class Settings:
+        @staticmethod
+        def new(schema):
+            return types.SimpleNamespace(get_value=lambda key: GLib.Variant("a{ss}", {"de": "pocket-de-juergen"}))
+
+    for source, chosen in ((None, {}), (Source(False), {}), (Source(True), {"de": "pocket-de-juergen"})):
+        gio = Proxy(Gio, SettingsSchemaSource=types.SimpleNamespace(get_default=lambda: source), Settings=Settings)
+        monkeypatch.setattr(ai, "Gio", gio)
+        assert ai.chosen_voices() == chosen
 
 
 # --- what it says, stopped by the button ------------------------------------------------------------------------

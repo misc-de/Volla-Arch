@@ -1812,12 +1812,39 @@ def unlock_first(f, lang):
              en="Please unlock the phone first.", fr="Déverrouillez d'abord le téléphone.")
 
 
+SPEECH_VOICES = ("/usr/share/plinius-speech/voices", os.path.expanduser("~/.local/share/plinius-speech/voices"))
+
+
+def chosen_voices():
+    """The voice per language chosen in GNOME Settings (org.plinius.speech voices), {} without the schema."""
+    source = Gio.SettingsSchemaSource.get_default()
+    if source is None or source.lookup("org.plinius.speech", True) is None:
+        return {}
+    return dict(Gio.Settings.new("org.plinius.speech").get_value("voices").unpack())
+
+
 def voices():
-    out = {}
-    for fn in glob.glob("/usr/share/plinius-speech/voices/*/voice.json"):
-        v = json.load(open(fn))
-        if v["language"] not in out or v.get("default"):
-            out[v["language"]] = v["id"]
+    """Voice id per language, as plinius-speech finds them: a voice.json per folder, with one voice (Piper) or a
+    list of them (Pocket TTS, Phonon); the one chosen in Settings, else a default one, else the first."""
+    out, defaults, installed = {}, set(), set()
+    for fn in sorted(f for d in SPEECH_VOICES for f in glob.glob(os.path.join(d, "*", "voice.json"))):
+        try:
+            with open(fn) as f:
+                v = json.load(f)
+        except (OSError, ValueError):
+            continue
+        lang = v.get("language") if isinstance(v, dict) else None
+        entries = v.get("voices") if isinstance(v, dict) and isinstance(v.get("voices"), list) else [v]
+        for e in entries:
+            vid = e.get("id") if isinstance(e, dict) else None
+            if not lang or not isinstance(vid, str):
+                continue
+            installed.add(vid)
+            if lang not in out or (e.get("default") and lang not in defaults):
+                out[lang] = vid
+                if e.get("default"):
+                    defaults.add(lang)
+    out.update({lang: vid for lang, vid in chosen_voices().items() if vid in installed})
     return out
 
 
