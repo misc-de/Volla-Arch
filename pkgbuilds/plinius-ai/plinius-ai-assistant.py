@@ -13,9 +13,11 @@ Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer t
 last answer named; that context stays in memory only, for two minutes, and is dropped when the phone locks.
 What it does now is on the session bus (org.plinius.Assistant1, property State: idle, listening, working):
 Phosh lights the notch from it, a wobbling rim while it listens and pulsing waves while it works.
-The button always interrupts: what the assistant says stops, what it heard or was working on is dropped, a
-question it asked counts as no, and it listens anew; held longer it only stops. Music it interrupts stays
-turned down until the new request is done.
+Pressed again while the assistant listens, the button ends the request (a question it asked counts as no);
+three seconds without a word after the button end it too. While the assistant thinks or speaks the button
+interrupts: what it says stops, what it heard or was working on is dropped, a question it asked counts as no,
+and it listens anew; held longer it only stops. Music it interrupts stays turned down until the new request
+is done.
 """
 import collections, datetime, difflib, glob, http.client, json, os, re, socket, sqlite3, struct, subprocess, sys, threading, time
 import unicodedata, urllib.parse, urllib.request, uuid
@@ -36,6 +38,7 @@ SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
 KEY_ASSISTANT = 0x247
 EV_KEY = 1
 LONG_PRESS = 0.6  # seconds held: only stop, listen to nothing new (plinius-assist counts a long press the same)
+QUIET = 3  # seconds without a word after the button (or after a sound that held none): the request ends
 DRY = False
 PERSONAL = {"contact", "call", "email", "message", "calendar", "followup"}
 LOCKED_OK = {"time", "date", "battery", "timer", "question", "other"}
@@ -1972,6 +1975,7 @@ class Round:
     left open after an answer) takes only follow-up questions: anything else needs the button."""
 
     cancelled = False  # the button dropped it
+    quiet = 0  # the QUIET timeout of a request after the button, while no word comes
     restart = False  # ... while the model was thinking: a new round starts once this one has unwound
 
     def __init__(self, kind="command", confirm=None, lang=None, style=None, seconds=None):
@@ -1991,6 +1995,13 @@ class Round:
             raise
         self.t["listening"] = time.monotonic()
         self.timeout = GLib.timeout_add_seconds(seconds or (12 if kind == "command" else 7), self.give_up)
+        if kind == "command":
+            self.wait_quiet()
+
+    def wait_quiet(self):
+        """Nothing said within QUIET seconds after the button: the request ends (follow-up and yes/no
+        rounds keep their own, longer windows)."""
+        self.quiet = GLib.timeout_add_seconds(QUIET, self.give_up, True)
 
     def stop(self):
         self.listening = False
@@ -2004,10 +2015,17 @@ class Round:
         if self.timeout:
             GLib.source_remove(self.timeout)
             self.timeout = 0
+        if self.quiet:
+            GLib.source_remove(self.quiet)
+            self.quiet = 0
 
-    def give_up(self):
-        global CURRENT
-        self.timeout = 0
+    def give_up(self, quiet=False):
+        """The listening window is over (quiet: QUIET seconds without a word); the source that fired ends
+        by returning False, stop() removes the other."""
+        if quiet:
+            self.quiet = 0
+        else:
+            self.timeout = 0
         self.stop()
         set_phase("idle")
         if self.kind == "confirm":
@@ -2026,8 +2044,14 @@ class Round:
             return
         if signal == "Activity":
             a = params.unpack()[0]
-            if a == "speech" and "speech" not in self.t:
-                self.t["speech"] = time.monotonic()
+            if a == "speech":
+                self.t.setdefault("speech", time.monotonic())
+                if self.quiet:  # words come: the request runs until the utterance is heard
+                    GLib.source_remove(self.quiet)
+                    self.quiet = 0
+            if a == "listening" and self.kind == "command" and self.listening and "speech" in self.t \
+                    and not self.quiet:
+                self.wait_quiet()  # the sound held no words: QUIET more seconds for them
             if a == "recognizing":
                 self.t["speech_end"] = time.monotonic()
             return
@@ -2243,10 +2267,8 @@ def interrupt():
         return False
     duck()
     stop_speaking()
-    if r is not None:
+    if r is not None:  # never listening here: press() ends a listening round itself
         r.cancelled = True
-        if r.listening:
-            r.stop()
         log({"result": "interrupted", "kind": r.kind, "t": r.rel()})
         if not WORK:  # else the round unwinds first (Round.run)
             CURRENT = None
@@ -2287,8 +2309,20 @@ def on_key(source, cond):
     return True
 
 
+def stop_listening(r, result):
+    """The round listening now ends without a request; a question it asked counts as no, silently."""
+    r.cancelled = True
+    r.stop()
+    set_phase("idle")
+    log({"result": result, "kind": r.kind, "t": r.rel()})
+    end_round()
+
+
 def press():
     PRESS.update(t=time.monotonic(), round=None)
+    if CURRENT is not None and CURRENT.listening:
+        stop_listening(CURRENT, "stopped")  # pressed again while it listens: done, nothing new starts
+        return
     interrupt()
     if WORK:  # the model is thinking further up this stack: that request unwinds, then the new one starts
         CURRENT.restart = True
@@ -2304,11 +2338,7 @@ def release():
         return
     if time.monotonic() - PRESS["t"] < LONG_PRESS:
         return
-    r.cancelled = True
-    r.stop()
-    set_phase("idle")
-    log({"result": "stopped", "t": r.rel()})
-    end_round()
+    stop_listening(r, "stopped")
 
 
 SESSION = Gio.bus_get_sync(Gio.BusType.SESSION)

@@ -618,8 +618,8 @@ def test_follow_up_without_listening_ends_the_round(ai, dialog, monkeypatch):
     assert said == [("Gut.", None)] and ai.CURRENT is None
 
 
-def test_button_during_the_open_microphone_starts_a_new_request(ai, dialog):
-    _said, rounds, _logged = dialog
+def test_button_during_the_open_microphone_ends_it(ai, dialog):
+    said, rounds, logged = dialog
     follow = ai.Round("follow")
     ai.CURRENT = follow
     rd, wr = os.pipe()
@@ -630,7 +630,8 @@ def test_button_during_the_open_microphone_starts_a_new_request(ai, dialog):
     finally:
         os.close(rd)
         os.close(wr)
-    assert follow.stopped and ai.CURRENT is rounds[-1] and ai.CURRENT.kind == "command"
+    assert follow.stopped and follow.cancelled and ai.CURRENT is None and rounds == [follow] and said == []
+    assert logged[-1]["result"] == "stopped" and logged[-1]["kind"] == "follow"
 
 
 def keys(ai, *values):
@@ -657,11 +658,18 @@ def test_button_while_answering_interrupts(ai, dialog, monkeypatch):
     assert ai.CURRENT is rounds[-1] and ai.CURRENT is not busy and ai.PRESS["round"] is ai.CURRENT
 
 
-def test_button_while_listening_listens_anew(ai, dialog):
-    _said, rounds, _logged = dialog
-    first = ai.CURRENT = ai.Round()
-    keys(ai, 1)
-    assert first.stopped and first.cancelled and ai.CURRENT is rounds[-1] is not first
+def test_button_again_while_listening_ends_the_request(ai, dialog, monkeypatch):
+    _said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "duck", lambda: pytest.fail("nothing to turn down"))
+    phases = []
+    monkeypatch.setattr(ai, "set_phase", phases.append)
+    keys(ai, 1, 0)  # pressed: it listens
+    first = ai.CURRENT
+    keys(ai, 1, 0)  # pressed again before a word: done, no new round
+    assert first.stopped and first.cancelled and ai.CURRENT is None and rounds == [first]
+    assert phases == ["idle"] and logged[-1]["result"] == "stopped" and ai.PRESS["round"] is None
+    keys(ai, 1)  # the next press starts a request again
+    assert ai.CURRENT is rounds[-1] is not first
 
 
 def test_button_on_a_question_counts_as_no(ai, dialog):
@@ -670,7 +678,7 @@ def test_button_on_a_question_counts_as_no(ai, dialog):
     asking = ai.CURRENT = ai.Round("confirm", ai.Confirm("Anrufen?", lambda: done.append(1)))
     keys(ai, 1)
     assert asking.stopped and done == [] and logged[-1]["kind"] == "confirm"
-    assert ai.CURRENT.kind == "command"
+    assert ai.CURRENT is None and _said == []  # no "Abgebrochen.": the button said it
 
 
 def test_button_when_idle_turns_nothing_down(ai, dialog, monkeypatch):
@@ -791,7 +799,58 @@ def test_round_waits_shorter_after_an_answer(ai, monkeypatch):
     glib.fire(sid)
     assert not r.listening and logged[-1]["result"] == "no follow-up" and ai.CURRENT is None
     ai.Round()
-    assert glib.sources[max(glib.sources)][1] == 12
+    assert sorted(glib.sources[s][1] for s in glib.of_kind("seconds")) == [ai.QUIET, 12]
+
+
+def activity(r, a):
+    r.on_signal(None, None, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Activity", GLib.Variant("(s)", (a,)), None)
+
+
+def test_three_quiet_seconds_end_the_request(ai, monkeypatch):
+    glib = FakeGLib()
+    monkeypatch.setattr(ai, "GLib", glib)
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+    monkeypatch.setattr(ai, "call", lambda *a, **k: None)
+    r = ai.CURRENT = ai.Round()
+    activity(r, "listening")  # the microphone is open, nobody speaks
+    (quiet,) = [s for s in glib.of_kind("seconds") if glib.sources[s][1] == ai.QUIET == 3]
+    glib.fire(quiet)
+    assert not r.listening and ai.CURRENT is None and logged[-1]["result"] == "nothing heard"
+    assert glib.of_kind("seconds") == [] and r.quiet == 0 and r.timeout == 0
+
+
+def test_words_keep_the_request_and_a_wordless_sound_waits_three_seconds_more(ai, monkeypatch):
+    glib = FakeGLib()
+    monkeypatch.setattr(ai, "GLib", glib)
+    monkeypatch.setattr(ai, "log", lambda e: None)
+    monkeypatch.setattr(ai, "call", lambda *a, **k: None)
+    r = ai.CURRENT = ai.Round()
+    first = r.quiet
+    activity(r, "speech")
+    assert r.quiet == 0 and first in glib.removed and r.listening
+    assert [glib.sources[s][1] for s in glib.of_kind("seconds")] == [12]
+    activity(r, "recognizing")
+    activity(r, "speech")  # more words while the first ones are recognized
+    assert glib.of_kind("seconds") == [r.timeout]
+    activity(r, "listening")  # the utterance held no text (a cough): QUIET more seconds
+    assert r.quiet and glib.sources[r.quiet][1] == ai.QUIET
+    again = r.quiet
+    activity(r, "listening")
+    assert r.quiet == again  # armed once
+    glib.fire(r.timeout)  # the long window may still end first: the quiet one goes with it
+    assert r.quiet == 0 and again in glib.removed and ai.CURRENT is None
+
+
+@pytest.mark.parametrize("kind", ["follow", "confirm"])
+def test_answers_keep_their_own_window(ai, monkeypatch, kind):
+    glib = FakeGLib()
+    monkeypatch.setattr(ai, "GLib", glib)
+    monkeypatch.setattr(ai, "call", lambda *a, **k: None)
+    r = ai.Round(kind, ai.Confirm("Anrufen?", lambda: None) if kind == "confirm" else None, seconds=5)
+    activity(r, "speech")
+    activity(r, "listening")
+    assert r.quiet == 0 and [glib.sources[s][1] for s in glib.of_kind("seconds")] == [5]
 
 
 # --- events with place, end and note ------------------------------------------------------------------------
