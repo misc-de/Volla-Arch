@@ -309,7 +309,7 @@ class Rnd:
     """The parts of a round the actions write to."""
 
     def __init__(self):
-        self.raw2 = self.show = None
+        self.raw2 = None
         self.silent, self.listen = False, 0
 
 
@@ -352,12 +352,13 @@ def test_where_is_the_second_then_until_when_is_it(ai, cal):
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
     reply, rnd = ask(ai, "Wo ist der zweite?")
     assert reply == "Bei Elternabend steht kein Ort."
-    assert rnd.show == ("Elternabend", "Heute, 15 Uhr bis 16:30 Uhr") and rnd.listen == ai.FOLLOW_LISTEN
+    assert rnd.listen == ai.FOLLOW_LISTEN
     reply, _ = ask(ai, "Und wann endet der?")  # "der" is the second one now
     assert reply == "Elternabend: heute, 15 Uhr bis 16:30 Uhr."
     reply, rnd = ask(ai, "Wo ist der erste?")
     assert reply == "Zahnarzt: Praxis Dr. Beispiel, Hauptstraße 1."
-    assert rnd.show[1] == "Heute, 10 Uhr bis 11 Uhr\nPraxis Dr. Beispiel, Hauptstraße 1\nKrone nachsehen lassen"
+    reply, _ = ask(ai, "Worum geht es da?")
+    assert reply == "Zahnarzt: Krone nachsehen lassen"
 
 
 @pytest.mark.parametrize("text, reply", [
@@ -392,7 +393,7 @@ def test_one_event_needs_no_count(ai, cal):
     reply, _ = ask(ai, "When does it end?", lang="en")
     assert reply == "Urlaub is all day."
     reply, rnd = ask(ai, "What about it?", lang="en")
-    assert reply == "No notes for Urlaub." and rnd.show == ("Urlaub", "Tomorrow, all day")
+    assert reply == "No notes for Urlaub."
 
 
 def test_and_tomorrow_asks_the_same_for_another_day(ai, cal):
@@ -477,7 +478,7 @@ def test_context_ends_after_two_minutes_and_on_lock(ai, cal, monkeypatch):
     assert ai.context() is None
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
     r = ai.Round.__new__(ai.Round)
-    r.raw2, r.show, r.silent, r.listen, r.kind = None, None, False, 0, "command"
+    r.raw2, r.silent, r.listen, r.kind = None, False, 0, "command"
     assert r.follow("Wo ist der erste?", is_locked=True) is None and ai.context() is None
 
 
@@ -485,7 +486,7 @@ def test_a_broken_follow_up_says_so(ai, cal, monkeypatch):
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
     monkeypatch.setattr(ai, "follow_up", lambda *a: 1 / 0)
     r = ai.Round.__new__(ai.Round)
-    r.raw2, r.show, r.silent, r.listen, r.kind, r.prefs = None, None, False, 0, "command", dict(ai.PREFS)
+    r.raw2, r.silent, r.listen, r.kind, r.prefs = None, False, 0, "command", dict(ai.PREFS)
     assert r.follow("Wo ist der erste?", False) == (False, "de", "Das hat nicht geklappt.")
     assert r.error.startswith("ZeroDivisionError")
 
@@ -508,7 +509,7 @@ def test_several_contacts_ask_who_and_the_answer_calls(ai, two):
     assert rnd.listen == ai.FOLLOW_ASK
     q, rnd = ask(ai, "Den zweiten")
     assert isinstance(q, ai.Confirm) and q.question == "Daniel Schmidt anrufen?"
-    assert rnd.show == ("Daniel Schmidt", "+49 30 7654321") and ai.context() is None
+    assert ai.context() is None
 
 
 @pytest.mark.parametrize("text, who", [("Schmidt", "Daniel Schmidt"), ("Müller bitte", "Daniel Müller"),
@@ -534,7 +535,7 @@ def test_contact_lookup_resumes_with_the_chosen_one(ai, two, monkeypatch):
     rnd = Rnd()
     assert ai.do_contact("Wie ist die Nummer von Daniel?", False, "fr", rnd).endswith("Qui voulez-vous dire ?")
     reply, rnd = ask(ai, "le deuxième", lang="fr")
-    assert reply == "Les coordonnées de Daniel Schmidt sont à l'écran." and rnd.show == ("Daniel Schmidt", "Travail: +49 30 7654321")
+    assert reply == "Daniel Schmidt, Travail: plus 4 9 3 0 7 6 5 4 3 2 1."
 
 
 def test_drafts_do_not_ask_who(ai, two, monkeypatch):
@@ -548,7 +549,7 @@ def test_calling_digits_needs_no_contact(ai, monkeypatch):
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "any 0 1 2 3 4")
     rnd = Rnd()
     q = ai.do_call("Wähl null eins zwei drei vier", False, "de", rnd)
-    assert q.question == "0 1 2 3 4 anrufen?" and rnd.show == ("0 1 2 3 4", "01234")
+    assert q.question == "0 1 2 3 4 anrufen?"
 
 
 # --- follow-ups: the open microphone and the button -----------------------------------------------------------
@@ -558,7 +559,6 @@ def dialog(ai, cal, monkeypatch):
     said, rounds, logged = [], [], []
     monkeypatch.setattr(ai, "GLib", glib)
     monkeypatch.setattr(ai, "locked", lambda: False)
-    monkeypatch.setattr(ai, "notify", lambda *a: None)
     monkeypatch.setattr(ai, "feedback", lambda e: None)
     monkeypatch.setattr(ai, "log", logged.append)
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, then)))
@@ -571,7 +571,7 @@ def dialog(ai, cal, monkeypatch):
         r = real.__new__(real)
         r.t = {"press": 0.0}
         r.kind, r.kw, r.listening, r.stopped = kind, kw, True, False
-        r.raw2, r.show, r.silent, r.listen = None, None, False, 0
+        r.raw2, r.silent, r.listen = None, False, 0
         r.stop = lambda: setattr(r, "stopped", True)
         rounds.append(r)
         return r
@@ -930,7 +930,6 @@ def bus(ai, monkeypatch):
     monkeypatch.setattr(ai, "GLib", FakeGLib())
     monkeypatch.setattr(ai, "call", lambda bus, name, path, iface, method, *a, **k: calls.append(method))
     monkeypatch.setattr(ai, "locked", lambda: False)
-    monkeypatch.setattr(ai, "notify", lambda *a: None)
     monkeypatch.setattr(ai, "feedback", lambda e: None)
     monkeypatch.setattr(ai, "log", logged.append)
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text))
@@ -1041,7 +1040,7 @@ def test_the_microphone_that_cannot_start_leaves_no_light(ai, bus, monkeypatch):
     monkeypatch.setattr(ai, "call", start)
     with pytest.raises(GLib.Error):
         ai.Round()
-    assert session.states() == ["listening", "idle"] and session.unsubs == [1, 2]
+    assert session.states() == ["listening", "idle"] and session.unsubs == [1, 2, 3]
 
 
 @pytest.mark.parametrize("voice", [True, False])
@@ -1061,3 +1060,65 @@ def test_a_failing_step_frees_the_button_and_the_notch(ai, bus, monkeypatch, voi
     assert ai.CURRENT is None and session.states()[-1] == "idle"
     assert logged[-1]["error"] == "ConnectionRefusedError" and "text" not in logged[-1]
     assert said == (["Das hat nicht geklappt."] if voice else [])
+
+
+def test_the_microphone_level_goes_on_to_phosh(ai, bus):
+    session, *_ = bus
+    r = ai.CURRENT = ai.Round()
+    assert [s[2] for s in session.subs] == ["Text", "Activity", "Level"]
+    r.on_signal(None, None, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Level", GLib.Variant("(d)", (0.62,)), None)
+    dest, path, iface, name, params = session.emitted[-1]
+    assert (dest, path, iface, name) == (None, "/org/plinius/Assistant1", "org.plinius.Assistant1", "Level")
+    assert params.unpack() == (0.62,) and ai.PHASE == "listening"
+    assert "<signal name='Level'><arg name='level' type='d'/></signal>" in ai.ASSISTANT_XML
+
+
+def test_no_level_before_the_export(ai, monkeypatch):
+    session = Session()
+    monkeypatch.setattr(ai, "SESSION", session)
+    ai.send_level(0.5)
+    assert session.emitted == []
+
+
+@pytest.mark.parametrize("text, model", [("Welches Datum haben wir?", "time"), ("Was für ein Tag haben wir?", "question"),
+                                         ("Was für ein Wochentag haben wir.", "question"), ("What day is it?", "other"),
+                                         ("On est quel jour ?", "question")])
+def test_date_questions_get_the_date(ai, text, model):
+    assert ai.rules(text, model) == "date"
+
+
+def test_a_date_in_a_calendar_request_stays_there(ai):
+    assert ai.rules("Trag am Datum 5. Januar einen Termin ein", "calendar") == "calendar"
+
+
+@pytest.mark.parametrize("number, said", [("+49 151 2345678", "plus 4 9 1 5 1 2 3 4 5 6 7 8"),
+                                          ("(030) 765-4321", "0 3 0 7 6 5 4 3 2 1")])
+def test_numbers_are_read_digit_by_digit(ai, number, said):
+    assert ai.digits(number, "de") == said
+
+
+@pytest.mark.parametrize("mail, lang, said", [("max.muster@example.org", "de", "max Punkt muster ät example Punkt org"),
+                                              ("jo@example.org", "fr", "jo arobase example point org"),
+                                              ("jo@example.org", "en", "jo at example dot org"),
+                                              ("jo@example.org", "nl", "jo ät example Punkt org")])
+def test_mail_addresses_are_read_out(ai, mail, lang, said):
+    assert ai.address(mail, lang) == said
+
+
+def test_drafts_are_read_out(ai, two, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Daniel | Bin unterwegs.")
+    rnd = Rnd()
+    ai.do_draft("message", "Schreib Daniel: bin unterwegs", False, "de", rnd)
+    assert rnd.silent is False
+
+
+def test_no_notifications_at_all():
+    assert "org.freedesktop.Notifications" not in SCRIPT.read_text()
+
+
+def test_all_details_of_a_contact_are_read_out(ai):
+    c = ("Eva Beispiel", [("FN", "", "Eva Beispiel"), ("TEL", "CELL", "+49 151 2345678"),
+                          ("EMAIL", "", "eva@example.org"), ("ADR", "", ";;Hauptstraße 1;Berlin;;10115;")])
+    assert ai.contact_reply(c, "all", False, "de", Rnd()) == (
+        "Eva Beispiel, Mobil: plus 4 9 1 5 1 2 3 4 5 6 7 8. E-Mail: eva ät example Punkt org. Hauptstraße 1 Berlin 10115.")
+    assert ai.contact_reply(c, "email", False, "en", Rnd()) == "Eva Beispiel, E-Mail: eva at example dot org."

@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=4
+pkgrel=5
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -10,7 +10,8 @@ license=(MIT)
 #   link the model to ~/.local/share/plinius-ai/models/assistant.gguf (Gemma 4 E2B as measured)
 #   switch it on in GNOME Settings > AI (systemctl --user enable --now plinius-ai-assistant.service)
 # How it talks (follow-up listening, form of address, language, lock screen): org.plinius.ai, set there.
-# Its state (idle, listening, working) on the session bus as org.plinius.Assistant1: Phosh lights the notch.
+# Its state (idle, listening, working) and the microphone's loudness on the session bus as
+# org.plinius.Assistant1: Phosh lights the notch. Answers are only spoken, never shown.
 # Speech in from plinius-dictate (Dictate1), speech out from plinius-speech (Speech1), contacts and
 # calendar from evolution-data-server, settings switched the way Phosh's quick settings do.
 depends=(python python-gobject glib2 llama.cpp plinius-dictate plinius-dictate-models plinius-speech
@@ -18,14 +19,14 @@ depends=(python python-gobject glib2 llama.cpp plinius-dictate plinius-dictate-m
 optdepends=('emilia: playing music, radio and podcasts by name (MCP interface switched on in Emilia)'
 	'playerctl: pause, resume and skip for any player'
 	'feedbackd: a click when the assistant listens'
-	'phosh-plinius>=0.59.0-55: light around the notch while it listens and works')
+	'phosh-plinius>=0.59.0-56: light at the notch while it listens and thinks')
 source=(plinius-ai-assistant.py
 	plinius-ai-assistant.service
 	plinius-ai-llm.service
 	50-plinius-ai-memlock.conf
 	org.plinius.ai.gschema.xml
 	LICENSE)
-sha256sums=('feff3ddcec5bb473572df1b20cff5e1ed39489aef510cd5111a5c2a90c04752b'
+sha256sums=('2a4e034bda1a792aa0a380b4e2a484dfba3fd273206a1a82931c9edeb26f626b'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'c0e932ff5a38a5e99df597b224763f9ee4be7130ffef1cb9ec4cb0f5db4ea414'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'

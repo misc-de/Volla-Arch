@@ -153,6 +153,8 @@ NOW_PLAYING = re.compile(r"(was|welche[sr]?) (läuft|spielt|lied|song)|what('s| 
                          r"qu'est-ce qui (joue|passe)|quelle chanson", re.I)
 
 
+DATE_Q = re.compile(r"\b(datum|wochentag|welche[rn]? tag|was für (ein|einen) tag|date|what day|weekday|quel jour|"
+                    r"quelle date|on est quel)\b", re.I)
 TILE = re.compile(r"\b(nfc|usb|dateifreigabe|file sharing|vnc|visitenkarte|vpn|bildschirmfoto|screenshot|hotspot|"
                   r"flugmodus|airplane|mobilfunk|mobile daten|koffein|streaming)\b", re.I)
 
@@ -165,6 +167,8 @@ def rules(text, intent):
         return "setting"
     if NOW_PLAYING.search(text):
         return "music"
+    if DATE_Q.search(text) and intent in ("time", "question", "other"):
+        return "date"  # the model mixes up date and time, and must never make a weekday up
     if re.search(r"timer|wecker|minuteur|countdown", text, re.I) and (CANCEL.search(text) or REMAIN.search(text)):
         return "timer"
     if ALARM.search(text) and intent in ("timer", "setting", "other", "question") and not QFORM.search(text):
@@ -921,9 +925,9 @@ def contact_reply(c, field, f, lang, rnd):
              "work": {"de": "Arbeit", "en": "Work", "fr": "Travail"}, "other": {"de": "Telefon", "en": "Phone", "fr": "Téléphone"}}
     lines = []
     if field in ("phone", "all"):
-        lines += [f"{kinds[k].get(lang, kinds[k]['de'])}: {v}" for k, v in phones(fields)]
+        lines += [f"{kinds[k].get(lang, kinds[k]['de'])}: {digits(v, lang)}" for k, v in phones(fields)]
     if field in ("email", "all"):
-        lines += [f"E-Mail: {v}" for n, _, v in fields if n == "EMAIL"]
+        lines += [f"E-Mail: {address(v, lang)}" for n, _, v in fields if n == "EMAIL"]
     if field in ("address", "all"):
         lines += [" ".join(p for p in v.split(";") if p.strip()) for n, _, v in fields if n == "ADR"]
     bday = next((v for n, _, v in fields if n == "BDAY"), None)
@@ -938,9 +942,18 @@ def contact_reply(c, field, f, lang, rnd):
     if not lines:
         return P(lang, f, de=f"Dazu ist bei {fn} nichts eingetragen.", en=f"Nothing saved for {fn}.",
                  fr=f"Rien d'enregistré pour {fn}.")
-    rnd.show = (fn, "\n".join(lines))
-    return P(lang, f, de=(f"Die Angaben zu {fn} sehen Sie auf dem Bildschirm.", f"Steht auf dem Bildschirm: {fn}."),
-             en=f"{fn}'s details are on the screen.", fr=f"Les coordonnées de {fn} sont à l'écran.")
+    return f"{fn}, " + ". ".join(lines) + "."
+
+
+def digits(number, lang):
+    """A phone number read aloud digit by digit (a voice reads 7654321 as millions)."""
+    return ("plus " if number.lstrip().startswith("+") else "") + " ".join(re.sub(r"\D", "", number))
+
+
+def address(mail, lang):
+    """An e-mail address read aloud: @ and dots as words."""
+    at, dot = {"de": (" ät ", " Punkt "), "en": (" at ", " dot "), "fr": (" arobase ", " point ")}.get(lang, (" ät ", " Punkt "))
+    return re.sub(r"(?<=\w)\.(?=\w)", dot, mail.replace("@", at))
 
 
 # --- calls --------------------------------------------------------------------------------------------------
@@ -976,7 +989,6 @@ def call_confirm(c, kind, f, lang, rnd):
     where = {"mobile": {"de": " auf dem Handy", "en": " on the mobile", "fr": " sur le portable"},
              "home": {"de": " zu Hause", "en": " at home", "fr": " à la maison"},
              "work": {"de": " bei der Arbeit", "en": " at work", "fr": " au travail"}}.get(kind, {}).get(lang, "")
-    rnd.show = (who, number)
     q = P(lang, f, de=(f"Soll ich {who}{where} anrufen?", f"{who}{where} anrufen?"),
           en=f"Call {who}{where}?", fr=f"J'appelle {who}{where} ?")
     def go():
@@ -990,11 +1002,9 @@ def call_confirm(c, kind, f, lang, rnd):
 def do_draft(cat, text, f, lang, rnd):
     raw = llm(S2[cat], text, G2[cat], 90)
     to, _, body = raw.partition(" | ")
-    rnd.raw2 = "draft"
-    rnd.silent = True
+    rnd.raw2 = "draft"  # read out: nothing is shown on the screen
     c = pick_contact(to, f, lang)
     who = c[0] if isinstance(c, tuple) else to
-    rnd.show = ({"email": "E-Mail", "message": "SMS"}[cat] + " → " + who, body)
     return P(lang, f, de=(f"Entwurf an {who}: {body} Senden kann der Test noch nicht.",
                           f"Entwurf an {who}: {body} Senden geht im Test noch nicht."),
              en=f"Draft to {who}: {body} Sending isn't part of this test.",
@@ -1402,7 +1412,7 @@ def follow_events(ctx, text, f, lang, rnd):
 
 
 def event_detail(e, text, f, lang, rnd):
-    """Where, until when, what about, or just when: one event, spoken and on the screen."""
+    """Where, until when, what about, or just when: one event, spoken."""
     today = datetime.date.today()
     day = say_day(e.start.date(), lang, today)
     if e.allday:
@@ -1414,7 +1424,6 @@ def event_detail(e, text, f, lang, rnd):
             if e.end.date() != e.start.date():
                 to = f"{say_day(e.end.date(), lang, today)} {to}"
             span += {"de": " bis ", "en": " to ", "fr": " à "}[lang] + to
-    rnd.show = (e.summary, "\n".join(x for x in (f"{day.capitalize()}, {span}", e.location, e.note) if x))
     s = e.summary
     if WHERE.search(text):
         if not e.location:
@@ -1741,11 +1750,6 @@ def speak(text, lang, then=None):
     return lang in v
 
 
-def notify(summary, body):
-    call(SESSION, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
-         "Notify", GLib.Variant("(susssasa{sv}i)", ("Assistant", 0, "audio-input-microphone", summary, body, [], {}, 8000)))
-
-
 def feedback(event):
     try:
         call(SESSION, "org.sigxcpu.Feedback", "/org/sigxcpu/Feedback", "org.sigxcpu.Feedback", "TriggerFeedback",
@@ -1758,6 +1762,7 @@ ASSISTANT_NAME = "org.plinius.Assistant1"
 ASSISTANT_PATH = "/org/plinius/Assistant1"
 ASSISTANT_XML = """<node><interface name='org.plinius.Assistant1'>
   <property name='State' type='s' access='read'/>
+  <signal name='Level'><arg name='level' type='d'/></signal>
 </interface></node>"""
 PHASE = "idle"
 EXPORTED = False
@@ -1772,6 +1777,12 @@ def set_phase(phase):
     if EXPORTED:
         SESSION.emit_signal(None, ASSISTANT_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                             GLib.Variant("(sa{sv}as)", (ASSISTANT_NAME, {"State": GLib.Variant("s", phase)}, [])))
+
+
+def send_level(level):
+    """The microphone's loudness (0 … 1) while listening: Phosh's beam moves with the voice."""
+    if EXPORTED:
+        SESSION.emit_signal(None, ASSISTANT_PATH, ASSISTANT_NAME, "Level", GLib.Variant("(d)", (level,)))
 
 
 def on_get_property(conn, sender, path, iface, name):
@@ -1793,10 +1804,10 @@ class Round:
     def __init__(self, kind="command", confirm=None, lang=None, style=None, seconds=None):
         self.kind, self.confirm, self.lang, self.style = kind, confirm, lang, style
         self.t = {"press": time.monotonic()}
-        self.raw2, self.show, self.silent, self.listen, self.listening = None, None, False, 0, True
+        self.raw2, self.silent, self.listen, self.listening = None, False, 0, True
         self.prefs = dict(PREFS)
         self.sub = [SESSION.signal_subscribe(None, "org.plinius.Dictate1", sig, "/org/plinius/Dictate1", None, 0,
-                                             self.on_signal, None) for sig in ("Text", "Activity")]
+                                             self.on_signal, None) for sig in ("Text", "Activity", "Level")]
         set_phase("listening")
         try:
             call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
@@ -1837,6 +1848,9 @@ class Round:
         return {k: round(v - self.t["press"], 2) for k, v in self.t.items()}
 
     def on_signal(self, conn, sender, path, iface, signal, params, data):
+        if signal == "Level":
+            send_level(params.unpack()[0])
+            return
         if signal == "Activity":
             a = params.unpack()[0]
             if a == "speech" and "speech" not in self.t:
@@ -1968,7 +1982,7 @@ class Round:
         return self.reply(text, intent, model, f, lang, reply)
 
     def reply(self, text, intent, model, f, lang, reply):
-        """Speak or show the reply, ask back, or keep the microphone open for a follow-up question."""
+        """Speak the reply, ask back, or keep the microphone open for a follow-up question (no notifications)."""
         global CURRENT
         set_phase("idle")  # worked out: the light goes while the answer is spoken
         personal = intent in PERSONAL
@@ -1978,8 +1992,6 @@ class Round:
             entry.update(text=text, reply=reply if isinstance(reply, str) else reply.question)
         if getattr(self, "error", None):
             entry["error"] = self.error if not personal else self.error.split(":")[0]
-        if self.show:
-            notify(*self.show)
         if isinstance(reply, Confirm):
             entry["asks"] = True
             log(entry)
@@ -2000,8 +2012,6 @@ class Round:
             # a question ("Wen meinst du?") always waits for its answer, a list only with the setting
             seconds = self.listen if self.listen == FOLLOW_ASK or self.prefs["follow-up-listening"] else 0
             speak(reply, lang, then=(lambda: listen_again(seconds)) if seconds else None)
-            if not self.show:
-                notify(text, reply)
             if seconds:
                 entry["listen"] = seconds
                 log(entry)
@@ -2069,12 +2079,11 @@ if __name__ == "__main__":
         DRY = True
         locked = lambda: False
         speak = lambda text, lang, then=None: lang in voices()
-        notify = lambda a, b: None
         feedback = lambda e: None
         for text in sys.argv[2:]:
             r = Round.__new__(Round)
             r.t = {"press": time.monotonic(), "text": time.monotonic()}
-            r.kind, r.raw2, r.show, r.silent, r.listen = "command", None, None, False, 0
+            r.kind, r.raw2, r.silent, r.listen = "command", None, False, 0
             r.prefs = dict(PREFS)
             r.handle(text)
         sys.exit(0)
