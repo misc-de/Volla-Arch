@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Apps from the [plinius] repository. Arch's catalog (archlinux-appstream-data) does not know
      them; plinius-software shows an entry only while the repository has its package.
-     plinius-games and plinius-dos-installer come only through plinius-retro-games. -->
+     plinius-games and plinius-dos-installer come only through plinius-retro-games.
+     Cached icons are in /usr/share/swcatalog/icons/plinius/<size>/. -->
 <components version="1.0" origin="plinius">
   <component type="desktop-application">
     <id>org.plinius.RetroGames</id>
@@ -32,5 +33,91 @@
       <name>misc-de</name>
     </developer>
     <content_rating type="oars-1.1"/>
+  </component>
+  <component type="desktop-application">
+    <id>net.dunevent.Salutations</id>
+    <pkgname>salutations</pkgname>
+    <!-- As in the app grid (salutations' launcher): named for what it does -->
+    <name>Mail</name>
+    <name xml:lang="de">Mail</name>
+    <name xml:lang="es">Correo</name>
+    <name xml:lang="fr">Courriel</name>
+    <name xml:lang="it">Posta</name>
+    <name xml:lang="nl">Mail</name>
+    <name xml:lang="pl">Poczta</name>
+    <name xml:lang="pt">Correio</name>
+    <name xml:lang="ru">Почта</name>
+    <summary>Mail from the accounts in Online Accounts, adaptive for the phone</summary>
+    <summary xml:lang="de">E-Mails der Online-Konten, angepasst an das Telefon</summary>
+    <summary xml:lang="es">Correo de las cuentas en línea, adaptado al teléfono</summary>
+    <summary xml:lang="fr">Les courriels des comptes en ligne, adaptés au téléphone</summary>
+    <summary xml:lang="it">La posta degli account online, adattata al telefono</summary>
+    <summary xml:lang="nl">E-mail van de online accounts, aangepast aan de telefoon</summary>
+    <summary xml:lang="pl">Poczta z kont online, dopasowana do telefonu</summary>
+    <summary xml:lang="pt">Correio das contas online, adaptado ao telefone</summary>
+    <summary xml:lang="ru">Почта из сетевых учётных записей, адаптированная для телефона</summary>
+    <description>
+      <p>Salutations reads and sends the mail of the accounts added in Settings › Online Accounts, with nothing else to set up. Mail links and saved messages open in it.</p>
+      <p>Remote content stays blocked until you allow it, forged senders are flagged, and OpenPGP signing and encryption use your own GnuPG keys.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Salutations liest und sendet die E-Mails der Konten aus Einstellungen › Online-Konten, ohne weitere Einrichtung. Mail-Links und gespeicherte Nachrichten öffnen sich darin.</p>
+      <p>Externe Inhalte bleiben blockiert, bis du sie erlaubst, gefälschte Absender werden markiert, und OpenPGP-Signaturen und -Verschlüsselung nutzen deine eigenen GnuPG-Schlüssel.</p>
+    </description>
+    <description xml:lang="es">
+      <p>Salutations lee y envía el correo de las cuentas añadidas en Configuración › Cuentas en línea, sin nada más que configurar. Los enlaces de correo y los mensajes guardados se abren en ella.</p>
+      <p>El contenido remoto queda bloqueado hasta que lo permitas, los remitentes falsificados se marcan, y la firma y el cifrado OpenPGP usan tus propias claves GnuPG.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Salutations lit et envoie les courriels des comptes ajoutés dans Paramètres › Comptes en ligne, sans autre configuration. Les liens de courriel et les messages enregistrés s’y ouvrent.</p>
+      <p>Le contenu distant reste bloqué jusqu’à ce que vous l’autorisiez, les expéditeurs falsifiés sont signalés, et la signature et le chiffrement OpenPGP utilisent vos propres clés GnuPG.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Salutations legge e invia la posta degli account aggiunti in Impostazioni › Account online, senza altro da configurare. I link di posta e i messaggi salvati si aprono qui.</p>
+      <p>I contenuti remoti restano bloccati finché non li consenti, i mittenti falsificati vengono segnalati, e la firma e la cifratura OpenPGP usano le tue chiavi GnuPG.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>Salutations leest en verstuurt de e-mail van de accounts die in Instellingen › Online-accounts zijn toegevoegd, zonder verdere instellingen. Maillinks en opgeslagen berichten openen erin.</p>
+      <p>Externe inhoud blijft geblokkeerd totdat je die toestaat, vervalste afzenders worden gemarkeerd, en OpenPGP-ondertekening en -versleuteling gebruiken je eigen GnuPG-sleutels.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Salutations odczytuje i wysyła pocztę kont dodanych w Ustawienia › Konta online, bez dodatkowej konfiguracji. Odnośniki pocztowe i zapisane wiadomości otwierają się w niej.</p>
+      <p>Treści zdalne pozostają zablokowane, dopóki na nie nie zezwolisz, sfałszowani nadawcy są oznaczani, a podpisywanie i szyfrowanie OpenPGP używa twoich własnych kluczy GnuPG.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>O Salutations lê e envia o correio das contas adicionadas em Definições › Contas online, sem mais nada para configurar. Ligações de correio e mensagens guardadas abrem nele.</p>
+      <p>O conteúdo remoto fica bloqueado até o permitir, remetentes falsificados são assinalados, e a assinatura e a cifragem OpenPGP usam as suas próprias chaves GnuPG.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>Salutations читает и отправляет почту учётных записей, добавленных в Настройки › Сетевые учётные записи, без дополнительной настройки. Почтовые ссылки и сохранённые письма открываются в нём.</p>
+      <p>Внешнее содержимое заблокировано, пока вы его не разрешите, поддельные отправители помечаются, а подпись и шифрование OpenPGP используют ваши собственные ключи GnuPG.</p>
+    </description>
+    <!-- The theme's icon exists only once the app is installed; until then the catalog's own,
+         drawn from the same file when plinius-software is built -->
+    <icon type="stock">net.dunevent.Salutations</icon>
+    <icon type="cached" width="64" height="64">net.dunevent.Salutations.png</icon>
+    <icon type="cached" width="128" height="128">net.dunevent.Salutations.png</icon>
+    <categories>
+      <category>Network</category>
+      <category>Email</category>
+    </categories>
+    <launchable type="desktop-id">net.dunevent.Salutations.desktop</launchable>
+    <project_license>GPL-3.0-or-later</project_license>
+    <url type="homepage">https://github.com/ajdunevent/Salutations</url>
+    <developer id="net.dunevent">
+      <name>Salutations contributors</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <screenshots>
+      <screenshot type="default">
+        <caption>The inbox and a message on a phone, in light and dark styles</caption>
+        <image>https://raw.githubusercontent.com/ajdunevent/Salutations/cfbb58cd9d71df3aa7454a7dcb6dfcc0c7881633/data/screenshots/mobile.png</image>
+      </screenshot>
+    </screenshots>
+    <content_rating type="oars-1.1">
+      <content_attribute id="social-chat">intense</content_attribute>
+    </content_rating>
   </component>
 </components>

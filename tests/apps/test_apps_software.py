@@ -1564,3 +1564,78 @@ def test_update_check_runs_every_four_hours_and_catches_up():
         hours = [line.split()[-2][:2] for line in out.splitlines()
                  if "elapse:" in line or "Iteration" in line]
         assert sorted(set(hours)) == ["00", "04", "08", "12", "16", "20"]
+
+
+# The catalog of [plinius] (plinius.xml) as plinius-software and Settings read it
+CATALOG = PKG / "plinius-software" / "plinius.xml"
+LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
+
+
+def plinius_catalog(mod):
+    md = mod.AppStream.Metadata()
+    md.set_format_style(mod.AppStream.FormatStyle.CATALOG)
+    md.parse_data(CATALOG.read_text(), -1, mod.AppStream.FormatKind.XML)
+    box = md.get_components()
+    return [box.index_safe(i) for i in range(box.get_size())]
+
+
+def test_plinius_catalog_offers_mail_under_recommended_until_installed(mod, catalog):
+    sl = ["plinius salutations 0.6.0-2", "plinius plinius-retro-games 1-1"]
+    window = types.SimpleNamespace(shown={mod.PHONE, mod.SCALED})
+    cpts = plinius_catalog(mod)  # before catalog() puts its own AppStream in place
+    apps, _pool = catalog(cpts, sl=sl, recommended=["salutations", "plinius-retro-games"])
+    mail = next(a for a in apps if a.id == "net.dunevent.Salutations")
+    assert (mail.name, mail.pkg, mail.version, mail.installed) == ("Mail", "salutations", "0.6.0-2", False)
+    # Its own display_length (360) rates it for phones, so "Explore" shows it without a menu choice
+    assert mail.rating == mod.PHONE and mail.recommended
+    assert mod.in_category(mail, "recommended") and mod.in_category(mail, {"Network"})
+    assert mod.Window.offered(window, mail)
+    # Installed, it is no longer offered
+    apps, _pool = catalog(cpts, sl=sl, qq=["salutations"],
+                          qi="Name : salutations\nRequired By : None\n", recommended=["salutations"])
+    mail = next(a for a in apps if a.id == "net.dunevent.Salutations")
+    assert mail.installed and not mod.Window.offered(window, mail)
+
+
+def test_plinius_catalog_entries_name_our_packages_in_every_language(mod):
+    cpts = plinius_catalog(mod)
+    assert {c.get_pkgname() for c in cpts} == {"plinius-retro-games", "salutations"}
+    for cpt in cpts:
+        assert (PKG / cpt.get_pkgname() / "PKGBUILD").is_file()
+    mail = next(c for c in cpts if c.get_id() == "net.dunevent.Salutations")
+    launchable = mail.get_launchable(mod.AppStream.LaunchableKind.DESKTOP_ID).get_entries()
+    assert launchable == ["net.dunevent.Salutations.desktop"]
+    for lang in LANGS:
+        mail.set_context_locale(lang)
+        assert mail.get_name() and mail.get_summary() and mail.get_description(), lang
+    mail.set_context_locale("de")
+    assert mail.get_name() == "Mail"
+    # The name in the app grid as salutations' PKGBUILD sets it
+    assert "Name=Mail" in (PKG / "salutations" / "PKGBUILD").read_text()
+
+
+def test_plinius_catalog_icon_until_the_app_is_installed(mod, tmp_path):
+    # AppStream looks for cached icons next to the catalog: icons/<origin>/<size>/ (on the phone
+    # /usr/share/swcatalog/icons/plinius/), where plinius-software installs them
+    pkgbuild = (PKG / "plinius-software" / "PKGBUILD").read_text()
+    assert '"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/net.dunevent.Salutations.png"' in pkgbuild
+    assert "for s in 64 128; do" in pkgbuild
+    shutil.copy(CATALOG, tmp_path / "plinius.xml")
+    for size in (64, 128):
+        icons = tmp_path / "icons" / "plinius" / f"{size}x{size}"
+        icons.mkdir(parents=True)
+        # A real PNG: AppStream drops cached icons it cannot read
+        (icons / "net.dunevent.Salutations.png").write_bytes(bytes.fromhex(
+            "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+            "1f15c4890000000d49444154789c6360000002000154a24f5f0000000049454e44ae426082"))
+    pool = mod.AppStream.Pool()
+    pool.reset_extra_data_locations()
+    pool.set_load_std_data_locations(False)
+    pool.add_extra_data_location(str(tmp_path), mod.AppStream.FormatStyle.CATALOG)
+    pool.set_flags(mod.AppStream.PoolFlags.LOAD_OS_CATALOG)
+    pool.load(None)
+    mail = pool.get_components_by_id("net.dunevent.Salutations").as_array()[0]
+    assert mod.icon_file(mail, 64) == str(tmp_path / "icons/plinius/64x64/net.dunevent.Salutations.png")
+    assert mod.icon_file(mail, 128) == str(tmp_path / "icons/plinius/128x128/net.dunevent.Salutations.png")
+    # Installed, the theme's icon of the package is the one
+    assert mod.icon_name(mail) == "net.dunevent.Salutations"

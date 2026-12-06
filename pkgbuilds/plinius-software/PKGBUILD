@@ -2,13 +2,15 @@
 
 pkgname=plinius-software
 pkgver=0.12
-pkgrel=34
+pkgrel=35
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
-# installed gnome-software
-license=(MIT GPL-2.0-or-later)
+# installed gnome-software; the catalog icon of Salutations is its own (GPL-3.0-or-later)
+license=(MIT GPL-2.0-or-later GPL-3.0-or-later)
 _gs=51.1
+# Salutations' release (pkgbuilds/salutations): its icon for the catalog entry
+_salutations=cfbb58cd9d71df3aa7454a7dcb6dfcc0c7881633
 # Catalog: Arch's AppStream data (archlinux-appstream-data), filtered to the packages in the
 # installed sync database; its icons are JPEG XL (glycin). Screenshots via libsoup3.
 # Update check: checkupdates (pacman-contrib, needs fakeroot). No PackageKit,
@@ -61,9 +63,11 @@ _gs=51.1
 # 0.12-34: an Arch app that [plinius] has a build of (waydroid-plinius, snapshot-plinius) is
 # offered and installed as ours: pacman would take the Arch package of the catalog's name.
 # Waydroid is rated for phones (apps.conf).
+# 0.12-35: plinius.xml lists Salutations (salutations, "Mail"), so that it is offered under
+# "Recommended" where it is not installed; its icon is drawn at 64 and 128 px for the catalog.
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux plinius-freigabe gnupg)
-makedepends=(gettext)
+makedepends=(gettext librsvg)
 _langs=(de fr es it pt nl pl ru)
 source=(plinius-software
 	plinius-pkg
@@ -79,6 +83,7 @@ source=(plinius-software
 	90-plinius-software-check
 	"org.plinius.Software.svg::https://gitlab.gnome.org/GNOME/gnome-software/-/raw/$_gs/data/icons/hicolor/scalable/org.gnome.Software.svg"
 	"org.plinius.Software-symbolic.svg::https://gitlab.gnome.org/GNOME/gnome-software/-/raw/$_gs/data/icons/hicolor/symbolic/org.gnome.Software-symbolic.svg"
+	"net.dunevent.Salutations.svg::https://raw.githubusercontent.com/ajdunevent/Salutations/$_salutations/crates/salutations/data/icons/scalable/apps/net.dunevent.Salutations.svg"
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
 sha256sums=('7ea800dda644191d5bd7b24fd04f6dcd83bf8a3c74c009452a2d82bdb58e189e'
@@ -86,7 +91,7 @@ sha256sums=('7ea800dda644191d5bd7b24fd04f6dcd83bf8a3c74c009452a2d82bdb58e189e'
 	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
 	'55b7a7e072599f23c658f3e8aab0d222245086bf1ae60d749067b564f5837835'
 	'4893cf382b7a6f4eea5769e82b02ff0f653ce375cd6fd2e539c69031c23ed11c'
-	'8f76f9830e43efef8b330dc87b2d7479661c5d7563245b6066f26ec683f3de89'
+	'73559b4ac43832648798ea3dae3e41f37659132a6cdd2673e33adfc8ea7b4115'
 	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
 	'6ce45cbfa94718c6f7c825a85d52ead6921e94fd6364ae2663f73ea0457efd5a'
 	'ec542d7487851885d5994d0f748adc7618bfe23098ffa0971a4db891bac1b403'
@@ -95,6 +100,7 @@ sha256sums=('7ea800dda644191d5bd7b24fd04f6dcd83bf8a3c74c009452a2d82bdb58e189e'
 	'bd7f2e601bdcb1463f150564f12224a545cbcac378e03615bf389c6200a47e86'
 	'e51489d0fb7c722b0b52d089a34948ca15da693e3a80e7395ecd572cf68beaef'
 	'f2bad571f9c24491f863bec1b32f95a9be5eb0fd85d250af975a75bb7c185c3c'
+	'6215a20596583efe7b168ced83f1a498b2b7cf280bd46a18c0b5c64d08e62f3b'
 	'277cbb28b66fa4bbc30811bb736dff4a003725a378f30a0bac2f6e0ff4f02422'
 	'8ac2c9fbabbec289d9502e7b1fec062aa1b5f57f3619fcec055b36287a8accdf'
 	'b9997cb017c18292a28fa9832edc713947f9efb8f6ba03d5758f99d644920214'
@@ -110,6 +116,11 @@ build() {
 	for l in "${_langs[@]}"; do
 		msgfmt --check -o "$l.mo" "$l.po"
 	done
+	# Catalog icons of plinius.xml, for apps whose own icon exists only once they are installed
+	local s
+	for s in 64 128; do
+		rsvg-convert -w $s -h $s -o "salutations-$s.png" net.dunevent.Salutations.svg
+	done
 }
 
 package() {
@@ -120,6 +131,11 @@ package() {
 	install -Dm755 plinius-pkg plinius-restart plinius-repo-stamp -t "$pkgdir/usr/lib/plinius-software"
 	install -Dm644 apps.conf -t "$pkgdir/usr/share/plinius-software"
 	install -Dm644 plinius.xml -t "$pkgdir/usr/share/swcatalog/xml"
+	local s
+	for s in 64 128; do
+		install -Dm644 "salutations-$s.png" \
+			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/net.dunevent.Salutations.png"
+	done
 	install -Dm644 org.plinius.Software.desktop -t "$pkgdir/usr/share/applications"
 	install -Dm644 org.plinius.Software.service -t "$pkgdir/usr/share/dbus-1/services"
 	install -Dm644 org.plinius.Software.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
