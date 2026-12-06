@@ -1,0 +1,59 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=llama.cpp
+pkgver=b13023
+pkgrel=1
+pkgdesc="Inference of language models in GGUF format on the CPU (llama-server, llama-cli, llama-bench)"
+arch=(aarch64 x86_64)  # x86_64 for the KVM preview
+url="https://github.com/ggml-org/llama.cpp"
+# llama.cpp, ggml and the vendored nlohmann-json, cpp-httplib and rotate-bits MIT; xxhash
+# BSD-2-Clause; sha1, sha256 and sheredom's subprocess.h public domain; miniaudio and stb MIT or
+# public domain at the user's choice
+license=(MIT BSD-2-Clause)
+depends=(gcc-libs glibc)
+makedepends=(cmake ninja)
+# Arch Linux ARM has no llama.cpp; the release tags are build numbers
+options=(!lto)
+source=("llama.cpp-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz")
+sha256sums=('528c750dcc75e5a91e1249e7a3466f31120bb61cefbaa99023fc453cb86fa5bb')
+
+build() {
+	local cpu=()
+	# The Plinius' Cortex-A78 and A55 have dot product and half precision, no i8mm; built for
+	# them as measured (docs: armv8.2-a+dotprod+fp16), not for the build host
+	[[ $CARCH == aarch64 ]] && cpu=(-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16)
+	# Without the web UI: the prebuilt one is a download from Hugging Face at build time, and the
+	# assistant only talks to the API. Without OpenSSL: the server listens on the loopback address.
+	# Without OpenMP, like the build measured on the phone (docs/PLAN-KI.md, M1).
+	cmake -B build -S "llama.cpp-$pkgver" -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DBUILD_SHARED_LIBS=ON \
+		-DLLAMA_BUILD_NUMBER="${pkgver#b}" \
+		-DLLAMA_BUILD_IS_DEV=OFF \
+		-DLLAMA_BUILD_TESTS=OFF \
+		-DLLAMA_BUILD_EXAMPLES=OFF \
+		-DLLAMA_BUILD_APP=OFF \
+		-DLLAMA_BUILD_TOOLS=ON \
+		-DLLAMA_BUILD_SERVER=ON \
+		-DLLAMA_TOOLS_INSTALL=ON \
+		-DLLAMA_BUILD_UI=OFF \
+		-DLLAMA_USE_PREBUILT_UI=OFF \
+		-DLLAMA_OPENSSL=OFF \
+		-DGGML_NATIVE=OFF \
+		-DGGML_OPENMP=OFF \
+		"${cpu[@]}"
+	cmake --build build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+	# Conversion scripts need PyTorch and friends; models come converted (GGUF)
+	rm -f "$pkgdir"/usr/bin/*.py
+	install -Dm644 "llama.cpp-$pkgver/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 "llama.cpp-$pkgver"/licenses/* -t "$pkgdir/usr/share/licenses/$pkgname"
+	# BSD-2-Clause and MIT ask for their notices in binary copies too
+	install -Dm644 "llama.cpp-$pkgver/vendor/hash/xxhash/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/xxhash"
+	install -Dm644 "llama.cpp-$pkgver/vendor/hash/rotate-bits/LICENSE.md" \
+		"$pkgdir/usr/share/licenses/$pkgname/rotate-bits"
+}

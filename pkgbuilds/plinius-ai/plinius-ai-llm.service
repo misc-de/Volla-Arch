@@ -1,0 +1,31 @@
+[Unit]
+Description=Language model of the voice assistant (llama.cpp, local only)
+# No model, no server: the model is not packaged, it goes to this path (a link to the chosen file)
+ConditionPathExists=%h/.local/share/plinius-ai/models/assistant.gguf
+PartOf=plinius-ai-assistant.service
+
+[Service]
+# As measured for the prototype: 4 threads on the four big cores (4-7), context 2048, one slot.
+# mmap+mlock keeps the model in RAM (no cold start of about 14 s after the kernel evicted it); the
+# limit for that comes from user@.service.d/50-plinius-ai-memlock.conf. Without it llama-server
+# warns and runs unlocked.
+ExecStart=/usr/bin/llama-server -m %h/.local/share/plinius-ai/models/assistant.gguf \
+	-t 4 -c 2048 -np 1 --jinja --load-mode mmap+mlock --host 127.0.0.1 --port 8099
+CPUAffinity=4-7
+Restart=on-failure
+RestartSec=10
+# GGUF readers have had holes: the server sees its model read-only, writes nothing and only
+# listens on the loopback address
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

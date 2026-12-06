@@ -123,6 +123,11 @@ image to download yet.
 - background downloads on a metered connection (mobile data): the update check once a week, the
   vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
   unless it was just switched on
+- a voice assistant on the assistant button, off by default and not in the image: speech in
+  (plinius-dictate), a local language model (llama.cpp, Gemma 4 E2B as measured; the model is not
+  packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts, calls and
+  calendar entries after a spoken yes, mail and SMS as drafts, music in Emilia by name (plinius-ai,
+  prototype)
 
 ### Open
 
@@ -376,6 +381,7 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | `gnome-usage-plinius` | [GNOME/gnome-usage](https://gitlab.gnome.org/GNOME/gnome-usage), PKGBUILD based on Arch's | GPL-3.0-or-later | patch: system services are not matched to apps |
 | `onnxruntime-plinius` | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT and others, see below | none (own build for aarch64) |
 | `sherpa-onnx` | [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Apache-2.0 | none (speech recognition and VAD only, against `onnxruntime-plinius`) |
+| `llama.cpp` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | none (CPU only, for the Plinius' cores; without the web UI) |
 | `plinius-tflite` | [tensorflow/tensorflow](https://github.com/tensorflow/tensorflow) (TensorFlow Lite) | Apache-2.0 and others, see below | patch: NNAPI delegate outside of Android; own C interface |
 | `plinius-kernel` | UT's Halium kernel [`android14-6.1-halium`](https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common), merged with Google's [ACK `android14-6.1`](https://android.googlesource.com/kernel/common/) and [linux-6.1.y](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git); source in [misc-de/plinius-kernel](https://github.com/misc-de/plinius-kernel) | GPL-2.0-only | the interface of the prebuilt MediaTek modules kept (KMI, every imported CRC checked at build), stable fixes ported where 6.1.y lacks them, a fix for a NULL folio in the ext4 buddy cache of 6.1.y, no f2fs; a pacman hook writes each new kernel as the default and keeps the previous one as a fallback entry in the boot menu |
 | `plinius-kmod` | `uleds` from the [UBports kernel](https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common) | GPL-2.0-only | none; next to our own modules `plinius-backlight`, `plinius-novt` and `plinius-btsuspend` |
@@ -400,6 +406,7 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | abseil, flatbuffers, gemmlowp, ruy, ml_dtypes, KleidiAI; XNNPACK; cpuinfo, pthreadpool; FP16, FXdiv, farmhash; Eigen; OouraFFT | `plinius-tflite` (statically linked) | Apache-2.0; BSD-3-Clause; BSD-2-Clause; MIT; MPL-2.0; own permissive license |
 | ONNX Runtime's dependencies: onnx, protobuf (lite), abseil, re2, flatbuffers, Eigen, cpuinfo, pthreadpool, nlohmann-json, GSL, SafeInt, date, Boost.Mp11 and others (`cmake/deps.txt`) | `onnxruntime-plinius` (statically linked) | MIT; Apache-2.0; BSD-3-Clause; BSD-2-Clause; MPL-2.0; BSL-1.0 |
 | kaldi-native-fbank, kaldi-decoder, OpenFst, simple-sentencepiece; nlohmann-json | `sherpa-onnx` (statically linked) | Apache-2.0; MIT |
+| ggml, nlohmann-json, cpp-httplib, rotate-bits; xxhash; sha1, sha256, subprocess.h; miniaudio, stb | `llama.cpp` (vendored) | MIT; BSD-2-Clause; public domain; MIT or public domain |
 | pyatv, pywebostv, miniaudio, tinytag; srptools | `schwupp` (vendored Python packages) | MIT; BSD-3-Clause |
 
 ### Third-party patches, models and artwork

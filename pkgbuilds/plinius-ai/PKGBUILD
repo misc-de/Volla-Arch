@@ -1,0 +1,35 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=plinius-ai
+pkgver=0.1
+pkgrel=1
+pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
+arch=(any)
+license=(MIT)
+# Off by default and not in the image; no model in the package. To try it:
+#   link the model to ~/.local/share/plinius-ai/models/assistant.gguf (Gemma 4 E2B as measured)
+#   systemctl --user enable --now plinius-ai-assistant.service
+# Speech in from plinius-dictate (Dictate1), speech out from plinius-speech (Speech1), contacts and
+# calendar from evolution-data-server, settings switched the way Phosh's quick settings do.
+depends=(python python-gobject glib2 llama.cpp plinius-dictate plinius-dictate-models plinius-speech
+	evolution-data-server libical libsecret wireplumber networkmanager systemd)
+optdepends=('emilia: playing music, radio and podcasts by name (MCP interface switched on in Emilia)'
+	'playerctl: pause, resume and skip for any player'
+	'feedbackd: a click when the assistant listens')
+source=(plinius-ai-assistant.py
+	plinius-ai-assistant.service
+	plinius-ai-llm.service
+	50-plinius-ai-memlock.conf
+	LICENSE)
+sha256sums=('368e6d330812ad54f32ff54c3277b08494060a58774beb2c8ec476ce44a21624'
+	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
+	'c0e932ff5a38a5e99df597b224763f9ee4be7130ffef1cb9ec4cb0f5db4ea414'
+	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+package() {
+	install -Dm755 plinius-ai-assistant.py "$pkgdir/usr/lib/plinius-ai/plinius-ai-assistant"
+	install -Dm644 plinius-ai-assistant.service plinius-ai-llm.service -t "$pkgdir/usr/lib/systemd/user"
+	install -Dm644 50-plinius-ai-memlock.conf -t "$pkgdir/usr/lib/systemd/system/user@.service.d"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

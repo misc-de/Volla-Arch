@@ -1,0 +1,16 @@
+[Unit]
+Description=Voice assistant on the assistant button
+# Off by default: systemctl --user enable --now plinius-ai-assistant.service, after the model is at
+# ~/.local/share/plinius-ai/models/assistant.gguf
+Wants=plinius-ai-llm.service
+After=plinius-ai-llm.service graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/plinius-ai/plinius-ai-assistant
+Restart=on-failure
+RestartSec=5
+# Apps it starts (Emilia) get a scope of their own, so a restart here does not end them
+
+[Install]
+WantedBy=graphical-session.target

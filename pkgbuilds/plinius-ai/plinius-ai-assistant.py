@@ -1,0 +1,1678 @@
+#!/usr/bin/env python3
+"""Voice assistant on the assistant button (prototype 2, plinius-ai-assistant.service, off by default).
+
+The language model answers on 127.0.0.1:8099 (plinius-ai-llm.service: llama-server with the model at
+~/.local/share/plinius-ai/models/assistant.gguf). The log goes to ~/.local/state/plinius-ai/assistant.log.
+
+Assistant button -> org.plinius.Dictate1 -> stage 1 (category, Gemma 4 E2B with a grammar) -> service rules ->
+stage 2 (details with a grammar per category) -> action -> reply from templates -> org.plinius.Speech1.
+Calls, calendar entries and switching Wi-Fi off ask back ("ja"/"nein") before they act.
+Mail and SMS stay drafts. Personal data never reaches the log: for contact, call, calendar, mail and SMS
+rounds only the category and timings are logged.
+"""
+import datetime, difflib, glob, json, os, re, sqlite3, struct, subprocess, sys, time, unicodedata, urllib.request, uuid
+import gi
+gi.require_version("Gio", "2.0")
+gi.require_version("EDataServer", "1.2")
+gi.require_version("EBook", "1.2")
+gi.require_version("EBookContacts", "1.2")
+gi.require_version("ECal", "2.0")
+gi.require_version("ICalGLib", "4.0")
+from gi.repository import Gio, GLib, EDataServer, EBook, EBookContacts, ECal, ICalGLib
+
+LLM = "http://127.0.0.1:8099/v1/chat/completions"
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "plinius-ai")
+LOG = os.path.join(STATE, "assistant.log")
+APP_ID = "org.plinius.AI"
+SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
+KEY_ASSISTANT = 0x247
+EV_KEY = 1
+DRY = False
+PERSONAL = {"contact", "call", "email", "message", "calendar"}
+LOCKED_OK = {"time", "date", "battery", "timer", "question", "other"}
+LOCKED_SETTINGS = {"torch", "silent", "volume", "brightness"}
+LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep"}
+
+G1 = (
+    'root ::= intent " " minutes " " style " " lang\n'
+    'intent ::= "time" | "date" | "battery" | "timer" | "setting" | "contact" | "call" | "email" | "message" '
+    '| "calendar" | "music" | "question" | "other"\n'
+    'minutes ::= "-" | [1-9] | [1-9] [0-9] | [1-9] [0-9] [0-9]\n'
+    'style ::= "formal" | "casual"\n'
+    'lang ::= "de" | "en" | "fr" | "es" | "it" | "nl" | "pl" | "pt" | "ru" | "other"\n'
+)
+S1 = (
+    "Classify what the user said to a phone's voice assistant. Output four words: intent minutes style lang.\n"
+    "intent: time, date, battery, timer (countdown of some minutes), "
+    "setting (switch or change something on the phone: torch/light, silent/sound, wifi, bluetooth, mobile data, "
+    "airplane mode, location, hotspot, brightness, volume, do not disturb, dark mode, night light, rotation, alarm clock / wake up, "
+    "NFC, USB, file sharing, VNC desktop, streaming, business card, VPN, keep the screen on, take a screenshot), "
+    "contact (look up a person's number, email, address or birthday), call (phone someone or a number), "
+    "email (write an email), message (write an SMS), calendar (appointments: list, next, add, move, delete), "
+    "music (play, pause, skip music, radio, podcasts, playlists, what is playing, music sleep timer), "
+    "question (any other question, also questions about a setting's state), other (anything else).\n"
+    "minutes: timer length in minutes, else -.\n"
+    "style: formal (Sie, vous, please, would you) or casual (du, tu, slang, fragments); German du-forms are casual even with bitte.\n"
+    "lang: language of the user's words.\n"
+    "Examples:\n"
+    "Ey, Uhr jetzt -> time - casual de\n"
+    "Wie spät ist es bitte? -> time - formal de\n"
+    "Wecker in 'ner halben Stunde -> timer 30 casual de\n"
+    "Mach bitte das Licht an. -> setting - casual de\n"
+    "Handy auf lautlos -> setting - casual de\n"
+    "Lauter -> setting - casual de\n"
+    "Weck mich um halb sieben -> setting - casual de\n"
+    "Würden Sie bitte das WLAN ausschalten? -> setting - formal de\n"
+    "Mach ein Bildschirmfoto -> setting - casual de\n"
+    "Ist Bluetooth an? -> question - casual de\n"
+    "Wie ist die Nummer von Anna? -> contact - casual de\n"
+    "Wann hat Tom Geburtstag? -> contact - casual de\n"
+    "Ruf bitte Anna an. -> call - casual de\n"
+    "Wähl 0 1 2 3 4 -> call - casual de\n"
+    "Schreib Tom eine Mail, dass das Treffen ausfällt -> email - casual de\n"
+    "Schick Anna eine SMS: bin unterwegs -> message - casual de\n"
+    "Schreib Paul, dass ich später komme -> message - casual de\n"
+    "Was steht heute an? -> calendar - casual de\n"
+    "Spiel was von Nena -> music - casual de\n"
+    "Mach Radio Bremen an -> music - casual de\n"
+    "Welches Lied ist das? -> music - casual de\n"
+    "Schlaf-Timer 20 Minuten -> music - casual de\n"
+    "Wie spät ist es in Tokio? -> question - casual de\n"
+    "Pourriez-vous couper le son ? -> setting - formal fr"
+)
+
+TXT = r'[^\n|]{1,60}'
+G2 = {
+    "setting": ('root ::= name " " value\n'
+                'name ::= "torch" | "silent" | "wifi" | "bluetooth" | "mobile_data" | "airplane" | "location" | "hotspot" | "brightness" '
+                '| "volume" | "dnd" | "dark_mode" | "night_light" | "rotation" | "alarm" | "nfc" | "cellular" | "usb_files" | "usb_network" '
+                '| "usb_internet" | "usb" | "file_sharing" | "vnc" | "cardshare" | "cast" | "vpn" | "caffeine" | "screenshot" | "other"\n'
+                'value ::= "on" | "off" | "up" | "down" | [0-9] | [1-9] [0-9] | "100" | [0-2] [0-9] ":" [0-5] [0-9]\n'),
+    "contact": f'root ::= field " " name\nfield ::= "phone" | "email" | "address" | "birthday" | "all" | "other"\nname ::= {TXT}\n',
+    "call": f'root ::= kind " " target\nkind ::= "mobile" | "home" | "work" | "any"\ntarget ::= {TXT}\n',
+    "email": f'root ::= to " | " body\nto ::= {TXT}\nbody ::= [^\\n]{{1,200}}\n',
+    "message": f'root ::= to " | " body\nto ::= {TXT}\nbody ::= [^\\n]{{1,200}}\n',
+    "calendar": (f'root ::= action " | " when " | " title\naction ::= "list" | "next" | "add" | "move" | "delete"\n'
+                 f'when ::= "-" | {TXT}\ntitle ::= "-" | {TXT}\n'),
+    "music": (f'root ::= tool " | " arg\n'
+              'tool ::= "play_any" | "play_album" | "play_playlist" | "play_station" | "play_podcast" | "pause" | "resume" | "next" | "previous" '
+              '| "now_playing" | "shuffle_on" | "shuffle_off" | "repeat_on" | "repeat_off" | "sleep" | "favorite" | "seek"\n'
+              f'arg ::= "-" | {TXT}\n'),
+}
+S2 = {
+    "setting": "Which phone setting and which new value? Output: name value. Values: on, off, up, down, a percent "
+               "number, or HH:MM (24 h) for the alarm clock. torch is the flashlight, silent is the ringer off (silent on = mute).\n"
+               "Examples:\nLicht an -> torch on\nHandy lautlos -> silent on\nTon wieder an -> silent off\nWLAN aus -> wifi off\nMach das Display heller -> brightness up\n"
+               "Helligkeit auf 40 Prozent -> brightness 40\nWeck mich morgen um halb sieben -> alarm 06:30\n"
+               "Bitte nicht stören an -> dnd on\nLauter -> volume up\nLeiser -> volume down\nBlaufilter an -> night_light on\nDunkelmodus aus -> dark_mode off\nNFC einschalten -> nfc on\n"
+               "Mobile Daten aus -> mobile_data off\nMobilfunk ausschalten -> cellular off\nFlugmodus an -> airplane on\n"
+               "Hotspot an -> hotspot on\nDateifreigabe aktivieren -> file_sharing on\nUSB-Dateifreigabe an -> usb_files on\n"
+               "USB-Netzwerk an -> usb_network on\nInternet über USB teilen -> usb_internet on\nUSB aus -> usb off\n"
+               "VNC-Desktop einschalten -> vnc on\nVisitenkarte teilen -> cardshare on\nStreaming beenden -> cast off\n"
+               "VPN verbinden -> vpn on\nBildschirm anlassen -> caffeine on\nLass den Bildschirm an -> caffeine on\n"
+               "Bildschirm darf wieder ausgehen -> caffeine off\nMach ein Bildschirmfoto -> screenshot on\n"
+               "Schalte den Energiesparmodus an -> other on",
+    "contact": "Which detail of which person? Output: field name (the name as said).\nExamples:\n"
+               "Wie ist die Nummer von Anna? -> phone Anna\nWann hat Tom Geburtstag? -> birthday Tom\n"
+               "Wo wohnt Oma? -> address Oma\nGib mir Toms Mailadresse -> email Tom\nWie alt ist Tom? -> other Tom\nWer ist Toms Chef? -> other Tom",
+    "call": "Whom to call? Output: kind target (name as said, or the digits).\nExamples:\n"
+            "Use any unless the user names the line: Handy/mobile/portable -> mobile, Büro/Arbeit/work/office/bureau -> work, "
+            "zu Hause/Festnetz/home/maison -> home.\n"
+            "Ruf Anna auf dem Handy an -> mobile Anna\nRuf Tom an -> any Tom\nCall Sue at work -> work Sue\n"
+            "Appelle Luc -> any Luc\nWähl null eins zwei drei vier -> any 01234",
+    "email": "Recipient and the text of the email in the user's language and style, written as the user would "
+             "send it. Output: recipient | text.\nExamples:\nSchreib Tom eine Mail, dass das Treffen ausfällt -> "
+             "Tom | Hallo Tom, das Treffen fällt aus. Viele Grüße",
+    "message": "Recipient and the text of the SMS, short, as the user would send it. Output: recipient | text.\n"
+               "Examples:\nSchick Anna eine SMS: bin unterwegs -> Anna | Bin unterwegs.\n"
+               "Schreib Paul, dass ich später komme -> Paul | Ich komme später.",
+    "calendar": "Calendar action, the time words copied exactly as the user said them, in the user's language (never translate), and the title. Output: action | when | title "
+                "(- if missing).\nExamples:\nWas steht heute an? -> list | heute | -\nWann ist mein nächster Termin? -> next | - | -\n"
+                "Trag morgen um 15 Uhr Zahnarzt ein -> add | morgen um 15 Uhr | Zahnarzt\n"
+                "Verschieb den Zahnarzt auf Freitag -> move | Freitag | Zahnarzt\nLösch das Training am Montag -> delete | Montag | Training",
+    "music": "Which music action and its argument (name as said, seconds, minutes). Output: tool | arg (- if none). "
+             "Use play_any for a name unless the user says the kind: Album, Playlist, Sender/Radio/station, Podcast/Folge/episode.\n"
+             "Examples:\nSpiel was von Nena -> play_any | Nena\nPlay Thriller -> play_any | Thriller\nMach Radio Bremen an -> play_station | Radio Bremen\n"
+             "Spiel meine Playlist Sport -> play_playlist | Sport\nSpiel das Album Mensch -> play_album | Mensch\nPause -> pause | -\nNächstes Lied -> next | -\n"
+             "Welches Lied ist das? -> now_playing | -\nSchlaf-Timer 20 Minuten -> sleep | 20\nSpul 30 Sekunden vor -> seek | 30",
+}
+
+QFORM = re.compile(r"^(wie|was|wann|welche[rsn]?|wo|wer|warum|ist|sind|hab|habe|hast|hat|bin|gibt|how|what|when|which|who|where|is|are|do|does|did|have|has|"
+                   r"combien|quel|quelle|qui|où|est-ce|pourquoi)\b", re.I)
+ALARM = re.compile(r"weck|wake|alarm|réveil", re.I)
+SLEEP = re.compile(r"schlaf|sleep|sommeil", re.I)
+DURATION = re.compile(r"minute|stunde|sekunde|hour|second|heure|\bmin\b", re.I)
+ACTIONS = {"setting", "timer", "call", "email", "message"}
+
+
+NOW_PLAYING = re.compile(r"(was|welche[sr]?) (läuft|spielt|lied|song)|what('s| is) (playing|this song)|"
+                         r"qu'est-ce qui (joue|passe)|quelle chanson", re.I)
+
+
+TILE = re.compile(r"\b(nfc|usb|dateifreigabe|file sharing|vnc|visitenkarte|vpn|bildschirmfoto|screenshot|hotspot|"
+                  r"flugmodus|airplane|mobilfunk|mobile daten|koffein|streaming)\b", re.I)
+
+
+def rules(text, intent):
+    if re.search(r"visitenkarte|business card|carte de visite", text, re.I) and re.search(
+            r"teil|share|partag|send|schick|empfang|receive|stopp|beend|aus\b", text, re.I) and not QFORM.search(text):
+        return "setting"
+    if TILE.search(text) and intent in ("other", "music", "message", "email") and not QFORM.search(text):
+        return "setting"
+    if NOW_PLAYING.search(text):
+        return "music"
+    if re.search(r"timer|wecker|minuteur|countdown", text, re.I) and (CANCEL.search(text) or REMAIN.search(text)):
+        return "timer"
+    if ALARM.search(text) and intent in ("timer", "setting", "other", "question") and not QFORM.search(text):
+        return "setting"
+    if intent == "timer" and SLEEP.search(text):
+        return "music"
+    if intent == "timer" and not DURATION.search(text) and not re.search(r"halbe|viertel|half|quart", text, re.I):
+        return "question"
+    if intent in ACTIONS and QFORM.search(text):
+        return "question"
+    return intent
+
+
+
+ANSWER = ("You are the voice assistant of a phone; your reply is read aloud. Reply in {lang} only, in one or two "
+          "short sentences, no lists, no emojis. {style} If you are not sure, say so.")
+STYLE = {"formal": "Be polite and formal.", "casual": "Be casual, very short, everyday words."}
+LANGNAME = {"de": "German", "en": "English", "fr": "French", "es": "Spanish", "it": "Italian",
+            "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "ru": "Russian"}
+
+DAYS = {"de": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
+        "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        "fr": ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]}
+MONTHS = {"de": ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+                 "November", "Dezember"],
+          "en": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                 "November", "December"],
+          "fr": ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+                 "novembre", "décembre"]}
+
+# --- style, language, rules ---------------------------------------------------------------------------------
+FORMAL = re.compile(r"(?<!^)\b(Sie|Ihnen|Ihr|Ihre[nmrs]?)\b|\bvous\b|\bvotre\b|\bplease\b|\b(could|would) you\b")
+CASUAL = re.compile(r"\b(du|dich|dir|dein\w*|tu|toi|te|ton|ta|tes)\b", re.I)
+LAST_STYLE = "casual"
+SHORT_PLAYER = re.compile(r"^(weiter|pause|stopp?|nächst\w*|zurück|skip|next|resume|continue|suivant|reprends)\b", re.I)
+
+
+def style_of(text):
+    global LAST_STYLE
+    if FORMAL.search(text):
+        LAST_STYLE = "formal"
+    elif CASUAL.search(text) or not QFORM.search(text):
+        LAST_STYLE = "casual"
+    return LAST_STYLE
+
+
+def P(lang, f, **t):
+    """Pick a template: t[lang] is (formal, casual) or one string for both."""
+    v = t.get(lang) or t["de"]
+    return (v[0] if f else v[1]) if isinstance(v, tuple) else v
+
+
+# --- small helpers ------------------------------------------------------------------------------------------
+def call(bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
+    r = bus.call_sync(name, path, iface, method, args, rtype, 0, timeout, None)
+    return r.unpack() if r is not None else None
+
+
+def prop_get(bus, name, path, iface, prop):
+    return call(bus, name, path, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (iface, prop)))[0]
+
+
+def prop_set(bus, name, path, iface, prop, variant):
+    if DRY:
+        return
+    call(bus, name, path, "org.freedesktop.DBus.Properties", "Set", GLib.Variant("(ssv)", (iface, prop, variant)))
+
+
+def gset(schema, key, value=None):
+    s = Gio.Settings.new(schema)
+    if value is None:
+        return s.get_value(key).unpack()
+    if not DRY:
+        s.set_value(key, value)
+        Gio.Settings.sync()
+
+
+def locked():
+    try:
+        return bool(call(SESSION, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver",
+                         "GetActive")[0])
+    except GLib.Error:
+        return False
+
+
+def llm(system, text, grammar=None, n=16, temp=0.0):
+    body = {"model": "x", "temperature": temp, "max_tokens": n,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+            "chat_template_kwargs": {"enable_thinking": False}}
+    if grammar:
+        body["grammar"] = grammar
+    req = urllib.request.Request(LLM, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return (json.load(r)["choices"][0]["message"].get("content") or "").strip()
+
+
+def fold(s):
+    return unicodedata.normalize("NFKD", s.lower()).encode("ascii", "ignore").decode()
+
+
+# --- time, date, battery ------------------------------------------------------------------------------------
+def de_casual_time(now):
+    m5 = int(round(now.minute / 5.0)) * 5
+    h = now.hour % 12 or 12
+    nxt = (now.hour + 1) % 12 or 12
+    words = {0: f"{h} Uhr", 5: f"fünf nach {h}", 10: f"zehn nach {h}", 15: f"Viertel nach {h}",
+             20: f"zwanzig nach {h}", 25: f"fünf vor halb {nxt}", 30: f"halb {nxt}", 35: f"fünf nach halb {nxt}",
+             40: f"zwanzig vor {nxt}", 45: f"Viertel vor {nxt}", 50: f"zehn vor {nxt}", 55: f"fünf vor {nxt}",
+             60: f"{nxt} Uhr"}[m5]
+    off = now.minute - m5
+    pre = "gleich " if off < 0 else ("kurz nach " if off > 0 and m5 in (0, 60) else "")
+    return (pre + words)[0].upper() + (pre + words)[1:] + "."
+
+
+def say_clock(h, m, lang):
+    if lang == "en":
+        return f"{h % 12 or 12}{':%02d' % m if m else ''} {'pm' if h >= 12 else 'am'}"
+    if lang == "fr":
+        return f"{h} h {m:02d}" if m else f"{h} h"
+    return f"{h}:{m:02d} Uhr" if m else f"{h} Uhr"
+
+
+def say_day(d, lang, today):
+    delta = (d - today).days
+    rel = {"de": {0: "heute", 1: "morgen", 2: "übermorgen"}, "en": {0: "today", 1: "tomorrow"},
+           "fr": {0: "aujourd'hui", 1: "demain", 2: "après-demain"}}[lang]
+    if delta in rel:
+        return rel[delta]
+    if lang == "en":
+        return f"on {DAYS['en'][d.weekday()]}, {MONTHS['en'][d.month - 1]} {d.day}"
+    if lang == "fr":
+        return f"le {DAYS['fr'][d.weekday()]} {d.day} {MONTHS['fr'][d.month - 1]}"
+    return f"am {DAYS['de'][d.weekday()]}, {d.day}. {MONTHS['de'][d.month - 1]}"
+
+
+def battery():
+    sysb = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+    dev = "/org/freedesktop/UPower/devices/DisplayDevice"
+    p = prop_get(sysb, "org.freedesktop.UPower", dev, "org.freedesktop.UPower.Device", "Percentage")
+    s = prop_get(sysb, "org.freedesktop.UPower", dev, "org.freedesktop.UPower.Device", "State")
+    return int(round(p)), s in (1, 4)
+
+
+def reply_basic(intent, f, lang):
+    now = datetime.datetime.now()
+    if intent == "time":
+        return P(lang, f, de=(f"Es ist {now:%H:%M} Uhr.", de_casual_time(now)),
+                 en=(f"It is {now:%I:%M %p}.".replace(" 0", " "), f"It's {now:%I:%M}.".replace(" 0", " ")),
+                 fr=(f"Il est {now.hour} heures {now.minute:02d}.", f"{now.hour} h {now.minute:02d}."))
+    if intent == "date":
+        d, m = now.weekday(), now.month - 1
+        return P(lang, f, de=(f"Heute ist {DAYS['de'][d]}, der {now.day}. {MONTHS['de'][m]} {now.year}.",
+                              f"{DAYS['de'][d]}, der {now.day}. {MONTHS['de'][m]}."),
+                 en=(f"Today is {DAYS['en'][d]}, {MONTHS['en'][m]} {now.day}, {now.year}.",
+                     f"{DAYS['en'][d]}, {MONTHS['en'][m]} {now.day}."),
+                 fr=(f"Nous sommes le {DAYS['fr'][d]} {now.day} {MONTHS['fr'][m]} {now.year}.",
+                     f"{DAYS['fr'][d].capitalize()} {now.day} {MONTHS['fr'][m]}."))
+    if intent == "battery":
+        p, ch = battery()
+        return P(lang, f, de=(f"Der Akku ist zu {p} Prozent geladen" + (" und lädt gerade." if ch else "."),
+                              f"{p} Prozent" + (", lädt grad." if ch else ".")),
+                 en=(f"The battery is at {p} percent" + (" and charging." if ch else "."),
+                     f"{p} percent" + (", charging." if ch else ".")),
+                 fr=(f"La batterie est à {p} pour cent" + (" et en charge." if ch else "."),
+                     f"{p} pour cent" + (", en charge." if ch else ".")))
+    return P(lang, f, de=("Das kann ich leider noch nicht.", "Kann ich noch nicht."),
+             en=("I'm afraid I can't do that yet.", "Can't do that yet."),
+             fr=("Je ne sais pas encore faire cela.", "Je sais pas encore faire ça."))
+
+
+# --- timer --------------------------------------------------------------------------------------------------
+TIMERS = []  # [source id, end monotonic, minutes, lang]
+CANCEL = re.compile(r"abbrech|beend|stopp|stop\b|lösch|aus\b|cancel|annule|arrête", re.I)
+REMAIN = re.compile(r"wie lange|noch\b|übrig|remaining|how long|left|combien de temps|reste", re.I)
+
+
+def do_timer(text, minutes, f, lang, rnd):
+    if CANCEL.search(text):
+        n = len(TIMERS)
+        for t in TIMERS:
+            GLib.source_remove(t[0])
+        TIMERS.clear()
+        if not n:
+            return P(lang, f, de="Es läuft kein Timer.", en="No timer is running.", fr="Aucun minuteur en cours.")
+        rnd.silent = True
+        return P(lang, f, de=("Der Timer ist beendet.", "Timer ist aus."), en="Timer cancelled.", fr="Minuteur annulé.")
+    if REMAIN.search(text) or not minutes:
+        if not TIMERS:
+            return P(lang, f, de="Es läuft kein Timer.", en="No timer is running.", fr="Aucun minuteur en cours.")
+        left = max(0, TIMERS[0][1] - time.monotonic())
+        mm, ss = int(left // 60), int(left % 60)
+        return P(lang, f, de=f"Noch {mm} Minuten und {ss} Sekunden." if mm else f"Noch {ss} Sekunden.",
+                 en=f"{mm} minutes and {ss} seconds left." if mm else f"{ss} seconds left.",
+                 fr=f"Encore {mm} minutes et {ss} secondes." if mm else f"Encore {ss} secondes.")
+    entry = [0, time.monotonic() + minutes * 60, minutes, lang]
+    entry[0] = GLib.timeout_add_seconds(int(minutes * 60), timer_done, entry)
+    TIMERS.append(entry)
+    rnd.silent = True
+    unit = {"de": "Minute" if minutes == 1 else "Minuten", "en": "minute" if minutes == 1 else "minutes",
+            "fr": "minute" if minutes == 1 else "minutes"}.get(lang, "Minuten")
+    return P(lang, f, de=(f"Gerne, der Timer läuft {minutes} {unit}.", f"Okay, {minutes} {unit}."),
+             en=(f"Certainly, the timer is set for {minutes} {unit}.", f"Okay, {minutes} {unit}."),
+             fr=(f"Bien sûr, le minuteur de {minutes} {unit} est lancé.", f"Ok, {minutes} {unit}."))
+
+
+def timer_done(entry):
+    if entry in TIMERS:
+        TIMERS.remove(entry)
+    m, lang = entry[2], entry[3]
+    feedback("alarm-clock-elapsed")
+    speak(P(lang, False, de=f"Die {m} Minuten sind um.", en=f"Your {m} minutes are up.",
+            fr=f"Les {m} minutes sont écoulées."), lang)
+    return False
+
+
+# --- settings -----------------------------------------------------------------------------------------------
+NM = ("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager")
+BLUEZ = ("org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1")
+LABEL = {"torch": ("Taschenlampe", "torch", "lampe"), "silent": ("Lautlos", "silent mode", "mode silencieux"),
+         "wifi": ("WLAN", "Wi-Fi", "le Wi-Fi"), "bluetooth": ("Bluetooth", "Bluetooth", "le Bluetooth"),
+         "mobile_data": ("Mobile Daten", "mobile data", "les données mobiles"),
+         "airplane": ("Flugmodus", "airplane mode", "le mode avion"), "location": ("Standort", "location", "la localisation"),
+         "hotspot": ("Hotspot", "hotspot", "le partage de connexion"), "brightness": ("Helligkeit", "brightness", "la luminosité"),
+         "volume": ("Lautstärke", "volume", "le volume"), "dnd": ("Nicht stören", "Do not disturb", "Ne pas déranger"),
+         "dark_mode": ("Dunkles Design", "dark mode", "le mode sombre"), "night_light": ("Nachtlicht", "night light", "l'éclairage nocturne"),
+         "rotation": ("Automatisch drehen", "auto-rotate", "la rotation automatique"), "alarm": ("Wecker", "alarm", "le réveil"),
+         "nfc": ("NFC", "NFC", "le NFC"), "cellular": ("Mobilfunk", "cellular", "le réseau mobile"),
+         "usb_files": ("USB-Dateifreigabe", "USB file sharing", "le partage de fichiers USB"),
+         "usb_network": ("USB-Netzwerk", "USB networking", "le réseau USB"),
+         "usb_internet": ("Internetfreigabe über USB", "USB internet sharing", "le partage Internet USB"),
+         "usb": ("USB", "USB", "l'USB"), "file_sharing": ("Dateifreigabe", "file sharing", "le partage de fichiers"),
+         "vnc": ("VNC-Desktop", "VNC desktop", "le bureau VNC"), "cardshare": ("Visitenkarte", "business card", "la carte de visite"),
+         "cast": ("Streaming", "streaming", "le streaming"), "vpn": ("VPN", "VPN", "le VPN"),
+         "caffeine": ("Bildschirm anlassen", "keep screen on", "l'écran toujours allumé"),
+         "screenshot": ("Bildschirmfoto", "screenshot", "la capture d'écran")}
+
+
+def label(name, lang):
+    return LABEL[name][{"de": 0, "en": 1, "fr": 2}.get(lang, 0)]
+
+
+def torch_level():
+    return int(open("/sys/class/leds/white:torch/brightness").read()), int(open("/sys/class/leds/white:torch/max_brightness").read())
+
+
+def backlight():
+    b = glob.glob("/sys/class/backlight/*")[0]
+    return os.path.basename(b), int(open(b + "/brightness").read()), int(open(b + "/max_brightness").read())
+
+
+def logind_brightness(subsystem, name, value):
+    if DRY:
+        return
+    call(Gio.bus_get_sync(Gio.BusType.SYSTEM), "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+         "org.freedesktop.login1.Session", "SetBrightness", GLib.Variant("(ssu)", (subsystem, name, int(value))))
+
+
+def volume():
+    out = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True).stdout
+    m = re.search(r"([\d.]+)", out)
+    return int(round(float(m.group(1)) * 100)) if m else 0, "MUTED" in out
+
+
+NFC = ("org.sailfishos.nfc.settings", "/", "org.sailfishos.nfc.Settings")  # as the NFC tile
+RFKILL = ("org.gnome.SettingsDaemon.Rfkill", "/org/gnome/SettingsDaemon/Rfkill", "org.gnome.SettingsDaemon.Rfkill")
+USB = ("org.plinius.Usb", "/org/plinius/Usb", "org.plinius.Usb")
+SHARING = ("org.gnome.SettingsDaemon.Sharing", "/org/gnome/SettingsDaemon/Sharing", "org.gnome.SettingsDaemon.Sharing")
+CARD = ("org.plinius.CardShare", "/org/plinius/CardShare", "org.plinius.CardShare")
+CAST = ("de.cais.Schwupp", "/de/cais/Schwupp/Cast", "de.cais.Schwupp.Cast1")
+WEBDAV = "gnome-user-share-webdav"
+VNC_ON = os.path.expanduser("~/.config/systemd/user/graphical-session.target.wants/plinius-desktop.socket")
+USB_FN = {"usb_files": "mtp", "usb_network": "ncm", "usb_internet": "gateway"}
+CAFFEINE = []  # cookie of our own idle/suspend inhibitor; it ends with this process
+
+
+class Refuse(Exception):
+    """A switch that cannot be done now, with what to tell the user: Refuse(de=..., en=..., fr=...)."""
+    def __init__(self, **t):
+        super().__init__(t.get("en", ""))
+        self.t = t
+
+
+def nmcli(*args):
+    return subprocess.run(["nmcli", "-t", *args], capture_output=True, text=True, timeout=30, check=True).stdout
+
+
+def nm_conns():
+    """Saved connections as dicts name, uuid, type, active, ts."""
+    out = []
+    for line in nmcli("-f", "NAME,UUID,TYPE,ACTIVE,TIMESTAMP", "connection", "show").splitlines():
+        f_ = [x.replace("\\:", ":") for x in re.split(r"(?<!\\):", line)]
+        if len(f_) == 5:
+            out.append({"name": f_[0], "uuid": f_[1], "type": f_[2], "active": f_[3] == "yes",
+                        "ts": int(f_[4] or 0)})
+    return out
+
+
+def nm_get(uuid, field):
+    return nmcli("-g", field, "connection", "show", uuid).strip()
+
+
+def hotspot_conn(active):
+    """The running hotspot (active=True: an active Wi-Fi connection with shared IPv4) or a saved one (mode ap)."""
+    for c in nm_conns():
+        if c["type"] != "802-11-wireless":
+            continue
+        if active and c["active"] and nm_get(c["uuid"], "ipv4.method") == "shared":
+            return c
+        if not active and nm_get(c["uuid"], "802-11-wireless.mode") == "ap":
+            return c
+    return None
+
+
+def usb_functions():
+    sysb = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+    if not prop_get(sysb, *USB, "Connected"):
+        raise Refuse(de="Es ist kein Computer per USB angeschlossen.", en="No computer is connected over USB.",
+                     fr="Aucun ordinateur n'est branché en USB.")
+    return list(prop_get(sysb, *USB, "Functions"))
+
+
+def sharing_on():
+    net = prop_get(SESSION, *SHARING, "CurrentNetwork")
+    nets = call(SESSION, *SHARING, "ListNetworks", GLib.Variant("(s)", (WEBDAV,)))[0]
+    return bool(net) and any(n[0] == net for n in nets)
+
+
+def vpn_conns():
+    return sorted((c for c in nm_conns() if c["type"] in ("vpn", "wireguard")), key=lambda c: -c["ts"])
+
+
+def state(name):
+    """Current state as bool (switches) or int percent (levels); None if unknown."""
+    sysb = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+    if name == "torch":
+        return torch_level()[0] > 0
+    if name == "silent":
+        return prop_get(SESSION, "org.sigxcpu.Feedback", "/org/sigxcpu/Feedback", "org.sigxcpu.Feedback", "Profile") == "silent"
+    if name == "wifi":
+        return bool(prop_get(sysb, *NM, "WirelessEnabled"))
+    if name == "bluetooth":  # as the tile: gsd-rfkill's Bluetooth airplane mode, not bluez
+        return bool(prop_get(SESSION, *RFKILL, "BluetoothHasAirplaneMode")) and not prop_get(SESSION, *RFKILL, "BluetoothAirplaneMode")
+    if name == "brightness":
+        _, v, mx = backlight()
+        return int(round(v * 100 / mx))
+    if name == "volume":
+        return volume()[0]
+    if name == "dnd":
+        return not gset("org.gnome.desktop.notifications", "show-banners")
+    if name == "dark_mode":
+        return gset("org.gnome.desktop.interface", "color-scheme") == "prefer-dark"
+    if name == "night_light":
+        return gset("org.gnome.settings-daemon.plugins.color", "night-light-enabled")
+    if name == "location":
+        return gset("org.gnome.system.location", "enabled")
+    if name == "rotation":
+        return not gset("org.gnome.settings-daemon.peripherals.touchscreen", "orientation-lock")
+    if name == "nfc":
+        return bool(call(sysb, *NFC, "GetEnabled")[0])
+    if name == "airplane":
+        return bool(prop_get(SESSION, *RFKILL, "AirplaneMode") or prop_get(SESSION, *RFKILL, "HardwareAirplaneMode"))
+    if name == "cellular":
+        return bool(prop_get(sysb, *NM, "WwanEnabled"))
+    if name == "mobile_data":
+        return any(c["active"] for c in nm_conns() if c["type"] in ("gsm", "cdma"))
+    if name == "hotspot":
+        return hotspot_conn(True) is not None
+    if name in USB_FN:
+        try:
+            return USB_FN[name] in usb_functions()
+        except Refuse:
+            return False
+    if name == "file_sharing":
+        return sharing_on()
+    if name == "vnc":
+        return os.path.exists(VNC_ON)
+    if name == "cardshare":
+        return prop_get(SESSION, *CARD, "State") != "idle"
+    if name == "cast":
+        return prop_get(SESSION, *CAST, "State") != "idle" and bool(prop_get(SESSION, *CAST, "ActiveDevice"))
+    if name == "vpn":
+        return any(c["active"] for c in vpn_conns())
+    if name == "caffeine":
+        return bool(CAFFEINE)
+    return None
+
+
+def apply_setting(name, on):
+    sysb = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+    if name == "torch":
+        logind_brightness("leds", "white:torch", torch_level()[1] if on else 0)
+    elif name == "silent":
+        prop_set(SESSION, "org.sigxcpu.Feedback", "/org/sigxcpu/Feedback", "org.sigxcpu.Feedback", "Profile",
+                 GLib.Variant("s", "silent" if on else "full"))
+    elif name == "wifi":
+        prop_set(sysb, *NM, "WirelessEnabled", GLib.Variant("b", on))
+    elif name == "bluetooth":
+        prop_set(SESSION, *RFKILL, "BluetoothAirplaneMode", GLib.Variant("b", not on))
+    elif name == "dnd":
+        gset("org.gnome.desktop.notifications", "show-banners", GLib.Variant("b", not on))
+    elif name == "dark_mode":
+        gset("org.gnome.desktop.interface", "color-scheme", GLib.Variant("s", "prefer-dark" if on else "default"))
+    elif name == "night_light":
+        gset("org.gnome.settings-daemon.plugins.color", "night-light-enabled", GLib.Variant("b", on))
+    elif name == "location":
+        gset("org.gnome.system.location", "enabled", GLib.Variant("b", on))
+    elif name == "rotation":
+        gset("org.gnome.settings-daemon.peripherals.touchscreen", "orientation-lock", GLib.Variant("b", not on))
+    elif name == "nfc":
+        call(sysb, *NFC, "SetEnabled", GLib.Variant("(b)", (on,)))
+    elif name == "airplane":
+        prop_set(SESSION, *RFKILL, "AirplaneMode", GLib.Variant("b", on))
+    elif name == "cellular":
+        prop_set(sysb, *NM, "WwanEnabled", GLib.Variant("b", on))
+    elif name == "mobile_data":  # as the tile: newest mobile connection up with autoconnect, or all down without
+        gsm = sorted((c for c in nm_conns() if c["type"] in ("gsm", "cdma")), key=lambda c: -c["ts"])
+        if not gsm:
+            raise Refuse(de="Es ist keine Mobilfunkverbindung eingerichtet.", en="No mobile connection is set up.",
+                         fr="Aucune connexion mobile n'est configurée.")
+        for c in (gsm[:1] if on else [c for c in gsm if c["active"]]):
+            nmcli("connection", "modify", c["uuid"], "connection.autoconnect", "yes" if on else "no")
+            nmcli("connection", "up" if on else "down", c["uuid"])
+    elif name == "hotspot":
+        if on:
+            if not prop_get(sysb, *NM, "WirelessEnabled"):
+                raise Refuse(de="Dafür muss das WLAN an sein.", en="Wi-Fi needs to be on for that.",
+                             fr="Il faut d'abord activer le Wi-Fi.")
+            c = hotspot_conn(False)
+            if c is None:
+                raise Refuse(de="Richte den Hotspot bitte einmal in den Einstellungen ein.",
+                             en="Please set up the hotspot in Settings once.", fr="Configurez d'abord le partage de connexion.")
+            ap = os.path.exists("/sys/class/net/ap0")
+            nmcli("connection", "up", c["uuid"], *(["ifname", "ap0"] if ap else []))
+        else:
+            c = hotspot_conn(True)
+            if c:
+                nmcli("connection", "down", c["uuid"])
+    elif name in USB_FN or name == "usb":
+        fns = usb_functions()
+        if name == "usb":
+            if on:
+                raise Refuse(de="Was soll über USB laufen: Dateien, Netzwerk oder Internet?",
+                             en="What should USB do: files, network or internet?", fr="L'USB pour quoi : fichiers, réseau ou Internet ?")
+            fns = []
+        elif on:
+            fns = [x for x in fns if not (USB_FN[name] == "mtp" and x == "webcam")] + [USB_FN[name]]
+        else:
+            fns = [x for x in fns if x != USB_FN[name] and not (USB_FN[name] == "ncm" and x == "gateway")]
+        call(sysb, *USB, "SetFunctions", GLib.Variant("(as)", (sorted(set(fns)),)), timeout=10000)
+    elif name == "file_sharing":
+        if on:
+            st = prop_get(SESSION, *SHARING, "SharingStatus")
+            if st != 3:
+                raise Refuse(de="Die Dateifreigabe geht nur in einem geschützten WLAN.", en="File sharing only works on a protected Wi-Fi.",
+                             fr="Le partage ne marche que sur un Wi-Fi protégé.")
+            call(SESSION, *SHARING, "EnableService", GLib.Variant("(s)", (WEBDAV,)))
+        else:
+            call(SESSION, *SHARING, "DisableService",
+                 GLib.Variant("(ss)", (WEBDAV, prop_get(SESSION, *SHARING, "CurrentNetwork"))))
+    elif name == "vnc":
+        if not os.path.exists("/usr/lib/plinius-desktop/plinius-desktop-set"):
+            raise Refuse(de="Der VNC-Desktop ist nicht installiert.", en="The VNC desktop isn't installed.",
+                         fr="Le bureau VNC n'est pas installé.")
+        subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", "plinius-desktop.socket"],
+                       check=True, capture_output=True, timeout=20)
+    elif name == "cardshare":
+        call(SESSION, *CARD, "Share" if on else "Stop", timeout=20000)
+    elif name == "cast":
+        if on:
+            raise Refuse(de="Wähl das Gerät bitte in der Streaming-Kachel.", en="Please pick the device in the streaming tile.",
+                         fr="Choisissez l'appareil dans la tuile Streaming.")
+        call(SESSION, *CAST, "Disconnect")
+    elif name == "vpn":
+        conns = vpn_conns()
+        if not conns:
+            raise Refuse(de="Es ist kein VPN eingerichtet.", en="No VPN is set up.", fr="Aucun VPN n'est configuré.")
+        for c in (conns[:1] if on else [c for c in conns if c["active"]]):
+            nmcli("connection", "up" if on else "down", c["uuid"])
+    elif name == "caffeine":
+        if on and not CAFFEINE:
+            CAFFEINE.append(call(SESSION, "org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager",
+                                 "Inhibit", GLib.Variant("(susu)", (APP_ID, 0, "Assistant: keep the screen on", 12)))[0])
+        elif not on and CAFFEINE:
+            call(SESSION, "org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager",
+                 "Uninhibit", GLib.Variant("(u)", (CAFFEINE.pop(),)))
+    elif name == "screenshot":
+        d = os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or os.path.expanduser("~"), "Screenshots")
+        os.makedirs(d, exist_ok=True)
+        fn = os.path.join(d, datetime.datetime.now().strftime("Screenshot from %Y-%m-%d %H-%M-%S.png"))
+        call(SESSION, "org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot",
+             "Screenshot", GLib.Variant("(bbs)", (False, True, fn)))
+
+
+def set_level(name, value):
+    """brightness/volume: value is 'up', 'down', 'on', 'off' or a percent string. Returns the new percent."""
+    cur = state(name)
+    if value == "up":
+        new = min(100, cur + 20)
+    elif value == "down":
+        new = max(5 if name == "brightness" else 0, cur - 20)
+    elif value.isdigit():
+        new = max(5 if name == "brightness" else 0, min(100, int(value)))
+    else:
+        new = cur
+    if name == "brightness":
+        bl, _, mx = backlight()
+        logind_brightness("backlight", bl, round(new * mx / 100))
+    elif not DRY:
+        subprocess.run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", f"{new}%"], check=True)
+        if value in ("on", "off"):
+            subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if value == "off" else "0"], check=True)
+    return new
+
+
+def on_off_text(name, on, f, lang):
+    l = label(name, lang)
+    if name == "silent":
+        return P(lang, f, de=("Das Telefon ist jetzt lautlos.", "Ist stumm.") if on else ("Der Ton ist wieder an.", "Ton ist wieder an."),
+                 en=("The phone is now silent.", "Muted.") if on else ("Sound is back on.", "Sound's on."),
+                 fr=("Le téléphone est en mode silencieux.", "Silence.") if on else ("Le son est réactivé.", "Son remis."))
+    if name == "torch":
+        return P(lang, f, de=("Die Taschenlampe ist eingeschaltet.", "Licht ist an.") if on else ("Die Taschenlampe ist ausgeschaltet.", "Licht ist aus."),
+                 en=("The torch is on.", "Light's on.") if on else ("The torch is off.", "Light's off."),
+                 fr=("La lampe est allumée.", "Lampe allumée.") if on else ("La lampe est éteinte.", "Lampe éteinte."))
+    return P(lang, f, de=(f"{l} ist jetzt {'an' if on else 'aus'}.", f"{l} {'an' if on else 'aus'}."),
+             en=(f"{l[0].upper() + l[1:]} is now {'on' if on else 'off'}.", f"{l[0].upper() + l[1:]} {'on' if on else 'off'}."),
+             fr=(f"{l[0].upper() + l[1:]} est {'activé' if on else 'désactivé'}.", f"{l[0].upper() + l[1:]}: {'activé' if on else 'désactivé'}."))
+
+
+KEEP_ON = re.compile(r"(lass|halt)\w*\s+(den |das )?(bildschirm|display)\s+an\b|(bildschirm|display)\s+an\s?lassen|"
+                     r"keep (the )?screen on|écran allumé", re.I)
+
+
+def do_setting(text, f, lang, rnd):
+    raw = llm(S2["setting"], text, G2["setting"], 12)
+    rnd.raw2 = raw
+    name, _, value = raw.partition(" ")
+    if KEEP_ON.search(text):  # the model hears "Bildschirm ... an" as brightness
+        name, value = "caffeine", "on"
+        rnd.raw2 = "caffeine on (rule)"
+    if name == "other":
+        return P(lang, f, de="Diese Einstellung kann ich noch nicht.", en="I can't change that setting yet.",
+                 fr="Je ne sais pas encore régler cela.")
+    if name == "alarm":
+        return P(lang, f, de=f"{label(name, lang)} kann ich im Test noch nicht stellen.",
+                 en=f"I can't change {label(name, lang)} in this test yet.",
+                 fr=f"Je ne peux pas encore régler {label(name, lang)}.")
+    if locked() and name not in LOCKED_SETTINGS:
+        return unlock_first(f, lang)
+    if name in ("brightness", "volume"):
+        if value == "off" and name == "brightness":
+            return P(lang, f, de="Ganz dunkel geht nicht.", en="I can't turn the screen fully dark.", fr="Impossible d'éteindre l'écran.")
+        new = set_level(name, value)
+        rnd.silent = True
+        return P(lang, f, de=(f"{label(name, lang)} steht auf {new} Prozent.", f"{label(name, lang)}: {new} Prozent."),
+                 en=f"{label(name, lang).capitalize()} is at {new} percent.", fr=f"{label(name, lang).capitalize()} : {new} pour cent.")
+    on = value in ("on", "up") or (value.isdigit() and int(value) > 0) or name == "screenshot"
+    if DRY:
+        rnd.silent = (name, on) not in ASK
+        return f"[{name} {'on' if on else 'off'}{' ?' if (name, on) in ASK else ''}]"
+    if (name, on) in ASK:
+        l, a = label(name, lang), ART.get(name, label(name, "de"))
+        q = ASK[(name, on)]
+        def go():
+            try:
+                apply_setting(name, on)
+            except Refuse as r:
+                return P(lang, f, **r.t)
+            return None
+        return Confirm(P(lang, f, de=(q[0].format(l=a), q[1].format(l=label(name, "de"))), en=q[2].format(l=l), fr=q[3].format(l=l)), go)
+    try:
+        apply_setting(name, on)
+    except Refuse as r:
+        return P(lang, f, **r.t)
+    rnd.silent = True
+    return on_off_text(name, on, f, lang)
+
+
+# switches that open the phone to others or cut it off ask first (de formal, de casual, en, fr)
+_OFF = ("Soll ich {l} wirklich ausschalten?", "{l} echt aus?", "Really turn {l} off?", "Vraiment couper {l} ?")
+_ON = ("Soll ich {l} wirklich einschalten?", "{l} echt an?", "Really turn {l} on?", "Vraiment activer {l} ?")
+ART = {"wifi": "das WLAN", "cellular": "den Mobilfunk", "airplane": "den Flugmodus", "hotspot": "den Hotspot",
+       "file_sharing": "die Dateifreigabe", "vnc": "den VNC-Desktop", "usb_files": "die USB-Dateifreigabe",
+       "usb_network": "das USB-Netzwerk", "usb_internet": "die Internetfreigabe über USB"}
+ASK = {("wifi", False): _OFF, ("cellular", False): _OFF, ("airplane", True): _ON, ("hotspot", True): _ON,
+       ("file_sharing", True): _ON, ("vnc", True): _ON, ("usb_files", True): _ON, ("usb_network", True): _ON,
+       ("usb_internet", True): _ON}
+
+
+STATE_Q = [("wifi", r"wlan|wi-?fi"), ("bluetooth", r"bluetooth"), ("torch", r"licht|lampe|torch|flash ?light|lumière"),
+           ("silent", r"lautlos|stumm|silent|mute|silencieux"), ("brightness", r"hell|brightness|luminosit"),
+           ("volume", r"lautstärke|\blaut\b|volume"), ("dnd", r"nicht stören|do not disturb|ne pas déranger"),
+           ("dark_mode", r"dunkl|dark|sombre"), ("night_light", r"nachtlicht|night ?light"),
+           ("location", r"standort|location|localisation"), ("rotation", r"drehen|rotation|rotate"), ("nfc", r"\bnfc\b"), ("airplane", r"flugmodus|airplane|mode avion"),
+           ("hotspot", r"hotspot"), ("mobile_data", r"mobile daten|mobile data|données mobiles"), ("vpn", r"\bvpn\b"),
+           ("file_sharing", r"dateifreigabe|file sharing"), ("vnc", r"\bvnc\b"), ("cast", r"streaming|stream")]
+
+
+def state_answer(text, f, lang):
+    """Questions about a setting are answered from the phone, not from the model."""
+    if not QFORM.search(text):
+        return None
+    for name, rx in STATE_Q:
+        if re.search(rx, text, re.I):
+            v = state(name)
+            if v is None:
+                return None
+            l = label(name, lang)
+            if isinstance(v, bool):
+                return P(lang, f, de=f"{'Ja' if v else 'Nein'}, {l} ist {'an' if v else 'aus'}.",
+                         en=f"{'Yes' if v else 'No'}, {l} is {'on' if v else 'off'}.",
+                         fr=f"{'Oui' if v else 'Non'}, {l} est {'activé' if v else 'désactivé'}.")
+            return P(lang, f, de=f"{l} steht auf {v} Prozent.", en=f"{l.capitalize()} is at {v} percent.",
+                     fr=f"{l.capitalize()} est à {v} pour cent.")
+    return None
+
+
+# --- contacts -----------------------------------------------------------------------------------------------
+TITLE = re.compile(r"^(herrn?|frau|mr\.?|mrs\.?|ms\.?|dr\.?|madame|monsieur|mme|m\.)\s+", re.I)
+
+
+def vcard_fields(contact):
+    s = contact.to_string()
+    s = re.sub(r"\r?\n[ \t]", "", s)
+    out = []
+    for line in s.splitlines():
+        head, sep, val = line.partition(":")
+        if not sep:
+            continue
+        name, *params = head.split(";")
+        name = name.split(".")[-1].upper()
+        types = ",".join(p.split("=", 1)[-1] for p in params).upper()
+        out.append((name, types, val.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ")))
+    return out
+
+
+CLIENTS = {}
+
+
+def client_for(src, kind):
+    """EDS clients stay connected; connecting costs about half a second per book or calendar."""
+    key = (src.get_uid(), kind)
+    if key not in CLIENTS:
+        CLIENTS[key] = EBook.BookClient.connect_sync(src, 5, None) if kind == "book" else \
+            ECal.Client.connect_sync(src, ECal.ClientSourceType.EVENTS, 5, None)
+    return CLIENTS[key]
+
+
+def find_contacts(name):
+    name = TITLE.sub("", name.strip().rstrip("?.!")).strip()
+    if not name:
+        return name, []
+    hits = {}
+    for attempt in (name, name[:-1] if name.endswith("s") and len(name) > 3 else None):
+        if not attempt:
+            continue
+        q = attempt.replace("\\", "").replace('"', "")
+        sexp = f'(or (contains "full_name" "{q}") (contains "nickname" "{q}"))'
+        for src in REG.list_enabled(EDataServer.SOURCE_EXTENSION_ADDRESS_BOOK):
+            try:
+                ok, contacts = client_for(src, "book").get_contacts_sync(sexp, None)
+            except GLib.Error:
+                continue
+            for c in contacts or []:
+                fields = vcard_fields(c)
+                fn = next((v for n, _, v in fields if n == "FN"), "")
+                nick = next((v for n, _, v in fields if n == "NICKNAME"), "")
+                key = fold(fn)
+                score = 2 if fold(attempt) in fold(fn + " " + nick).split() else 1
+                if key not in hits or len(fields) > len(hits[key][2]):
+                    hits[key] = (score, fn, fields)
+        if hits:
+            name = attempt
+            break
+    best = max((h[0] for h in hits.values()), default=0)
+    return name, [(fn, fields) for score, fn, fields in hits.values() if score == best]
+
+
+def phones(fields):
+    out = []
+    for n, types, v in fields:
+        if n == "TEL":
+            kind = "mobile" if "CELL" in types else "work" if "WORK" in types else "home" if "HOME" in types else "other"
+            out.append((kind, re.sub(r"^tel:", "", v.strip(), flags=re.I)))
+    return out
+
+
+def pick_contact(name, f, lang):
+    """(fn, fields) or a reply string when nothing or too much was found."""
+    name, found = find_contacts(name)
+    if not found:
+        return P(lang, f, de=f"Ich finde keinen Kontakt „{name}“.", en=f"I can't find a contact called {name}.",
+                 fr=f"Je ne trouve pas de contact « {name} ».")
+    if len(found) > 1:
+        names = [fn for fn, _ in found][:3]
+        lst = ", ".join(names[:-1]) + {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " und ") + names[-1]
+        return P(lang, f, de=(f"Ich habe {len(found)} gefunden: {lst}. Bitte sagen Sie den ganzen Namen.",
+                              f"Hab {len(found)} gefunden: {lst}. Sag mal den ganzen Namen."),
+                 en=f"I found {len(found)}: {lst}. Please say the full name.",
+                 fr=f"J'en ai trouvé {len(found)} : {lst}. Dites le nom complet.")
+    return found[0]
+
+
+def do_contact(text, f, lang, rnd):
+    raw = llm(S2["contact"], text, G2["contact"], 24)
+    field, _, name = raw.partition(" ")
+    rnd.raw2 = field
+    if field == "other":
+        return P(lang, f, de="Dazu habe ich nur Nummer, Mail, Adresse und Geburtstag.",
+                 en="I only have number, email, address and birthday.",
+                 fr="Je n'ai que le numéro, l'e-mail, l'adresse et l'anniversaire.")
+    c = pick_contact(name, f, lang)
+    if isinstance(c, str):
+        return c
+    fn, fields = c
+    kinds = {"mobile": {"de": "Mobil", "en": "Mobile", "fr": "Portable"}, "home": {"de": "Privat", "en": "Home", "fr": "Domicile"},
+             "work": {"de": "Arbeit", "en": "Work", "fr": "Travail"}, "other": {"de": "Telefon", "en": "Phone", "fr": "Téléphone"}}
+    lines = []
+    if field in ("phone", "all"):
+        lines += [f"{kinds[k].get(lang, kinds[k]['de'])}: {v}" for k, v in phones(fields)]
+    if field in ("email", "all"):
+        lines += [f"E-Mail: {v}" for n, _, v in fields if n == "EMAIL"]
+    if field in ("address", "all"):
+        lines += [" ".join(p for p in v.split(";") if p.strip()) for n, _, v in fields if n == "ADR"]
+    bday = next((v for n, _, v in fields if n == "BDAY"), None)
+    if field == "birthday":
+        m = re.match(r"(\d{4}|--)-?(\d\d)-?(\d\d)", bday or "")
+        if not m:
+            return P(lang, f, de=f"Bei {fn} ist kein Geburtstag eingetragen.", en=f"No birthday saved for {fn}.",
+                     fr=f"Pas d'anniversaire enregistré pour {fn}.")
+        mo, d = int(m.group(2)), int(m.group(3))
+        return P(lang, f, de=f"{fn} hat am {d}. {MONTHS['de'][mo - 1]} Geburtstag.",
+                 en=f"{fn}'s birthday is {MONTHS['en'][mo - 1]} {d}.", fr=f"L'anniversaire de {fn} est le {d} {MONTHS['fr'][mo - 1]}.")
+    if not lines:
+        return P(lang, f, de=f"Dazu ist bei {fn} nichts eingetragen.", en=f"Nothing saved for {fn}.",
+                 fr=f"Rien d'enregistré pour {fn}.")
+    rnd.show = (fn, "\n".join(lines))
+    return P(lang, f, de=(f"Die Angaben zu {fn} sehen Sie auf dem Bildschirm.", f"Steht auf dem Bildschirm: {fn}."),
+             en=f"{fn}'s details are on the screen.", fr=f"Les coordonnées de {fn} sont à l'écran.")
+
+
+# --- calls --------------------------------------------------------------------------------------------------
+def do_call(text, f, lang, rnd):
+    raw = llm(S2["call"], text, G2["call"], 24)
+    kind, _, target = raw.partition(" ")
+    rnd.raw2 = kind
+    digits = re.sub(r"[^\d+]", "", target)
+    if len(digits) >= 3 and len(digits) >= len(re.sub(r"\s", "", target)) - 2:
+        number, who = digits, " ".join(digits)
+    else:
+        c = pick_contact(target, f, lang)
+        if isinstance(c, str):
+            return c
+        who, fields = c
+        nums = phones(fields)
+        if not nums:
+            return P(lang, f, de=f"Bei {who} ist keine Nummer eingetragen.", en=f"{who} has no number saved.",
+                     fr=f"{who} n'a pas de numéro.")
+        pref = [kind] if kind != "any" else ["mobile", "home", "work", "other"]
+        cand = [v for k in pref for kk, v in nums if kk == k]
+        if not cand:
+            if kind != "any":
+                return P(lang, f, de=f"Für {who} gibt es diese Nummer nicht.", en=f"{who} has no such number.",
+                         fr=f"{who} n'a pas ce numéro.")
+            cand = [nums[0][1]]
+        number = cand[0]
+    where = {"mobile": {"de": " auf dem Handy", "en": " on the mobile", "fr": " sur le portable"},
+             "home": {"de": " zu Hause", "en": " at home", "fr": " à la maison"},
+             "work": {"de": " bei der Arbeit", "en": " at work", "fr": " au travail"}}.get(kind, {}).get(lang, "")
+    rnd.show = (who, number)
+    q = P(lang, f, de=(f"Soll ich {who}{where} anrufen?", f"{who}{where} anrufen?"),
+          en=f"Call {who}{where}?", fr=f"J'appelle {who}{where} ?")
+    def go():
+        if not DRY:
+            Gio.AppInfo.launch_default_for_uri("tel:" + number, None)
+        return None
+    return Confirm(q, go)
+
+
+# --- mail and SMS: drafts only ------------------------------------------------------------------------------
+def do_draft(cat, text, f, lang, rnd):
+    raw = llm(S2[cat], text, G2[cat], 90)
+    to, _, body = raw.partition(" | ")
+    rnd.raw2 = "draft"
+    rnd.silent = True
+    c = pick_contact(to, f, lang)
+    who = c[0] if isinstance(c, tuple) else to
+    rnd.show = ({"email": "E-Mail", "message": "SMS"}[cat] + " → " + who, body)
+    return P(lang, f, de=(f"Entwurf an {who}: {body} Senden kann der Test noch nicht.",
+                          f"Entwurf an {who}: {body} Senden geht im Test noch nicht."),
+             en=f"Draft to {who}: {body} Sending isn't part of this test.",
+             fr=f"Brouillon pour {who} : {body} L'envoi n'est pas encore prévu.")
+
+
+# --- calendar -----------------------------------------------------------------------------------------------
+NUM = {"ein": 1, "eins": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8,
+       "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12, "dreizehn": 13, "vierzehn": 14, "fünfzehn": 15, "sechzehn": 16,
+       "siebzehn": 17, "achtzehn": 18, "neunzehn": 19, "zwanzig": 20, "einundzwanzig": 21, "zweiundzwanzig": 22,
+       "dreiundzwanzig": 23, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+       "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "noon": 12, "un": 1, "une": 1, "deux": 2, "trois": 3,
+       "quatre": 4, "cinq": 5, "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "midi": 12, "minuit": 0}
+WEEKDAYS = [r"montag|monday|lundi", r"dienstag|tuesday|mardi", r"mittwoch|wednesday|mercredi", r"donnerstag|thursday|jeudi",
+            r"freitag|friday|vendredi", r"samstag|sonnabend|saturday|samedi", r"sonntag|sunday|dimanche"]
+
+
+def num(w):
+    return int(w) if w.isdigit() else NUM.get(w.lower())
+
+
+def parse_day(s, today):
+    """(first day, days) for a spoken time span; None if no day words."""
+    t = s.lower()
+    if re.search(r"übermorgen|day after tomorrow|après-demain", t):
+        return today + datetime.timedelta(2), 1
+    if re.search(r"heute|today|tonight|aujourd'hui|ce soir", t):
+        return today, 1
+    if re.search(r"\bmorgen\b|tomorrow|demain", t) and not re.search(r"heute morgen|this morning", t):
+        return today + datetime.timedelta(1), 1
+    if re.search(r"wochenende|weekend|week-end", t):
+        sat = today + datetime.timedelta((5 - today.weekday()) % 7)
+        return (today, 7 - today.weekday()) if today.weekday() >= 5 else (sat, 2)
+    if re.search(r"nächste woche|next week|semaine prochaine", t):
+        return today + datetime.timedelta(7 - today.weekday()), 7
+    if re.search(r"diese woche|this week|cette semaine", t):
+        return today, 7 - today.weekday()
+    m = re.search(r"\b(\d{1,2})\.\s?(\d{1,2})\.?", t)
+    if m:
+        d = datetime.date(today.year, int(m.group(2)), int(m.group(1)))
+        return (d if d >= today else d.replace(year=today.year + 1)), 1
+    for i, rx in enumerate(WEEKDAYS):
+        if re.search(rx, t):
+            delta = (i - today.weekday()) % 7
+            if delta == 0 and re.search(r"nächst|next|prochain", t):
+                delta = 7
+            return today + datetime.timedelta(delta), 1
+    return None
+
+
+def parse_clock(s):
+    t = s.lower()
+    hw = r"(\d{1,2}|[a-zäöüé]+)"
+    m = re.search(r"halb " + hw, t)
+    if m and num(m.group(1)) is not None:
+        h, mi = (num(m.group(1)) - 1) % 24, 30
+    else:
+        m = re.search(r"viertel (nach|vor) " + hw, t)
+        if m and num(m.group(2)) is not None:
+            h, mi = (num(m.group(2)) if m.group(1) == "nach" else num(m.group(2)) - 1) % 24, 15 if m.group(1) == "nach" else 45
+        else:
+            m = (re.search(r"\b(\d{1,2})[:h](\d\d)\b", t) or
+                 re.search(r"\b(?:um|at|à|gegen|ab)\s+" + hw + r"(?:\s*(?:uhr|h|heures?|o'clock))?(?:\s+(\d{1,2}|[a-z]+))?", t) or
+                 re.search(r"(\d{1,2})\s*(?:uhr|h\b|heures?|pm|am|o'clock)", t))
+            if not m:
+                return None
+            h = num(m.group(1))
+            if h is None:
+                return None
+            mi = 0
+            if m.lastindex and m.lastindex >= 2 and m.group(2):
+                mi = num(m.group(2)) or 0
+                if mi > 59:
+                    mi = 0
+    if re.search(r"\bpm\b|nachmittag|abend|evening|afternoon|soir", t) and h < 12:
+        h += 12
+    elif 1 <= h <= 6 and not re.search(r"\bam\b|früh|morgens|morning|matin|nacht|night", t):
+        h += 12
+    return h % 24, mi
+
+
+def calendars():
+    for src in REG.list_enabled(EDataServer.SOURCE_EXTENSION_CALENDAR):
+        try:
+            yield src, client_for(src, "cal")
+        except GLib.Error:
+            continue
+
+
+def events(start, end):
+    """[(start datetime, all-day, summary)] of all calendars between two aware datetimes."""
+    out = []
+    local = datetime.datetime.now().astimezone().tzinfo
+    utc = ICalGLib.Timezone.get_utc_timezone()
+    for src, client in calendars():
+        def cb(icomp, istart, iend, *rest):
+            allday = istart.is_date()
+            zone = istart.get_timezone()
+            if allday or not (zone or istart.is_utc()):
+                st = datetime.datetime(istart.get_year(), istart.get_month(), istart.get_day(),
+                                       0 if allday else istart.get_hour(), 0 if allday else istart.get_minute(), tzinfo=local)
+            else:
+                st = datetime.datetime.fromtimestamp(istart.as_timet_with_zone(zone or utc), local)
+            out.append((st, allday, icomp.get_summary() or "?"))
+            return True
+        try:
+            client.generate_instances_sync(int(start.timestamp()), int(end.timestamp()), None, cb, None)
+        except (GLib.Error, TypeError):
+            continue
+    seen, uniq = set(), []
+    for e in sorted(out, key=lambda e: (e[0], e[2])):
+        if (e[0], e[2]) not in seen:
+            seen.add((e[0], e[2]))
+            uniq.append(e)
+    return uniq
+
+
+def say_events(evs, lang, today):
+    parts = []
+    for st, allday, summ in evs[:4]:
+        when = {"de": "ganztägig", "en": "all day", "fr": "toute la journée"}[lang] if allday else \
+            {"de": "um ", "en": "at ", "fr": "à "}[lang] + say_clock(st.hour, st.minute, lang)
+        parts.append(f"{when} {summ}")
+    more = len(evs) - len(parts)
+    joiner = {"de": " und ", "en": " and ", "fr": " et "}[lang]
+    s = ", ".join(parts[:-1]) + (joiner if len(parts) > 1 else "") + parts[-1]
+    if more > 0:
+        s += {"de": f", und {more} weitere", "en": f", and {more} more", "fr": f", et {more} autres"}[lang]
+    return s
+
+
+def vevent(title, start, minutes=60):
+    def z(d):
+        return d.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    esc = title.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+    return ICalGLib.Component.new_from_string(
+        "BEGIN:VEVENT\r\nUID:" + str(uuid.uuid4()) + "\r\nDTSTAMP:" + z(datetime.datetime.now().astimezone()) +
+        "\r\nDTSTART:" + z(start) + "\r\nDTEND:" + z(start + datetime.timedelta(minutes=minutes)) +
+        "\r\nSUMMARY:" + esc + "\r\nEND:VEVENT\r\n")
+
+
+def do_calendar(text, f, lang, rnd):
+    lang = lang if lang in ("de", "en", "fr") else "de"
+    raw = llm(S2["calendar"], text, G2["calendar"], 40)
+    p = [x.strip() for x in raw.split("|")] + ["-", "-"]
+    action, when, title = p[0], p[1], p[2]
+    if action == "list" and parse_day(when, datetime.date.today()) is None and re.search(r"nächste[rn]? termin|next (meeting|appointment|event)|prochain rendez", text, re.I):
+        action = "next"
+    rnd.raw2 = action
+    now = datetime.datetime.now().astimezone()
+    today = now.date()
+    if action in ("move", "delete"):
+        return P(lang, f, de="Verschieben und Löschen kommen im nächsten Test.", en="Moving and deleting come in the next test.",
+                 fr="Déplacer et supprimer viendront au prochain essai.")
+    if action == "add":
+        day = parse_day(when, today) or parse_day(text, today)
+        clock = parse_clock(when) or parse_clock(text)
+        if not day or not clock or title in ("-", ""):
+            return P(lang, f, de=("Bitte sagen Sie Tag, Uhrzeit und Titel.", "Sag mir Tag, Uhrzeit und worum's geht."),
+                     en="Please tell me the day, time and title.", fr="Dites-moi le jour, l'heure et le titre.")
+        start = datetime.datetime(day[0].year, day[0].month, day[0].day, clock[0], clock[1]).astimezone()
+        ev = vevent(title, start)  # parsed now, so a broken entry never reaches the question
+        target = REG.ref_source("system-calendar")
+        if ev is None or target is None:
+            raise RuntimeError("no event or no local calendar")
+        dayw = say_day(start.date(), lang, today)
+        q = P(lang, f, de=(f"Soll ich {title} {dayw} um {say_clock(*clock, 'de')} eintragen?",
+                           f"{title} {dayw} um {say_clock(*clock, 'de')} eintragen?"),
+              en=f"Add {title} {dayw} at {say_clock(*clock, 'en')}?",
+              fr=f"J'ajoute {title} {dayw} à {say_clock(*clock, 'fr')} ?")
+        def go():
+            if not DRY:
+                client_for(target, "cal").create_object_sync(ev, ECal.OperationFlags.NONE, None)
+            return None
+        return Confirm(q, go)
+    if action == "next":
+        evs = [e for e in events(now, now + datetime.timedelta(days=30)) if e[0] >= now or e[1]]
+        if not evs:
+            return P(lang, f, de="In den nächsten 30 Tagen steht nichts an.", en="Nothing in the next 30 days.",
+                     fr="Rien dans les 30 prochains jours.")
+        st = evs[0][0]
+        return P(lang, f, de=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
+                 en=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
+                 fr=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.")
+    day = parse_day(when, today) or parse_day(text, today) or (today, 1)
+    start = datetime.datetime(day[0].year, day[0].month, day[0].day).astimezone()
+    evs = events(start, start + datetime.timedelta(days=day[1]))
+    span = say_day(day[0], lang, today) if day[1] == 1 else {"de": "in dem Zeitraum", "en": "in that time",
+                                                             "fr": "sur cette période"}[lang]
+    if not evs:
+        return P(lang, f, de=(f"{span.capitalize()} haben Sie keine Termine.", f"{span.capitalize()} hast du nichts vor."),
+                 en=f"Nothing {span}.", fr=f"Rien {span}.")
+    if day[1] > 1:
+        return P(lang, f, de=(f"Sie haben {len(evs)} Termine, der erste {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
+                              f"{len(evs)} Termine, der erste {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}."),
+                 en=f"{len(evs)} events, the first {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
+                 fr=f"{len(evs)} rendez-vous, le premier {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.")
+    return P(lang, f, de=(f"{span.capitalize()} haben Sie {len(evs)} Termin{'e' if len(evs) > 1 else ''}: {say_events(evs, lang, today)}.",
+                          f"{span.capitalize()}: {say_events(evs, lang, today)}."),
+             en=f"{span.capitalize()}: {say_events(evs, lang, today)}.", fr=f"{span.capitalize()} : {say_events(evs, lang, today)}.")
+
+
+# --- music: MPRIS for the transport, Emilia's MCP for anything by name --------------------------------------
+MPRIS = ("org.mpris.MediaPlayer2.playerctld", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player")
+
+
+def player():
+    try:
+        return prop_get(SESSION, *MPRIS, "PlaybackStatus")
+    except GLib.Error:
+        return None
+
+
+def launch_app(desktop_id):
+    """Start an app in a scope of its own in app.slice, as Phosh does. Started directly it would be a
+    child in this service's cgroup, and a restart of the assistant would end the app with it."""
+    for d in [GLib.get_user_data_dir(), *GLib.get_system_data_dirs()]:
+        path = os.path.join(d, "applications", desktop_id)
+        if os.path.isfile(path):
+            break
+    else:
+        raise RuntimeError(f"{desktop_id} is not installed")
+    subprocess.run(["systemd-run", "--user", "--scope", "--slice=app.slice", "--collect", "--quiet",
+                    "--", "gio", "launch", path], check=True, timeout=15)
+
+
+def emilia_mcp(tool, args):
+    db = os.path.expanduser("~/.local/share/emilia/library.db")
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    cfg = dict(con.execute("select key, value from setting where key in ('mcp_mode', 'mcp_port')").fetchall())
+    con.close()
+    if cfg.get("mcp_mode", "off") == "off" or not cfg.get("mcp_port"):
+        return None
+    health = f"http://127.0.0.1:{cfg['mcp_port']}/health"
+    def up():
+        try:
+            return urllib.request.urlopen(health, timeout=1).status == 200
+        except Exception:
+            return False
+    if not up():
+        # the MCP server lives inside Emilia: start her and wait until it answers
+        launch_app("de.cais.Emilia.desktop")
+        for _ in range(30):
+            time.sleep(0.5)
+            if up():
+                time.sleep(1.0)  # library and player settle after the server opens
+                break
+        else:
+            raise RuntimeError("Emilia did not start")
+    token = subprocess.run(["secret-tool", "lookup", "application", "emilia", "kind", "app-secret", "name", "mcp_token"],
+                           capture_output=True, text=True).stdout.strip()
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
+    req = urllib.request.Request(f"http://127.0.0.1:{cfg['mcp_port']}/mcp", json.dumps(body).encode(),
+                                 {"Content-Type": "application/json", "Authorization": "Bearer " + token})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.load(r)
+
+
+def mcp_tool(tool, args):
+    """Result of one of Emilia's tools as JSON; None when her MCP is switched off."""
+    r = emilia_mcp(tool, args)
+    if r is None:
+        return None
+    res = r.get("result") or {}
+    if "error" in r or res.get("isError"):
+        raise RuntimeError(str(r.get("error") or res.get("content"))[:200])
+    return json.loads((res.get("content") or [{}])[0].get("text") or "{}")
+
+
+BY = re.compile(r"\s+(?:von|by|de|of)\s+", re.I)
+DIGIT = {"eins": "1", "ein": "1", "one": "1", "un": "1", "zwei": "2", "two": "2", "deux": "2", "drei": "3", "three": "3",
+         "trois": "3", "vier": "4", "four": "4", "quatre": "4", "fünf": "5", "funf": "5", "five": "5", "cinq": "5"}
+
+
+def compact(s):
+    """'eins live' / '1 Live' / '1LIVE' → '1live': how a spoken station name compares with its spelling."""
+    return "".join(DIGIT.get(w, w) for w in re.findall(r"[a-z0-9]+", fold(s)))
+
+
+def near_station(query, stations):
+    """A station whose name sounds like the query ('I'm live' for 1LIVE); None below a clear likeness."""
+    q = compact(query)
+    best = max(((difflib.SequenceMatcher(None, q, compact(st["name"])).ratio(), st) for st in stations),
+               key=lambda x: x[0], default=(0, None))
+    return best[1] if best[0] >= 0.72 and len(q) >= 4 else None
+
+
+def play_by_name(kind, query):
+    """Find the query in Emilia and play the best hit: ('artist'|'song'|'album'|'playlist'|'station', name, by),
+    None when nothing matches, 'off' when her MCP is off. kind: any, album, playlist, station, podcast."""
+    words = query.split()
+    for n in range(len(words), 0, -1):  # speech recognition adds words ("Queen up"): drop them from the end
+        q = " ".join(words[:n])
+        title, artist = (BY.split(q, 1) + [""])[:2]
+        ft, fa = fold(title), fold(artist)
+        if n < len(words) and len(compact(title)) < 4:
+            break  # a lone short word left over ("I'm") matches anything
+        cands = []  # (score, order, kind, name, by, tool, args)
+        def add(score_of, order, k, name, by, tool, args):
+            fn = fold(name)
+            word_in = lambda a, b: re.search(r"(?<!\w)" + re.escape(a) + r"(?!\w)", b) is not None
+            s = 2 if fn == score_of or compact(fn) == compact(score_of) else 1 if score_of and (
+                word_in(score_of, fn) or (len(fn) > 3 and word_in(fn, score_of))) else 0
+            if s:
+                cands.append((s, -order, k, name, by, tool, args))
+        if kind in ("any", "album"):
+            res = mcp_tool("search_library", {"query": title, "limit": 40})
+            if res is None:
+                return "off"
+            for a in res.get("artists", []):
+                if kind == "any" and not fa:
+                    add(ft, 5, "artist", a, "", "play_artist", {"name": a})
+            for s in res.get("songs", []):
+                if kind == "any" and (not fa or fa in fold(s.get("artist") or "")):
+                    add(ft, 4, "song", s.get("title") or "", s.get("artist") or "", "play_track", {"path": s["path"]})
+            for al in res.get("albums", []):
+                if not fa or fa in fold(al.get("artist") or ""):
+                    add(ft, 3, "album", al.get("album") or "", al.get("artist") or "", "play_album",
+                        {"artist": al.get("artist") or "", "album": al.get("album") or ""})
+        if kind in ("any", "playlist"):
+            res = mcp_tool("list_playlists", {})
+            if res is None:
+                return "off"
+            for p_ in res.get("playlists", []):
+                add(ft, 2, "playlist", p_["name"], "", "play_playlist", {"playlist_id": p_["id"]})
+        if kind in ("any", "station"):
+            res = mcp_tool("list_stations", {})
+            if res is None:
+                return "off"
+            for st in res.get("stations", []):
+                add(ft, 1, "station", st["name"], "", "play_station", {"station_id": st["id"]})
+            if n == len(words) and not any(c[0] == 2 for c in cands):
+                st = near_station(query, res.get("stations", []))
+                if st:
+                    cands.append((2, -1, "station", st["name"], "", "play_station", {"station_id": st["id"]}))
+        if cands:
+            s, _, k, name, by, tool, args = max(cands, key=lambda c: (c[0], c[1]))
+            mcp_tool(tool, args)
+            return k, name, by
+    return None
+
+
+def emilia_playing():
+    names = call(SESSION, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames")[0]
+    if not any(n.startswith("org.mpris.MediaPlayer2.Emilia") for n in names):
+        return False
+    try:
+        md = prop_get(SESSION, *MPRIS, "Metadata")
+        return str(md.get("mpris:trackid", "")).startswith("/de/cais/Emilia/")
+    except GLib.Error:
+        return False
+
+
+HOLD = 0  # source of a running hold_stopped(); any later music command ends it
+
+
+def hold_stopped(method, seconds=12):
+    """Emilia ignores Pause and Stop while a station or album is still loading, then starts playing: watch for
+    that a while and send the command again as soon as she plays."""
+    global HOLD
+    end = time.monotonic() + seconds
+    def check():
+        global HOLD
+        if time.monotonic() >= end:
+            HOLD = 0
+            return False
+        try:
+            if player() == "Playing":
+                call(SESSION, *MPRIS, "Pause" if method == "Pause" else "Stop")
+                log({"event": "stop again", "method": method})
+        except GLib.Error:
+            pass
+        return True
+    HOLD = GLib.timeout_add(500, check)
+
+
+def do_music(text, f, lang, rnd):
+    raw = llm(S2["music"], text, G2["music"], 24)
+    tool, _, arg = raw.partition(" | ")
+    rnd.raw2 = tool
+    global HOLD
+    if HOLD:
+        GLib.source_remove(HOLD)
+        HOLD = 0
+    if locked() and tool not in LOCKED_MUSIC:
+        return unlock_first(f, lang)
+    status = player()
+    if tool.startswith("play_"):
+        if DRY:
+            rnd.silent = True
+            return f"[MCP {tool} {arg}]"
+        try:
+            hit = play_by_name(tool[5:], arg)
+        except Exception as e:
+            rnd.error = f"{type(e).__name__}: {e}"
+            return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.")
+        if hit == "off":
+            return P(lang, f, de="Dafür muss in Emilia die MCP-Schnittstelle an sein.",
+                     en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.")
+        if hit is None:
+            return P(lang, f, de=f"Zu „{arg}“ habe ich in Emilia nichts gefunden.", en=f"Nothing found for {arg} in Emilia.",
+                     fr=f"Rien trouvé pour « {arg} » dans Emilia.")
+        kind, name, by = hit
+        what = {"de": {"artist": f"{name}", "song": f"{name}" + (f" von {by}" if by else ""),
+                       "album": f"das Album {name}" + (f" von {by}" if by else ""), "playlist": f"die Playlist {name}",
+                       "station": f"{name}"},
+                "en": {"artist": name, "song": name + (f" by {by}" if by else ""), "album": f"the album {name}",
+                       "playlist": f"the playlist {name}", "station": name},
+                "fr": {"artist": name, "song": name + (f" de {by}" if by else ""), "album": f"l'album {name}",
+                       "playlist": f"la playlist {name}", "station": name}}
+        w = what.get(lang, what["de"])[kind]
+        rnd.silent = True
+        return P(lang, f, de=f"Ich spiele {w}.", en=f"Playing {w}.", fr=f"Je joue {w}.")
+    if tool == "favorite":
+        return reply_basic("other", f, lang)
+    if status is None:
+        return P(lang, f, de="Gerade spielt nichts.", en="Nothing is playing.", fr="Rien en cours.")
+    if tool == "now_playing":
+        md = prop_get(SESSION, *MPRIS, "Metadata")
+        title, artist = md.get("xesam:title", "?"), ", ".join(md.get("xesam:artist", []) or [])
+        return P(lang, f, de=f"Gerade läuft {title}" + (f" von {artist}." if artist else "."),
+                 en=f"This is {title}" + (f" by {artist}." if artist else "."), fr=f"C'est {title}" + (f" de {artist}." if artist else "."))
+    method = {"pause": "Pause", "resume": "Play", "next": "Next", "previous": "Previous"}.get(tool)
+    if tool == "pause" and emilia_playing():
+        # Emilia's Pause is ignored unless she counts herself as playing; Stop always ends a station or
+        # live stream and only pauses a track (her MPRIS handler), so it is the reliable way to stop
+        method = "Stop"
+    if method:
+        if not DRY:
+            before = player()
+            call(SESSION, *MPRIS, method)
+            if tool == "pause":
+                hold_stopped(method)
+            rnd.raw2 = f"{tool} {method} {before}"
+        rnd.silent = True
+        return P(lang, f, de={"pause": "Pause.", "resume": "Weiter geht's.", "next": "Nächstes.", "previous": "Zurück."}[tool],
+                 en={"pause": "Paused.", "resume": "Resuming.", "next": "Next.", "previous": "Back."}[tool],
+                 fr={"pause": "Pause.", "resume": "Reprise.", "next": "Suivant.", "previous": "Précédent."}[tool])
+    if tool in ("shuffle_on", "shuffle_off"):
+        rnd.silent = True
+        prop_set(SESSION, *MPRIS, "Shuffle", GLib.Variant("b", tool == "shuffle_on"))
+        return P(lang, f, de="Zufall " + ("an." if tool == "shuffle_on" else "aus."), en="Shuffle " + ("on." if tool == "shuffle_on" else "off."),
+                 fr="Aléatoire " + ("activé." if tool == "shuffle_on" else "désactivé."))
+    if tool in ("repeat_on", "repeat_off"):
+        rnd.silent = True
+        prop_set(SESSION, *MPRIS, "LoopStatus", GLib.Variant("s", "Playlist" if tool == "repeat_on" else "None"))
+        return P(lang, f, de="Wiederholen " + ("an." if tool == "repeat_on" else "aus."), en="Repeat " + ("on." if tool == "repeat_on" else "off."),
+                 fr="Répétition " + ("activée." if tool == "repeat_on" else "désactivée."))
+    n = int(re.sub(r"\D", "", arg) or 0)
+    if tool == "seek" and n:
+        if not DRY:
+            call(SESSION, *MPRIS, "Seek", GLib.Variant("(x)", (n * 1_000_000,)))
+        rnd.silent = True
+        return P(lang, f, de=f"{n} Sekunden vor.", en=f"Forward {n} seconds.", fr=f"{n} secondes en avant.")
+    if tool == "sleep" and n:
+        GLib.timeout_add_seconds(n * 60, lambda: (DRY or call(SESSION, *MPRIS, "Pause"), False)[1])
+        rnd.silent = True
+        return P(lang, f, de=f"Musik geht in {n} Minuten aus.", en=f"Music stops in {n} minutes.",
+                 fr=f"La musique s'arrête dans {n} minutes.")
+    return reply_basic("other", f, lang)
+
+
+# --- dialog -------------------------------------------------------------------------------------------------
+class Confirm:
+    def __init__(self, question, action):
+        self.question, self.action = question, action
+
+
+YES = re.compile(r"\b(ja|jo|jap|jawohl|klar|genau|gerne?|mach|okay|ok|yes|yeah|yep|sure|oui|d'accord|vas-y)\b", re.I)
+
+
+def unlock_first(f, lang):
+    return P(lang, f, de=("Bitte entsperren Sie zuerst das Telefon.", "Entsperr erst mal das Handy."),
+             en="Please unlock the phone first.", fr="Déverrouillez d'abord le téléphone.")
+
+
+def voices():
+    out = {}
+    for fn in glob.glob("/usr/share/plinius-speech/voices/*/voice.json"):
+        v = json.load(open(fn))
+        if v["language"] not in out or v.get("default"):
+            out[v["language"]] = v["id"]
+    return out
+
+
+def speak(text, lang, then=None):
+    """Speak; call then() once the speech has finished (or after a fallback delay)."""
+    v = voices()
+    opts = {"voice": GLib.Variant("s", v[lang])} if lang in v else {}
+    if then:
+        state_ = {"done": False, "sub": 0}
+        def fire(*_):
+            if not state_["done"]:
+                state_["done"] = True
+                SESSION.signal_unsubscribe(state_["sub"])
+                GLib.timeout_add(250, lambda: (then(), False)[1])
+            return False
+        state_["sub"] = SESSION.signal_subscribe(None, "org.plinius.Speech1", "Finished", "/org/plinius/Speech1",
+                                                 None, 0, fire, None)
+        GLib.timeout_add(int(1500 + 90 * len(text)), fire)
+    call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Speak",
+         GLib.Variant("(sa{sv})", (text, opts)))
+    return lang in v
+
+
+def notify(summary, body):
+    call(SESSION, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+         "Notify", GLib.Variant("(susssasa{sv}i)", ("Assistant", 0, "audio-input-microphone", summary, body, [], {}, 8000)))
+
+
+def feedback(event):
+    try:
+        call(SESSION, "org.sigxcpu.Feedback", "/org/sigxcpu/Feedback", "org.sigxcpu.Feedback", "TriggerFeedback",
+             GLib.Variant("(ssa{sv}i)", (APP_ID, event, {}, -1)))
+    except GLib.Error:
+        pass
+
+
+class Round:
+    """One listening turn. kind 'command' runs the pipeline, 'confirm' waits for yes/no."""
+
+    def __init__(self, kind="command", confirm=None, lang=None, style=None):
+        self.kind, self.confirm, self.lang, self.style = kind, confirm, lang, style
+        self.t = {"press": time.monotonic()}
+        self.raw2, self.show, self.silent = None, None, False
+        self.sub = [SESSION.signal_subscribe(None, "org.plinius.Dictate1", sig, "/org/plinius/Dictate1", None, 0,
+                                             self.on_signal, None) for sig in ("Text", "Activity")]
+        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+        self.t["listening"] = time.monotonic()
+        self.timeout = GLib.timeout_add_seconds(12 if kind == "command" else 7, self.give_up)
+
+    def stop(self):
+        for s in self.sub:
+            SESSION.signal_unsubscribe(s)
+        self.sub = []
+        try:
+            call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Stop")
+        except GLib.Error:
+            pass
+        if self.timeout:
+            GLib.source_remove(self.timeout)
+            self.timeout = 0
+
+    def give_up(self):
+        global CURRENT
+        self.timeout = 0
+        self.stop()
+        if self.kind == "confirm":
+            self.finish_confirm("")
+        else:
+            log({"result": "nothing heard", "t": self.rel()})
+            CURRENT = None
+        return False
+
+    def rel(self):
+        return {k: round(v - self.t["press"], 2) for k, v in self.t.items()}
+
+    def on_signal(self, conn, sender, path, iface, signal, params, data):
+        if signal == "Activity":
+            a = params.unpack()[0]
+            if a == "speech" and "speech" not in self.t:
+                self.t["speech"] = time.monotonic()
+            if a == "recognizing":
+                self.t["speech_end"] = time.monotonic()
+            return
+        text = params.unpack()[0].strip()
+        if not text:
+            return
+        self.t["text"] = time.monotonic()
+        self.stop()
+        GLib.idle_add(self.finish_confirm if self.kind == "confirm" else self.handle, text)
+
+    def finish_confirm(self, text):
+        global CURRENT
+        yes = bool(YES.search(text)) and not re.search(r"\b(nein|nee|nö|no|non|nicht)\b", text, re.I)
+        try:
+            # a confirmed action runs without a word; a plain "no" needs none either, silence does
+            reply = self.confirm.action() if yes else None if text else P(
+                self.lang, self.style == "formal", de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+        except Exception as e:
+            reply = P(self.lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
+                      fr="Ça n'a pas marché.")
+            log({"error": type(e).__name__})
+        if reply:
+            speak(reply, self.lang)
+        log({"confirm": yes, "t": self.rel()})
+        CURRENT = None
+        return False
+
+    def handle(self, text):
+        global CURRENT
+        raw = llm(S1, text, G1, 16)
+        self.t["stage1"] = time.monotonic()
+        p = raw.split()
+        model = p[0] if len(p) == 4 else "other"
+        minutes = int(p[1]) if len(p) == 4 and p[1].isdigit() else None
+        intent = rules(text, model)
+        if intent == "other" and SHORT_PLAYER.search(text) and len(text.split()) <= 2 and player():
+            intent = "music"
+        f = style_of(text) == "formal"
+        lang = p[3] if len(p) == 4 and len(text.split()) >= 3 else SYSLANG
+        lang = lang if lang in ("de", "en", "fr") else SYSLANG
+        try:
+            if locked() and intent not in LOCKED_OK | {"setting", "music"}:
+                reply = unlock_first(f, lang)
+            elif intent in ("time", "date", "battery"):
+                reply = reply_basic(intent, f, lang)
+            elif intent == "timer":
+                reply = do_timer(text, minutes, f, lang, self)
+            elif intent == "setting":
+                reply = do_setting(text, f, lang, self)
+            elif intent == "contact":
+                reply = do_contact(text, f, lang, self)
+            elif intent == "call":
+                reply = do_call(text, f, lang, self)
+            elif intent in ("email", "message"):
+                reply = do_draft(intent, text, f, lang, self)
+            elif intent == "calendar":
+                reply = do_calendar(text, f, lang, self)
+            elif intent == "music":
+                reply = do_music(text, f, lang, self)
+            elif intent == "question":
+                reply = state_answer(text, f, lang) or llm(
+                    ANSWER.format(lang=LANGNAME.get(lang, "German"), style=STYLE["formal" if f else "casual"]),
+                    text, None, 70, 0.3)
+            else:
+                reply = reply_basic("other", f, lang)
+        except Exception as e:  # a broken action must never leave the button dead
+            self.silent = False
+            reply = P(lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.")
+            self.error = f"{type(e).__name__}: {e}"
+        self.t["answer"] = time.monotonic()
+        personal = intent in PERSONAL
+        entry = {"intent": intent, "model": model, "stage2": self.raw2, "style": "formal" if f else "casual",
+                 "lang": lang, "t": self.rel(), "silent": self.silent}
+        if not personal:
+            entry.update(text=text, reply=reply if isinstance(reply, str) else reply.question)
+        if getattr(self, "error", None):
+            entry["error"] = self.error if not personal else self.error.split(":")[0]
+        if self.show:
+            notify(*self.show)
+        if isinstance(reply, Confirm):
+            entry["asks"] = True
+            log(entry)
+            if DRY:
+                print("  ->", reply.question if not personal else "[question]", "(dry: answered no)")
+                CURRENT = None
+                return False
+            confirm = reply
+            def listen():
+                global CURRENT
+                feedback("button-pressed")
+                CURRENT = Round("confirm", confirm, lang, "formal" if f else "casual")
+            speak(confirm.question, lang, then=listen)
+            return False
+        if DRY:
+            print("  ->", "[silent]" if self.silent else "[spoken]", reply if not personal else "[reply]")
+        elif not self.silent:  # commands just happen; only answers and failures are spoken
+            speak(reply, lang)
+            if not self.show:
+                notify(text, reply)
+        log(entry)
+        CURRENT = None
+        return False
+
+
+def log(entry):
+    entry["at"] = datetime.datetime.now().strftime("%H:%M:%S")
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    with open(LOG, "a") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    print(json.dumps(entry, ensure_ascii=False), flush=True)
+
+
+def key_device(sysfs="/sys/class/input", dev="/dev/input"):
+    """The event node of the assistant button: gpio-keys (the session user gets an ACL on it from the
+    device package's 72-plinius-input-session.rules)."""
+    for name_file in sorted(glob.glob(os.path.join(sysfs, "event*", "device", "name"))):
+        with open(name_file) as fh:
+            if fh.read().strip() == "gpio-keys":
+                return os.path.join(dev, name_file.split(os.sep)[-3])
+    raise SystemExit("no gpio-keys input device")
+
+
+def on_key(source, cond):
+    global CURRENT
+    data = os.read(source, 24 * 16)
+    for i in range(0, len(data) - 23, 24):
+        _s, _us, etype, code, value = struct.unpack("llHHi", data[i:i + 24])
+        if etype == EV_KEY and code == KEY_ASSISTANT and value == 1 and CURRENT is None:
+            feedback("button-pressed")
+            try:
+                CURRENT = Round()
+            except GLib.Error as e:
+                log({"result": "dictate failed", "error": e.message})
+                CURRENT = None
+    return True
+
+
+SESSION = Gio.bus_get_sync(Gio.BusType.SESSION)
+REG = EDataServer.SourceRegistry.new_sync(None)
+CURRENT = None
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--dry":
+        # no microphone, no sound, nothing switched, called, written or sent; reading contacts/calendar is real
+        DRY = True
+        locked = lambda: False
+        speak = lambda text, lang, then=None: lang in voices()
+        notify = lambda a, b: None
+        feedback = lambda e: None
+        for text in sys.argv[2:]:
+            r = Round.__new__(Round)
+            r.t = {"press": time.monotonic(), "text": time.monotonic()}
+            r.raw2, r.show, r.silent = None, None, False
+            r.handle(text)
+        sys.exit(0)
+    fd = os.open(key_device(), os.O_RDONLY | os.O_NONBLOCK)
+    GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, fd, GLib.IOCondition.IN, on_key)
+    call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Prepare")
+    try:  # warm up the microphone path once, so the first press keeps its first words
+        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+        time.sleep(1.5)
+        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Stop")
+    except GLib.Error as e:
+        print("warm-up:", e.message, flush=True)
+    log({"started": True, "version": 2, "voices": voices(), "syslang": SYSLANG})
+    GLib.MainLoop().run()
