@@ -7,7 +7,7 @@ Subject: [PATCH] assistant-glow: Light the notch while the voice assistant
 Plinius: one presses the assistant button and speaks, and nothing on the
 screen said whether the assistant still listened or was already working
 out the answer. Now, while it listens, a beam runs out of the camera to
-both sides along the screen's edge, up to a centimetre each way, and
+both sides along the screen's edge, half a centimetre each way, and
 moves with the voice like an equalizer; while it thinks, a soft rim
 wobbles around the camera. plinius-ai tells its state on the session bus
 (org.plinius.Assistant1, property State: idle, listening, working) and
@@ -57,7 +57,7 @@ index 00000000..e2a149e3
 + *
 + * Plinius: light at the notch while the voice assistant (plinius-ai) is busy, so that one sees
 + * what it does. While it listens, a beam runs out of the camera to both sides along the screen's
-+ * edge, up to a centimetre each way, and moves with the voice like an equalizer: plinius-ai
++ * edge, half a centimetre each way, and moves with the voice like an equalizer: plinius-ai
 + * passes on the microphone's loudness (signal Level). While it works out the answer, a soft rim
 + * wobbles around the camera. The assistant tells on the session bus (org.plinius.Assistant1,
 + * property State: "idle", "listening" or "working"). Each look fades in and out, from one into
@@ -72,8 +72,8 @@ index 00000000..e2a149e3
 +#define INTERFACE_SCHEMA    "org.gnome.desktop.interface"
 +
 +#define GLOW_SPREAD    18      /* how far the wobbling rim reaches beyond the notch, logical px */
-+#define BEAM_MM        10      /* how far the beam reaches on each side of the notch */
-+#define BEAM_FALLBACK  74      /* logical px for BEAM_MM when the output tells no size */
++#define BEAM_MM        5       /* how far the beam reaches on each side of the notch */
++#define BEAM_FALLBACK  37      /* logical px for BEAM_MM when the output tells no size */
 +#define BAR_MAX        9       /* equalizer bars reach this far above and below the beam, px */
 +#define BAR_STEP       4       /* a bar of 2 px every 4 px */
 +#define FADE_US        250000  /* a look in or out */

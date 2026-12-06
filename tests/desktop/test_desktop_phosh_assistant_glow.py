@@ -21,9 +21,9 @@ HARNESS = Path(__file__).parent / "c/phosh_assistant_glow_harness.c"
 ASSISTANT = PKG / "plinius-ai/plinius-ai-assistant.py"
 
 # The notch as on the phone: a hole of 15 logical px radius, the rim reaching 18 px beyond it, the
-# beam 74 px (a centimetre) to each side. The centre sits on a pixel corner.
+# beam 37 px (half a centimetre) to each side. The centre sits on a pixel corner.
 W, H, CX, CY = 200, 56, 100, 24
-INNER, SPREAD, REACH = 15, 18, 74
+INNER, SPREAD, REACH = 15, 18, 37
 
 
 def added(path):
@@ -98,7 +98,7 @@ def bar_pixels(harness, level, t=0.3):
 # --- constants -------------------------------------------------------------------------------------------
 def test_constants(harness):
     d = defines(harness)
-    assert d["GLOW_SPREAD"] == SPREAD and d["BEAM_MM"] == 10 and d["BEAM_FALLBACK"] == REACH
+    assert d["GLOW_SPREAD"] == SPREAD and d["BEAM_MM"] == 5 and d["BEAM_FALLBACK"] == REACH
     assert d["FADE_US"] == 250000 and d["LEVEL_FALL_US"] == 300000 and d["LEVEL_STALE_US"] == 200000
     assert d["BAR_MAX"] + 1 < SPREAD + INNER  # the bars stay inside the surface the rim needs anyway
 
@@ -228,13 +228,13 @@ def test_bars_rise_at_once_and_fall_slowly(harness, shown, target, step, result)
 
 
 @pytest.mark.parametrize("px, mm, scale, reach", [
-    (1080, 64, 2.265625, 74.48),   # the phone: 1080 px on 64 mm at 2.27
-    (1440, 70, 3, 68.57),
+    (1080, 64, 2.265625, 37.24),   # the phone: 1080 px on 64 mm at 2.27
+    (1440, 70, 3, 34.29),
     (1080, 0, 2.265625, REACH),    # no size told
     (1080, 1, 2.265625, REACH),    # nonsense sizes
     (1080, 600, 2.265625, REACH),
     (0, 64, 2, REACH), (1080, 64, 0, REACH)])
-def test_a_centimetre_in_logical_pixels(harness, px, mm, scale, reach):
+def test_half_a_centimetre_in_logical_pixels(harness, px, mm, scale, reach):
     assert float(run(harness, "reach", px, mm, scale)) == pytest.approx(reach, abs=0.01)
 
 
