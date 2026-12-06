@@ -5969,3 +5969,50 @@ msgstr ""
 
 msgid "Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"
 msgstr ""
+
+#: cc-speech-panel.c
+msgid "Mexico"
+msgstr ""
+
+#: cc-speech-panel.c
+#, c-format
+msgid "The Pocket TTS voices are downloaded now (%1$s, %2$s once installed). They speak without an internet connection."
+msgstr ""
+
+#: cc-speech-panel.c
+#, c-format
+msgid "The voice %1$s is downloaded now from Hugging Face (%2$s). Phonon voices by Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an internet connection."
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Remove the Pocket TTS Voices?"
+msgstr ""
+
+#: cc-speech-panel.c
+#, c-format
+msgid "All Pocket TTS voices of this language are removed. This frees %s. They can be downloaded again later."
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Pocket TTS"
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Phonon, for personal use only"
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Natural Voices"
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Pocket TTS by Kyutai: natural voices that are computed on the phone. One download brings all of them."
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Phonon Voices"
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Natural voices by Gradium, free for personal use only. The first one brings the model along."
+msgstr ""

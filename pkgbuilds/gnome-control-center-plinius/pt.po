@@ -5561,3 +5561,39 @@ msgstr "No ecrã de bloqueio"
 
 msgid "Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"
 msgstr "Hora, temporizador, lanterna e música também com o telefone bloqueado; contactos, chamadas e compromissos só depois de desbloquear"
+
+msgid "Mexico"
+msgstr "México"
+
+#, c-format
+msgid "The Pocket TTS voices are downloaded now (%1$s, %2$s once installed). They speak without an internet connection."
+msgstr "As vozes do Pocket TTS são baixadas agora (%1$s, %2$s depois de instaladas). Elas falam sem conexão com a internet."
+
+#, c-format
+msgid "The voice %1$s is downloaded now from Hugging Face (%2$s). Phonon voices by Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an internet connection."
+msgstr "A voz %1$s é baixada agora do Hugging Face (%2$s). As vozes Phonon da Gradium são livres apenas para uso pessoal (CC BY-NC 4.0), não para qualquer uso comercial. Elas falam sem conexão com a internet."
+
+msgid "Remove the Pocket TTS Voices?"
+msgstr "Remover as vozes do Pocket TTS?"
+
+#, c-format
+msgid "All Pocket TTS voices of this language are removed. This frees %s. They can be downloaded again later."
+msgstr "Todas as vozes do Pocket TTS deste idioma são removidas. Isso libera %s. Elas podem ser baixadas novamente mais tarde."
+
+msgid "Pocket TTS"
+msgstr "Pocket TTS"
+
+msgid "Phonon, for personal use only"
+msgstr "Phonon, apenas para uso pessoal"
+
+msgid "Natural Voices"
+msgstr "Vozes naturais"
+
+msgid "Pocket TTS by Kyutai: natural voices that are computed on the phone. One download brings all of them."
+msgstr "Pocket TTS da Kyutai: vozes naturais calculadas no telefone. Um único download traz todas."
+
+msgid "Phonon Voices"
+msgstr "Vozes Phonon"
+
+msgid "Natural voices by Gradium, free for personal use only. The first one brings the model along."
+msgstr "Vozes naturais da Gradium, livres apenas para uso pessoal. A primeira traz o modelo junto."

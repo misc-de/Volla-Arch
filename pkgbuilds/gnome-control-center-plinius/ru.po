@@ -5586,3 +5586,39 @@ msgstr "На экране блокировки"
 
 msgid "Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"
 msgstr "Время, таймер, фонарик и музыка — и при заблокированном телефоне; контакты, звонки и встречи — только после разблокировки"
+
+msgid "Mexico"
+msgstr "Мексика"
+
+#, c-format
+msgid "The Pocket TTS voices are downloaded now (%1$s, %2$s once installed). They speak without an internet connection."
+msgstr "Голоса Pocket TTS сейчас загружаются (%1$s, после установки %2$s). Они говорят без подключения к интернету."
+
+#, c-format
+msgid "The voice %1$s is downloaded now from Hugging Face (%2$s). Phonon voices by Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an internet connection."
+msgstr "Голос %1$s сейчас загружается с Hugging Face (%2$s). Голоса Phonon от Gradium свободны только для личного использования (CC BY-NC 4.0), не для коммерческого использования. Они говорят без подключения к интернету."
+
+msgid "Remove the Pocket TTS Voices?"
+msgstr "Удалить голоса Pocket TTS?"
+
+#, c-format
+msgid "All Pocket TTS voices of this language are removed. This frees %s. They can be downloaded again later."
+msgstr "Все голоса Pocket TTS для этого языка будут удалены. Освободится %s. Их можно будет загрузить снова позже."
+
+msgid "Pocket TTS"
+msgstr "Pocket TTS"
+
+msgid "Phonon, for personal use only"
+msgstr "Phonon, только для личного использования"
+
+msgid "Natural Voices"
+msgstr "Естественные голоса"
+
+msgid "Pocket TTS by Kyutai: natural voices that are computed on the phone. One download brings all of them."
+msgstr "Pocket TTS от Kyutai: естественные голоса, которые вычисляются на телефоне. Одна загрузка приносит их все."
+
+msgid "Phonon Voices"
+msgstr "Голоса Phonon"
+
+msgid "Natural voices by Gradium, free for personal use only. The first one brings the model along."
+msgstr "Естественные голоса от Gradium, свободные только для личного использования. Первый загружает и модель."

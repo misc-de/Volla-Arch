@@ -5561,3 +5561,39 @@ msgstr "Op het vergrendelscherm"
 
 msgid "Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"
 msgstr "Tijd, timer, zaklamp en muziek ook als de telefoon vergrendeld is; contacten, oproepen en afspraken pas na ontgrendelen"
+
+msgid "Mexico"
+msgstr "Mexico"
+
+#, c-format
+msgid "The Pocket TTS voices are downloaded now (%1$s, %2$s once installed). They speak without an internet connection."
+msgstr "De Pocket TTS-stemmen worden nu gedownload (%1$s, %2$s na installatie). Ze spreken zonder internetverbinding."
+
+#, c-format
+msgid "The voice %1$s is downloaded now from Hugging Face (%2$s). Phonon voices by Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an internet connection."
+msgstr "De stem %1$s wordt nu gedownload van Hugging Face (%2$s). Phonon-stemmen van Gradium zijn alleen vrij voor persoonlijk gebruik (CC BY-NC 4.0), niet voor commercieel gebruik. Ze spreken zonder internetverbinding."
+
+msgid "Remove the Pocket TTS Voices?"
+msgstr "De Pocket TTS-stemmen verwijderen?"
+
+#, c-format
+msgid "All Pocket TTS voices of this language are removed. This frees %s. They can be downloaded again later."
+msgstr "Alle Pocket TTS-stemmen van deze taal worden verwijderd. Dit maakt %s vrij. Ze kunnen later opnieuw worden gedownload."
+
+msgid "Pocket TTS"
+msgstr "Pocket TTS"
+
+msgid "Phonon, for personal use only"
+msgstr "Phonon, alleen voor persoonlijk gebruik"
+
+msgid "Natural Voices"
+msgstr "Natuurlijke stemmen"
+
+msgid "Pocket TTS by Kyutai: natural voices that are computed on the phone. One download brings all of them."
+msgstr "Pocket TTS van Kyutai: natuurlijke stemmen die op de telefoon worden berekend. Eén download brengt ze allemaal."
+
+msgid "Phonon Voices"
+msgstr "Phonon-stemmen"
+
+msgid "Natural voices by Gradium, free for personal use only. The first one brings the model along."
+msgstr "Natuurlijke stemmen van Gradium, alleen vrij voor persoonlijk gebruik. De eerste brengt het model mee."

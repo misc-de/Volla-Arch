@@ -854,3 +854,365 @@ def test_closing_while_a_voice_installs(program, gcc_world, german):
                                 wait(700), dump("waiting")])
     assert r.dump("waiting").has(type="AdwActionRow", text="Preparing Download…")
     assert not r.warnings()
+
+
+# ----- Pocket TTS and Phonon -----
+
+import hashlib  # noqa: E402
+
+POCKET_PKG = "plinius-speech-pocket-de"
+MB278 = 278175890
+
+
+def pocket(vid, name):
+    return {"id": vid, "name": name, "language": "de", "locale": "de_DE", "engine": "pocket",
+            "package": POCKET_PKG, "size": MB278, "license": "CC-BY-4.0", "default": False}
+
+
+JUERGEN = pocket("pocket-de-juergen", "Jürgen")
+ANNA = pocket("pocket-de-anna", "Anna")
+MODEL = ["config.json", "model.q8.gguf"]
+
+
+def fetched(url):
+    """What the fake curl downloads from url"""
+    return f"data:{url}".encode()
+
+
+def phonon(vid, name, speaker, locale="de_DE", files=None, **extra):
+    """A Phonon voice of the index: its model's files and its own, with the SHA-256 the fake curl
+    gives them"""
+    out = []
+    for path in files if files is not None else [*MODEL, f"voices/{speaker}.safetensors"]:
+        url = f"https://huggingface.co/x/resolve/0/{path}"
+        out.append({"path": path, "url": url, "sha256": hashlib.sha256(fetched(url)).hexdigest(),
+                    "size": len(fetched(url))})
+    v = {"id": vid, "name": name, "language": locale[:2], "locale": locale, "engine": "phonon",
+         "folder": f"phonon-{locale[:2]}", "voice": speaker, "license": "CC-BY-NC-4.0", "default": False,
+         "files": out, "size": sum(f["size"] for f in out)}
+    v.update(extra)
+    return v
+
+
+HENRIK = phonon("phonon-de-henrik", "Henrik", "yyS1")
+NELE = phonon("phonon-de-nele", "Nele", "nele2")
+
+
+def natural(s):
+    return s.within(type="AdwPreferencesGroup", text="Natural Voices")
+
+
+def phonon_group(s):
+    return s.within(type="AdwPreferencesGroup", text="Phonon Voices")
+
+
+class Natural(Phone):
+    def install_pocket(self, voices=(JUERGEN, ANNA)):
+        d = self.voice_dir("pocket-de")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "voice.json").write_text(json.dumps({
+            "engine": "pocket", "language": "de", "locale": "de", "config": "config.yaml",
+            "voices": [{"id": v["id"], "name": v["name"], "file": f"voices/{v['id']}.safetensors"} for v in voices]}))
+
+    def pkexec_pocket(self):
+        d = self.voice_dir("pocket-de")
+        data = json.dumps({"engine": "pocket", "language": "de",
+                           "voices": [{"id": v["id"], "name": v["name"]} for v in (JUERGEN, ANNA)]})
+        self.bin.stub("pkexec", "\n".join([
+            f"if [ \"$2\" = install ]; then mkdir -p '{d}'; printf '%s' '{data}' > '{d}/voice.json'; fi",
+            f"if [ \"$2\" = remove ]; then rm -rf '{d}'; fi", "exit 0"]))
+
+    def curl(self, fail=None, hang=False, half_until=None):
+        """curl -o PART URL: the file is fetched(URL); fail=path: exit 22 for that file;
+        half_until=file: first half of it, the rest when that file exists"""
+        lines = ['out=""; url=""',
+                 'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; *) url="$1"; shift;; esac; done']
+        if hang:
+            lines.append("sleep 5")
+        if half_until:
+            lines.append('data="data:$url"; printf "%s" "${data:0:$((${#data} / 2))}" > "$out"')
+            lines.append(f'for i in $(seq 1 400); do [ -e "{half_until}" ] && break; sleep 0.05; done')
+        if fail:
+            lines.append(f'case "$url" in *{fail}) exit 22;; esac')
+        lines.append("printf 'data:%s' \"$url\" > \"$out\"")
+        self.bin.stub("curl", "\n".join(lines))
+
+    def user_dir(self, folder="phonon-de"):
+        return self.world.home / ".local/share/plinius-speech/voices" / folder
+
+
+@pytest.fixture
+def nat(program, gcc_world):
+    p = Natural(program, gcc_world)
+    p.index([THORSTEN, KERSTIN, JUERGEN, ANNA, HENRIK, NELE])
+    p.install(THORSTEN)
+    return p
+
+
+def test_natural_voices_have_groups_of_their_own(program, gcc_world, nat):
+    r = gcc_world.run(program, [dump("main")])
+    s = r.dump("main")
+    assert [g["text"] for g in s.find(type="AdwPreferencesGroup")] == [
+        "Voice", "Natural Voices", "Phonon Voices", "Speech Rate", "Announcements"]
+    # Piper's voices as before; Pocket TTS as one download naming all its voices
+    assert [n["text"] for n in voice_group(s).find(type="AdwActionRow")] == ["Thorsten", "Kerstin"]
+    assert s.one(type="AdwPreferencesGroup", text="Natural Voices")["subtitle"] == (
+        "Pocket TTS by Kyutai: natural voices that are computed on the phone. One download brings all of them.")
+    rows = natural(s).find(type="AdwActionRow")
+    assert [(n["text"], n["subtitle"]) for n in rows] == [("Jürgen, Anna", "Not installed, 278.2\xa0MB")]
+    assert s.one(type="AdwPreferencesGroup", text="Phonon Voices")["subtitle"] == (
+        "Natural voices by Gradium, free for personal use only. The first one brings the model along.")
+    assert [(n["text"], n["subtitle"]) for n in phonon_group(s).find(type="AdwActionRow")] == [
+        ("Henrik", f"Not installed, {HENRIK['size']} bytes"), ("Nele", f"Not installed, {NELE['size']} bytes")]
+    assert not r.warnings()
+
+
+def test_pocket_downloads_as_one_package_and_its_first_voice_speaks(program, gcc_world, nat):
+    nat.pacman("Download Size   : 250.00 MiB")
+    nat.pkexec_pocket()
+    r = gcc_world.run(program, [
+        click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "Jürgen, Anna"}),
+        wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text="Download"),
+        wait_for(type="AdwActionRow", text="Preparing Download…", gone=True, timeout=10000), settle(300),
+        dump("done"), get("voices")])
+    assert r.dump("asked").one(type="AdwAlertDialog")["subtitle"] == (
+        "The Pocket TTS voices are downloaded now (262.1\xa0MB, 278.2\xa0MB once installed). They speak without an "
+        "internet connection.")
+    assert nat.pkexec_calls() == [[str(nat.path(PKG_TOOL)), "install", POCKET_PKG]]
+    done = r.dump("done")
+    assert r.value("voices") == "{'de': 'pocket-de-juergen'}"
+    assert chosen(done) == ["Jürgen"]
+    assert [(n["text"], n.get("subtitle")) for n in voice_group(done).find(type="AdwActionRow")] == [
+        ("Thorsten", "Standard voice"), ("Kerstin", "Not installed, 20.0\xa0MB"), ("Jürgen", "Pocket TTS"),
+        ("Anna", "Pocket TTS")]
+    # Anna is in the package of the voice that speaks: not removable on her own
+    assert buttons(row(done, "Anna")) == [("media-playback-start-symbolic", "Listen")]
+    assert not done.has(type="AdwPreferencesGroup", text="Natural Voices")
+    assert not r.warnings()
+
+
+def test_pocket_voices_are_removed_together(program, gcc_world, nat):
+    nat.install_pocket()
+    nat.pkexec_pocket()
+    r = gcc_world.run(program, [
+        click(type="GtkButton", tooltip="Remove", within={"type": "AdwActionRow", "text": "Anna"}),
+        wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text="Remove"),
+        wait_for(type="AdwActionRow", text="Removing Voice…", gone=True, timeout=10000), settle(300),
+        dump("done")])
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert (alert["text"], alert["subtitle"]) == (
+        "Remove the Pocket TTS Voices?",
+        "All Pocket TTS voices of this language are removed. This frees 278.2\xa0MB. They can be downloaded again "
+        "later.")
+    assert nat.pkexec_calls() == [[str(nat.path(PKG_TOOL)), "remove", POCKET_PKG]]
+    assert [n["text"] for n in natural(r.dump("done")).find(type="AdwActionRow")] == ["Jürgen, Anna"]
+
+
+def test_phonon_asks_with_its_license_then_downloads_and_checks(program, gcc_world, nat):
+    nat.curl()
+    r = gcc_world.run(program, [
+        click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "Henrik"}),
+        wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text="Download"),
+        wait_for(type="AdwActionRow", text="Preparing Download…", gone=True, timeout=10000),
+        wait_for(type="AdwActionRow", text="Downloading Voice…", gone=True, timeout=10000), settle(300),
+        dump("done"), get("voices")])
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Download Voice?"
+    assert alert["subtitle"] == (
+        f"The voice Henrik is downloaded now from Hugging Face ({HENRIK['size']} bytes). Phonon voices by Gradium "
+        "are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an "
+        "internet connection.")
+    # https only, also after a redirect, each file to its .part first
+    calls = nat.bin.calls("curl")
+    d = nat.user_dir()
+    assert [c[-1] for c in calls] == [f["url"] for f in HENRIK["files"]]
+    assert calls[0][:-1] == ["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
+                             "--connect-timeout", "20", "-o", f"{d}/config.json.part"]
+    for f in HENRIK["files"]:
+        assert (d / f["path"]).read_bytes() == fetched(f["url"])
+    assert not list(d.rglob("*.part"))
+    data = json.loads((d / "voice.json").read_text())
+    assert data == {"engine": "phonon", "language": "de", "voices": [
+        {"id": "phonon-de-henrik", "name": "Henrik", "voice": "yyS1", "locale": "de_DE",
+         "license": "CC-BY-NC-4.0"}]}
+    done = r.dump("done")
+    assert r.value("voices") == "{'de': 'phonon-de-henrik'}"
+    assert row(done, "Henrik")["subtitle"] == "Phonon, for personal use only"
+    # The model is there now: Nele needs only her own file
+    nele = [f for f in NELE["files"] if f["path"].startswith("voices/")][0]
+    assert row(phonon_group(done), "Nele")["subtitle"] == f"Not installed, {nele['size']} bytes"
+    assert not r.warnings()
+
+
+def test_a_second_phonon_voice_joins_the_first(program, gcc_world, nat):
+    nat.curl()
+    d = nat.user_dir()
+    for f in HENRIK["files"]:
+        (d / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+        (d / f["path"]).write_bytes(fetched(f["url"]))
+    (d / "voice.json").write_text(json.dumps({"engine": "phonon", "language": "de", "voices": [
+        {"id": "phonon-de-henrik", "name": "Henrik", "voice": "yyS1"}, "junk"]}))
+    r = gcc_world.run(program, [
+        dump("main"),
+        click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "Nele"}),
+        wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
+        wait_for(type="AdwActionRow", text="Preparing Download…", gone=True, timeout=10000),
+        wait_for(type="AdwActionRow", text="Downloading Voice…", gone=True, timeout=10000), settle(300),
+        dump("done")])
+    assert row(r.dump("main"), "Henrik")["subtitle"] == "Phonon, for personal use only"
+    assert [c[-1] for c in nat.bin.calls("curl")] == [NELE["files"][-1]["url"]]
+    ids = [v["id"] if isinstance(v, dict) else v for v in json.loads((d / "voice.json").read_text())["voices"]]
+    assert ids == ["phonon-de-henrik", "phonon-de-nele"]
+    assert chosen(r.dump("done")) == ["Nele"]
+
+
+@pytest.mark.parametrize("bad", ["fail", "mismatch", "no-curl"])
+def test_a_phonon_download_that_fails(program, gcc_world, nat, bad):
+    if bad == "fail":
+        nat.curl(fail="model.q8.gguf")
+    elif bad == "mismatch":
+        henrik = json.loads(json.dumps(HENRIK))
+        henrik["files"][1]["sha256"] = "0" * 64
+        nat.index([THORSTEN, henrik])
+        nat.curl()
+    r = gcc_world.run(program, [
+        click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "Henrik"}),
+        wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
+        wait_for(type="AdwAlertDialog", text="Voice Not Installed", timeout=10000), dump("done"),
+        get("voices")])
+    alert = r.dump("done").one(type="AdwAlertDialog", text="Voice Not Installed")
+    assert alert["subtitle"] == "Check the internet connection and try again."
+    assert r.value("voices") == "{}"
+    d = nat.user_dir()
+    assert not (d / "voice.json").exists() and not list(d.rglob("*.part")) if d.exists() else True
+    assert row(r.dump("done"), "Henrik")["subtitle"].startswith("Not installed")
+    assert len(messages(r)) == 1
+
+
+def test_phonon_voices_are_removed_one_by_one_the_last_with_the_model(program, gcc_world, nat):
+    d = nat.user_dir()
+    for v in (HENRIK, NELE):
+        for f in v["files"]:
+            (d / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (d / f["path"]).write_bytes(fetched(f["url"]))
+    (d / "voice.json").write_text(json.dumps({"engine": "phonon", "language": "de", "voices": [
+        {"id": "phonon-de-henrik", "name": "Henrik", "voice": "yyS1"},
+        {"id": "phonon-de-nele", "name": "Nele", "voice": "nele2"}]}))
+    remove = click(type="GtkButton", tooltip="Remove", within={"type": "AdwActionRow", "text": "Nele"})
+    r = gcc_world.run(program, [
+        put("voices", "{'de': 'phonon-de-henrik'}"), settle(100),
+        remove, wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text="Remove"), settle(200),
+        dump("one")])
+    assert r.dump("asked").one(type="AdwAlertDialog")["subtitle"] == "The voice can be downloaded again later."
+    assert not (d / "voices/nele2.safetensors").exists() and (d / "model.q8.gguf").exists()
+    assert [v["id"] for v in json.loads((d / "voice.json").read_text())["voices"]] == ["phonon-de-henrik"]
+    assert row(phonon_group(r.dump("one")), "Nele")
+    r = gcc_world.run(program, [
+        put("voices", "{'de': 'de_DE-thorsten-medium'}"), settle(100),
+        click(type="GtkButton", tooltip="Remove", within={"type": "AdwActionRow", "text": "Henrik"}),
+        wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Remove"), settle(200), dump("none")])
+    assert not d.exists()
+    assert [n["text"] for n in phonon_group(r.dump("none")).find(type="AdwActionRow")] == ["Henrik", "Nele"]
+
+
+def test_broken_natural_entries_are_left_out(program, gcc_world, nat):
+    bad = [
+        phonon("phonon-de-a", "A", "a", files=["../x"]),                        # outside its folder
+        phonon("phonon-de-b", "B", "b", files=[".hidden"]),
+        phonon("phonon-de-c", "C", "c", folder="../up"),
+        phonon("phonon-de-d", "D", "d b"),                                    # not a voice name
+        phonon("phonon-de-e", "E", "e", files=[]),
+        phonon("phonon-de-k", "K", ""),                                       # no voice name
+        phonon("phonon-de-l", "L", "l", files=["/abs"]),
+    ]
+    http = phonon("phonon-de-f", "F", "f")
+    http["files"][0]["url"] = "http://example.org/x"
+    short = phonon("phonon-de-g", "G", "g")
+    short["files"][0]["sha256"] = "abc"
+    nosize = phonon("phonon-de-h", "H", "h")
+    nosize["files"][0]["size"] = 0
+    notobj = phonon("phonon-de-i", "I", "i")
+    notobj["files"] = ["x"]
+    nolist = phonon("phonon-de-j", "J", "j")
+    nolist["files"] = {"x": 1}
+    nat.index([THORSTEN, *bad, http, short, nosize, notobj, nolist, HENRIK])
+    # A folder of another language and one with a broken list are left out too
+    other = nat.user_dir("phonon-en")
+    other.mkdir(parents=True)
+    (other / "voice.json").write_text(json.dumps({"engine": "phonon", "language": "en", "voices": []}))
+    odd = nat.user_dir("phonon-odd")
+    odd.mkdir(parents=True)
+    (odd / "voice.json").write_text(json.dumps({"engine": "phonon", "language": "de", "voices": [
+        {"id": "x/y", "voice": "v"}, {"id": "own", "name": "Own", "voice": "bad name", "locale": "de_DE"}, 7]}))
+    piper = nat.user_dir("de-own")
+    piper.mkdir(parents=True)
+    (piper / "voice.json").write_text(json.dumps({"id": "de-own", "name": "Mine", "language": "de"}))
+    r = gcc_world.run(program, [dump("main")])
+    s = r.dump("main")
+    assert [n["text"] for n in phonon_group(s).find(type="AdwActionRow")] == ["Henrik"]
+    # A voice of the user's not in the index: listed, not removable (no name to remove it by)
+    assert buttons(row(s, "Own")) == [("media-playback-start-symbolic", "Listen")]
+    assert not s.has(type="AdwActionRow", text="Mine")
+
+
+def test_a_region_of_spanish(program, gcc_world, phone):
+    phone.language("es_ES.UTF-8")
+    davefx = voice("es_ES-davefx-medium", "Davefx", "es_ES", default=True)
+    phone.index([davefx, phonon("phonon-es-ana", "Ana", "ana", locale="es_MX")])
+    phone.install(davefx)
+    r = gcc_world.run(program, [dump("main")])
+    assert row(phonon_group(r.dump("main")), "Ana (Mexico)")
+
+
+def test_closing_while_phonon_downloads(program, gcc_world, nat):
+    nat.curl(hang=True)
+    r = gcc_world.run(program, [
+        click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "Henrik"}),
+        wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"), wait(700), dump("waiting")])
+    assert r.dump("waiting").has(type="AdwActionRow", text="Preparing Download…")
+    assert not r.warnings()
+
+
+def test_phonon_download_progress(program, gcc_world, nat):
+    go = gcc_world.tmp / "go"
+    nat.curl(half_until=go)
+    first = HENRIK["files"][0]["size"]
+    r = gcc_world.run(program, [
+        click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "Henrik"}),
+        wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
+        wait_for(type="AdwActionRow", text="Downloading Voice…"), dump("half"),
+        {"op": "write_file", "path": str(go), "text": ""},
+        wait_for(type="AdwActionRow", text="Downloading Voice…", gone=True, timeout=10000), settle(300),
+        dump("done")])
+    row_ = r.dump("half").one(type="AdwActionRow", text="Downloading Voice…")
+    assert row_["subtitle"] == f"{first // 2} bytes of {HENRIK['size']} bytes"
+    bar = [n for n in row_.walk() if n["type"] == "GtkProgressBar"][0]
+    assert bar["fraction"] == pytest.approx((first // 2) / HENRIK["size"])
+    assert chosen(r.dump("done")) == ["Henrik"]
+
+
+@pytest.mark.parametrize("blocked", ["voice.json", "config.json"])
+def test_a_phonon_file_that_cannot_be_put_in_place(program, gcc_world, nat, blocked):
+    """A folder where the voice's list or a file of the model should go"""
+    nat.curl()
+    (nat.user_dir() / blocked / "x").mkdir(parents=True)
+    r = gcc_world.run(program, [
+        click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "Henrik"}),
+        wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
+        wait_for(type="AdwAlertDialog", text="Voice Not Installed", timeout=10000), get("voices")])
+    assert r.value("voices") == "{}"
+    assert any(m.startswith("Cannot write " if blocked == "voice.json" else "Cannot put ") for m in messages(r))
+
+
+def test_the_last_phonon_voice_takes_everything_in_its_folder(program, gcc_world, nat):
+    d = nat.user_dir()
+    for f in HENRIK["files"]:
+        (d / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+        (d / f["path"]).write_bytes(fetched(f["url"]))
+    (d / "voices/stray.safetensors").write_text("x")
+    (d / "voice.json").write_text(json.dumps({"engine": "phonon", "language": "de", "voices": [
+        {"id": "phonon-de-henrik", "name": "Henrik", "voice": "yyS1"}]}))
+    gcc_world.run(program, [
+        click(type="GtkButton", tooltip="Remove", within={"type": "AdwActionRow", "text": "Henrik"}),
+        wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Remove"), settle(200)])
+    assert not d.exists()

@@ -23,6 +23,14 @@
  * cache. A newly installed voice becomes the voice of its language; the chosen voice cannot be
  * removed (choose another one first).
  *
+ * Three engines (the index's "engine"): Piper voices, one package each, listed as above; Pocket TTS,
+ * one package per language with all its voices (installed: <folder>/voice.json with "voices"),
+ * offered as one download in a group of its own; Phonon, downloaded by the page itself into the
+ * user's ~/.local/share/plinius-speech/voices/<folder> (curl over https, each file checked against
+ * the SHA-256 of the index, the model with the first voice), after saying that it is free for
+ * personal use only. Installed voices of every engine are chosen in the same list; a Phonon voice
+ * is removed by deleting its file (the model with the last one).
+ *
  * Each installed voice has a button to listen to it: Speak() of org.plinius.Speech1 with the voice
  * as option and a sample sentence; the same button stops it again, and only one sample plays at a
  * time. Finished() or the service leaving the bus ends it.
@@ -57,6 +65,8 @@
 #define INDEX_FILE DATA_DIR "/voices.json"
 #define PKG_TOOL "/usr/lib/plinius-software/plinius-pkg"
 #define PACMAN_CACHE "/var/cache/pacman/pkg"
+/* Below the user's data folder, as plinius-speechd reads it */
+#define USER_VOICES_SUBDIR "plinius-speech/voices"
 
 /* Exit codes of plinius-pkg (see the top of the script) and of pkexec */
 enum {
@@ -79,6 +89,7 @@ static const struct {
     { "FR", PN_("France") },
     { "GB", PN_("United Kingdom") },
     { "IT", PN_("Italy") },
+    { "MX", PN_("Mexico") },
     { "NL", PN_("Netherlands") },
     { "PL", PN_("Poland") },
     { "PT", PN_("Portugal") },
@@ -102,6 +113,8 @@ static const struct {
     { "ru", PN_("Russian") },
 };
 
+typedef enum { ENGINE_PIPER, ENGINE_POCKET, ENGINE_PHONON } Engine;
+
 typedef struct {
     char *id;
     char *name;
@@ -110,7 +123,19 @@ typedef struct {
     guint64 size;       /* installed size from the index, 0 if unknown */
     gboolean is_default;
     gboolean installed;
+    Engine engine;
+    char *folder;       /* Phonon: its folder below the user's voices */
+    char *speaker;      /* Phonon: the voice's name in that folder */
+    JsonArray *files;   /* Phonon: what the index says to download (path, url, sha256, size) */
 } Voice;
+
+/* One file of a Phonon download */
+typedef struct {
+    char *url;
+    char *path;         /* where it goes; it is written to <path>.part first */
+    char *sha256;
+    guint64 size;
+} Fetch;
 
 struct _CcSpeechPanel {
     CcPanel parent_instance;
@@ -122,7 +147,9 @@ struct _CcSpeechPanel {
     GPtrArray *voices;           /* Voice, of the system language */
 
     AdwPreferencesGroup *voice_group;
-    GPtrArray *rows;             /* the voice rows now in voice_group */
+    AdwPreferencesGroup *pocket_group;  /* Pocket TTS to download */
+    AdwPreferencesGroup *phonon_group;  /* Phonon voices to download */
+    GPtrArray *rows;             /* the voice rows now in the groups */
     GPtrArray *preview_buttons;  /* their listen buttons */
     AdwActionRow *progress_row;
     GtkProgressBar *bar;
@@ -132,8 +159,14 @@ struct _CcSpeechPanel {
     gboolean busy;
     char *busy_package;
     char *busy_voice;
-    guint64 total;               /* download size of busy_package */
+    guint64 total;               /* download size of busy_package, or of the Phonon files */
     guint poll_id;
+
+    /* Downloading a Phonon voice */
+    GPtrArray *fetches;          /* Fetch, still to come and done */
+    guint fetch_next;
+    guint64 fetched;             /* bytes of the files done */
+    GSubprocess *curl;
 
     /* Listening to a voice */
     GDBusConnection *bus;
@@ -158,7 +191,21 @@ voice_free (gpointer data)
     g_free (v->name);
     g_free (v->locale);
     g_free (v->package);
+    g_free (v->folder);
+    g_free (v->speaker);
+    g_clear_pointer (&v->files, json_array_unref);
     g_free (v);
+}
+
+static void
+fetch_free (gpointer data)
+{
+    Fetch *f = data;
+
+    g_free (f->url);
+    g_free (f->path);
+    g_free (f->sha256);
+    g_free (f);
 }
 
 /* ----- The system language and its voices ----- */
@@ -212,6 +259,33 @@ valid_id (const char *id)
     return id && *id && !strchr (id, '/') && !g_str_equal (id, ".") && !g_str_equal (id, "..");
 }
 
+/* A Phonon voice's name: letters, digits, "_" and "-", as plinius-speechd takes it */
+static gboolean
+valid_name (const char *name)
+{
+    if (name == NULL || *name == '\0')
+        return FALSE;
+    for (const char *p = name; *p; p++)
+        if (!g_ascii_isalnum (*p) && *p != '_' && *p != '-')
+            return FALSE;
+    return TRUE;
+}
+
+/* A path inside a voice's folder: relative, no "..", nothing hidden */
+static gboolean
+inside_folder (const char *path)
+{
+    g_auto(GStrv) parts = NULL;
+
+    if (path == NULL || *path == '\0' || path[0] == '/')
+        return FALSE;
+    parts = g_strsplit (path, "/", -1);
+    for (char **p = parts; *p; p++)
+        if (**p == '\0' || **p == '.')
+            return FALSE;
+    return TRUE;
+}
+
 static const char *
 member_string (JsonObject *o, const char *name)
 {
@@ -237,6 +311,62 @@ member_size (JsonObject *o, const char *name)
 
     return n && JSON_NODE_HOLDS_VALUE (n) && json_node_get_value_type (n) == G_TYPE_INT64 ?
         (guint64) MAX (json_node_get_int (n), 0) : 0;
+}
+
+static Engine
+engine_of (JsonObject *o)
+{
+    const char *engine = member_string (o, "engine");
+
+    if (g_strcmp0 (engine, "pocket") == 0)
+        return ENGINE_POCKET;
+    if (g_strcmp0 (engine, "phonon") == 0)
+        return ENGINE_PHONON;
+    return ENGINE_PIPER;
+}
+
+/* The files of a Phonon voice in the index, if every one is sound: inside its folder, from https,
+ * with a SHA-256 and a size */
+static JsonArray *
+phonon_files (JsonObject *o)
+{
+    JsonNode *n = json_object_get_member (o, "files");
+    JsonArray *a;
+
+    if (n == NULL || !JSON_NODE_HOLDS_ARRAY (n))
+        return NULL;
+    a = json_node_get_array (n);
+    if (json_array_get_length (a) == 0)
+        return NULL;
+    for (guint i = 0; i < json_array_get_length (a); i++) {
+        JsonNode *f = json_array_get_element (a, i);
+        JsonObject *fo;
+        const char *sha;
+
+        if (!JSON_NODE_HOLDS_OBJECT (f))
+            return NULL;
+        fo = json_node_get_object (f);
+        sha = member_string (fo, "sha256");
+        if (!inside_folder (member_string (fo, "path")) ||
+            !g_str_has_prefix (member_string (fo, "url") ? member_string (fo, "url") : "", "https://") ||
+            sha == NULL || strlen (sha) != 64 || strspn (sha, "0123456789abcdef") != 64 || member_size (fo, "size") == 0)
+            return NULL;
+    }
+    return json_array_ref (a);
+}
+
+static char *
+user_voices_dir (void)
+{
+    return g_build_filename (g_get_user_data_dir (), USER_VOICES_SUBDIR, NULL);
+}
+
+static char *
+phonon_dir (Voice *v)
+{
+    g_autofree char *base = user_voices_dir ();
+
+    return g_build_filename (base, v->folder, NULL);
 }
 
 static JsonNode *
@@ -265,12 +395,6 @@ find_voice (CcSpeechPanel *self, const char *id)
     return NULL;
 }
 
-static char *
-voice_file (const char *id)
-{
-    return g_build_filename (VOICES_DIR, id, "voice.json", NULL);
-}
-
 static int
 by_locale (gconstpointer a, gconstpointer b, gpointer data)
 {
@@ -280,15 +404,88 @@ by_locale (gconstpointer a, gconstpointer b, gpointer data)
     return (g_strcmp0 (vb->locale, self->locale) == 0) - (g_strcmp0 (va->locale, self->locale) == 0);
 }
 
+static Voice *
+add_voice (CcSpeechPanel *self, const char *id, JsonObject *o, const char *fallback_locale)
+{
+    Voice *v = g_new0 (Voice, 1);
+
+    v->id = g_strdup (id);
+    v->name = g_strdup (member_string (o, "name") ? member_string (o, "name") : id);
+    v->locale = g_strdup (member_string (o, "locale") ? member_string (o, "locale") :
+                          fallback_locale ? fallback_locale : "");
+    v->is_default = member_true (o, "default");
+    g_ptr_array_add (self->voices, v);
+    return v;
+}
+
+/* The installed voices in the folders of @base (sorted by name): a Piper voice per folder, or a
+ * folder of Pocket TTS or Phonon with its "voices" */
+static void
+scan_installed (CcSpeechPanel *self, const char *base, gboolean user)
+{
+    g_autoptr(GDir) dir = g_dir_open (base, 0, NULL);
+    g_autoptr(GPtrArray) names = g_ptr_array_new_with_free_func (g_free);
+    const char *name;
+
+    while (dir && (name = g_dir_read_name (dir)))
+        g_ptr_array_add (names, g_strdup (name));
+    g_ptr_array_sort_values (names, (GCompareFunc) g_strcmp0);
+    for (guint i = 0; i < names->len; i++) {
+        const char *folder = g_ptr_array_index (names, i);
+        g_autofree char *path = g_build_filename (base, folder, "voice.json", NULL);
+        g_autoptr(JsonNode) node = read_json (path);
+        JsonObject *o;
+        JsonNode *list;
+        Voice *v;
+
+        if (!node || !JSON_NODE_HOLDS_OBJECT (node))
+            continue;
+        o = json_node_get_object (node);
+        if (g_strcmp0 (member_string (o, "language"), self->lang) != 0)
+            continue;
+        list = json_object_get_member (o, "voices");
+        if (engine_of (o) != ENGINE_PIPER) {
+            JsonArray *a = list && JSON_NODE_HOLDS_ARRAY (list) ? json_node_get_array (list) : NULL;
+
+            for (guint k = 0; a && k < json_array_get_length (a); k++) {
+                JsonNode *e = json_array_get_element (a, k);
+                JsonObject *eo = JSON_NODE_HOLDS_OBJECT (e) ? json_node_get_object (e) : NULL;
+                const char *id = eo ? member_string (eo, "id") : NULL;
+
+                if (!valid_id (id))
+                    continue;
+                v = find_voice (self, id);
+                if (v == NULL) {
+                    v = add_voice (self, id, eo, member_string (o, "locale"));
+                    v->engine = engine_of (o);
+                }
+                /* A user's voice is the user's to remove, from the folder it is in */
+                if (user && v->engine == ENGINE_PHONON && valid_name (member_string (eo, "voice"))) {
+                    g_free (v->folder);
+                    v->folder = g_strdup (folder);
+                    g_free (v->speaker);
+                    v->speaker = g_strdup (member_string (eo, "voice"));
+                }
+                v->installed = TRUE;
+            }
+            continue;
+        }
+        if (user || g_strcmp0 (member_string (o, "id"), folder) != 0)
+            continue;
+        v = find_voice (self, folder);
+        if (v == NULL)
+            v = add_voice (self, folder, o, NULL);
+        v->installed = TRUE;
+    }
+}
+
 /* The voices of the system language: those of the index in its order, then installed ones it
- * does not name */
+ * does not name, the system's before the user's */
 static void
 load_voices (CcSpeechPanel *self)
 {
     g_autoptr(JsonNode) index = read_json (INDEX_FILE);
-    g_autoptr(GDir) dir = NULL;
-    g_autoptr(GPtrArray) extra = g_ptr_array_new_with_free_func (g_free);
-    const char *name;
+    g_autofree char *user = user_voices_dir ();
 
     g_ptr_array_set_size (self->voices, 0);
     if (index && JSON_NODE_HOLDS_ARRAY (index)) {
@@ -296,6 +493,7 @@ load_voices (CcSpeechPanel *self)
 
         for (guint i = 0; i < json_array_get_length (a); i++) {
             JsonNode *n = json_array_get_element (a, i);
+            g_autoptr(JsonArray) files = NULL;
             JsonObject *o;
             Voice *v;
 
@@ -305,45 +503,25 @@ load_voices (CcSpeechPanel *self)
             if (g_strcmp0 (member_string (o, "language"), self->lang) != 0 ||
                 !valid_id (member_string (o, "id")) || find_voice (self, member_string (o, "id")))
                 continue;
-            v = g_new0 (Voice, 1);
-            v->id = g_strdup (member_string (o, "id"));
-            v->name = g_strdup (member_string (o, "name") ? member_string (o, "name") : v->id);
-            v->locale = g_strdup (member_string (o, "locale") ? member_string (o, "locale") : "");
-            v->package = g_strdup (member_string (o, "package"));
+            /* A Phonon voice comes with its folder, its name and its files */
+            if (engine_of (o) == ENGINE_PHONON &&
+                (!valid_id (member_string (o, "folder")) || !valid_name (member_string (o, "voice")) ||
+                 !(files = phonon_files (o))))
+                continue;
+            v = add_voice (self, member_string (o, "id"), o, NULL);
+            v->engine = engine_of (o);
             v->size = member_size (o, "size");
-            v->is_default = member_true (o, "default");
-            g_ptr_array_add (self->voices, v);
+            if (v->engine == ENGINE_PHONON) {
+                v->folder = g_strdup (member_string (o, "folder"));
+                v->speaker = g_strdup (member_string (o, "voice"));
+                v->files = g_steal_pointer (&files);
+            } else {
+                v->package = g_strdup (member_string (o, "package"));
+            }
         }
     }
-
-    dir = g_dir_open (VOICES_DIR, 0, NULL);
-    while (dir && (name = g_dir_read_name (dir)))
-        g_ptr_array_add (extra, g_strdup (name));
-    g_ptr_array_sort_values (extra, (GCompareFunc) g_strcmp0);
-    for (guint i = 0; i < extra->len; i++) {
-        const char *id = g_ptr_array_index (extra, i);
-        g_autofree char *path = voice_file (id);
-        g_autoptr(JsonNode) node = read_json (path);
-        JsonObject *o;
-        Voice *v;
-
-        if (!node || !JSON_NODE_HOLDS_OBJECT (node))
-            continue;
-        o = json_node_get_object (node);
-        if (g_strcmp0 (member_string (o, "language"), self->lang) != 0 ||
-            g_strcmp0 (member_string (o, "id"), id) != 0)
-            continue;
-        v = find_voice (self, id);
-        if (v == NULL) {
-            v = g_new0 (Voice, 1);
-            v->id = g_strdup (id);
-            v->name = g_strdup (member_string (o, "name") ? member_string (o, "name") : id);
-            v->locale = g_strdup (member_string (o, "locale") ? member_string (o, "locale") : "");
-            v->is_default = member_true (o, "default");
-            g_ptr_array_add (self->voices, v);
-        }
-        v->installed = TRUE;
-    }
+    scan_installed (self, VOICES_DIR, FALSE);
+    scan_installed (self, user, TRUE);
     /* The system's locale first, otherwise as they came (a stable sort) */
     g_ptr_array_sort_with_data (self->voices, by_locale, self);
 }
@@ -769,11 +947,12 @@ run_pkg (CcSpeechPanel *self, const char *command, Voice *voice, PkgDone done)
 static void
 install_done (CcSpeechPanel *self, int status)
 {
-    g_autofree char *path = self->busy_voice ? voice_file (self->busy_voice) : NULL;
+    Voice *voice;
 
     load_voices (self);
     /* The new voice speaks from now on */
-    if (status == 0 && path && g_file_test (path, G_FILE_TEST_EXISTS))
+    voice = self->busy_voice ? find_voice (self, self->busy_voice) : NULL;
+    if (status == 0 && voice && voice->installed)
         choose_voice (self, self->busy_voice);
     rebuild_rows (self);
     if (status != 0)
@@ -866,12 +1045,18 @@ size_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 
     size = g_format_size (self->total);
     installed = g_format_size (voice->size ? voice->size : self->total);
-    /* Translators: %1$s is the voice's name, %2$s the download size, %3$s its size once
-     * installed, e.g. "63.2 MB" */
     title = voice_title (self, voice);
-    body = g_strdup_printf (P_("The voice %1$s is downloaded now (%2$s, %3$s once installed). "
-                               "It speaks without an internet connection."),
-                            title, size, installed);
+    if (voice->engine == ENGINE_POCKET)
+        /* Translators: %1$s is the download size, %2$s the size once installed, e.g. "63.2 MB" */
+        body = g_strdup_printf (P_("The Pocket TTS voices are downloaded now (%1$s, %2$s once installed). "
+                                   "They speak without an internet connection."),
+                                size, installed);
+    else
+        /* Translators: %1$s is the voice's name, %2$s the download size, %3$s its size once
+         * installed, e.g. "63.2 MB" */
+        body = g_strdup_printf (P_("The voice %1$s is downloaded now (%2$s, %3$s once installed). "
+                                   "It speaks without an internet connection."),
+                                title, size, installed);
     alert = adw_alert_dialog_new (P_("Download Voice?"), body);
     adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (alert),
                                     "cancel", P_("_Cancel"),
@@ -884,6 +1069,355 @@ size_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
     adw_dialog_present (alert, GTK_WIDGET (self));
 }
 
+/* ----- Downloading a Phonon voice ----- */
+
+static void fetch_step (CcSpeechPanel *self);
+
+/* Bytes of the Phonon files still to download: those not there in their full size */
+static guint64
+phonon_missing (Voice *v, GPtrArray *fetches)
+{
+    g_autofree char *dir = phonon_dir (v);
+    guint64 total = 0;
+
+    for (guint i = 0; i < json_array_get_length (v->files); i++) {
+        JsonObject *fo = json_array_get_object_element (v->files, i);
+        g_autofree char *path = g_build_filename (dir, member_string (fo, "path"), NULL);
+        guint64 size = member_size (fo, "size");
+        GStatBuf st;
+        Fetch *f;
+
+        if (g_stat (path, &st) == 0 && (guint64) st.st_size == size)
+            continue;
+        total += size;
+        if (fetches == NULL)
+            continue;
+        f = g_new0 (Fetch, 1);
+        f->url = g_strdup (member_string (fo, "url"));
+        f->path = g_steal_pointer (&path);
+        f->sha256 = g_strdup (member_string (fo, "sha256"));
+        f->size = size;
+        g_ptr_array_add (fetches, f);
+    }
+    return total;
+}
+
+/* The voice in the folder's voice.json, beside the other voices downloaded there */
+static gboolean
+phonon_write (CcSpeechPanel *self, Voice *v)
+{
+    g_autofree char *dir = phonon_dir (v);
+    g_autofree char *path = g_build_filename (dir, "voice.json", NULL);
+    g_autoptr(JsonNode) old = read_json (path);
+    g_autoptr(JsonBuilder) b = json_builder_new ();
+    g_autoptr(JsonGenerator) gen = json_generator_new ();
+    g_autoptr(JsonNode) root = NULL;
+    g_autoptr(GError) error = NULL;
+    g_autofree char *text = NULL;
+    JsonArray *voices = NULL;
+
+    if (old && JSON_NODE_HOLDS_OBJECT (old)) {
+        JsonNode *n = json_object_get_member (json_node_get_object (old), "voices");
+
+        if (n && JSON_NODE_HOLDS_ARRAY (n))
+            voices = json_node_get_array (n);
+    }
+    json_builder_begin_object (b);
+    json_builder_set_member_name (b, "engine");
+    json_builder_add_string_value (b, "phonon");
+    json_builder_set_member_name (b, "language");
+    json_builder_add_string_value (b, self->lang);
+    json_builder_set_member_name (b, "voices");
+    json_builder_begin_array (b);
+    for (guint i = 0; voices && i < json_array_get_length (voices); i++) {
+        JsonNode *e = json_array_get_element (voices, i);
+
+        if (JSON_NODE_HOLDS_OBJECT (e) &&
+            g_strcmp0 (member_string (json_node_get_object (e), "id"), v->id) != 0)
+            json_builder_add_value (b, json_node_copy (e));
+    }
+    json_builder_begin_object (b);
+    json_builder_set_member_name (b, "id");
+    json_builder_add_string_value (b, v->id);
+    json_builder_set_member_name (b, "name");
+    json_builder_add_string_value (b, v->name);
+    json_builder_set_member_name (b, "voice");
+    json_builder_add_string_value (b, v->speaker);
+    if (*v->locale) {
+        json_builder_set_member_name (b, "locale");
+        json_builder_add_string_value (b, v->locale);
+    }
+    json_builder_set_member_name (b, "license");
+    json_builder_add_string_value (b, "CC-BY-NC-4.0");
+    json_builder_end_object (b);
+    json_builder_end_array (b);
+    json_builder_end_object (b);
+    root = json_builder_get_root (b);
+    json_generator_set_root (gen, root);
+    json_generator_set_pretty (gen, TRUE);
+    text = json_generator_to_data (gen, NULL);
+    if (!g_file_set_contents (path, text, -1, &error)) {
+        g_warning ("Cannot write %s: %s", path, error->message);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static void
+fetch_finished (CcSpeechPanel *self, gboolean ok)
+{
+    Voice *voice = find_voice (self, self->busy_voice);
+
+    if (ok && voice)
+        ok = phonon_write (self, voice);
+    self->busy = FALSE;
+    g_clear_handle_id (&self->poll_id, g_source_remove);
+    g_clear_object (&self->curl);
+    gtk_widget_set_visible (GTK_WIDGET (self->progress_row), FALSE);
+    load_voices (self);
+    voice = find_voice (self, self->busy_voice);
+    if (ok && voice && voice->installed)
+        choose_voice (self, self->busy_voice);
+    rebuild_rows (self);
+    if (!ok)
+        show_error (self, 1, P_("Voice Not Installed"));
+    g_clear_pointer (&self->busy_voice, g_free);
+    g_clear_pointer (&self->fetches, g_ptr_array_unref);
+}
+
+static gboolean
+poll_fetch (gpointer data)
+{
+    CcSpeechPanel *self = data;
+    guint64 size = self->fetched;
+    GStatBuf st;
+
+    if (self->fetch_next < self->fetches->len) {
+        Fetch *f = g_ptr_array_index (self->fetches, self->fetch_next);
+        g_autofree char *part = g_strconcat (f->path, ".part", NULL);
+
+        if (g_stat (part, &st) == 0)
+            size += MIN ((guint64) st.st_size, f->size);
+    }
+    if (size > 0) {
+        g_autofree char *done = g_format_size (size);
+        g_autofree char *total = g_format_size (self->total);
+        g_autofree char *text = g_strdup_printf (P_("%s of %s"), done, total);
+
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->progress_row), P_("Downloading Voice…"));
+        adw_action_row_set_subtitle (self->progress_row, text);
+        gtk_progress_bar_set_fraction (self->bar, (double) size / self->total);
+    } else {
+        gtk_progress_bar_pulse (self->bar);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+/* In a thread: whether the downloaded file has its SHA-256 */
+static void
+verify_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
+{
+    Fetch *f = data;
+    g_autofree char *part = g_strconcat (f->path, ".part", NULL);
+    g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA256);
+    g_autoptr(GFile) file = g_file_new_for_path (part);
+    g_autoptr(GFileInputStream) in = g_file_read (file, cancellable, NULL);
+    guchar buf[65536];
+    gssize n;
+
+    while (in && (n = g_input_stream_read (G_INPUT_STREAM (in), buf, sizeof buf, cancellable, NULL)) > 0)
+        g_checksum_update (sum, buf, n);
+    g_task_return_boolean (task, in && g_str_equal (g_checksum_get_string (sum), f->sha256));
+}
+
+static void
+verify_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    CcSpeechPanel *self = CC_SPEECH_PANEL (source);
+    Fetch *f;
+    g_autofree char *part = NULL;
+    g_autoptr(GError) error = NULL;
+    gboolean ok = g_task_propagate_boolean (G_TASK (result), &error);
+
+    if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED) || self->fetches == NULL)
+        return;
+    f = g_ptr_array_index (self->fetches, self->fetch_next);
+    part = g_strconcat (f->path, ".part", NULL);
+    if (!ok) {
+        g_warning ("%s is not the file it should be", f->url);
+        g_unlink (part);
+        fetch_finished (self, FALSE);
+        return;
+    }
+    if (g_rename (part, f->path) != 0) {
+        g_warning ("Cannot put %s in place", f->path);
+        fetch_finished (self, FALSE);
+        return;
+    }
+    self->fetched += f->size;
+    self->fetch_next++;
+    fetch_step (self);
+}
+
+static void
+curl_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    CcSpeechPanel *self = user_data;
+    g_autoptr(GError) error = NULL;
+    g_autoptr(GTask) task = NULL;
+
+    if (!g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error)) {
+        if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+            return;
+        g_warning ("Download failed: %s", error->message);
+        fetch_finished (self, FALSE);
+        return;
+    }
+    task = g_task_new (self, self->cancellable, verify_done_cb, NULL);
+    g_task_set_task_data (task, g_ptr_array_index (self->fetches, self->fetch_next), NULL);
+    g_task_run_in_thread (task, verify_thread);
+}
+
+/* The next file with curl (https only, also after a redirect), into <path>.part */
+static void
+fetch_step (CcSpeechPanel *self)
+{
+    g_autoptr(GError) error = NULL;
+    g_autofree char *dir = NULL;
+    g_autofree char *part = NULL;
+    Fetch *f;
+
+    if (self->fetch_next >= self->fetches->len) {
+        fetch_finished (self, TRUE);
+        return;
+    }
+    f = g_ptr_array_index (self->fetches, self->fetch_next);
+    dir = g_path_get_dirname (f->path);
+    part = g_strconcat (f->path, ".part", NULL);
+    g_mkdir_with_parents (dir, 0755);
+    g_unlink (part);
+    g_clear_object (&self->curl);
+    self->curl = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
+                                   "curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
+                                   "--connect-timeout", "20", "-o", part, f->url, NULL);
+    if (self->curl == NULL) {
+        g_warning ("Cannot run curl: %s", error->message);
+        fetch_finished (self, FALSE);
+        return;
+    }
+    g_subprocess_wait_check_async (self->curl, self->cancellable, curl_done_cb, self);
+}
+
+static void
+start_fetch (CcSpeechPanel *self, Voice *voice)
+{
+    self->fetches = g_ptr_array_new_with_free_func (fetch_free);
+    self->total = phonon_missing (voice, self->fetches);
+    self->fetch_next = 0;
+    self->fetched = 0;
+    self->busy = TRUE;
+    g_free (self->busy_voice);
+    self->busy_voice = g_strdup (voice->id);
+    stop_preview (self);
+    rebuild_rows (self);
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->progress_row), P_("Preparing Download…"));
+    adw_action_row_set_subtitle (self->progress_row, "");
+    gtk_progress_bar_set_fraction (self->bar, 0.0);
+    gtk_widget_set_visible (GTK_WIDGET (self->progress_row), TRUE);
+    self->poll_id = g_timeout_add (500, poll_fetch, self);
+    fetch_step (self);
+}
+
+static void
+phonon_response_cb (AdwAlertDialog *alert, const char *response, CcSpeechPanel *self)
+{
+    Voice *voice = find_voice (self, g_object_get_data (G_OBJECT (alert), "plinius-voice"));
+
+    if (g_strcmp0 (response, "download") == 0 && voice && !self->busy)
+        start_fetch (self, voice);
+}
+
+/* A Phonon voice: its size and its license, then the download */
+static void
+ask_phonon (CcSpeechPanel *self, Voice *voice)
+{
+    g_autofree char *title = voice_title (self, voice);
+    g_autofree char *size = g_format_size (phonon_missing (voice, NULL));
+    g_autofree char *body = NULL;
+    AdwDialog *alert;
+
+    /* Translators: %1$s is the voice's name, %2$s the download size, e.g. "75.1 MB" */
+    body = g_strdup_printf (P_("The voice %1$s is downloaded now from Hugging Face (%2$s). Phonon voices by "
+                               "Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial "
+                               "use. They speak without an internet connection."),
+                            title, size);
+    alert = adw_alert_dialog_new (P_("Download Voice?"), body);
+    adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (alert),
+                                    "cancel", P_("_Cancel"),
+                                    "download", P_("_Download"),
+                                    NULL);
+    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (alert), "download", ADW_RESPONSE_SUGGESTED);
+    adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (alert), "cancel");
+    g_object_set_data_full (G_OBJECT (alert), "plinius-voice", g_strdup (voice->id), g_free);
+    g_signal_connect_object (alert, "response", G_CALLBACK (phonon_response_cb), self, 0);
+    adw_dialog_present (alert, GTK_WIDGET (self));
+}
+
+/* Removes a Phonon voice from the user's folder; with the last one, its model too */
+static void
+phonon_remove (CcSpeechPanel *self, Voice *voice)
+{
+    g_autofree char *dir = phonon_dir (voice);
+    g_autofree char *path = g_build_filename (dir, "voice.json", NULL);
+    g_autofree char *file = g_strdup_printf ("%s/voices/%s.safetensors", dir, voice->speaker);
+    g_autoptr(JsonNode) node = read_json (path);
+    JsonNode *list = node && JSON_NODE_HOLDS_OBJECT (node) ?
+        json_object_get_member (json_node_get_object (node), "voices") : NULL;
+    JsonArray *voices = list && JSON_NODE_HOLDS_ARRAY (list) ? json_node_get_array (list) : NULL;
+    guint left = 0;
+
+    for (guint i = voices ? json_array_get_length (voices) : 0; i > 0; i--) {
+        JsonNode *e = json_array_get_element (voices, i - 1);
+
+        if (JSON_NODE_HOLDS_OBJECT (e) && g_strcmp0 (member_string (json_node_get_object (e), "id"), voice->id) == 0)
+            json_array_remove_element (voices, i - 1);
+        else
+            left++;
+    }
+    g_unlink (file);
+    if (left > 0) {
+        g_autoptr(JsonGenerator) gen = json_generator_new ();
+        g_autofree char *text = NULL;
+
+        json_generator_set_root (gen, node);
+        json_generator_set_pretty (gen, TRUE);
+        text = json_generator_to_data (gen, NULL);
+        g_file_set_contents (path, text, -1, NULL);
+    } else {
+        /* The last voice: the whole folder goes, model and all */
+        g_autoptr(GDir) d = NULL;
+        g_autofree char *vdir = g_build_filename (dir, "voices", NULL);
+        const char *name;
+
+        g_unlink (path);
+        d = g_dir_open (vdir, 0, NULL);
+        while (d && (name = g_dir_read_name (d))) {
+            g_autofree char *p = g_build_filename (vdir, name, NULL);
+            g_unlink (p);
+        }
+        g_rmdir (vdir);
+        g_clear_pointer (&d, g_dir_close);
+        d = g_dir_open (dir, 0, NULL);
+        while (d && (name = g_dir_read_name (d))) {
+            g_autofree char *p = g_build_filename (dir, name, NULL);
+            g_unlink (p);
+        }
+        g_rmdir (dir);
+    }
+    load_voices (self);
+    rebuild_rows (self);
+}
+
 /* Ask pacman how large the download is, then ask the user */
 static void
 ask_download (CcSpeechPanel *self, const char *id)
@@ -893,6 +1427,10 @@ ask_download (CcSpeechPanel *self, const char *id)
     Voice *voice = find_voice (self, id);
     SizeCall *call;
 
+    if (voice && voice->engine == ENGINE_PHONON && voice->files && !self->busy) {
+        ask_phonon (self, voice);
+        return;
+    }
     if (voice == NULL || voice->package == NULL || self->busy)
         return;
     launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
@@ -929,6 +1467,10 @@ remove_response_cb (AdwAlertDialog *alert, const char *response, CcSpeechPanel *
 
     if (g_strcmp0 (response, "remove") != 0 || voice == NULL || self->busy)
         return;
+    if (voice->engine == ENGINE_PHONON) {
+        phonon_remove (self, voice);
+        return;
+    }
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->progress_row), P_("Removing Voice…"));
     adw_action_row_set_subtitle (self->progress_row, "");
     if (run_pkg (self, "remove", voice, remove_done))
@@ -951,7 +1493,18 @@ remove_clicked_cb (GtkButton *button, CcSpeechPanel *self)
     /* Translators: %s is the voice's name */
     title = voice_title (self, voice);
     heading = g_strdup_printf (P_("Remove the Voice %s?"), title);
-    if (voice->size) {
+    if (voice->engine == ENGINE_POCKET) {
+        /* One package holds all of them */
+        g_free (heading);
+        heading = g_strdup (P_("Remove the Pocket TTS Voices?"));
+        size = g_format_size (voice->size);
+        /* Translators: %s is a size, e.g. "278.2 MB" */
+        body = g_strdup_printf (P_("All Pocket TTS voices of this language are removed. This frees %s. They can "
+                                   "be downloaded again later."),
+                                size);
+    } else if (voice->engine == ENGINE_PHONON) {
+        body = g_strdup (P_("The voice can be downloaded again later."));
+    } else if (voice->size) {
         size = g_format_size (voice->size);
         /* Translators: %s is a size, e.g. "63.2 MB" */
         body = g_strdup_printf (P_("This frees %s. The voice can be downloaded again later."), size);
@@ -992,6 +1545,21 @@ icon_button (const char *icon, const char *tooltip, const char *id)
     return button;
 }
 
+static gboolean
+removable (CcSpeechPanel *self, Voice *v, const char *selected)
+{
+    Voice *speaking = selected ? find_voice (self, selected) : NULL;
+
+    if (g_strcmp0 (v->id, selected) == 0)
+        return FALSE;
+    if (v->engine == ENGINE_PHONON)
+        return v->folder && v->speaker;
+    if (v->engine == ENGINE_POCKET && speaking && speaking->engine == ENGINE_POCKET &&
+        g_strcmp0 (speaking->package, v->package) == 0)
+        return FALSE;
+    return v->package != NULL;
+}
+
 static GtkWidget *
 installed_row (CcSpeechPanel *self, Voice *v, const char *selected, GtkCheckButton **group)
 {
@@ -1002,7 +1570,11 @@ installed_row (CcSpeechPanel *self, Voice *v, const char *selected, GtkCheckButt
 
     adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    if (v->is_default)
+    if (v->engine == ENGINE_POCKET)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), P_("Pocket TTS"));
+    else if (v->engine == ENGINE_PHONON)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), P_("Phonon, for personal use only"));
+    else if (v->is_default)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (row), P_("Standard voice"));
     if (*group)
         gtk_check_button_set_group (GTK_CHECK_BUTTON (check), *group);
@@ -1018,8 +1590,9 @@ installed_row (CcSpeechPanel *self, Voice *v, const char *selected, GtkCheckButt
     adw_action_row_add_suffix (ADW_ACTION_ROW (row), listen);
     g_ptr_array_add (self->preview_buttons, listen);
 
-    /* The voice that speaks stays; one from no known package cannot be removed here */
-    if (v->package && g_strcmp0 (v->id, selected) != 0) {
+    /* The voice that speaks stays (with the Pocket TTS package it is in); one from no known
+     * package cannot be removed here, a Phonon voice the user downloaded can */
+    if (removable (self, v, selected)) {
         GtkWidget *remove = icon_button ("user-trash-symbolic", P_("Remove"), v->id);
 
         g_signal_connect (remove, "clicked", G_CALLBACK (remove_clicked_cb), self);
@@ -1028,17 +1601,20 @@ installed_row (CcSpeechPanel *self, Voice *v, const char *selected, GtkCheckButt
     return row;
 }
 
+/* A voice to download; @title NULL for its own name, @size 0 for the index's */
 static GtkWidget *
-available_row (CcSpeechPanel *self, Voice *v)
+available_row (CcSpeechPanel *self, Voice *v, const char *title, guint64 size_bytes)
 {
     GtkWidget *row = adw_action_row_new ();
     GtkWidget *download = icon_button ("folder-download-symbolic", P_("Download"), v->id);
-    g_autofree char *title = voice_title (self, v);
+    g_autofree char *own = voice_title (self, v);
 
     adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    if (v->size) {
-        g_autofree char *size = g_format_size (v->size);
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title ? title : own);
+    if (size_bytes == 0)
+        size_bytes = v->size;
+    if (size_bytes) {
+        g_autofree char *size = g_format_size (size_bytes);
         /* Translators: a voice that is not installed and its size, e.g. "Not installed, 63.2 MB" */
         g_autofree char *text = g_strdup_printf (P_("Not installed, %s"), size);
 
@@ -1063,8 +1639,12 @@ rebuild_rows (CcSpeechPanel *self)
     g_autofree char *description = NULL;
     g_autofree char *escaped = NULL;
 
-    for (guint i = 0; i < self->rows->len; i++)
-        adw_preferences_group_remove (self->voice_group, g_ptr_array_index (self->rows, i));
+    for (guint i = 0; i < self->rows->len; i++) {
+        GtkWidget *row = g_ptr_array_index (self->rows, i);
+        AdwPreferencesGroup *from = g_object_get_data (G_OBJECT (row), "plinius-group");
+
+        adw_preferences_group_remove (from ? from : self->voice_group, row);
+    }
     g_ptr_array_set_size (self->rows, 0);
     g_ptr_array_set_size (self->preview_buttons, 0);
     /* The progress row stays last */
@@ -1074,17 +1654,56 @@ rebuild_rows (CcSpeechPanel *self)
     self->syncing = TRUE;
     for (guint i = 0; i < self->voices->len; i++) {
         Voice *v = g_ptr_array_index (self->voices, i);
+        AdwPreferencesGroup *into = self->voice_group;
+        g_autofree char *title = NULL;
         GtkWidget *row;
 
-        if (!v->installed && v->package == NULL)
+        if (v->installed) {
+            row = installed_row (self, v, selected, &group);
+            any = TRUE;
+        } else if (v->engine == ENGINE_POCKET && v->package) {
+            /* One row for the package, at its first voice, naming them all */
+            g_autoptr(GString) names = g_string_new (NULL);
+            gboolean first = TRUE;
+
+            for (guint k = 0; k < self->voices->len; k++) {
+                Voice *o = g_ptr_array_index (self->voices, k);
+
+                if (o->engine != ENGINE_POCKET || g_strcmp0 (o->package, v->package) != 0)
+                    continue;
+                first = first && k >= i;
+                if (names->len)
+                    g_string_append (names, ", ");
+                g_string_append (names, o->name);
+            }
+            if (!first)
+                continue;
+            title = g_string_free (g_steal_pointer (&names), FALSE);
+            row = available_row (self, v, title, 0);
+            into = self->pocket_group;
+        } else if (v->engine == ENGINE_PHONON && v->files) {
+            row = available_row (self, v, NULL, phonon_missing (v, NULL));
+            into = self->phonon_group;
+        } else if (v->engine == ENGINE_PIPER && v->package) {
+            row = available_row (self, v, NULL, 0);
+            any = TRUE;
+        } else {
             continue;
-        row = v->installed ? installed_row (self, v, selected, &group) : available_row (self, v);
+        }
         gtk_widget_set_sensitive (row, !self->busy);
-        adw_preferences_group_add (self->voice_group, row);
+        adw_preferences_group_add (into, row);
+        g_object_set_data (G_OBJECT (row), "plinius-group", into);
         g_ptr_array_add (self->rows, row);
-        any = TRUE;
     }
     self->syncing = FALSE;
+    gtk_widget_set_visible (GTK_WIDGET (self->pocket_group), FALSE);
+    gtk_widget_set_visible (GTK_WIDGET (self->phonon_group), FALSE);
+    for (guint i = 0; i < self->rows->len; i++) {
+        GtkWidget *group_widget = g_object_get_data (G_OBJECT (g_ptr_array_index (self->rows, i)), "plinius-group");
+
+        if (group_widget != GTK_WIDGET (self->voice_group))
+            gtk_widget_set_visible (group_widget, TRUE);
+    }
 
     if (!any) {
         GtkWidget *row = adw_action_row_new ();
@@ -1093,6 +1712,7 @@ rebuild_rows (CcSpeechPanel *self)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
                                      P_("There is no voice for this language yet, so the phone says nothing."));
         adw_preferences_group_add (self->voice_group, row);
+        g_object_set_data (G_OBJECT (row), "plinius-group", self->voice_group);
         g_ptr_array_add (self->rows, row);
     }
     adw_preferences_group_add (self->voice_group, GTK_WIDGET (self->progress_row));
@@ -1127,6 +1747,9 @@ cc_speech_panel_dispose (GObject *object)
     g_cancellable_cancel (self->cancellable);
     g_clear_object (&self->cancellable);
     g_clear_handle_id (&self->poll_id, g_source_remove);
+    if (self->curl)
+        g_subprocess_force_exit (self->curl);
+    g_clear_object (&self->curl);
     if (self->bus && self->finished_sub)
         g_dbus_connection_signal_unsubscribe (self->bus, self->finished_sub);
     self->finished_sub = 0;
@@ -1152,6 +1775,7 @@ cc_speech_panel_finalize (GObject *object)
     g_ptr_array_unref (self->rows);
     g_ptr_array_unref (self->preview_buttons);
     g_array_unref (self->finished_early);
+    g_clear_pointer (&self->fetches, g_ptr_array_unref);
     G_OBJECT_CLASS (cc_speech_panel_parent_class)->finalize (object);
 }
 
@@ -1224,9 +1848,23 @@ cc_speech_panel_init (CcSpeechPanel *self)
     self->progress_row = ADW_ACTION_ROW (progress);
     self->bar = GTK_PROGRESS_BAR (bar);
     adw_preferences_group_add (self->voice_group, progress);
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), self->voice_group);
+
+    /* Natural voices to download: Pocket TTS as a package, Phonon from Hugging Face */
+    self->pocket_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    adw_preferences_group_set_title (self->pocket_group, P_("Natural Voices"));
+    adw_preferences_group_set_description (self->pocket_group,
+                                           P_("Pocket TTS by Kyutai: natural voices that are computed on the "
+                                              "phone. One download brings all of them."));
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), self->pocket_group);
+    self->phonon_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    adw_preferences_group_set_title (self->phonon_group, P_("Phonon Voices"));
+    adw_preferences_group_set_description (self->phonon_group,
+                                           P_("Natural voices by Gradium, free for personal use only. The first "
+                                              "one brings the model along."));
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), self->phonon_group);
     load_voices (self);
     rebuild_rows (self);
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), self->voice_group);
 
     /* The rate, for everything the phone says */
     adw_preferences_group_set_title (rate, P_("Speech Rate"));
