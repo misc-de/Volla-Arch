@@ -1,0 +1,48 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=ptts
+pkgver=0.8.1
+pkgrel=1
+pkgdesc="Phonon text to speech (Gradium) as a library with a C interface, for the Plinius speech output"
+arch=(aarch64 x86_64)  # x86_64 for the KVM preview
+url="https://github.com/gradium-ai/xn-ptts"
+license=('MIT OR Apache-2.0')
+# Why: plinius-speechd speaks with Phonon voices. The engine is free; the Phonon models are not
+# (CC BY-NC 4.0), so no model is packaged: GNOME Settings downloads one into the user's own
+# folder after showing its license. libptts_ffi loads only local folders.
+depends=(gcc-libs glibc)
+makedepends=(cargo git)
+# The commit of tag v$pkgver: a tag can move, a commit hash does not
+_commit=c59d579471b6fb5d90bff307ed109b55b6e2c294
+source=("xn-ptts::git+https://github.com/gradium-ai/xn-ptts.git#commit=$_commit")
+sha256sums=('SKIP')
+
+prepare() {
+	cd xn-ptts
+	# Fetch the crates now, not during the build
+	CARGO_HOME="$srcdir/cargo-home" \
+		cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+	cd xn-ptts
+	# Upstream's .cargo/config.toml builds for the CPU of the build machine; the release builds
+	# use generic on arm64, which runs on every phone
+	CARGO_HOME="$srcdir/cargo-home" CARGO_TARGET_DIR=target \
+		RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=generic" \
+		cargo build --frozen --release -p ptts-ffi
+}
+
+check() {
+	cd xn-ptts
+	CARGO_HOME="$srcdir/cargo-home" CARGO_TARGET_DIR=target \
+		RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=generic" \
+		cargo test --frozen --release -p ptts-ffi --lib
+}
+
+package() {
+	cd xn-ptts
+	install -Dm755 target/release/libptts_ffi.so -t "$pkgdir/usr/lib"
+	install -Dm644 ptts-ffi/include/ptts.h -t "$pkgdir/usr/include"
+	install -Dm644 LICENSE-MIT LICENSE-APACHE -t "$pkgdir/usr/share/licenses/$pkgname"
+}
