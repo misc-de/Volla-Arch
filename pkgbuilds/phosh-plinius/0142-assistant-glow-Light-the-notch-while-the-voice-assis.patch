@@ -1,0 +1,593 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 12:00:00 +0100
+Subject: [PATCH] assistant-glow: Light the notch while the voice assistant
+ listens or thinks
+
+Plinius: one presses the assistant button and speaks, and nothing on the
+screen said whether the assistant still listened or was already working
+out the answer. Now a soft rim of light wobbles around the camera while
+it listens, and while it thinks, waves pulse outward from the notch (a
+waiting animation, no spinner). plinius-ai tells its state on the session
+bus (org.plinius.Assistant1, property State: idle, listening, working);
+the looks fade in and out and into each other, the surface takes no
+input and turns with the screen like the camera glow, whose hole
+placement it shares. An assistant that goes away takes its light along.
+---
+ src/assistant-glow.c | 441 +++++++++++++++++++++++++++++++++++++++++++
+ src/assistant-glow.h |  19 ++
+ src/camera-glow.c    |   6 +-
+ src/camera-glow.h    |   6 +
+ src/meson.build      |   1 +
+ src/shell.c          |   4 +
+ 6 files changed, 474 insertions(+), 3 deletions(-)
+ create mode 100644 src/assistant-glow.c
+ create mode 100644 src/assistant-glow.h
+
+diff --git a/src/assistant-glow.c b/src/assistant-glow.c
+new file mode 100644
+index 00000000..38d5913f
+--- /dev/null
++++ b/src/assistant-glow.c
+@@ -0,0 +1,441 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phosh-assistant-glow"
++
++#include "phosh-config.h"
++
++#include "assistant-glow.h"
++#include "camera-glow.h"
++#include "layersurface.h"
++#include "layout-manager.h"
++#include "shell-priv.h"
++
++#include <math.h>
++
++/**
++ * PhoshAssistantGlow:
++ *
++ * Plinius: light around the notch while the voice assistant (plinius-ai) is busy, so that one
++ * sees what it does: while it listens, a soft rim wobbles around the camera; while it works out
++ * the answer, waves pulse outward from the notch (a waiting animation, not a spinner). The
++ * assistant tells on the session bus (org.plinius.Assistant1, property State: "idle",
++ * "listening" or "working"). Each look fades in and out, from one into the other too. The
++ * surface takes no input, so the notch stays tappable, and it follows the camera when the screen
++ * turns, as the camera glow does. Without a notch (no panel data) there is no glow.
++ */
++
++#define ASSISTANT_NAME      "org.plinius.Assistant1"
++#define ASSISTANT_PATH      "/org/plinius/Assistant1"
++#define ASSISTANT_INTERFACE "org.plinius.Assistant1"
++
++#define GLOW_SPREAD 18       /* how far the light reaches beyond the notch, logical px */
++#define FADE_US     250000   /* in or out */
++#define WAVE_US     1100000  /* one wave from the notch to the outer edge */
++#define WAVES       2        /* waves on the way at once */
++#define RIM_LAYERS  9        /* the wobbling rim: layers of light, each reaching a bit further */
++#define RIM_POINTS  96
++
++struct _PhoshAssistantGlow {
++  GObject           parent;
++
++  GDBusProxy       *proxy;
++  GCancellable     *cancel;
++
++  PhoshMonitor     *monitor;   /* watched for turns of the screen */
++  GtkWidget        *surface;   /* while shown or fading out */
++  GdkRectangle      notch;     /* in surface coordinates */
++  gboolean          want_listening;
++  gboolean          want_working;
++  double            listening; /* 0 … 1, how much of each look shows now */
++  double            working;
++  guint             tick_id;
++  gint64            first_frame;
++  gint64            last_frame;
++};
++
++G_DEFINE_TYPE (PhoshAssistantGlow, phosh_assistant_glow, G_TYPE_OBJECT)
++
++
++/* The assistant's colour, drifting slowly between a light blue and a violet */
++static void
++glow_color (double t, double *r, double *g, double *b)
++{
++  double mix = 0.5 + 0.5 * sin (t * 0.9);
++
++  *r = 0.45 + 0.27 * mix;
++  *g = 0.66 - 0.12 * mix;
++  *b = 1.0;
++}
++
++
++/*
++ * How far the wobbling rim reaches at @angle (radians) at time @t (seconds), as a share of the
++ * spread: three waves of different length running round, two of them against the third.
++ */
++static double
++rim_reach (double angle, double t)
++{
++  return 0.62 + 0.18 * sin (3 * angle + 2.2 * t)
++              + 0.12 * sin (5 * angle - 3.1 * t)
++              + 0.06 * sin (7 * angle + 1.3 * t);
++}
++
++
++/*
++ * The glow around the notch's center (@cx, @cy), whose hole has the radius @inner, reaching
++ * @spread beyond it: the wobbling rim with the weight @listening, the waves with @working, both
++ * at time @t (seconds).
++ */
++static void
++paint_glow (cairo_t *cr,
++            double   cx,
++            double   cy,
++            double   inner,
++            double   spread,
++            double   listening,
++            double   working,
++            double   t)
++{
++  double r, g, b;
++
++  glow_color (t, &r, &g, &b);
++
++  cairo_set_operator (cr, CAIRO_OPERATOR_SOURCE);
++  cairo_set_source_rgba (cr, 0, 0, 0, 0);
++  cairo_paint (cr);
++  cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
++
++  if (listening > 0) {
++    /* Layer on layer, each wobbling a little further out: thick light at the notch, a soft,
++     * moving edge */
++    for (int layer = 1; layer <= RIM_LAYERS; layer++) {
++      double share = (double) layer / RIM_LAYERS;
++
++      cairo_new_path (cr);
++      for (int i = 0; i < RIM_POINTS; i++) {
++        double angle = 2 * G_PI * i / RIM_POINTS;
++        double reach = inner + spread * share * rim_reach (angle, t + layer * 0.15);
++
++        cairo_line_to (cr, cx + reach * sin (angle), cy - reach * cos (angle));
++      }
++      cairo_close_path (cr);
++      cairo_set_source_rgba (cr, r, g, b, 0.14 * listening);
++      cairo_fill (cr);
++    }
++  }
++
++  if (working > 0) {
++    double breath = 0.5 + 0.5 * sin (2 * G_PI * t / (WAVE_US / (double) G_USEC_PER_SEC));
++    cairo_pattern_t *core = cairo_pattern_create_radial (cx, cy, inner, cx, cy, inner + spread * 0.45);
++
++    /* A breathing light at the notch … */
++    cairo_pattern_add_color_stop_rgba (core, 0, r, g, b, (0.45 + 0.35 * breath) * working);
++    cairo_pattern_add_color_stop_rgba (core, 1, r, g, b, 0);
++    cairo_arc (cr, cx, cy, inner + spread * 0.45, 0, 2 * G_PI);
++    cairo_set_source (cr, core);
++    cairo_fill (cr);
++    cairo_pattern_destroy (core);
++
++    /* … and waves leaving it, fading as they go */
++    for (int i = 0; i < WAVES; i++) {
++      double phase = fmod (t / (WAVE_US / (double) G_USEC_PER_SEC) + (double) i / WAVES, 1.0);
++      double fade = pow (1 - phase, 1.5);
++
++      cairo_new_path (cr);
++      cairo_arc (cr, cx, cy, inner + spread * phase, 0, 2 * G_PI);
++      cairo_set_line_width (cr, 1.5 + 3 * (1 - phase));
++      cairo_set_source_rgba (cr, r, g, b, 0.9 * fade * working);
++      cairo_stroke (cr);
++    }
++  }
++}
++
++
++static gboolean
++on_draw (PhoshAssistantGlow *self, cairo_t *cr, GtkWidget *area)
++{
++  double t = self->last_frame > self->first_frame ?
++    (double) (self->last_frame - self->first_frame) / G_USEC_PER_SEC : 0;
++
++  paint_glow (cr,
++              self->notch.x + self->notch.width / 2.0,
++              self->notch.y + self->notch.height / 2.0,
++              MIN (self->notch.width, self->notch.height) / 2.0,
++              GLOW_SPREAD, self->listening, self->working, t);
++
++  return GDK_EVENT_STOP;
++}
++
++
++/* No input at all: taps go to the top bar and the notch below */
++static void
++on_surface_realized (GtkWidget *surface)
++{
++  cairo_region_t *region = cairo_region_create ();
++
++  gtk_widget_input_shape_combine_region (surface, region);
++  cairo_region_destroy (region);
++}
++
++
++static void
++destroy_surface (PhoshAssistantGlow *self)
++{
++  if (self->tick_id && self->surface)
++    gtk_widget_remove_tick_callback (self->surface, self->tick_id);
++  self->tick_id = 0;
++  g_clear_pointer (&self->surface, gtk_widget_destroy);
++}
++
++
++/* Not from the surface's own tick callback: GTK still uses the widget after it */
++static gboolean
++on_faded_out (gpointer user_data)
++{
++  PhoshAssistantGlow *self = PHOSH_ASSISTANT_GLOW (user_data);
++
++  if (!self->want_listening && !self->want_working && self->listening <= 0 && self->working <= 0) {
++    destroy_surface (self);
++    self->first_frame = self->last_frame = 0;
++  }
++  g_object_unref (self);
++  return G_SOURCE_REMOVE;
++}
++
++
++/* One step of @level toward @want */
++static double
++fade (double level, gboolean want, double step)
++{
++  return CLAMP (level + (want ? step : -step), 0, 1);
++}
++
++
++/* Runs as long as anything shows: the looks move all the time */
++static gboolean
++on_tick (GtkWidget *surface, GdkFrameClock *clock, gpointer user_data)
++{
++  PhoshAssistantGlow *self = PHOSH_ASSISTANT_GLOW (user_data);
++  gint64 now = gdk_frame_clock_get_frame_time (clock);
++  double step = self->last_frame ? (double) (now - self->last_frame) / FADE_US : 0;
++
++  if (!self->first_frame)
++    self->first_frame = now;
++  self->last_frame = now;
++  self->listening = fade (self->listening, self->want_listening, step);
++  self->working = fade (self->working, self->want_working, step);
++  gtk_widget_queue_draw (surface);
++
++  if (!self->want_listening && !self->want_working && self->listening <= 0 && self->working <= 0) {
++    self->tick_id = 0;
++    g_idle_add (on_faded_out, g_object_ref (self));
++    return G_SOURCE_REMOVE;
++  }
++  return G_SOURCE_CONTINUE;
++}
++
++
++static void
++start_ticking (PhoshAssistantGlow *self)
++{
++  if (self->tick_id || !self->surface)
++    return;
++  self->last_frame = 0;
++  self->tick_id = gtk_widget_add_tick_callback (self->surface, on_tick, self, NULL);
++}
++
++
++static gboolean
++create_surface (PhoshAssistantGlow *self)
++{
++  PhoshShell *shell = phosh_shell_get_default ();
++  PhoshMonitor *monitor = phosh_shell_get_builtin_monitor (shell);
++  PhoshWayland *wl = phosh_wayland_get_default ();
++  GdkRectangle upright, hole, box, screen = { 0 };
++  float scale;
++  GtkWidget *area;
++
++  if (!monitor ||
++      !phosh_layout_manager_get_upright_notch (phosh_shell_get_layout_manager (shell), &upright) ||
++      !phosh_camera_glow_get_turned_hole (monitor, &upright, &hole))
++    return FALSE;
++
++  /* The surface covers the hole and the light around it, as far as it is on the screen */
++  scale = phosh_monitor_get_fractional_scale (monitor);
++  screen.width = monitor->width / scale;
++  screen.height = monitor->height / scale;
++  if (phosh_monitor_transform_is_tilted (phosh_monitor_get_transform (monitor))) {
++    screen.width = monitor->height / scale;
++    screen.height = monitor->width / scale;
++  }
++  box = (GdkRectangle) {
++    .x = hole.x - GLOW_SPREAD,
++    .y = hole.y - GLOW_SPREAD,
++    .width = hole.width + 2 * GLOW_SPREAD,
++    .height = hole.height + 2 * GLOW_SPREAD,
++  };
++  if (!gdk_rectangle_intersect (&box, &screen, &box))
++    return FALSE;
++
++  self->notch = (GdkRectangle) {
++    .x = hole.x - box.x,
++    .y = hole.y - box.y,
++    .width = hole.width,
++    .height = hole.height,
++  };
++
++  self->surface = g_object_new (PHOSH_TYPE_LAYER_SURFACE,
++                                "layer-shell", phosh_wayland_get_zwlr_layer_shell_v1 (wl),
++                                "wl-output", phosh_monitor_get_wl_output (monitor),
++                                "anchor", ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
++                                ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT,
++                                "layer", ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
++                                "kbd-interactivity", FALSE,
++                                /* Over the top bar, not below its exclusive zone */
++                                "exclusive-zone", -1,
++                                "margin-left", box.x,
++                                "margin-top", box.y,
++                                "width", box.width,
++                                "height", box.height,
++                                "namespace", "phosh assistant-glow",
++                                NULL);
++  gtk_widget_set_name (self->surface, "assistant-glow");
++  g_signal_connect (self->surface, "realize", G_CALLBACK (on_surface_realized), NULL);
++
++  area = gtk_drawing_area_new ();
++  g_signal_connect_object (area, "draw", G_CALLBACK (on_draw), self, G_CONNECT_SWAPPED);
++  gtk_container_add (GTK_CONTAINER (self->surface), area);
++  gtk_widget_show_all (self->surface);
++
++  return TRUE;
++}
++
++
++/* The screen turned (or changed otherwise): the glow moves to where the camera is now */
++static void
++on_monitor_configured (PhoshAssistantGlow *self)
++{
++  if (!self->surface)
++    return;
++
++  destroy_surface (self);
++  if (create_surface (self))
++    start_ticking (self);
++}
++
++
++static void
++watch_monitor (PhoshAssistantGlow *self)
++{
++  PhoshMonitor *monitor = phosh_shell_get_builtin_monitor (phosh_shell_get_default ());
++
++  if (monitor == self->monitor)
++    return;
++
++  if (self->monitor)
++    g_signal_handlers_disconnect_by_data (self->monitor, self);
++  g_set_weak_pointer (&self->monitor, monitor);
++  if (monitor)
++    g_signal_connect_object (monitor, "configured", G_CALLBACK (on_monitor_configured), self,
++                             G_CONNECT_SWAPPED);
++}
++
++
++static void
++update (PhoshAssistantGlow *self)
++{
++  g_autoptr (GVariant) state = NULL;
++  g_autofree char *owner = self->proxy ? g_dbus_proxy_get_name_owner (self->proxy) : NULL;
++  const char *s = "idle";
++
++  /* An assistant that goes away (stopped, crashed) takes its light with it */
++  if (owner)
++    state = g_dbus_proxy_get_cached_property (self->proxy, "State");
++  if (state && g_variant_is_of_type (state, G_VARIANT_TYPE_STRING))
++    s = g_variant_get_string (state, NULL);
++
++  self->want_listening = g_str_equal (s, "listening");
++  self->want_working = g_str_equal (s, "working");
++  g_debug ("Assistant %s", s);
++
++  if (!self->want_listening && !self->want_working) {
++    start_ticking (self);
++    return;
++  }
++  watch_monitor (self);
++  if (!self->surface && !create_surface (self))
++    return;
++  start_ticking (self);
++}
++
++
++static void
++on_proxy_ready (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  PhoshAssistantGlow *self;
++  g_autoptr (GError) err = NULL;
++  GDBusProxy *proxy = g_dbus_proxy_new_for_bus_finish (res, &err);
++
++  if (!proxy) {
++    if (!g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_warning ("Failed to watch the voice assistant: %s", err->message);
++    return;
++  }
++
++  self = PHOSH_ASSISTANT_GLOW (user_data);
++  self->proxy = proxy;
++  g_signal_connect_object (proxy, "g-properties-changed", G_CALLBACK (update), self,
++                           G_CONNECT_SWAPPED);
++  g_signal_connect_object (proxy, "notify::g-name-owner", G_CALLBACK (update), self,
++                           G_CONNECT_SWAPPED);
++  update (self);
++}
++
++
++static void
++phosh_assistant_glow_dispose (GObject *object)
++{
++  PhoshAssistantGlow *self = PHOSH_ASSISTANT_GLOW (object);
++
++  g_cancellable_cancel (self->cancel);
++  g_clear_object (&self->cancel);
++  g_clear_object (&self->proxy);
++  if (self->monitor)
++    g_signal_handlers_disconnect_by_data (self->monitor, self);
++  g_clear_weak_pointer (&self->monitor);
++  destroy_surface (self);
++
++  G_OBJECT_CLASS (phosh_assistant_glow_parent_class)->dispose (object);
++}
++
++
++static void
++phosh_assistant_glow_class_init (PhoshAssistantGlowClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++
++  object_class->dispose = phosh_assistant_glow_dispose;
++}
++
++
++static void
++phosh_assistant_glow_init (PhoshAssistantGlow *self)
++{
++  self->cancel = g_cancellable_new ();
++  /* Watch without starting anything: the assistant is a user service, off by default */
++  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION,
++                            G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
++                            NULL, ASSISTANT_NAME, ASSISTANT_PATH, ASSISTANT_INTERFACE,
++                            self->cancel, on_proxy_ready, self);
++}
++
++
++PhoshAssistantGlow *
++phosh_assistant_glow_new (void)
++{
++  return g_object_new (PHOSH_TYPE_ASSISTANT_GLOW, NULL);
++}
+diff --git a/src/assistant-glow.h b/src/assistant-glow.h
+new file mode 100644
+index 00000000..2e7bfd38
+--- /dev/null
++++ b/src/assistant-glow.h
+@@ -0,0 +1,19 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <glib-object.h>
++
++G_BEGIN_DECLS
++
++#define PHOSH_TYPE_ASSISTANT_GLOW (phosh_assistant_glow_get_type ())
++
++G_DECLARE_FINAL_TYPE (PhoshAssistantGlow, phosh_assistant_glow, PHOSH, ASSISTANT_GLOW, GObject)
++
++PhoshAssistantGlow *phosh_assistant_glow_new (void);
++
++G_END_DECLS
+diff --git a/src/camera-glow.c b/src/camera-glow.c
+index bf9cd75d..19e9e2e1 100644
+--- a/src/camera-glow.c
++++ b/src/camera-glow.c
+@@ -253,8 +253,8 @@ start_sweep (PhoshCameraGlow *self)
+  * upright screen (w × h logical pixels). A transform of 90 turns the picture counter-clockwise
+  * (wl_output), so the screen's natural top edge, and with it the camera, is on the right.
+  */
+-static gboolean
+-get_turned_hole (PhoshMonitor *monitor, const GdkRectangle *upright, GdkRectangle *hole)
++gboolean
++phosh_camera_glow_get_turned_hole (PhoshMonitor *monitor, const GdkRectangle *upright, GdkRectangle *hole)
+ {
+   float scale = phosh_monitor_get_fractional_scale (monitor);
+   int w = monitor->width / scale;
+@@ -309,7 +309,7 @@ create_surface (PhoshCameraGlow *self)
+ 
+   if (!monitor ||
+       !phosh_layout_manager_get_upright_notch (phosh_shell_get_layout_manager (shell), &upright) ||
+-      !get_turned_hole (monitor, &upright, &hole))
++      !phosh_camera_glow_get_turned_hole (monitor, &upright, &hole))
+     return FALSE;
+ 
+   /* The surface covers the hole and the light around it, as far as it is on the screen */
+diff --git a/src/camera-glow.h b/src/camera-glow.h
+index f8cf8a13..532e4a80 100644
+--- a/src/camera-glow.h
++++ b/src/camera-glow.h
+@@ -6,6 +6,8 @@
+ 
+ #pragma once
+ 
++#include "monitor/monitor.h"
++
+ #include <glib-object.h>
+ 
+ G_BEGIN_DECLS
+@@ -15,5 +17,9 @@ G_BEGIN_DECLS
+ G_DECLARE_FINAL_TYPE (PhoshCameraGlow, phosh_camera_glow, PHOSH, CAMERA_GLOW, GObject)
+ 
+ PhoshCameraGlow *phosh_camera_glow_new (void);
++/* Plinius: where the camera hole is on the screen as it is turned now (the assistant glow too) */
++gboolean         phosh_camera_glow_get_turned_hole (PhoshMonitor       *monitor,
++                                                    const GdkRectangle *upright,
++                                                    GdkRectangle       *hole);
+ 
+ G_END_DECLS
+diff --git a/src/meson.build b/src/meson.build
+index 175f61dc..a7f95419 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -439,6 +439,7 @@ phosh_sources = files(
+   'network-auth-prompt.c',
+   'notch-search.c',
+   'camera-glow.c',
++  'assistant-glow.c',
+   'osk-manager.c',
+   'pattern-pad.c',
+   'polkit-auth-agent.c',
+diff --git a/src/shell.c b/src/shell.c
+index b704bc49..487a8b94 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -80,6 +80,7 @@
+ #include "network-auth-manager.h"
+ #include "notch-search.h"
+ #include "camera-glow.h"
++#include "assistant-glow.h"
+ #include "notifications/notify-manager.h"
+ #include "notifications/notification-banner.h"
+ #include "osk-manager.h"
+@@ -162,6 +163,7 @@ typedef struct {
+   GtkWidget                  *aod; /* Plinius: weak, the always-on display while dozing */
+   GSettings                  *plinius_display; /* Plinius: whether a tap on the notch searches */
+   PhoshCameraGlow            *camera_glow; /* Plinius: lights the notch while a camera is on */
++  PhoshAssistantGlow         *assistant_glow; /* Plinius: the notch while the voice assistant listens or works */
+   gboolean                    overview_visible;
+   GPtrArray                  *faders; /* for final fade out */
+   gboolean                    restart_requested; /* Plinius: quit so that systemd starts us again */
+@@ -620,6 +622,7 @@ panels_create (PhoshShell *self)
+                             self);
+ 
+   priv->camera_glow = phosh_camera_glow_new ();
++  priv->assistant_glow = phosh_assistant_glow_new ();
+ 
+   g_signal_connect_swapped (priv->top_panel,
+                             "notify::state",
+@@ -654,6 +657,7 @@ panels_dispose (PhoshShell *self)
+ 
+   close_notch_search (self);
+   g_clear_object (&priv->camera_glow);
++  g_clear_object (&priv->assistant_glow);
+   g_clear_pointer (&priv->top_panel, phosh_cp_widget_destroy);
+   g_clear_pointer (&priv->home, phosh_cp_widget_destroy);
+ }
