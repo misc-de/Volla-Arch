@@ -40,7 +40,7 @@
 # plinius-kernel-avb puts a boot.img into the AVB data of a boot partition; image/mkimage.sh uses it
 # too, for the image's boot.img: a new system starts with this kernel, an older one as fallback.
 pkgname=plinius-kernel
-_kcommit=87063e4d8274d9cdfdc73a1227703b3863ec73aa
+_kcommit=746b9617c0f195e71366a9db0f641589c7d377bc
 pkgver=6.1.194
 pkgrel=1
 _krelease=$pkgver-plinius$pkgrel
@@ -69,7 +69,7 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         plinius-backlight.c
         plinius-novt.c
         plinius-btsuspend.c)
-sha256sums=('b05107fd4fff0504a552542a65a9ec9df1edca0dfdbaf68dbac739dfe4332a31'
+sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
             '94dade8930576dbf267b40fa355fcf7068853f51ccc4f88b491a867cd98c07e3'

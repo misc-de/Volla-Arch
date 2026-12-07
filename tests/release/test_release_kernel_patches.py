@@ -85,6 +85,7 @@ KMI_TYPES = {
     ("struct", "xsk_buff_pool"): "include/net/xsk_buff_pool.h",
     ("struct", "netns_nf"): "include/net/netns/netfilter.h",
     ("enum", "skb_drop_reason"): "include/net/dropreason.h",
+    ("struct", "blkcg_gq"): "block/blk-cgroup.h",
 }
 
 pytestmark = pytest.mark.slow
