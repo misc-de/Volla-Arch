@@ -141,9 +141,9 @@ def test_both_updates_damage_the_former_box_before_they_change_it():
     assert "Co-Authored-By" in text
 
 
-def test_pkgbuild_applies_it_last_and_bumps_pkgrel():
+def test_pkgbuild_applies_it_after_0049_and_bumps_pkgrel():
     pkgbuild = (PHOC / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d phoc -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-1] == "0050"
+    assert applied[applied.index("0049") + 1] == "0050"
     assert PATCH.name in pkgbuild
     assert int(re.search(r"^pkgrel=(\d+)$", pkgbuild, re.M).group(1)) >= 20

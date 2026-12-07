@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 21:19:20 +0100
+Subject: [PATCH] seat: A tap from a virtual touchscreen wakes a dozing screen
+
+Plinius: the phone's screen shown on a PC (PhoneBridge) taps through a
+virtual touchscreen (uinput). While the always-on display dozed, phoc
+dropped those taps like the panel's own, and the PC showed the clock
+with no way to wake the phone; on the phone a double tap does that,
+through the panel's gesture.
+
+A touch from a virtual touchscreen (under /sys/devices/virtual) on a
+dozing or disabled output now counts as activity, which wakes it, as a
+wake-up key does; the touch itself still goes nowhere. The panel's own
+touches stay ignored, so a pocket wakes nothing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/seat.c | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/src/seat.c b/src/seat.c
+index 6d7ec5f..a9d2e70 100644
+--- a/src/seat.c
++++ b/src/seat.c
+@@ -34,6 +34,7 @@
+ #include <wlr/types/wlr_xcursor_manager.h>
+ 
+ #include <libinput.h>
++#include <libudev.h>
+ #include <time.h>
+ 
+ enum {
+@@ -212,6 +213,32 @@ on_switch_toggled (PhocSeat *self, gboolean state, PhocSwitch *switch_)
+ }
+ 
+ 
++/*
++ * Plinius: whether a touchscreen is a virtual one (uinput), not a panel's: the phone's screen
++ * shown and used on a PC (PhoneBridge) taps through such a device.
++ */
++static gboolean
++touch_is_virtual (struct wlr_touch *touch)
++{
++  struct libinput_device *handle;
++  struct udev_device *udev_dev;
++  gboolean is_virtual;
++
++  if (!wlr_input_device_is_libinput (&touch->base))
++    return FALSE;
++
++  handle = wlr_libinput_get_device_handle (&touch->base);
++  udev_dev = handle ? libinput_device_get_udev_device (handle) : NULL;
++  if (!udev_dev)
++    return FALSE;
++
++  is_virtual = g_str_has_prefix (udev_device_get_syspath (udev_dev), "/sys/devices/virtual/");
++  udev_device_unref (udev_dev);
++
++  return is_virtual;
++}
++
++
+ static void
+ handle_touch_down (struct wl_listener *listener, void *data)
+ {
+@@ -221,6 +248,14 @@ handle_touch_down (struct wl_listener *listener, void *data)
+   PhocOutput *output = g_hash_table_lookup (desktop->input_output_map, event->touch->base.name);
+ 
+   if (output && !phoc_output_is_awake (output)) {
++    /* A tap from a virtual touchscreen wakes the screen, as a double tap on the panel does (the
++     * PC showing the always-on display had no way to wake it); the tap itself goes nowhere */
++    if (touch_is_virtual (event->touch)) {
++      g_debug ("Touch from virtual '%s' wakes output '%s'.",
++               event->touch->base.name, output->wlr_output->name);
++      phoc_seat_notify_activity (cursor->seat);
++      return;
++    }
+     g_debug ("Touch event ignored since output '%s' is disabled or dozing.",
+              output->wlr_output->name);
+     return;
