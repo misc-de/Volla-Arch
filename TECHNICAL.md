@@ -124,12 +124,14 @@ image to download yet.
 - background downloads on a metered connection (mobile data): the update check once a week, the
   vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
   unless it was just switched on
-- a voice assistant on the assistant button (the press set for it in Settings > Assistant Button,
+- a voice assistant in German, English and French on the assistant button (the press set for it in Settings > Assistant Button,
   a short press at first), off by default and not in the image: speech in
   (plinius-dictate; with a language set, what Parakeet took for another language is recognized
-  again in that one by NeMo Canary), a local language model (llama.cpp, Gemma 4 E2B as measured; the model is not
-  packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts (also by a name
-  heard differently, by sound), calls (asked which number when there are several), mail (sent from
+  again in that one by NeMo Canary; Parakeet prefers the words the assistant expects: command words
+  in German, English and French and the names of contacts, stations, podcasts, artists and apps), a local language model (llama.cpp; Gemma 4 E2B by default,
+  Gemma 4 E4B, Qwen3.5 2B or 4B to choose, downloaded from Hugging Face in GNOME Settings, not packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts (also by a name
+  heard differently, by sound; a name heard only roughly alike is asked about, and what is confirmed
+  is learned), calls (asked which number when there are several), mail (sent from
   the online account, a copy in its Sent folder), SMS (through Chatty) and calendar entries (new,
   moved, deleted) after a spoken yes; an emergency call after a yes, also when locked; an incoming
   call answered, declined or silenced by voice; new mail and SMS read aloud, new SMS also as they
@@ -137,8 +139,8 @@ image to download yet.
   mobile data, screen time and battery use per app; alarms set, listed, snoozed and stopped (GNOME
   Clocks, ringing from suspend too); the weather from Open-Meteo once switched on as an online
   source; a word or sentence translated by the local model and spoken with that language's voice;
-  files and photos found in the own folders and opened; "Hey Plinius" starts it as the button does,
-  if switched on, and listens only while the phone is awake anyway (screen on, charging, a car kit
+  files and photos found in the own folders and opened; "Hey Plinius" (or words of one's own) starts it as
+  the button does, if switched on, and listens only while the phone is awake anyway (screen on, charging, a car kit
   connected; sherpa-onnx keyword spotting, plinius-wakeword);
   in Emilia music by name or genre, stations (one not saved from the station directory), the newest or
   an earlier podcast episode, a song from YouTube, what is new in the subscriptions and voice memos,
@@ -446,6 +448,7 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | Speech recognition in a set language: NeMo Canary 180M Flash (int8), as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/canary-180m-flash) | CC-BY-4.0 | `plinius-dictate-canary` |
 | Keyword spotting for the wake word: streaming zipformer trained on GigaSpeech (3.3M, int8), by the sherpa-onnx project | [sherpa-onnx KWS models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) | Apache-2.0 | `plinius-wakeword` |
 | Pocket TTS models without voice cloning and their voices (from VCTK, Alba MacKenna, voice donations, Common Voice, CML-TTS and Kyutai's own recordings; juergen and rafael without a stated source; none limited to non-commercial use) | [Kyutai](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) | weights CC-BY-4.0; voices CC-BY-4.0 or CC0-1.0, juergen and rafael unstated | `plinius-speech-pocket-*` |
+| Language models of the voice assistant, not packaged: GNOME Settings downloads the one chosen into the user's folder (fixed revision, checked against its SHA-256): Gemma 4 E2B and E4B (QAT Q4_0, by Google), Qwen3.5 2B and 4B (GGUF by Unsloth) | [Google](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf), [Unsloth](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) | Apache-2.0 | none |
 | Phonon 40m models and voices, not packaged: GNOME Settings downloads them into the user's folder after saying they are for personal use only | [Gradium](https://huggingface.co/gradium), from public mirrors of its models | weights CC-BY-NC-4.0, voices Apache-2.0 | none |
 | Word lists by frequency (OpenSubtitles 2018) for the keyboard's word completion, cased and filtered with Arch's hunspell dictionaries by `make-words.py` | [FrequencyWords](https://github.com/hermitdave/FrequencyWords), Hermit Dave | CC-BY-SA-4.0 | `plinius-words` |
 | Face Mesh (face landmarker v2) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `plinius-face` |

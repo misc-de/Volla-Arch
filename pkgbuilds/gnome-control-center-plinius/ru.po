@@ -5551,9 +5551,6 @@ msgstr "Выключен: кнопка делает то, что для неё �
 msgid "Keeps %s of memory while the assistant is on"
 msgstr "Занимает %s памяти, пока ассистент включён"
 
-msgid "Speech and answers are worked out on the phone. Conversations stay in the Assistant app; only the online sources switched on below use the internet."
-msgstr "Речь и ответы обрабатываются на телефоне. Разговоры остаются в приложении «Ассистент»; интернет используют только онлайн-источники, включённые ниже."
-
 msgid "Conversation"
 msgstr "Разговор"
 
@@ -5626,9 +5623,6 @@ msgstr "Естественные голоса от Gradium, свободные �
 msgid "Access to Your Data"
 msgstr "Доступ к вашим данным"
 
-msgid "The assistant only reads and uses what is switched on here."
-msgstr "Ассистент читает и использует только то, что здесь включено."
-
 msgid "Music and Podcasts"
 msgstr "Музыка и подкасты"
 
@@ -5662,13 +5656,6 @@ msgstr "Онлайн-источники"
 msgid "Wake Word"
 msgstr "Слово активации"
 
-#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
-msgid "Say “Hey Plinius”. The microphone then listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
-msgstr "Скажите «Hey Plinius». Тогда микрофон слушает постоянно, пока включён экран, телефон заряжается или подключена автомобильная гарнитура; ничего не записывается и не отправляется"
-
-msgid "Off unless switched on here: a source switched on sends its question to a service on the internet."
-msgstr "Выключены, пока вы ничего здесь не включите: включённый источник отправляет запрос в службу в интернете."
-
 msgid "Weather"
 msgstr "Погода"
 
@@ -5692,3 +5679,103 @@ msgstr "Файлы и фото"
 
 msgid "Finding files and showing photos in your folders"
 msgstr "Поиск файлов и показ фото в ваших папках"
+
+msgid "Recommended: understands best what you want, and quickly"
+msgstr "Рекомендуется: лучше всего понимает, что вы хотите, и быстро"
+
+msgid "Larger, answers more slowly"
+msgstr "Больше, отвечает медленнее"
+
+msgid "Smaller, misunderstands more often"
+msgstr "Меньше, чаще понимает неправильно"
+
+#. TRANSLATORS: %s is the wake word, e.g. "Hey Plinius"
+#, c-format
+msgid "On: “%s”"
+msgstr "Вкл.: «%s»"
+
+#. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
+#, c-format
+msgid "%1$s is removed from the phone and frees %2$s. It can be downloaded again."
+msgstr "%1$s будет удалена с телефона и освободит %2$s. Её можно загрузить снова."
+
+msgid "Remove Language Model?"
+msgstr "Удалить языковую модель?"
+
+msgid "A model file of your own"
+msgstr "Собственный файл модели"
+
+#. TRANSLATORS: bytes downloaded of all, e.g. "350 MB of 1.2 GB"
+#, c-format
+msgid "%s of %s downloaded"
+msgstr "Загружено %s из %s"
+
+#. TRANSLATORS: %1$s is the download size, %2$s the memory it keeps, e.g. "3.3 GB" and "6.0 GB"
+#, c-format
+msgid "Download of %1$s, keeps %2$s of memory"
+msgstr "Загрузка %1$s, занимает %2$s памяти"
+
+#. TRANSLATORS: %s is the model's name
+#, c-format
+msgid "Step 2 of 2: Checking %s"
+msgstr "Шаг 2 из 2: проверка %s"
+
+#. TRANSLATORS: %s is the model's name
+#, c-format
+msgid "Step 1 of 2: Downloading %s"
+msgstr "Шаг 1 из 2: загрузка %s"
+
+msgid "Language Model Not Installed"
+msgstr "Языковая модель не установлена"
+
+msgid "The downloaded file is not the one expected. Try again later."
+msgstr "Загруженный файл не тот, что ожидался. Попробуйте позже."
+
+msgid "The model could not be stored on the phone."
+msgstr "Не удалось сохранить модель на телефоне."
+
+msgid "Download Failed"
+msgstr "Ошибка загрузки"
+
+msgid "Check the internet connection and try again. The download goes on where it stopped."
+msgstr "Проверьте подключение к интернету и попробуйте снова. Загрузка продолжится с того места, где остановилась."
+
+msgid "The download could not be started."
+msgstr "Не удалось начать загрузку."
+
+#. TRANSLATORS: %1$s is the model's name, %2$s the storage it needs, %3$s the free storage
+#, c-format
+msgid "%1$s needs %2$s of free storage, %3$s are free. Remove files or apps first."
+msgstr "Для %1$s нужно %2$s свободного места, свободно %3$s. Сначала удалите файлы или приложения."
+
+msgid "Not Enough Storage"
+msgstr "Недостаточно места"
+
+#. TRANSLATORS: %1$s is the model's name, %2$s the download size, e.g. "3.3 GB"
+#, c-format
+msgid "%1$s is downloaded now from Hugging Face (%2$s). Hugging Face sees the phone's internet address, no account is needed. The model then works on the phone only, without the internet."
+msgstr "%1$s сейчас загружается с Hugging Face (%2$s). Hugging Face видит интернет-адрес телефона, учётная запись не нужна. Затем модель работает только на телефоне, без интернета."
+
+msgid "Download Language Model?"
+msgstr "Загрузить языковую модель?"
+
+msgid "The microphone listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
+msgstr "Микрофон слушает постоянно, пока включён экран, телефон заряжается или подключена автомобильная гарнитура; ничего не записывается и не отправляется"
+
+msgid "Words"
+msgstr "Слова"
+
+#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
+msgid "Two or three words you rarely say otherwise. English-sounding words are recognized best; “Hey Plinius” is tuned for this phone."
+msgstr "Два-три слова, которые вы редко говорите. Лучше всего распознаются слова, звучащие по-английски; «Hey Plinius» настроено для этого телефона."
+
+#. TRANSLATORS: the title of the field with the wake word: what to say
+msgid "Say"
+msgstr "Что сказать"
+
+#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
+msgid "Back to “Hey Plinius”"
+msgstr "Вернуть «Hey Plinius»"
+
+msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
+msgstr "Ассистент думает с помощью выбранной здесь модели. Модели загружаются с Hugging Face и затем работают только на телефоне."

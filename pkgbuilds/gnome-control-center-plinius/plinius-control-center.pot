@@ -5934,9 +5934,6 @@ msgstr ""
 msgid "Keeps %s of memory while the assistant is on"
 msgstr ""
 
-msgid "Speech and answers are worked out on the phone. Conversations stay in the Assistant app; only the online sources switched on below use the internet."
-msgstr ""
-
 msgid "Conversation"
 msgstr ""
 
@@ -6021,9 +6018,6 @@ msgstr ""
 msgid "Access to Your Data"
 msgstr ""
 
-msgid "The assistant only reads and uses what is switched on here."
-msgstr ""
-
 msgid "Music and Podcasts"
 msgstr ""
 
@@ -6057,13 +6051,6 @@ msgstr ""
 msgid "Wake Word"
 msgstr ""
 
-#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
-msgid "Say “Hey Plinius”. The microphone then listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
-msgstr ""
-
-msgid "Off unless switched on here: a source switched on sends its question to a service on the internet."
-msgstr ""
-
 msgid "Weather"
 msgstr ""
 
@@ -6086,4 +6073,104 @@ msgid "Files and Photos"
 msgstr ""
 
 msgid "Finding files and showing photos in your folders"
+msgstr ""
+
+msgid "Recommended: understands best what you want, and quickly"
+msgstr ""
+
+msgid "Larger, answers more slowly"
+msgstr ""
+
+msgid "Smaller, misunderstands more often"
+msgstr ""
+
+#. TRANSLATORS: %s is the wake word, e.g. "Hey Plinius"
+#, c-format
+msgid "On: “%s”"
+msgstr ""
+
+#. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
+#, c-format
+msgid "%1$s is removed from the phone and frees %2$s. It can be downloaded again."
+msgstr ""
+
+msgid "Remove Language Model?"
+msgstr ""
+
+msgid "A model file of your own"
+msgstr ""
+
+#. TRANSLATORS: bytes downloaded of all, e.g. "350 MB of 1.2 GB"
+#, c-format
+msgid "%s of %s downloaded"
+msgstr ""
+
+#. TRANSLATORS: %1$s is the download size, %2$s the memory it keeps, e.g. "3.3 GB" and "6.0 GB"
+#, c-format
+msgid "Download of %1$s, keeps %2$s of memory"
+msgstr ""
+
+#. TRANSLATORS: %s is the model's name
+#, c-format
+msgid "Step 2 of 2: Checking %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the model's name
+#, c-format
+msgid "Step 1 of 2: Downloading %s"
+msgstr ""
+
+msgid "Language Model Not Installed"
+msgstr ""
+
+msgid "The downloaded file is not the one expected. Try again later."
+msgstr ""
+
+msgid "The model could not be stored on the phone."
+msgstr ""
+
+msgid "Download Failed"
+msgstr ""
+
+msgid "Check the internet connection and try again. The download goes on where it stopped."
+msgstr ""
+
+msgid "The download could not be started."
+msgstr ""
+
+#. TRANSLATORS: %1$s is the model's name, %2$s the storage it needs, %3$s the free storage
+#, c-format
+msgid "%1$s needs %2$s of free storage, %3$s are free. Remove files or apps first."
+msgstr ""
+
+msgid "Not Enough Storage"
+msgstr ""
+
+#. TRANSLATORS: %1$s is the model's name, %2$s the download size, e.g. "3.3 GB"
+#, c-format
+msgid "%1$s is downloaded now from Hugging Face (%2$s). Hugging Face sees the phone's internet address, no account is needed. The model then works on the phone only, without the internet."
+msgstr ""
+
+msgid "Download Language Model?"
+msgstr ""
+
+msgid "The microphone listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
+msgstr ""
+
+msgid "Words"
+msgstr ""
+
+#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
+msgid "Two or three words you rarely say otherwise. English-sounding words are recognized best; “Hey Plinius” is tuned for this phone."
+msgstr ""
+
+#. TRANSLATORS: the title of the field with the wake word: what to say
+msgid "Say"
+msgstr ""
+
+#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
+msgid "Back to “Hey Plinius”"
+msgstr ""
+
+msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
 msgstr ""

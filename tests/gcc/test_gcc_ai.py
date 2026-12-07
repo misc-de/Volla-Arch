@@ -1,20 +1,69 @@
 # The AI panel (cc-ai-panel.c): the voice assistant of plinius-ai on and off (its user unit through a
-# fake systemctl that makes or removes the link "systemctl enable" makes), the language model it
-# keeps in memory (a file in the test's home), how it talks and which data it may use: the settings
-# org.plinius.ai (pkgbuilds/plinius-ai/org.plinius.ai.gschema.xml, compiled into the session's schemas).
+# fake systemctl that makes or removes the link "systemctl enable" makes), the wake word's page
+# (org.plinius.wakeword), the language model's page (the catalog, downloads through a fake curl
+# that serves fetched(url), the link assistant.gguf in the test's home), how it talks and which
+# data it may use: the settings org.plinius.ai (pkgbuilds/plinius-ai/org.plinius.ai.gschema.xml,
+# compiled into the session's schemas). The catalog is compiled with small downloads: each model
+# fetched(url) of 1000 bytes with its SHA-256, but Qwen3.5 2B with a SHA-256 no download has and
+# Qwen3.5 4B too big for any storage.
 
+import hashlib
 import os
+import re
+import stat
 
 import pytest
 
+from conftest import REPO
 from fake_programs import Programs
-from fake_schemas import schemas_without
-from gcc_harness import (build_panel, call, dump, gcc_session, gcc_world, select,  # noqa: F401
-                         set_active, settle, wait)
+from fake_schemas import schemas_with, schemas_without
+from gcc_harness import (apply, build_panel, call, click, dump, gcc_session, gcc_world, push,  # noqa: F401
+                         select, set_active, set_text, settle, wait, wait_for)
 
 SCHEMA = "org.plinius.ai"
 UNIT = "plinius-ai-assistant.service"
 GB = 1000 * 1000 * 1000
+SRC = REPO / "pkgbuilds/gnome-control-center-plinius/cc-ai-panel.c"
+LLM = "plinius-ai-llm.service"
+ENTRY = re.compile(r'\{ "([^"]+)", "([^"]+)",\s*"([^"]+)"\s*"([^"]+)",\s*"([0-9a-f]{64})", '
+                   r'G_GUINT64_CONSTANT \((\d+)\),\s*N_\("([^"]+)"\) \}')
+
+
+def read_catalog():
+    return [{"name": m[0], "file": m[1], "url": m[2] + m[3], "sha256": m[4], "size": int(m[5]), "about": m[6]}
+            for m in ENTRY.findall(SRC.read_text())]
+
+
+CATALOG = read_catalog()
+E2B, E4B, Q2B, Q4B = (m["name"] for m in CATALOG)
+
+
+def fetched(url):
+    """What the fake curl downloads from url: 1000 bytes"""
+    return f"data:{url}".encode().ljust(1000, b".")
+
+
+def test_the_catalog():
+    # Gemma 4 E2B first (recommended, offered without a model), each from Hugging Face at a fixed
+    # revision, the file named in the URL, with a SHA-256 and a size
+    assert [m["name"] for m in CATALOG] == ["Gemma 4 E2B", "Gemma 4 E4B", "Qwen3.5 2B", "Qwen3.5 4B"]
+    for m in CATALOG:
+        assert re.fullmatch(r"https://huggingface\.co/[\w.-]+/[\w.-]+/resolve/[0-9a-f]{40}/" + re.escape(m["file"]),
+                            m["url"]), m["url"]
+        assert m["file"].endswith(".gguf") and m["size"] > GB
+    assert CATALOG[0]["about"].startswith("Recommended")
+
+
+def catalog_replacements():
+    out = []
+    for m in CATALOG:
+        sha, size = hashlib.sha256(fetched(m["url"])).hexdigest(), 1000
+        if m["name"] == Q2B:
+            sha = "0" * 64
+        if m["name"] == Q4B:
+            sha, size = m["sha256"], 10 ** 15
+        out.append((f'"{m["sha256"]}", G_GUINT64_CONSTANT ({m["size"]})', f'"{sha}", G_GUINT64_CONSTANT ({size})'))
+    return out
 
 GLUE = r'''
 #include "gcc_driver.h"
@@ -50,7 +99,8 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
-    return build_panel(gcc_session, tmp_path_factory.mktemp("ai"), "ai", ["cc-ai-panel.c"], GLUE)
+    return build_panel(gcc_session, tmp_path_factory.mktemp("ai"), "ai", ["cc-ai-panel.c"], GLUE,
+                       replacements={"cc-ai-panel.c": catalog_replacements()})
 
 
 @pytest.fixture(scope="module")
@@ -86,6 +136,33 @@ class Phone:
         if link:
             os.symlink(target, self.models / "assistant.gguf")
         return target
+
+    def own(self, name, size=1000):
+        """A model file of the user's own in the models folder"""
+        self.models.mkdir(parents=True, exist_ok=True)
+        path = self.models / name
+        with open(path, "wb") as f:
+            f.truncate(size)
+        return path
+
+    def chosen(self):
+        link = self.models / "assistant.gguf"
+        return os.readlink(link) if link.is_symlink() else None
+
+    def curl(self, mode="ok", amount=500):
+        """curl ... -C - -o PART URL: appends to PART what fetched(URL) has beyond it; mode "fail"
+        exits 22 at once, "hang" writes amount bytes and waits until it is killed"""
+        lines = ['out=""; url=""; resume=""',
+                 'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -C) resume=1; shift 2;; '
+                 '-*) shift;; *) url="$1"; shift;; esac; done',
+                 'full=$(printf "%-1000s" "data:$url" | tr " " ".")',
+                 'have=0; [ -n "$resume" ] && [ -e "$out" ] && have=$(stat -c %s "$out")']
+        if mode == "fail":
+            lines.append("exit 22")
+        if mode == "hang":
+            lines += [f'printf "%s" "${{full:$have:{amount}}}" >> "$out"', "exec sleep 30"]
+        lines.append('printf "%s" "${full:$have}" >> "$out"')
+        self.world.fake_bin.stub("curl", "\n".join(lines))
 
 
 @pytest.fixture
@@ -127,15 +204,14 @@ def test_page_with_the_assistant_off_and_a_model(program, gcc_world, phone):
     r = gcc_world.run(program, [settle(), dump("page")])
     s = r.dump("page")
     groups = s.find(type="AdwPreferencesGroup")
-    assert groups[0]["subtitle"] == (
-        "Speech and answers are worked out on the phone. Conversations stay in the Assistant app; only the online sources switched on below use the internet.")
+    assert [g.get("subtitle") for g in groups] == [None, None, None, None]
     assert [g.get("text") for g in groups] == [None, "Conversation", "Access to Your Data", "Online Sources"]
     sw = switch(s, ASSISTANT)
     assert sw["active"] is False and sw.get("sensitive", True) is True
     assert sw["subtitle"] == "Off: the button does what is set for it"
-    # The model's name, and its file plus 2.7 GB that stay in memory with it
+    # The model's name in the catalog, and its file plus 2.7 GB that stay in memory with it
     assert s.one(type="AdwActionRow", text="Language Model")["subtitle"] == (
-        "gemma-4-E2B_q4_0-it\nKeeps 6.0\xa0GB of memory while the assistant is on")
+        "Gemma 4 E2B\nKeeps 6.0\xa0GB of memory while the assistant is on")
     # The settings' defaults
     assert switch(s, FOLLOW)["active"] is True
     assert switch(s, FOLLOW)["subtitle"].startswith("After a list of appointments the microphone stays open")
@@ -157,15 +233,40 @@ def test_assistant_on_says_how_to_use_it(program, gcc_world, phone):
     assert s.one(type="AdwActionRow", text="Language Model")["subtitle"].startswith("assistant\n")
 
 
-def test_without_a_model_the_switch_only_turns_off(program, gcc_world, phone):
-    r = gcc_world.run(program, [settle(), dump("off")])
+def test_without_a_model_switching_on_offers_the_recommended_one(program, gcc_world, phone):
+    phone.curl()
+    r = gcc_world.run(program, [settle(), dump("off"), set_active(True, type="AdwSwitchRow", text=ASSISTANT),
+                                wait_for(type="AdwAlertDialog"), dump("asked"),
+                                click(type="GtkButton", text="Download"), wait(1500), dump("done")])
     sw = switch(r.dump("off"), ASSISTANT)
-    assert sw["active"] is False and sw.get("sensitive") is False and sw["subtitle"] == "Needs a language model"
+    assert sw["active"] is False and sw.get("sensitive", True) is True and sw["subtitle"] == "Needs a language model"
     assert r.dump("off").one(type="AdwActionRow", text="Language Model")["subtitle"] == "Not installed"
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Download Language Model?"
+    assert alert["subtitle"] == (
+        "Gemma 4 E2B is downloaded now from Hugging Face (1.0\xa0kB). Hugging Face sees the phone's internet "
+        "address, no account is needed. The model then works on the phone only, without the internet.")
+    # Until the model is there, the switch stays off
+    assert switch(r.dump("asked"), ASSISTANT)["active"] is False
+    # Downloaded, chosen, then the assistant switched on
+    assert phone.chosen() == str(phone.models / CATALOG[0]["file"])
+    assert (phone.models / CATALOG[0]["file"]).read_bytes() == fetched(CATALOG[0]["url"])
+    assert phone.progs.calls("systemctl") == [["--user", "try-restart", LLM], ["--user", "enable", "--now", UNIT]]
+    assert switch(r.dump("done"), ASSISTANT)["active"] is True
+    assert not r.warnings()
+
+
+def test_without_a_model_the_offer_can_be_declined(program, gcc_world, phone):
     phone.enabled()
-    r = gcc_world.run(program, [settle(), dump("on")])
-    sw = switch(r.dump("on"), ASSISTANT)
-    assert sw["active"] is True and sw.get("sensitive", True) is True
+    r = gcc_world.run(program, [settle(), dump("on"), set_active(False, type="AdwSwitchRow", text=ASSISTANT),
+                                wait(800), set_active(True, type="AdwSwitchRow", text=ASSISTANT),
+                                wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Cancel"), settle(),
+                                dump("after")])
+    # Switched on before the model went: it can be switched off
+    assert switch(r.dump("on"), ASSISTANT)["active"] is True
+    assert switch(r.dump("after"), ASSISTANT)["active"] is False
+    assert phone.progs.calls("systemctl") == [["--user", "disable", "--now", UNIT]]
+    assert not (phone.models / ".assistant.gguf.new").exists() and phone.chosen() is None
 
 
 def test_a_dangling_link_is_no_model(program, gcc_world, phone):
@@ -259,8 +360,7 @@ AREAS = [("contacts", "Contacts", "x-office-address-book-symbolic",
 def test_data_areas_all_on_by_default(program, gcc_world, phone):
     r = gcc_world.run(program, [settle(), dump("page")])
     s = r.dump("page")
-    assert s.one(type="AdwPreferencesGroup", text="Access to Your Data")["subtitle"] == (
-        "The assistant only reads and uses what is switched on here.")
+    assert s.one(type="AdwPreferencesGroup", text="Access to Your Data").get("subtitle") is None
     rows = s.within(type="AdwPreferencesGroup", text="Access to Your Data").find(type="AdwSwitchRow")
     assert [row["text"] for row in rows] == [title for _, title, _, _ in AREAS]
     for row, (_, _, icon, subtitle) in zip(rows, AREAS):
@@ -329,8 +429,7 @@ WEATHER = "Weather"
 def test_online_sources_off_by_default(program, gcc_world, phone):
     r = gcc_world.run(program, [settle(), dump("page")])
     s = r.dump("page")
-    assert s.one(type="AdwPreferencesGroup", text="Online Sources")["subtitle"] == (
-        "Off unless switched on here: a source switched on sends its question to a service on the internet.")
+    assert s.one(type="AdwPreferencesGroup", text="Online Sources").get("subtitle") is None
     (row,) = s.within(type="AdwPreferencesGroup", text="Online Sources").find(type="AdwSwitchRow")
     assert row["text"] == WEATHER and row["active"] is False
     assert row["subtitle"] == "Open-Meteo, with the place you name or the phone's location rounded to about a kilometer"
@@ -356,40 +455,132 @@ def test_online_source_rows_follow_the_settings(program, gcc_world, phone):
     assert not r.warnings()
 
 
-# --- Wake Word: "Hey Plinius" (org.plinius.wakeword enabled, plinius-wakeword) ----------------------------------
+
+
+# --- Wake Word: a page of its own (org.plinius.wakeword enabled and phrase, plinius-wakeword) ------------------
 WAKE = "Wake Word"
+WAKE_SCHEMA = "org.plinius.wakeword"
+LISTENS = ("The microphone listens all the time while the screen is on, the phone charges or a car kit is "
+           "connected; nothing is recorded or sent")
+
+
+def wake_get(key, label=None):
+    return {"op": "gsettings_get", "schema": WAKE_SCHEMA, "key": key, "label": label or key}
+
+
+def wake_put(key, value):
+    return {"op": "gsettings_set", "schema": WAKE_SCHEMA, "key": key, "value": value}
+
+
+def wake_row(s):
+    return s.one(type="AdwActionRow", text=WAKE)
+
+
+def entry(s):
+    """The text in the words' entry row (the row itself shows its title)"""
+    texts = [n.get("text", "") for n in s.one(type="AdwEntryRow").walk() if n.get("type") == "GtkText"]
+    assert len(texts) == 1
+    return texts[0]
 
 
 @pytest.fixture(scope="module")
 def no_wake_schema(gcc_session, tmp_path_factory):
-    return schemas_without(gcc_session, tmp_path_factory.mktemp("wake-schemas"), "org.plinius.wakeword")
+    return schemas_without(gcc_session, tmp_path_factory.mktemp("wake-schemas"), WAKE_SCHEMA)
 
 
-def test_wake_word_off_and_only_with_the_assistant_on(program, gcc_world, phone):
+@pytest.fixture(scope="module")
+def old_wake_schema(gcc_session, tmp_path_factory):
+    """plinius-wakeword 0.1-2: the switch, no words to set"""
+    return schemas_with(gcc_session, tmp_path_factory.mktemp("old-wake-schemas"), {WAKE_SCHEMA: f"""<?xml version="1.0"?>
+<schemalist><schema id="{WAKE_SCHEMA}" path="/org/plinius/wakeword/">
+<key name="enabled" type="b"><default>false</default></key></schema></schemalist>"""})
+
+
+def test_wake_word_row_off_and_only_with_the_assistant_on(program, gcc_world, phone):
     phone.model()
     r = gcc_world.run(program, [settle(), dump("page")])
     s = r.dump("page")
-    row = switch(s, WAKE)
-    assert row["active"] is False and row.get("sensitive", True) is False
-    # It says plainly that the microphone then listens all the time
-    assert row["subtitle"] == ("Say “Hey Plinius”. The microphone then listens all the time while the screen is on, "
-                               "the phone charges or a car kit is connected; nothing is recorded or sent")
-    # Right below the assistant's switch, in its group
-    assert [x["text"] for x in s.find(type="AdwSwitchRow")][:2] == [ASSISTANT, WAKE]
+    row = wake_row(s)
+    assert row["subtitle"] == "Off" and row.get("sensitive", True) is False
+    # Right below the assistant's switch, then the model, in its group
+    assert [x["text"] for x in s.find(type=("AdwSwitchRow", "AdwActionRow"))][:3] == [ASSISTANT, WAKE, "Language Model"]
     assert not r.warnings()
 
 
-def test_wake_word_switch_writes_the_setting(program, gcc_world, phone):
+def test_wake_word_page_switch_and_words(program, gcc_world, phone):
     phone.model()
     phone.enabled()
-    wake = {"op": "gsettings_get", "schema": "org.plinius.wakeword", "key": "enabled"}
-    r = gcc_world.run(program, [settle(), dump("on"), set_active(True, type="AdwSwitchRow", text=WAKE), settle(),
-                                {**wake, "label": "set"},
-                                {"op": "gsettings_set", "schema": "org.plinius.wakeword", "key": "enabled",
-                                 "value": "false"}, settle(), dump("back")])
-    assert switch(r.dump("on"), WAKE).get("sensitive", True) is True
+    r = gcc_world.run(program, [settle(), click(type="AdwActionRow", text=WAKE), settle(), dump("wake"),
+                                set_active(True, type="AdwSwitchRow", text=WAKE), settle(), wake_get("enabled", "set"),
+                                {"op": "back"}, settle(), dump("main")])
+    s = r.dump("wake")
+    assert s.one(type="AdwNavigationPage")["text"] == WAKE
+    sw = switch(s, WAKE)
+    assert sw["active"] is False and sw["subtitle"] == LISTENS
+    group = s.one(type="AdwPreferencesGroup", text="Words")
+    assert group["subtitle"] == ("Two or three words you rarely say otherwise. English-sounding words are recognized "
+                                 "best; “Hey Plinius” is tuned for this phone.")
+    assert s.one(type="AdwEntryRow")["text"] == "Say" and entry(s) == "Hey Plinius"
+    # Already the words it is tuned for: nothing to go back to
+    assert not s.find(type="AdwButtonRow")
     assert r.value("set") == "true"
-    assert switch(r.dump("back"), WAKE)["active"] is False
+    assert wake_row(r.dump("main"))["subtitle"] == "On: “Hey Plinius”"
+    assert not r.warnings()
+
+
+def test_wake_words_of_ones_own(program, gcc_world, phone):
+    phone.enabled()
+    r = gcc_world.run(program, [settle(), push("ai-wake-word"), settle(),
+                                set_text("  Hallo Computer ", type="AdwEntryRow"), apply(type="AdwEntryRow"), settle(),
+                                wake_get("phrase", "own"), wake_put("enabled", "true"), settle(), dump("own words"),
+                                click(type="AdwButtonRow", text="Back to “Hey Plinius”"), settle(),
+                                wake_get("phrase", "reset"), dump("after reset")])
+    assert r.value("own") == "'Hallo Computer'"
+    assert r.dump("own words").one(type="AdwButtonRow")["text"] == "Back to “Hey Plinius”"
+    assert r.value("reset") == "'Hey Plinius'"
+    assert entry(r.dump("after reset")) == "Hey Plinius"
+    assert not r.dump("after reset").find(type="AdwButtonRow")
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("text", ["42 !", "Привет", "Hey " + "x" * 40])
+def test_wake_words_it_cannot_use_are_refused(program, gcc_world, phone, text):
+    r = gcc_world.run(program, [settle(), push("ai-wake-word"), settle(),
+                                set_text(text, type="AdwEntryRow"), apply(type="AdwEntryRow"), settle(),
+                                wake_get("phrase"), dump("refused"),
+                                set_text("Hey", type="AdwEntryRow"), settle(), dump("typing")])
+    assert r.value("phrase") == "'Hey Plinius'"
+    assert r.dump("refused").one(type="AdwEntryRow")["classes"] == ["error"]
+    assert "classes" not in r.dump("typing").one(type="AdwEntryRow")
+
+
+def test_wake_words_empty_go_back_to_hey_plinius(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), wake_put("phrase", "'Computer'"), push("ai-wake-word"), settle(),
+                                dump("set"), set_text("   ", type="AdwEntryRow"), apply(type="AdwEntryRow"), settle(),
+                                wake_get("phrase"), dump("empty")])
+    # Set elsewhere: shown here; umlauts and accents count as the letters plinius-wakeword makes of them
+    assert entry(r.dump("set")) == "Computer"
+    assert r.value("phrase") == "'Hey Plinius'"
+    assert entry(r.dump("empty")) == "Hey Plinius"
+
+
+@pytest.mark.parametrize("text", ["Grüß dich, Ömer", "ÄÜ ẞ", "Café olé", "O'Neil's 'friend'", "Hey Привет R2D2"])
+def test_wake_words_with_other_letters(program, gcc_world, phone, text):
+    r = gcc_world.run(program, [settle(), push("ai-wake-word"), settle(), set_text(text, type="AdwEntryRow"),
+                                apply(type="AdwEntryRow"), settle(), wake_get("phrase"), dump("taken")])
+    assert r.value("phrase") == (f'"{text}"' if "'" in text else f"'{text}'")
+    assert "classes" not in r.dump("taken").one(type="AdwEntryRow")
+
+
+def test_wake_word_page_of_a_plinius_wakeword_without_words(program, gcc_world, phone, old_wake_schema):
+    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(old_wake_schema)
+    phone.enabled()
+    r = gcc_world.run(program, [settle(), wake_put("enabled", "true"), settle(), dump("main"),
+                                push("ai-wake-word"), settle(), dump("wake")])
+    assert wake_row(r.dump("main"))["subtitle"] == "On: “Hey Plinius”"
+    assert switch(r.dump("wake"), WAKE)["active"] is True
+    assert not r.dump("wake").find(type="AdwEntryRow")
+    assert not r.warnings()
 
 
 def test_no_wake_word_row_without_plinius_wakeword(program, gcc_world, phone, no_wake_schema):
@@ -397,6 +588,300 @@ def test_no_wake_word_row_without_plinius_wakeword(program, gcc_world, phone, no
     phone.model()
     phone.enabled()
     r = gcc_world.run(program, [settle(), dump("page")])
-    assert not r.dump("page").find(type="AdwSwitchRow", text=WAKE)
+    assert not r.dump("page").find(text=WAKE)
     assert switch(r.dump("page"), ASSISTANT)["active"] is True
     assert not r.warnings()
+
+
+# --- Language Model: a page of its own, the catalog and files of one's own ------------------------------------------
+def models_page():
+    return [settle(), click(type="AdwActionRow", text="Language Model"), settle()]
+
+
+def model_rows(s):
+    return s.within(type="AdwPreferencesGroup", subtitle=MODELS).find(type="AdwActionRow")
+
+
+def row(s, name):
+    return s.one(type="AdwActionRow", text=name)
+
+
+def checked(s, name):
+    return [n.get("active", False) for n in row(s, name).walk() if n.get("type") == "GtkCheckButton"]
+
+
+def buttons(s, name):
+    return [n["tooltip"] for n in row(s, name).walk() if n.get("type") == "GtkButton" and n.get("tooltip")]
+
+
+MODELS = ("The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and "
+          "then work on the phone only.")
+ABOUT = {E2B: "Recommended: understands best what you want, and quickly", E4B: "Larger, answers more slowly",
+         Q2B: "Smaller, misunderstands more often", Q4B: "Larger, answers more slowly"}
+
+
+def test_model_page_offers_the_catalog(program, gcc_world, phone):
+    r = gcc_world.run(program, [*models_page(), dump("models")])
+    s = r.dump("models")
+    assert s.one(type="AdwNavigationPage")["text"] == "Language Model"
+    assert [(n["text"], n["subtitle"]) for n in model_rows(s)] == [
+        (E2B, f"{ABOUT[E2B]}\nDownload of 1.0\xa0kB, keeps 2.7\xa0GB of memory"),
+        (E4B, f"{ABOUT[E4B]}\nDownload of 1.0\xa0kB, keeps 2.7\xa0GB of memory"),
+        (Q2B, f"{ABOUT[Q2B]}\nDownload of 1.0\xa0kB, keeps 2.7\xa0GB of memory"),
+        (Q4B, f"{ABOUT[Q4B]}\nDownload of 1.0\xa0PB, keeps 1.0\xa0PB of memory")]
+    for m in CATALOG:
+        assert buttons(s, m["name"]) == ["Download"] and checked(s, m["name"]) == []
+    assert not r.warnings()
+
+
+def test_model_page_with_models_chosen_and_of_ones_own(program, gcc_world, phone):
+    phone.model()                      # Gemma 4 E2B, linked from outside the folder
+    phone.own("my-model.gguf", 2 * GB)
+    phone.own(CATALOG[2]["file"])      # Qwen3.5 2B, there
+    phone.own("notes.txt")
+    phone.own(".hidden.gguf")
+    os.symlink("/nonexistent.gguf", phone.models / "gone.gguf")
+    r = gcc_world.run(program, [*models_page(), dump("models")])
+    s = r.dump("models")
+    assert [n["text"] for n in model_rows(s)] == [E2B, E4B, Q2B, Q4B, "my-model"]
+    # Chosen and lying elsewhere: not this page's to remove
+    assert checked(s, E2B) == [True] and buttons(s, E2B) == []
+    assert row(s, E2B)["subtitle"] == f"{ABOUT[E2B]}\nKeeps 6.0\xa0GB of memory while the assistant is on"
+    assert checked(s, Q2B) == [False] and buttons(s, Q2B) == ["Remove"]
+    assert row(s, "my-model")["subtitle"] == "A model file of your own\nKeeps 4.7\xa0GB of memory while the assistant is on"
+    assert checked(s, "my-model") == [False] and buttons(s, "my-model") == ["Remove"]
+    assert not r.warnings()
+
+
+def test_a_model_file_in_place_of_the_link(program, gcc_world, phone):
+    phone.model(link=False)
+    phone.own("my-model.gguf")
+    r = gcc_world.run(program, [*models_page(), dump("models"),
+                                click(type="GtkCheckButton", within={"type": "AdwActionRow", "text": "my-model"}),
+                                settle(), dump("chosen")])
+    assert [n["text"] for n in model_rows(r.dump("models"))][-2:] == ["my-model", "assistant"]
+    assert checked(r.dump("models"), "assistant") == [True]
+    # Kept, not overwritten by the link
+    assert (phone.models / "assistant-own.gguf").stat().st_size == 3 * GB + 349516256
+    assert phone.chosen() == str(phone.models / "my-model.gguf")
+    assert [n["text"] for n in model_rows(r.dump("chosen"))][-2:] == ["assistant-own", "my-model"]
+    assert not r.warnings()
+
+
+def test_a_model_file_in_place_of_the_link_that_cannot_be_kept(program, gcc_world, phone):
+    phone.model(link=False)
+    phone.own("my-model.gguf")
+    phone.own("assistant-own.gguf")
+    r = gcc_world.run(program, [*models_page(),
+                                click(type="GtkCheckButton", within={"type": "AdwActionRow", "text": "my-model"}),
+                                settle(), dump("after")])
+    assert phone.chosen() is None and checked(r.dump("after"), "assistant") == [True]
+    assert [m["message"] for m in r.warnings()] == [f"Cannot keep the model file {phone.models}/assistant.gguf"]
+
+
+def test_choosing_a_model_links_it_and_restarts_the_model_server(program, gcc_world, phone):
+    phone.model()
+    phone.own(CATALOG[2]["file"])
+    r = gcc_world.run(program, [*models_page(),
+                                click(type="GtkCheckButton", within={"type": "AdwActionRow", "text": Q2B}), wait(500),
+                                dump("chosen"), {"op": "back"}, settle(), dump("main")])
+    assert phone.chosen() == str(phone.models / CATALOG[2]["file"])
+    assert phone.progs.calls("systemctl") == [["--user", "try-restart", LLM]]
+    s = r.dump("chosen")
+    assert checked(s, Q2B) == [True] and checked(s, E2B) == []
+    # Gemma lies outside the folder: chosen no longer, it is not listed as installed
+    assert buttons(s, E2B) == ["Download"] and buttons(s, Q2B) == []
+    assert r.dump("main").one(type="AdwActionRow", text="Language Model")["subtitle"] == (
+        f"{Q2B}\nKeeps 2.7\xa0GB of memory while the assistant is on")
+    assert not r.warnings()
+
+
+def test_a_model_that_cannot_be_linked(program, gcc_world, phone):
+    phone.own("my-model.gguf")
+    phone.models.chmod(0o555)
+    try:
+        r = gcc_world.run(program, [*models_page(),
+                                    click(type="GtkCheckButton", within={"type": "AdwActionRow", "text": "my-model"}),
+                                    settle()])
+    finally:
+        phone.models.chmod(0o755)
+    assert phone.chosen() is None
+    assert [m["message"].split(":")[0] for m in r.warnings()] == [
+        f"Cannot link {phone.models}/assistant.gguf to {phone.models}/my-model.gguf"]
+    assert not phone.progs.calls("systemctl")
+
+
+def test_without_systemctl_the_model_is_chosen_all_the_same(program, gcc_world, phone):
+    phone.own("my-model.gguf")
+    (gcc_world.fake_bin.path / "systemctl").unlink()
+    r = gcc_world.run(program, [*models_page(),
+                                click(type="GtkCheckButton", within={"type": "AdwActionRow", "text": "my-model"}),
+                                settle()])
+    assert phone.chosen() == str(phone.models / "my-model.gguf")
+    assert {m["message"].split(":")[0] for m in r.warnings()} == {"Cannot run systemctl"}
+
+
+def test_a_model_server_that_does_not_restart(program, gcc_world, phone):
+    phone.own("my-model.gguf")
+    phone.progs.rule("systemctl", ["--user", "try-restart", LLM], code=1)
+    r = gcc_world.run(program, [*models_page(),
+                                click(type="GtkCheckButton", within={"type": "AdwActionRow", "text": "my-model"}),
+                                wait(800)])
+    assert phone.chosen() == str(phone.models / "my-model.gguf")
+    assert [m["message"].split(":")[0] for m in r.warnings()] == ["Cannot restart the language model"]
+
+
+@pytest.mark.parametrize("answer", ["Remove", "Cancel"])
+def test_removing_a_model(program, gcc_world, phone, answer):
+    path = phone.own("my-model.gguf", 2 * GB)
+    r = gcc_world.run(program, [*models_page(),
+                                click(type="GtkButton", tooltip="Remove", within={"type": "AdwActionRow", "text": "my-model"}),
+                                wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text=answer),
+                                settle(), dump("after")])
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Remove Language Model?"
+    assert alert["subtitle"] == "my-model is removed from the phone and frees 2.0\xa0GB. It can be downloaded again."
+    assert path.exists() == (answer == "Cancel")
+    assert r.dump("after").has(type="AdwActionRow", text="my-model") == (answer == "Cancel")
+    assert not r.warnings()
+
+
+def test_removing_a_model_that_cannot_be_removed(program, gcc_world, phone):
+    path = phone.own("my-model.gguf")
+    phone.models.chmod(0o555)
+    try:
+        r = gcc_world.run(program, [*models_page(),
+                                    click(type="GtkButton", tooltip="Remove",
+                                          within={"type": "AdwActionRow", "text": "my-model"}),
+                                    wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Remove"), settle()])
+    finally:
+        phone.models.chmod(0o755)
+    assert path.exists()
+    assert [m["message"].split(":")[0] for m in r.warnings()] == [f"Cannot remove {path}"]
+
+
+# --- Downloading a model ------------------------------------------------------------------------------------------
+CURL = ["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2", "--connect-timeout", "20", "-C", "-"]
+
+
+def download(name, answer="Download"):
+    return [click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": name}),
+            wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text=answer)]
+
+
+def test_downloading_a_model_checks_it_and_chooses_it(program, gcc_world, phone):
+    phone.model()
+    phone.curl()
+    m = CATALOG[1]
+    r = gcc_world.run(program, [*models_page(), *download(E4B), wait(1500), dump("done")])
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Download Language Model?" and alert["subtitle"].startswith("Gemma 4 E4B is downloaded")
+    part = phone.models / (m["file"] + ".part")
+    assert gcc_world.fake_bin.calls("curl") == [[*CURL, "-o", str(part), m["url"]]]
+    assert (phone.models / m["file"]).read_bytes() == fetched(m["url"]) and not part.exists()
+    assert phone.chosen() == str(phone.models / m["file"])
+    assert phone.progs.calls("systemctl") == [["--user", "try-restart", LLM]]
+    s = r.dump("done")
+    assert checked(s, E4B) == [True] and buttons(s, E4B) == []
+    assert not s.find(type="AdwActionRow", contains="Step")
+    assert not r.warnings()
+
+
+def test_a_download_goes_on_where_it_stopped(program, gcc_world, phone):
+    phone.curl()
+    m = CATALOG[1]
+    part = phone.own(m["file"] + ".part")
+    part.write_bytes(fetched(m["url"])[:500])
+    r = gcc_world.run(program, [*models_page(), dump("before"), *download(E4B), wait(1500)])
+    assert row(r.dump("before"), E4B)["subtitle"] == f"{ABOUT[E4B]}\n500 bytes of 1.0\xa0kB downloaded"
+    assert (phone.models / m["file"]).read_bytes() == fetched(m["url"])
+    assert not r.warnings()
+
+
+def test_a_download_that_was_all_there_is_only_checked(program, gcc_world, phone):
+    phone.curl()
+    m = CATALOG[1]
+    phone.own(m["file"] + ".part").write_bytes(fetched(m["url"]))
+    r = gcc_world.run(program, [*models_page(), *download(E4B), wait(1500)])
+    assert gcc_world.fake_bin.calls("curl") == []
+    assert phone.chosen() == str(phone.models / m["file"])
+    assert not r.warnings()
+
+
+def test_while_downloading(program, gcc_world, phone):
+    phone.curl("hang", amount=10)
+    r = gcc_world.run(program, [*models_page(), *download(E4B), wait(700), dump("early"), wait(2300), dump("rate"),
+                                click(type="GtkButton", text="Cancel"), settle(), dump("stopped")])
+    early = r.dump("early")
+    progress = early.one(type="AdwActionRow", text="Step 1 of 2: Downloading Gemma 4 E4B")
+    assert progress["subtitle"] == "10 bytes of 1.0\xa0kB"
+    # One download at a time
+    assert all(n.get("sensitive") is False for m in CATALOG
+               for n in row(early, m["name"]).walk() if n.get("tooltip") == "Download")
+    # Bytes came: rate and time left
+    assert r.dump("rate").one(type="AdwActionRow", contains="Step 1 of 2")["subtitle"].startswith(
+        "10 bytes of 1.0\xa0kB · ")
+    assert "minutes left" in r.dump("rate").one(type="AdwActionRow", contains="Step 1 of 2")["subtitle"]
+    # Stopped: what came stays for the next time
+    stopped = r.dump("stopped")
+    assert not stopped.find(type="AdwActionRow", contains="Step")
+    assert row(stopped, E4B)["subtitle"] == f"{ABOUT[E4B]}\n10 bytes of 1.0\xa0kB downloaded"
+    assert not stopped.has(type="AdwAlertDialog") and phone.chosen() is None
+    assert not r.warnings()
+
+
+def test_closing_while_downloading(program, gcc_world, phone):
+    phone.curl("hang")
+    r = gcc_world.run(program, [*models_page(), *download(E4B), wait(700)])
+    assert (phone.models / (CATALOG[1]["file"] + ".part")).stat().st_size == 500
+    assert not r.warnings()
+
+
+def test_a_download_that_fails(program, gcc_world, phone):
+    phone.curl("fail")
+    r = gcc_world.run(program, [*models_page(), *download(E4B), wait_for(type="AdwAlertDialog", text="Download Failed"),
+                                dump("failed")])
+    assert r.dump("failed").one(type="AdwAlertDialog")["subtitle"] == (
+        "Check the internet connection and try again. The download goes on where it stopped.")
+    assert phone.chosen() is None
+    assert [m["message"].split(":")[0] for m in r.warnings()] == ["Download failed"]
+
+
+def test_a_download_that_is_not_the_model(program, gcc_world, phone):
+    phone.curl()
+    m = CATALOG[2]
+    r = gcc_world.run(program, [*models_page(), *download(Q2B),
+                                wait_for(type="AdwAlertDialog", text="Language Model Not Installed"), dump("failed")])
+    assert r.dump("failed").one(type="AdwAlertDialog")["subtitle"] == (
+        "The downloaded file is not the one expected. Try again later.")
+    assert not (phone.models / (m["file"] + ".part")).exists() and not (phone.models / m["file"]).exists()
+    assert [x["message"] for x in r.warnings()] == [f"{m['url']} is not the file it should be"]
+
+
+def test_a_downloaded_model_that_cannot_be_put_in_place(program, gcc_world, phone):
+    phone.curl()
+    m = CATALOG[1]
+    (phone.models / m["file"]).mkdir(parents=True)
+    (phone.models / m["file"] / "x").write_text("")
+    r = gcc_world.run(program, [*models_page(), *download(E4B),
+                                wait_for(type="AdwAlertDialog", text="Language Model Not Installed"), dump("failed")])
+    assert r.dump("failed").one(type="AdwAlertDialog")["subtitle"] == "The model could not be stored on the phone."
+    assert [x["message"].split(":")[0] for x in r.warnings()] == [f"Cannot put {phone.models}/{m['file']} in place"]
+
+
+def test_without_curl(program, gcc_world, phone):
+    r = gcc_world.run(program, [*models_page(), *download(E4B),
+                                wait_for(type="AdwAlertDialog", text="Download Failed"), dump("failed")])
+    assert r.dump("failed").one(type="AdwAlertDialog")["subtitle"] == "The download could not be started."
+    assert [x["message"].split(":")[0] for x in r.warnings()] == ["Cannot run curl"]
+
+
+def test_a_model_too_big_for_the_storage(program, gcc_world, phone):
+    r = gcc_world.run(program, [*models_page(),
+                                click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": Q4B}),
+                                wait_for(type="AdwAlertDialog"), dump("asked")])
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Not Enough Storage"
+    assert re.fullmatch(r"Qwen3\.5 4B needs 1\.0\xa0PB of free storage, .* are free\. Remove files or apps first\.",
+                        alert["subtitle"])
+    assert gcc_world.fake_bin.calls("curl") == []

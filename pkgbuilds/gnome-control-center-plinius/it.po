@@ -5526,9 +5526,6 @@ msgstr "Disattivato: il tasto fa ciò che gli è assegnato"
 msgid "Keeps %s of memory while the assistant is on"
 msgstr "Occupa %s di memoria finché l’assistente è attivo"
 
-msgid "Speech and answers are worked out on the phone. Conversations stay in the Assistant app; only the online sources switched on below use the internet."
-msgstr "Voce e risposte vengono elaborate sul telefono. Le conversazioni restano nell'app Assistente; solo le fonti online attivate qui sotto usano internet."
-
 msgid "Conversation"
 msgstr "Conversazione"
 
@@ -5601,9 +5598,6 @@ msgstr "Voci naturali di Gradium, libere solo per uso personale. La prima porta 
 msgid "Access to Your Data"
 msgstr "Accesso ai tuoi dati"
 
-msgid "The assistant only reads and uses what is switched on here."
-msgstr "L'assistente legge e usa solo ciò che è attivato qui."
-
 msgid "Music and Podcasts"
 msgstr "Musica e podcast"
 
@@ -5637,13 +5631,6 @@ msgstr "Fonti online"
 msgid "Wake Word"
 msgstr "Parola di attivazione"
 
-#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
-msgid "Say “Hey Plinius”. The microphone then listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
-msgstr "Di’ «Hey Plinius». Il microfono resta allora sempre in ascolto mentre lo schermo è acceso, il telefono è in carica o è collegato un vivavoce dell’auto; nulla viene registrato o inviato"
-
-msgid "Off unless switched on here: a source switched on sends its question to a service on the internet."
-msgstr "Disattivate finché non attivi nulla qui: una fonte attivata invia la sua richiesta a un servizio su internet."
-
 msgid "Weather"
 msgstr "Meteo"
 
@@ -5667,3 +5654,103 @@ msgstr "File e foto"
 
 msgid "Finding files and showing photos in your folders"
 msgstr "Trovare file e mostrare foto nelle tue cartelle"
+
+msgid "Recommended: understands best what you want, and quickly"
+msgstr "Consigliato: capisce meglio ciò che vuoi, e in fretta"
+
+msgid "Larger, answers more slowly"
+msgstr "Più grande, risponde più lentamente"
+
+msgid "Smaller, misunderstands more often"
+msgstr "Più piccolo, fraintende più spesso"
+
+#. TRANSLATORS: %s is the wake word, e.g. "Hey Plinius"
+#, c-format
+msgid "On: “%s”"
+msgstr "Attivo: «%s»"
+
+#. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
+#, c-format
+msgid "%1$s is removed from the phone and frees %2$s. It can be downloaded again."
+msgstr "%1$s viene rimosso dal telefono e libera %2$s. Si può scaricare di nuovo."
+
+msgid "Remove Language Model?"
+msgstr "Rimuovere il modello linguistico?"
+
+msgid "A model file of your own"
+msgstr "Un file di modello tuo"
+
+#. TRANSLATORS: bytes downloaded of all, e.g. "350 MB of 1.2 GB"
+#, c-format
+msgid "%s of %s downloaded"
+msgstr "%s di %s scaricati"
+
+#. TRANSLATORS: %1$s is the download size, %2$s the memory it keeps, e.g. "3.3 GB" and "6.0 GB"
+#, c-format
+msgid "Download of %1$s, keeps %2$s of memory"
+msgstr "Download di %1$s, occupa %2$s di memoria"
+
+#. TRANSLATORS: %s is the model's name
+#, c-format
+msgid "Step 2 of 2: Checking %s"
+msgstr "Passo 2 di 2: verifica di %s"
+
+#. TRANSLATORS: %s is the model's name
+#, c-format
+msgid "Step 1 of 2: Downloading %s"
+msgstr "Passo 1 di 2: download di %s"
+
+msgid "Language Model Not Installed"
+msgstr "Modello linguistico non installato"
+
+msgid "The downloaded file is not the one expected. Try again later."
+msgstr "Il file scaricato non è quello previsto. Riprova più tardi."
+
+msgid "The model could not be stored on the phone."
+msgstr "Impossibile salvare il modello sul telefono."
+
+msgid "Download Failed"
+msgstr "Download non riuscito"
+
+msgid "Check the internet connection and try again. The download goes on where it stopped."
+msgstr "Controlla la connessione a internet e riprova. Il download riprende da dove si è fermato."
+
+msgid "The download could not be started."
+msgstr "Impossibile avviare il download."
+
+#. TRANSLATORS: %1$s is the model's name, %2$s the storage it needs, %3$s the free storage
+#, c-format
+msgid "%1$s needs %2$s of free storage, %3$s are free. Remove files or apps first."
+msgstr "%1$s richiede %2$s di spazio libero, ne sono liberi %3$s. Rimuovi prima file o app."
+
+msgid "Not Enough Storage"
+msgstr "Spazio insufficiente"
+
+#. TRANSLATORS: %1$s is the model's name, %2$s the download size, e.g. "3.3 GB"
+#, c-format
+msgid "%1$s is downloaded now from Hugging Face (%2$s). Hugging Face sees the phone's internet address, no account is needed. The model then works on the phone only, without the internet."
+msgstr "%1$s viene scaricato ora da Hugging Face (%2$s). Hugging Face vede l’indirizzo internet del telefono; non serve alcun account. Poi il modello funziona solo sul telefono, senza internet."
+
+msgid "Download Language Model?"
+msgstr "Scaricare il modello linguistico?"
+
+msgid "The microphone listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
+msgstr "Il microfono resta sempre in ascolto mentre lo schermo è acceso, il telefono è in carica o è collegato un vivavoce dell’auto; nulla viene registrato o inviato"
+
+msgid "Words"
+msgstr "Parole"
+
+#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
+msgid "Two or three words you rarely say otherwise. English-sounding words are recognized best; “Hey Plinius” is tuned for this phone."
+msgstr "Due o tre parole che dici raramente. Le parole dal suono inglese vengono riconosciute meglio; «Hey Plinius» è tarato per questo telefono."
+
+#. TRANSLATORS: the title of the field with the wake word: what to say
+msgid "Say"
+msgstr "Cosa dici"
+
+#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
+msgid "Back to “Hey Plinius”"
+msgstr "Torna a «Hey Plinius»"
+
+msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
+msgstr "L’assistente ragiona con il modello scelto qui. I modelli vengono scaricati da Hugging Face e poi funzionano solo sul telefono."
