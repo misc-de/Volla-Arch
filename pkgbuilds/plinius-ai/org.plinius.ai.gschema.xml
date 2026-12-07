@@ -18,7 +18,7 @@
     <key name="follow-up-listening" type="b">
       <default>true</default>
       <summary>Keep listening for follow-up questions</summary>
-      <description>After an answer that lists appointments the microphone stays open a few seconds for a question about them; only follow-up questions count then.</description>
+      <description>After a spoken answer the microphone stays open a few seconds for the next question or command, without the button.</description>
     </key>
     <key name="address" enum="org.plinius.ai.Address">
       <default>'auto'</default>

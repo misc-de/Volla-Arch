@@ -601,23 +601,28 @@ def test_answer_with_a_list_opens_the_microphone_once_spoken(ai, dialog):
     assert follow.kind == "follow" and follow.kw == {"seconds": ai.FOLLOW_LISTEN}
 
 
-def test_open_microphone_ignores_anything_else(ai, dialog):
+def test_open_microphone_takes_the_next_request(ai, dialog, monkeypatch):
     said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "time - casual de")
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
     r = ai.Round("follow")
     ai.CURRENT = r
-    r.handle("Mach das Licht aus")  # the TV in the background: nothing switched, no model asked
-    assert said == [] and ai.CURRENT is None and logged[-1]["result"] == "not a follow-up"
+    r.handle("Wie spät ist es")  # no follow-up question, a request of its own: carried out like after the button
+    (_text, then), = said
+    assert logged[-1]["intent"] == "time" and logged[-1]["listen"] == ai.FOLLOW_LISTEN and then is not None
 
 
-def test_follow_up_without_listening_ends_the_round(ai, dialog, monkeypatch):
+def test_every_spoken_answer_opens_the_microphone(ai, dialog, monkeypatch):
     said, rounds, logged = dialog
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
     monkeypatch.setattr(ai, "follow_up", lambda ctx, text, f, lang, rnd: "Gut.")
     r = ai.Round()
     ai.CURRENT = r
-    r.handle("Und der zweite?")
-    assert said == [("Gut.", None)] and ai.CURRENT is None
+    r.handle("Und der zweite?")  # an answer that names nothing either waits for the next request
+    (text, then), = said
+    assert text == "Gut." and ai.CURRENT is r and logged[-1]["listen"] == ai.FOLLOW_LISTEN
+    then()
+    assert ai.CURRENT.kind == "follow" and ai.CURRENT.kw == {"seconds": ai.FOLLOW_LISTEN}
 
 
 def test_button_during_the_open_microphone_ends_it(ai, dialog):
@@ -844,15 +849,19 @@ def test_words_keep_the_request_and_a_wordless_sound_waits_three_seconds_more(ai
     assert r.quiet == 0 and again in glib.removed and ai.CURRENT is None
 
 
-@pytest.mark.parametrize("kind", ["follow", "confirm"])
-def test_answers_keep_their_own_window(ai, monkeypatch, kind):
+@pytest.mark.parametrize("kind,window", [
+    # Words began within the open microphone's seconds: they may take as long as after the button
+    ("follow", 12),
+    ("confirm", 5),
+])
+def test_answers_keep_their_own_window(ai, monkeypatch, kind, window):
     glib = FakeGLib()
     monkeypatch.setattr(ai, "GLib", glib)
     monkeypatch.setattr(ai, "call", lambda *a, **k: None)
     r = ai.Round(kind, ai.Confirm("Anrufen?", lambda: None) if kind == "confirm" else None, seconds=5)
     activity(r, "speech")
     activity(r, "listening")
-    assert r.quiet == 0 and [glib.sources[s][1] for s in glib.of_kind("seconds")] == [5]
+    assert r.quiet == 0 and [glib.sources[s][1] for s in glib.of_kind("seconds")] == [window]
 
 
 # --- events with place, end and note ------------------------------------------------------------------------
@@ -944,7 +953,7 @@ def test_calling_a_name_with_two_hits_ends_in_a_question_before_dialling(ai, dia
     ai.CURRENT = r
     monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a follow-up never asks the model"))
     r.handle("Den ersten")  # Daniel Müller has no work number
-    assert said[-1] == ("Für Daniel Müller gibt es diese Nummer nicht.", None)
+    assert said[-1][0] == "Für Daniel Müller gibt es diese Nummer nicht."
     ai.pick_contact("Daniel", False, "de", Rnd(), lambda c, r: ai.call_confirm(c, "work", False, "de", r))
     r = ai.Round()
     ai.CURRENT = r
@@ -1036,8 +1045,8 @@ def test_locked_phone_without_the_lock_screen_setting(ai, dialog, monkeypatch):
     r = ai.Round()
     ai.CURRENT = r
     r.handle("Wie spät ist es?")  # not even the time: no model asked
-    assert said == [("Bitte entsperren Sie zuerst das Telefon.", None)]
-    assert logged[-1]["intent"] == "locked" and ai.context() is None and ai.CURRENT is None
+    assert [text for text, _then in said] == ["Bitte entsperren Sie zuerst das Telefon."]
+    assert logged[-1]["intent"] == "locked" and ai.context() is None and ai.CURRENT is r
 
 
 def test_follow_up_in_the_language_set(ai, dialog, monkeypatch):
@@ -1182,7 +1191,8 @@ def test_a_round_listens_works_and_ends(ai, bus, monkeypatch):
     assert ai.PHASE == "working" and calls == ["Start", "Stop"]  # signalled before the model is asked
     run_idle(ai)
     assert session.states() == ["listening", "working", "idle"]
-    assert len(said) == 1 and ai.CURRENT is None  # the time, spoken once the light is out
+    # the time, spoken once the light is out; the round waits for it, then the microphone opens again
+    assert len(said) == 1 and ai.CURRENT is r
 
 
 @pytest.mark.parametrize("language,started", [
@@ -1222,14 +1232,14 @@ def test_a_confirmation_works_then_ends(ai, bus):
     assert done == [1] and said == [] and session.states() == ["listening", "working", "idle"]
 
 
-def test_something_else_on_the_open_microphone_ends_the_light(ai, bus, monkeypatch):
-    session, *_ = bus
-    monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("never asked"))
+def test_a_request_on_the_open_microphone_is_carried_out(ai, bus, monkeypatch):
+    session, _owned, _calls, said, _logged = bus
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "time - casual de")
     ai.forget()
     r = ai.CURRENT = ai.Round("follow", seconds=5)
-    heard(r, "Mach das Licht aus")
+    heard(r, "Wie spät ist es")
     run_idle(ai)
-    assert session.states() == ["listening", "working", "idle"] and ai.CURRENT is None
+    assert session.states() == ["listening", "working", "idle"] and len(said) == 1
 
 
 def test_a_question_back_listens_again(ai, bus, monkeypatch):
@@ -2024,11 +2034,12 @@ def test_an_answer_is_heard_and_said(ai, dialog, turns):
     assert turns == [("u", "Wo ist der erste?"), ("a", "Zahnarzt: Praxis Dr. Beispiel, Hauptstraße 1.")]
 
 
-def test_what_the_open_microphone_ignores_is_not_kept(ai, dialog, turns):
+def test_what_the_open_microphone_hears_is_kept(ai, dialog, turns, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "time - casual de")
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
     r = ai.CURRENT = ai.Round("follow")
-    r.handle("Mach das Licht aus")
-    assert turns == []
+    r.handle("Wie spät ist es")
+    assert turns[0] == ("u", "Wie spät ist es") and turns[1][0] == "a" and len(turns) == 2
 
 
 def test_locked_out_is_kept_too(ai, dialog, turns, monkeypatch):

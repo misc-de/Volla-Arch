@@ -11,6 +11,8 @@ Mail and SMS stay drafts. Personal data never reaches the log: for contact, call
 rounds only the category and timings are logged.
 Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer to the events or contacts the
 last answer named; that context stays in memory only, for two minutes, and is dropped when the phone locks.
+After a spoken answer the microphone stays open five seconds (follow-up-listening): the next question or command
+needs no button.
 What it does now is on the session bus (org.plinius.Assistant1, property State: idle, listening, working):
 Phosh lights the notch from it, a wobbling rim while it listens and pulsing waves while it works.
 Every turn (what was heard, what it said, a command carried out without a word) goes into the conversation
@@ -1298,7 +1300,7 @@ def calendar_list(day, f, lang, rnd):
 
 # --- follow-up questions -----------------------------------------------------------------------------------
 FOLLOW_CONTEXT = 120  # seconds the last answer can be asked about
-FOLLOW_LISTEN = 5     # seconds the microphone stays open after a list of events; 0 = only the button
+FOLLOW_LISTEN = 5     # seconds the microphone stays open after a spoken answer, for the next request
 FOLLOW_ASK = 7        # ... after "Wen meinen Sie?"
 LAST = None
 
@@ -2117,7 +2119,7 @@ def ready_tone():
 
 class Round:
     """One listening turn. kind 'command' runs the pipeline, 'confirm' waits for yes/no, 'follow' (the microphone
-    left open after an answer) takes only follow-up questions: anything else needs the button."""
+    left open after an answer) takes the next request the same way: words must start within its seconds."""
 
     cancelled = False  # the button dropped it
     quiet = 0  # the QUIET timeout of a request after the button, while no word comes
@@ -2211,6 +2213,10 @@ class Round:
             if self.connecting and a != "connecting":
                 self.linked()
             if a == "speech":
+                if self.kind == "follow" and "speech" not in self.t and self.timeout:
+                    # words came in time: the request may take as long as one after the button
+                    GLib.source_remove(self.timeout)
+                    self.timeout = GLib.timeout_add_seconds(12, self.give_up)
                 self.t.setdefault("speech", time.monotonic())
                 if self.quiet:  # words come: the request runs until the utterance is heard
                     GLib.source_remove(self.quiet)
@@ -2308,12 +2314,6 @@ class Round:
             record("u", text)
             return self.reply(text, "locked", "-", f, lang, unlock_first(f, lang))
         fu = self.follow(text, is_locked)
-        if fu is None and self.kind == "follow":
-            # the open microphone heard something else (a TV, a talk nearby): never act on it, nor keep it
-            log({"result": "not a follow-up", "t": self.rel()})
-            set_phase("idle")
-            end_round()
-            return False
         record("u", text)
         if fu is not None:
             model, intent, (f, lang, reply) = "-", "followup", fu
@@ -2393,8 +2393,9 @@ class Round:
         if DRY:
             print("  ->", "[silent]" if self.silent else "[spoken]", reply if not personal else "[reply]")
         elif not self.silent:  # commands just happen; only answers and failures are spoken
-            # a question ("Wen meinst du?") always waits for its answer, a list only with the setting
-            seconds = self.listen if self.listen == FOLLOW_ASK or self.prefs["follow-up-listening"] else 0
+            # a question ("Wen meinst du?") always waits for its answer, any other answer with the setting
+            seconds = FOLLOW_ASK if self.listen == FOLLOW_ASK else FOLLOW_LISTEN if self.prefs["follow-up-listening"] \
+                else 0
             speak(reply, lang, then=(lambda: listen_again(seconds)) if seconds else None)
             if seconds:
                 entry["listen"] = seconds
@@ -2406,7 +2407,7 @@ class Round:
 
 
 def listen_again(seconds):
-    """After an answer that names things: the microphone stays open a few seconds for a follow-up."""
+    """After a spoken answer: the microphone stays open a few seconds for the next request."""
     global CURRENT
     feedback("button-pressed")
     try:
