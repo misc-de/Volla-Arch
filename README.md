@@ -130,7 +130,7 @@ smartphone work on the same apps together.
 
 Android 16 runs on the phone in a container of its own. Android apps sit in the app overview next
 to the Linux apps, open in windows of their own and use the phone's graphics chip, sensors, GPS,
-NFC and sound.
+NFC and sound. Optional: switch it on in **Settings › Android**.
 
 <p align="center"><img src="https://plinius.cais.de/images/13_plinius_android_home.png?v=2026113001" alt="Android's home screen on the phone" width="300">
 <img src="https://plinius.cais.de/images/12_plinius_android.png?v=2026113001" alt="Android's Settings app on the phone" width="300"></p>
@@ -146,13 +146,6 @@ to Google.
 | <img src="https://plinius.cais.de/images/stores/play.png?v=2026113002" alt="" width="40"> | **Play Store** (optional) | Google's own store, with a Google account |
 | <img src="https://plinius.cais.de/images/stores/droidify.png?v=2026113002" alt="" width="40"> | **Droid-ify** (optional) | F-Droid's apps in a different look |
 | <img src="https://plinius.cais.de/images/stores/obtainium.png?v=2026113002" alt="" width="40"> | **Obtainium** (optional) | Apps straight from the release pages of their developers |
-
-### 🕹️ DOS games
-
-The DOS Installer sets up MS-DOS games from floppy disk images, CDs, archives or GOG installers.
-Each game gets its own icon in the app overview and starts full screen in DOSBox or ScummVM.
-
-<p align="center"><img src="https://plinius.cais.de/images/11_plinius_dos.png?v=2026112304" alt="DOOM II full screen in landscape, the touch stick and buttons beside the picture"></p>
 
 <sub><b>INSTALLATION</b></sub>
 
