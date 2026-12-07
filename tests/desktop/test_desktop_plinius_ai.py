@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 import struct
+import subprocess
 import types
 
 import pytest
@@ -55,25 +56,80 @@ def test_log_without_xdg_state_home(monkeypatch, tmp_path):
     assert json.loads(open(ai.LOG).read())["started"] is True
 
 
-# --- the assistant button ------------------------------------------------------------------------------------
-def write_input(sysfs, event, name):
-    d = sysfs / event / "device"
-    d.mkdir(parents=True)
-    (d / "name").write_text(name + "\n")
+# --- the assistant button: plinius-assist's press set for it (org.plinius.assistant-button) ------------------
+BUTTON_SCHEMA = PKG / "plinius-assist" / "org.plinius.assistant-button.gschema.xml"
+AI_SCHEMA = DIR / "org.plinius.ai.gschema.xml"
 
 
-def test_key_device_is_gpio_keys_whatever_its_number(ai, tmp_path):
-    sysfs = tmp_path / "sys"
-    write_input(sysfs, "event0", "mtk-pmic-keys")
-    write_input(sysfs, "event3", "gpio-keys")
-    write_input(sysfs, "event5", "NVTCapacitiveTouchScreen")
-    assert ai.key_device(str(sysfs), "/dev/input") == "/dev/input/event3"
+@pytest.fixture
+def settings(ai, monkeypatch, tmp_path):
+    """Both schemas compiled (or the ones given), in memory; claim_button() sees only these."""
+    def make(*xmls):
+        d = tmp_path / f"schemas{len(list(tmp_path.glob('schemas*')))}"
+        d.mkdir()
+        for name, xml in xmls or ((BUTTON_SCHEMA.name, BUTTON_SCHEMA.read_text()),
+                                  (AI_SCHEMA.name, AI_SCHEMA.read_text())):
+            (d / name).write_text(xml)
+        subprocess.run(["glib-compile-schemas", "--strict", str(d)], check=True)
+        source = Gio.SettingsSchemaSource.new_from_directory(str(d), None, True)
+        backend = Gio.memory_settings_backend_new()
+        made = {}
+
+        def new(schema_id):
+            if schema_id not in made:
+                made[schema_id] = Gio.Settings.new_full(source.lookup(schema_id, True), backend, None)
+            return made[schema_id]
+        monkeypatch.setattr(ai, "Gio", Proxy(Gio, Settings=Proxy(Gio.Settings, new=new), SettingsSchemaSource=Proxy(
+            Gio.SettingsSchemaSource, get_default=lambda: source)))
+        return new
+    return make
 
 
-def test_key_device_missing_ends_the_service(ai, tmp_path):
-    write_input(tmp_path / "sys", "event0", "mtk-pmic-keys")
-    with pytest.raises(SystemExit, match="gpio-keys"):
-        ai.key_device(str(tmp_path / "sys"), "/dev/input")
+def presses(new):
+    button = new("org.plinius.assistant-button")
+    return [button.get_string(p) for p in ("short-press", "double-press", "long-press")]
+
+
+def test_the_first_start_puts_the_assistant_on_a_short_press(ai, settings, monkeypatch):
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+    new = settings()
+    new("org.plinius.assistant-button").set_string("short-press", "torch")
+    ai.claim_button()
+    assert presses(new) == ["assistant", "none", "none"] and new("org.plinius.ai").get_boolean("button-claimed")
+    assert logged == [{"button": "short press"}]
+    # Taken off it in Settings: the next start leaves it so
+    new("org.plinius.assistant-button").set_string("short-press", "camera")
+    ai.claim_button()
+    assert presses(new) == ["camera", "none", "none"] and len(logged) == 1
+
+
+def test_a_press_that_has_the_assistant_already_stays(ai, settings):
+    new = settings()
+    new("org.plinius.assistant-button").set_string("long-press", "assistant")
+    new("org.plinius.assistant-button").set_string("short-press", "torch")
+    ai.claim_button()
+    assert presses(new) == ["torch", "none", "assistant"] and new("org.plinius.ai").get_boolean("button-claimed")
+
+
+def test_an_old_plinius_assist_is_left_alone_until_it_knows_the_assistant(ai, settings):
+    old = BUTTON_SCHEMA.read_text().replace('<value nick="assistant" value="7"/>', "")
+    new = settings((BUTTON_SCHEMA.name, old), (AI_SCHEMA.name, AI_SCHEMA.read_text()))
+    ai.claim_button()
+    assert presses(new) == ["none", "none", "none"] and not new("org.plinius.ai").get_boolean("button-claimed")
+
+
+@pytest.mark.parametrize("schemas", ["button", "ai"])
+def test_without_a_schema_nothing_is_claimed(ai, settings, schemas):
+    xml = BUTTON_SCHEMA if schemas == "button" else AI_SCHEMA
+    settings((xml.name, xml.read_text()))
+    ai.claim_button()  # no error, nothing to set
+
+
+def test_without_any_schema_source_nothing_is_claimed(ai, monkeypatch):
+    monkeypatch.setattr(ai, "Gio", Proxy(Gio, SettingsSchemaSource=Proxy(Gio.SettingsSchemaSource,
+                                                                         get_default=lambda: None)))
+    ai.claim_button()
 
 
 # --- apps in a scope of their own ----------------------------------------------------------------------------
@@ -629,27 +685,9 @@ def test_button_during_the_open_microphone_ends_it(ai, dialog):
     said, rounds, logged = dialog
     follow = ai.Round("follow")
     ai.CURRENT = follow
-    rd, wr = os.pipe()
-    os.write(wr, struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, 0) +   # release: ignored
-             struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, 1))
-    try:
-        assert ai.on_key(rd, None) is True
-    finally:
-        os.close(rd)
-        os.close(wr)
+    ai.press()
     assert follow.stopped and follow.cancelled and ai.CURRENT is None and rounds == [follow] and said == []
     assert logged[-1]["result"] == "stopped" and logged[-1]["kind"] == "follow"
-
-
-def keys(ai, *values):
-    """The button as gpio-keys reports it: 1 pressed, 0 released, 2 held (repeat)."""
-    rd, wr = os.pipe()
-    os.write(wr, b"".join(struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, v) for v in values))
-    try:
-        return ai.on_key(rd, None)
-    finally:
-        os.close(rd)
-        os.close(wr)
 
 
 def test_button_while_answering_interrupts(ai, dialog, monkeypatch):
@@ -659,10 +697,10 @@ def test_button_while_answering_interrupts(ai, dialog, monkeypatch):
     busy = ai.Round()
     busy.listening = False  # heard, now answering or waiting for its words to end
     ai.CURRENT = busy
-    keys(ai, 1, 2)
+    ai.press()
     assert busy.cancelled and not busy.stopped and ducked == [1]
     assert logged[-1]["result"] == "interrupted" and logged[-1]["kind"] == "command"
-    assert ai.CURRENT is rounds[-1] and ai.CURRENT is not busy and ai.PRESS["round"] is ai.CURRENT
+    assert ai.CURRENT is rounds[-1] and ai.CURRENT is not busy
 
 
 def test_button_again_while_listening_ends_the_request(ai, dialog, monkeypatch):
@@ -670,12 +708,12 @@ def test_button_again_while_listening_ends_the_request(ai, dialog, monkeypatch):
     monkeypatch.setattr(ai, "duck", lambda: pytest.fail("nothing to turn down"))
     phases = []
     monkeypatch.setattr(ai, "set_phase", phases.append)
-    keys(ai, 1, 0)  # pressed: it listens
+    ai.press()  # pressed: it listens
     first = ai.CURRENT
-    keys(ai, 1, 0)  # pressed again before a word: done, no new round
+    ai.press()  # pressed again before a word: done, no new round
     assert first.stopped and first.cancelled and ai.CURRENT is None and rounds == [first]
-    assert phases == ["idle"] and logged[-1]["result"] == "stopped" and ai.PRESS["round"] is None
-    keys(ai, 1)  # the next press starts a request again
+    assert phases == ["idle"] and logged[-1]["result"] == "stopped"
+    ai.press()  # the next press starts a request again
     assert ai.CURRENT is rounds[-1] is not first
 
 
@@ -683,7 +721,7 @@ def test_button_on_a_question_counts_as_no(ai, dialog):
     _said, rounds, logged = dialog
     done = []
     asking = ai.CURRENT = ai.Round("confirm", ai.Confirm("Anrufen?", lambda: done.append(1)))
-    keys(ai, 1)
+    ai.press()
     assert asking.stopped and done == [] and logged[-1]["kind"] == "confirm"
     assert ai.CURRENT is None and _said == []  # no "Abgebrochen.": the button said it
 
@@ -691,7 +729,7 @@ def test_button_on_a_question_counts_as_no(ai, dialog):
 def test_button_when_idle_turns_nothing_down(ai, dialog, monkeypatch):
     _said, rounds, logged = dialog
     monkeypatch.setattr(ai, "duck", lambda: pytest.fail("nothing to interrupt"))
-    keys(ai, 1)
+    ai.press()
     assert ai.CURRENT is rounds[-1] and logged == []
 
 
@@ -702,7 +740,7 @@ def test_button_while_the_model_thinks_restarts_after_unwinding(ai, dialog, monk
     working = ai.CURRENT = ai.Round()
     working.listening = False
     monkeypatch.setattr(ai, "WORK", [{}])
-    keys(ai, 1)
+    ai.press()
     assert cancelled == [1] and working.cancelled and working.restart
     assert ai.CURRENT is working and len(rounds) == 1  # its llm() raises Cancelled, Round.run starts anew
 
@@ -731,50 +769,39 @@ def test_a_dropped_round_does_not_work(ai, dialog):
     assert r.run(lambda text: pytest.fail("dropped"), "Wie spät ist es") is False
 
 
-def test_long_press_only_stops(ai, dialog, monkeypatch):
+def test_stop_while_speaking_only_stops(ai, dialog, monkeypatch):
+    """A long press left at "Nothing" (plinius-assist calls Stop): nothing new starts."""
     _said, rounds, logged = dialog
-    clock = iter([100.0, 100.8])
-    monkeypatch.setattr(ai.time, "monotonic", lambda: next(clock))
     speaking = ai.CURRENT = ai.Round()
     speaking.listening = False
-    keys(ai, 1, 2, 2, 0)  # held 0.8 s: interrupts, and the round it opened ends again
-    new = rounds[-1]
-    assert speaking.cancelled and new.stopped and new.cancelled
-    assert ai.CURRENT is None and logged[-1]["result"] == "stopped" and ai.PRESS["round"] is None
+    ai.stop()
+    assert speaking.cancelled and rounds == [speaking] and ai.CURRENT is None
+    assert logged[-1]["result"] == "interrupted"
 
 
-@pytest.mark.parametrize("held, spoke", [(0.3, False), (0.8, True)])
-def test_short_press_or_words_keep_listening(ai, dialog, monkeypatch, held, spoke):
+def test_stop_while_listening_ends_the_request(ai, dialog):
+    _said, rounds, logged = dialog
+    listening = ai.CURRENT = ai.Round()
+    ai.stop()
+    assert listening.stopped and ai.CURRENT is None and logged[-1]["result"] == "stopped" and rounds == [listening]
+
+
+def test_stop_while_the_model_thinks_unwinds_without_a_new_request(ai, dialog, monkeypatch):
     _said, rounds, _logged = dialog
-    clock = iter([100.0, 100.0 + held])
-    monkeypatch.setattr(ai.time, "monotonic", lambda: next(clock))
-    keys(ai, 1)
-    if spoke:
-        ai.CURRENT.t["speech"] = 100.2  # talking while holding: the request stands
-    keys(ai, 0)
-    assert ai.CURRENT is rounds[-1] and not rounds[-1].stopped
+    cancelled = []
+    monkeypatch.setattr(ai, "cancel_work", lambda: cancelled.append(1))
+    working = ai.CURRENT = ai.Round()
+    working.listening = False
+    monkeypatch.setattr(ai, "WORK", [{}])
+    ai.stop()
+    assert cancelled == [1] and working.cancelled and not getattr(working, "restart", False)
 
 
-def test_other_keys_are_not_the_button(ai, dialog):
-    _said, rounds, _logged = dialog
-    rd, wr = os.pipe()
-    os.write(wr, struct.pack("llHHi", 0, 0, ai.EV_KEY, 0x74, 1) + struct.pack("llHHi", 0, 0, 4, ai.KEY_ASSISTANT, 1))
-    try:
-        ai.on_key(rd, None)  # the power key, a scan code: neither starts anything
-    finally:
-        os.close(rd)
-        os.close(wr)
-    assert rounds == [] and ai.CURRENT is None
-
-
-def test_release_without_its_round(ai, dialog):
-    _said, rounds, _logged = dialog
-    keys(ai, 0)  # a release whose press came before the service
-    assert ai.CURRENT is None
-    keys(ai, 1)
-    ai.CURRENT = None  # the round ended before the release
-    keys(ai, 0)
-    assert not rounds[-1].stopped
+def test_stop_when_idle_does_nothing(ai, dialog, monkeypatch):
+    _said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "duck", lambda: pytest.fail("nothing to interrupt"))
+    ai.stop()
+    assert ai.CURRENT is None and rounds == [] and logged == []
 
 
 def test_end_of_a_round_turns_the_music_up_again(ai, monkeypatch):
@@ -970,13 +997,7 @@ def test_button_when_the_microphone_cannot_start(ai, dialog, monkeypatch):
     def broken(*a, **k):
         raise GLib.Error("no dictation")
     monkeypatch.setattr(ai, "Round", broken)
-    rd, wr = os.pipe()
-    os.write(wr, struct.pack("llHHi", 0, 0, ai.EV_KEY, ai.KEY_ASSISTANT, 1))
-    try:
-        ai.on_key(rd, None)
-    finally:
-        os.close(rd)
-        os.close(wr)
+    ai.press()
     assert ai.CURRENT is None and logged[-1]["result"] == "dictate failed"
 
 
@@ -1093,7 +1114,7 @@ def test_schema_matches_the_assistant():
     root = ET.parse(DIR / "org.plinius.ai.gschema.xml").getroot()
     keys = {k.get("name"): k.findtext("default") for k in root.iter("key")}
     assert keys == {"follow-up-listening": "true", "address": "'auto'", "language": "'auto'", "lock-screen": "true",
-                    "history-days": "30"}
+                    "history-days": "30", "button-claimed": "false"}
     days = next(k for k in root.iter("key") if k.get("name") == "history-days")
     assert days.get("type") == "u" and days.find("range").attrib == {"min": "0", "max": "365"}
     assert 'install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"' in (DIR / "PKGBUILD").read_text()
@@ -1157,11 +1178,23 @@ def test_state_is_exported_and_owned(ai, bus):
     (path, iface, method, get_property, set_property), = session.registered
     assert path == "/org/plinius/Assistant1" and iface.name == "org.plinius.Assistant1"
     assert [(p.name, p.signature) for p in iface.properties] == [("State", "s")]
-    assert method is None and set_property is None
+    assert [(m.name, list(m.in_args), list(m.out_args)) for m in iface.methods] == [("Press", [], []), ("Stop", [], [])]
+    assert method is ai.on_method_call and set_property is None
     (conn, name, flags, *_), = owned
     assert conn is session and name == "org.plinius.Assistant1"
     assert get_property(None, ":1.9", path, iface.name, "State").unpack() == "idle"
     assert get_property(None, ":1.9", path, iface.name, "Other") is None
+
+
+@pytest.mark.parametrize("method, called", [("Press", "press"), ("Stop", "stop")])
+def test_the_button_comes_as_a_method_call(ai, bus, monkeypatch, method, called):
+    """plinius-assist calls Press for the press set for the assistant, Stop for a long press at "Nothing"."""
+    got, returned = [], []
+    monkeypatch.setattr(ai, "press", lambda: got.append("press"))
+    monkeypatch.setattr(ai, "stop", lambda: got.append("stop"))
+    invocation = types.SimpleNamespace(return_value=returned.append)
+    ai.on_method_call(None, ":1.20", "/org/plinius/Assistant1", "org.plinius.Assistant1", method, None, invocation)
+    assert got == [called] and returned == [None]
 
 
 def test_state_changes_are_signalled_once(ai, bus):
@@ -1787,7 +1820,7 @@ def test_headset_without_a_link_ends_the_request(ai, linking):
 def test_headset_conversation_holds_hands_free(ai, dialog, subs, monkeypatch):
     _said, rounds, _logged = dialog
     monkeypatch.setattr(ai, "default_source", lambda: ai.HEADSET_SOURCE)
-    keys(ai, 1)
+    ai.press()
     (hold,) = subs
     assert ai.HEADSET["on"] and ai.HEADSET["hold"] is hold and ai.CURRENT is rounds[-1]
     # A recording from the headset's source to nowhere: the bridge keeps the voice link for it
@@ -1801,7 +1834,7 @@ def test_headset_conversation_holds_hands_free(ai, dialog, subs, monkeypatch):
 
 
 def test_phone_microphone_without_a_headset(ai, dialog, subs):
-    keys(ai, 1)
+    ai.press()
     assert subs == [] and not ai.HEADSET["on"]
 
 

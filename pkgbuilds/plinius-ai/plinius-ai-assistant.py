@@ -9,6 +9,11 @@ stage 2 (details with a grammar per category) -> action -> reply from templates 
 Calls, calendar entries and switching Wi-Fi off ask back ("ja"/"nein") before they act.
 "Gibt's was Neues?" names the missed calls (Calls), the unread messages (Chatty), the other notifications
 (Phosh's list, phosh-plinius 0143) and what is left of today; "Ruf zurück" and "Lies sie vor" refer to it.
+Emilia (her MCP) plays by name, by genre ("Spiel Reggae": the library's tracks of it shuffled, else a saved
+station tagged with it), the newest or an earlier episode of a subscribed podcast ("die vorletzte Folge von …"),
+the first YouTube hit for a song, tells what is new in the subscriptions (episodes not started, videos not
+played, from the last week) and records a voice memo: announced first, then recorded until the assistant
+button (any press set for the assistant, or a long press at "Nothing") ends and saves it.
 Mail and SMS stay drafts. Personal data never reaches the log: for contact, call, calendar, mail and SMS
 rounds only the category and timings are logged.
 Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer to the events or contacts the
@@ -23,11 +28,14 @@ history ~/.local/share/plinius-ai/conversations.sqlite and out as the signal Tur
 the last starts a new conversation; conversations older than history-days (org.plinius.ai) are dropped, 0
 keeps none. Unlike the log, the history holds what was said, personal data included: it stays in the user's
 home and nowhere else.
-Pressed again while the assistant listens, the button ends the request (a question it asked counts as no);
-three seconds without a word after the button end it too. While the assistant thinks or speaks the button
-interrupts: what it says stops, what it heard or was working on is dropped, a question it asked counts as no,
-and it listens anew; held longer it only stops. Music it interrupts stays turned down until the new request
-is done.
+The button is plinius-assist's: the press set for the voice assistant in GNOME Settings > Assistant Button
+(org.plinius.assistant-button, short, double or long) calls Press on org.plinius.Assistant1. The first start
+puts the assistant on a short press unless a press has it already (button-claimed in org.plinius.ai); after
+that the setting alone decides. Pressed again while the assistant listens, the button ends the request (a
+question it asked counts as no); three seconds without a word after the button end it too. While the assistant
+thinks or speaks the button interrupts: what it says stops, what it heard or was working on is dropped, a
+question it asked counts as no, and it listens anew. A long press left at "Nothing" calls Stop: it only stops.
+Music it interrupts stays turned down until the new request is done.
 With a Bluetooth headset or car kit as the input (audio-hal-bridge's source hal_headset_input), it listens
 through the headset's microphone, and a long press on the headset (AT+BVRA, pipewire-audio-plinius 0004:
 signal org.plinius.HandsFree1.VoiceRecognition) starts a request as the button does; pressed again it ends it.
@@ -54,15 +62,12 @@ HISTORY = os.path.join(DATA, "conversations.sqlite")
 GAP = 600  # seconds after the last turn a new conversation starts (plinius-ai-conversations uses the same)
 APP_ID = "org.plinius.AI"
 SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
-KEY_ASSISTANT = 0x247
-EV_KEY = 1
-LONG_PRESS = 0.6  # seconds held: only stop, listen to nothing new (plinius-assist counts a long press the same)
 QUIET = 3  # seconds without a word after the button (or after a sound that held none): the request ends
 DRY = False
 PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news"}
 LOCKED_OK = {"time", "date", "battery", "timer", "question", "other"}
 LOCKED_SETTINGS = {"torch", "silent", "volume", "brightness"}
-LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep"}
+LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep", "memo"}
 
 G1 = (
     'root ::= intent " " minutes " " style " " lang\n'
@@ -80,7 +85,8 @@ S1 = (
     "NFC, USB, file sharing, VNC desktop, streaming, business card, VPN, keep the screen on, take a screenshot), "
     "contact (look up a person's number, email, address or birthday), call (phone someone or a number), "
     "email (write an email), message (write an SMS), calendar (appointments: list, next, add, move, delete), "
-    "music (play, pause, skip music, radio, podcasts, playlists, what is playing, music sleep timer), "
+    "music (play, pause, skip music, radio, podcasts, YouTube, a genre, playlists, what is playing, music sleep timer, "
+    "new podcast episodes or videos of subscriptions, recording a voice memo), "
     "question (any other question, also questions about a setting's state), other (anything else).\n"
     "minutes: timer length in minutes, else -.\n"
     "style: formal (Sie, vous, please, would you) or casual (du, tu, slang, fragments); German du-forms are casual even with bitte.\n"
@@ -108,6 +114,10 @@ S1 = (
     "Mach Radio Bremen an -> music - casual de\n"
     "Welches Lied ist das? -> music - casual de\n"
     "Schlaf-Timer 20 Minuten -> music - casual de\n"
+    "Spiel Reggae -> music - casual de\n"
+    "Spiel das Lied Wonderwall bei YouTube -> music - casual de\n"
+    "Gibt es neue Folgen bei meinen Podcasts? -> music - casual de\n"
+    "Starte ein Memo -> music - casual de\n"
     "Wie spät ist es in Tokio? -> question - casual de\n"
     "Pourriez-vous couper le son ? -> setting - formal fr"
 )
@@ -126,8 +136,9 @@ G2 = {
     "calendar": (f'root ::= action " | " when " | " title\naction ::= "list" | "next" | "add" | "move" | "delete"\n'
                  f'when ::= "-" | {TXT}\ntitle ::= "-" | {TXT}\n'),
     "music": (f'root ::= tool " | " arg\n'
-              'tool ::= "play_any" | "play_album" | "play_playlist" | "play_station" | "play_podcast" | "pause" | "resume" | "next" | "previous" '
-              '| "now_playing" | "shuffle_on" | "shuffle_off" | "repeat_on" | "repeat_off" | "sleep" | "favorite" | "seek"\n'
+              'tool ::= "play_any" | "play_album" | "play_playlist" | "play_station" | "play_podcast" | "play_genre" | "play_youtube" '
+              '| "pause" | "resume" | "next" | "previous" | "now_playing" | "shuffle_on" | "shuffle_off" | "repeat_on" | "repeat_off" '
+              '| "sleep" | "favorite" | "seek" | "subscriptions" | "memo"\n'
               f'arg ::= "-" | {TXT}\n'),
 }
 S2 = {
@@ -162,9 +173,16 @@ S2 = {
                 "Trag morgen um 15 Uhr Zahnarzt ein -> add | morgen um 15 Uhr | Zahnarzt\n"
                 "Verschieb den Zahnarzt auf Freitag -> move | Freitag | Zahnarzt\nLösch das Training am Montag -> delete | Montag | Training",
     "music": "Which music action and its argument (name as said, seconds, minutes). Output: tool | arg (- if none). "
-             "Use play_any for a name unless the user says the kind: Album, Playlist, Sender/Radio/station, Podcast/Folge/episode.\n"
+             "Use play_any for a name unless the user says the kind: Album, Playlist, Sender/Radio/station, Podcast/Folge/episode, "
+             "YouTube; play_genre for a kind of music (Reggae, Rap, Hip-Hop, Jazz, Klassik); the argument of play_podcast is the "
+             "show's name only. subscriptions: new episodes or videos of what the user subscribed to; memo: start recording a voice memo.\n"
              "Examples:\nSpiel was von Nena -> play_any | Nena\nPlay Thriller -> play_any | Thriller\nMach Radio Bremen an -> play_station | Radio Bremen\n"
              "Spiel meine Playlist Sport -> play_playlist | Sport\nSpiel das Album Mensch -> play_album | Mensch\nPause -> pause | -\nNächstes Lied -> next | -\n"
+             "Spiel bitte Reggae-Musik -> play_genre | Reggae\nSpiel Hip-Hop -> play_genre | Hip-Hop\n"
+             "Spiel das Lied Wonderwall bei YouTube -> play_youtube | Wonderwall\n"
+             "Spiel die vorletzte Folge von Lage der Nation -> play_podcast | Lage der Nation\n"
+             "Spiel einen Podcast von Logbuch Netzpolitik -> play_podcast | Logbuch Netzpolitik\n"
+             "Gibt es neue Videos bei meinen YouTube-Abos? -> subscriptions | -\nStarte eine Sprachnotiz -> memo | -\n"
              "Welches Lied ist das? -> now_playing | -\nSchlaf-Timer 20 Minuten -> sleep | 20\nSpul 30 Sekunden vor -> seek | 30",
 }
 
@@ -186,7 +204,18 @@ TILE = re.compile(r"\b(nfc|usb|dateifreigabe|file sharing|vnc|visitenkarte|vpn|b
                   r"flugmodus|airplane|mobilfunk|mobile daten|koffein|streaming)\b", re.I)
 
 
+SUBSCRIBED = re.compile(r"\b(youtube|podcasts?|abos?|abonnements?|subscriptions?|folgen|episoden?|episodes?|videos?|"
+                        r"beitr[aä]ge?|uploads?|[ée]pisodes?)\b", re.I)
+NEW = re.compile(r"\b(neu\w*|new\w*|nouve\w*)\b", re.I)
+MEMO = re.compile(r"\b(memo|sprachnotiz\w*|sprachmemo\w*|nimm (\w+ ){0,2}auf|aufnahme (starten|beginnen)|starte? (\w+ )?aufnahme|"
+                  r"voice (memo|note)|record (a )?(memo|note)|start recording|m[ée]mo vocal|enregistre\w*)\b", re.I)
+
+
 def rules(text, intent):
+    if SUBSCRIBED.search(text) and NEW.search(text) and not SENDING.search(text):
+        return "music"  # new episodes or videos: Emilia's, before the phone's news ("Gibt's was Neues bei YouTube?")
+    if MEMO.search(text) and not QFORM.search(text):
+        return "music"
     if re.search(r"visitenkarte|business card|carte de visite", text, re.I) and re.search(
             r"teil|share|partag|send|schick|empfang|receive|stopp|beend|aus\b", text, re.I) and not QFORM.search(text):
         return "setting"
@@ -1824,7 +1853,7 @@ def launch_app(desktop_id):
                     "--", "gio", "launch", path], check=True, timeout=15)
 
 
-def emilia_mcp(tool, args):
+def emilia_mcp(tool, args, timeout=10):
     db = os.path.expanduser("~/.local/share/emilia/library.db")
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     cfg = dict(con.execute("select key, value from setting where key in ('mcp_mode', 'mcp_port')").fetchall())
@@ -1852,13 +1881,14 @@ def emilia_mcp(tool, args):
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
     req = urllib.request.Request(f"http://127.0.0.1:{cfg['mcp_port']}/mcp", json.dumps(body).encode(),
                                  {"Content-Type": "application/json", "Authorization": "Bearer " + token})
-    with urllib.request.urlopen(req, timeout=10) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
 
 
-def mcp_tool(tool, args):
-    """Result of one of Emilia's tools as JSON; None when her MCP is switched off."""
-    r = emilia_mcp(tool, args)
+def mcp_tool(tool, args, timeout=10):
+    """Result of one of Emilia's tools as JSON; None when her MCP is switched off. timeout: seconds for her
+    answer (a YouTube search runs yt-dlp)."""
+    r = emilia_mcp(tool, args, timeout)
     if r is None:
         return None
     res = r.get("result") or {}
@@ -1974,6 +2004,321 @@ def hold_stopped(method, seconds=12):
     HOLD = GLib.timeout_add(500, check)
 
 
+# --- Emilia beyond names: genres, podcast episodes, YouTube, subscriptions, voice memos -----------------------
+NOT_GENRE = re.compile(r"\b(musik|music|musique|songs?|lieder|chansons?|sachen|zeug|bitte|please|mal)\b")
+GENRE_ALIAS = {"klassik": "classical", "klassischemusik": "classical", "klassisch": "classical", "classique": "classical",
+               "elektro": "electronic", "elektronisch": "electronic", "electro": "electronic", "volksmusik": "folk"}
+
+
+def genre_parts(genre):
+    """'Hip-Hop/Rap' → {'hiphoprap', 'hiphop', 'rap'}: a tag naming several genres matches each of them."""
+    return {compact(genre)} | {compact(p) for p in re.split(r"[/,;&+|]| and | und ", genre.lower()) if compact(p)}
+
+
+def matching_genres(query, genres):
+    """The library genres the spoken one means: the same word (case, spaces and hyphens aside, a few German names
+    too), or a tag holding it; failing that one written almost alike."""
+    q = compact(NOT_GENRE.sub(" ", fold(query)))
+    q = GENRE_ALIAS.get(q, q)
+    if not q:
+        return []
+    hits = [g for g in genres if q in genre_parts(g)]
+    if hits or len(q) < 4:
+        return hits
+    near = max(genres, key=lambda g: difflib.SequenceMatcher(None, q, compact(g)).ratio(), default=None)
+    return [near] if near and difflib.SequenceMatcher(None, q, compact(near)).ratio() >= 0.8 else []
+
+
+def play_genre(query):
+    """Every library track of the genre, shuffled; failing that a saved station tagged with it. ('genre', name,
+    tracks) or ('station', name, ''), None when neither, 'off' when her MCP is off."""
+    res = mcp_tool("list_genres", {})
+    if res is None:
+        return "off"
+    hits = matching_genres(query, [g["genre"] for g in res.get("genres", [])])
+    if hits:
+        r = mcp_tool("play_genre", {"genres": hits})
+        return "genre", hits[0] if len(hits) == 1 else query.strip(), r.get("tracks", 0)
+    q = compact(NOT_GENRE.sub(" ", fold(query)))
+    for st in (mcp_tool("list_stations", {}) or {}).get("stations", []):
+        if q and any(q in genre_parts(tag) for tag in (st.get("tags") or "").split(",")):
+            mcp_tool("play_station", {"station_id": st["id"]})
+            return "station", st["name"], ""
+    return None
+
+
+def best_name(query, names):
+    """Index of the name the query means: spelled alike, one holding the other as words, or sounding alike; None
+    below a clear likeness."""
+    q, fq = compact(query), fold(query)
+    word_in = lambda a, b: re.search(r"(?<!\w)" + re.escape(a) + r"(?!\w)", b) is not None
+    best, score = None, 0.0
+    for i, name in enumerate(names):
+        fn = fold(name)
+        sc = 3.0 if compact(name) == q else 2.0 if fq.strip() and fn.strip() and (word_in(fn.strip(), fq) or word_in(
+            fq.strip(), fn)) else difflib.SequenceMatcher(None, q, compact(name)).ratio()
+        if sc > score:
+            best, score = i, sc
+    return best if score >= 0.75 and len(q) >= 3 else None
+
+
+ORDINAL = [(re.compile(r"\b(vorvorletzt\w*|drittletzt\w*|drittneuest\w*|third[- ](to[- ]last|latest|newest)|"
+                       r"antépénultième)\b", re.I), 3),
+           (re.compile(r"\b(vorletzt\w*|zweitletzt\w*|zweitneuest\w*|second[- ](to[- ]last|latest|newest)|"
+                       r"one before (the )?last|previous|avant[- ]derni\w*)\b", re.I), 2)]
+
+
+def episode_number(text):
+    """Which episode, counted from the newest: 'die vorletzte Folge' → 2; the newest without a word for it."""
+    for pattern, n in ORDINAL:
+        if pattern.search(text):
+            return n
+    return 1
+
+
+def play_podcast(text, query):
+    """The newest (or the second or third newest, as said) episode of a subscribed podcast. ('episode', title,
+    show, n), ('short', show, count) when it has fewer episodes, None when no podcast matches, 'off'."""
+    res = mcp_tool("list_podcasts", {})
+    if res is None:
+        return "off"
+    shows = res.get("podcasts", [])
+    i = best_name(query, [p["title"] for p in shows])
+    if i is None:
+        return None
+    show, n = shows[i], episode_number(text)
+    eps = mcp_tool("list_episodes", {"podcast_id": show["id"], "limit": n}).get("episodes", [])
+    if len(eps) < n:
+        return "short", show["title"], len(eps)
+    ep = eps[n - 1]
+    mcp_tool("play_episode", {"url": ep["url"], "title": ep["title"]})
+    return "episode", ep["title"], show["title"], n
+
+
+ON_YOUTUBE = re.compile(r"\b(bei|auf|von|über|on|from|sur|de) youtube\b|\byoutube\b|\b(das lied|den song|the song|"
+                        r"la chanson|le morceau)\b", re.I)
+
+
+def play_youtube(query):
+    """The first video YouTube finds for the query, through Emilia (yt-dlp). ('youtube', title, uploader), None
+    when nothing is found, 'off', or 'disabled' when YouTube is off in Emilia."""
+    q = re.sub(r"\s+", " ", ON_YOUTUBE.sub(" ", query)).strip(" „“\"'")
+    try:
+        res = mcp_tool("search_youtube", {"query": q, "kind": "video", "limit": 5}, timeout=40)
+    except RuntimeError as e:
+        if "youtube integration is disabled" in str(e).lower():
+            return "disabled"
+        raise
+    if res is None:
+        return "off"
+    hit = next((r for r in res.get("results", []) if r.get("id")), None)
+    if hit is None:
+        return None
+    mcp_tool("play_youtube", {"id": hit["id"], "title": hit.get("title") or q}, timeout=40)
+    return "youtube", hit.get("title") or q, hit.get("uploader") or ""
+
+
+NEW_DAYS = 7  # what was published in this many days counts as new
+
+
+def published_at(text):
+    """A feed's date ('Mon, 07 Dec 2026 06:00:00 +0000', ISO 8601, yt-dlp's 20261207) as an aware datetime, None
+    for anything else."""
+    import email.utils
+    text = (text or "").strip()
+    try:
+        d = email.utils.parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        d = None
+    if d is None:
+        try:
+            d = datetime.datetime.fromisoformat(text.replace("Z", "+00:00")) if not re.fullmatch(r"\d{8}", text) \
+                else datetime.datetime.strptime(text, "%Y%m%d")
+        except ValueError:
+            return None
+    return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)
+
+
+def is_new(text, now):
+    d = published_at(text)
+    return d is not None and now - datetime.timedelta(days=NEW_DAYS) <= d <= now + datetime.timedelta(days=1)
+
+
+def new_in_subscriptions():
+    """(podcasts, channels): {show or channel: new count}, in the order of the newest first. New is a podcast
+    episode not started yet, or a video of a subscribed channel not played yet, from the last NEW_DAYS days.
+    None when her MCP is off. YouTube switched off in Emilia leaves the videos out."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    res = mcp_tool("list_podcasts", {})
+    if res is None:
+        return None
+    pods = {}
+    for show in res.get("podcasts", []):
+        eps = mcp_tool("list_episodes", {"podcast_id": show["id"], "limit": 10}).get("episodes", [])
+        n = sum(1 for e in eps if not e.get("heard") and is_new(e.get("published"), now))
+        if n:
+            pods[show["title"]] = n
+    chans = {}
+    try:
+        played = {v.get("id") for v in mcp_tool("list_youtube", {"limit": 200}).get("youtube", [])}
+        for v in mcp_tool("list_youtube_newest", {"limit": 100}).get("videos", []):
+            if v.get("id") not in played and is_new(v.get("published"), now):
+                chans[v.get("channel") or "?"] = chans.get(v.get("channel") or "?", 0) + 1
+    except RuntimeError as e:  # YouTube off in Emilia: only the podcasts
+        if "youtube integration is disabled" not in str(e).lower():
+            raise
+    for tool in ("refresh_podcasts", "refresh_youtube_channels"):  # fresh for the next time
+        try:
+            mcp_tool(tool, {})
+        except RuntimeError:
+            pass
+    return pods, chans
+
+
+def names_list(names, lang):
+    names = list(names)
+    more = len(names) > 4
+    names = names[:4]
+    last = {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " und ")
+    text = names[0] if len(names) == 1 else ", ".join(names[:-1]) + last + names[-1]
+    return text + ({"de": " und anderen", "en": " and others", "fr": " et d'autres"}.get(lang, "") if more else "")
+
+
+def subscriptions_reply(found, f, lang):
+    pods, chans = found
+    np_, nv = sum(pods.values()), sum(chans.values())
+    parts = []
+    if np_:
+        shows = names_list(pods, lang)
+        parts.append(P(lang, f, de=(f"Eine neue Podcast-Folge, bei {shows}." if np_ == 1 else
+                                    f"{np_} neue Podcast-Folgen, bei {shows}."),
+                       en=(f"One new podcast episode, from {shows}." if np_ == 1 else
+                           f"{np_} new podcast episodes, from {shows}."),
+                       fr=(f"Un nouvel épisode de podcast, chez {shows}." if np_ == 1 else
+                           f"{np_} nouveaux épisodes de podcast, chez {shows}.")))
+    if nv:
+        who = names_list(chans, lang)
+        parts.append(P(lang, f, de=(f"Ein neues YouTube-Video, von {who}." if nv == 1 else
+                                    f"{nv} neue YouTube-Videos, von {who}."),
+                       en=(f"One new YouTube video, from {who}." if nv == 1 else f"{nv} new YouTube videos, from {who}."),
+                       fr=(f"Une nouvelle vidéo YouTube, de {who}." if nv == 1 else
+                           f"{nv} nouvelles vidéos YouTube, de {who}.")))
+    return " ".join(parts) or P(lang, f, de=("Bei Ihren Abos gibt es nichts Neues.", "Bei deinen Abos gibt's nichts Neues."),
+                                en="Nothing new in your subscriptions.",
+                                fr=("Rien de nouveau dans vos abonnements.", "Rien de nouveau dans tes abonnements."))
+
+
+class SpeakThen(str):
+    """A reply spoken without listening afterwards; then() runs once it is spoken (a memo starts recording only
+    after its announcement, which would otherwise be in it)."""
+    def __new__(cls, text, then):
+        obj = super().__new__(cls, text)
+        obj.then = then
+        return obj
+
+
+MEMO_STATE = {"on": False, "lang": "de", "f": False}  # a memo the assistant started is being recorded
+
+
+def memo_started(lang, f):
+    """After the announcement: Emilia records from the microphone until the assistant button ends it."""
+    try:
+        mcp_tool("record_memo", {"action": "start"})
+    except Exception as e:
+        log({"memo": "start failed", "error": f"{type(e).__name__}: {e}"[:200]})
+        speak(P(lang, f, de="Die Aufnahme ließ sich nicht starten.", en="The recording didn't start.",
+                fr="L'enregistrement n'a pas démarré."), lang)
+        return
+    MEMO_STATE.update(on=True, lang=lang, f=f)
+    log({"memo": "recording"})
+
+
+def duration_words(ms, lang):
+    m, sec = divmod(int(round((ms or 0) / 1000)), 60)
+    unit = {"de": (("Minute", "Minuten"), ("Sekunde", "Sekunden")), "en": (("minute", "minutes"), ("second", "seconds")),
+            "fr": (("minute", "minutes"), ("seconde", "secondes"))}.get(lang, (("Minute", "Minuten"), ("Sekunde", "Sekunden")))
+    parts = ([f"{m} {unit[0][m != 1]}"] if m else []) + ([f"{sec} {unit[1][sec != 1]}"] if sec or not m else [])
+    return {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " und ").join(parts)
+
+
+def memo_stop():
+    """The button while a memo the assistant started records: it ends and is saved, and nothing new starts. False
+    when no memo of the assistant's records (also one ended in Emilia meanwhile): the button acts as usual."""
+    if not MEMO_STATE["on"]:
+        return False
+    MEMO_STATE["on"] = False
+    lang, f = MEMO_STATE["lang"], MEMO_STATE["f"]
+    try:
+        r = mcp_tool("record_memo", {"action": "stop"}, timeout=20)
+    except RuntimeError as e:
+        if "no memo is being recorded" in str(e):
+            return False
+        r, error = None, str(e)[:200]
+    except Exception as e:
+        r, error = None, f"{type(e).__name__}: {e}"[:200]
+    else:
+        error = None
+    if r is None and error is None:  # her MCP was switched off meanwhile
+        return False
+    if error:
+        log({"memo": "stop failed", "error": error})
+        text = P(lang, f, de="Das Memo ließ sich nicht speichern.", en="The memo couldn't be saved.",
+                 fr="Le mémo n'a pas pu être enregistré.")
+    else:
+        took = duration_words((r.get("memo") or {}).get("duration_ms"), lang)
+        log({"memo": "saved", "ms": (r.get("memo") or {}).get("duration_ms")})
+        text = P(lang, f, de=f"Memo gespeichert, {took}.", en=f"Memo saved, {took}.", fr=f"Mémo enregistré, {took}.")
+    record("a", text)
+    speak(text, lang)
+    return True
+
+
+def start_memo(f, lang, rnd):
+    """'Starte ein Memo': said first, then recorded, so neither the voice nor the assistant's listening is in it."""
+    try:
+        status = mcp_tool("record_memo", {"action": "status"})
+    except Exception as e:
+        rnd.error = f"{type(e).__name__}: {e}"
+        return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.")
+    if status is None:
+        return P(lang, f, de="Dafür muss in Emilia die MCP-Schnittstelle an sein.",
+                 en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.")
+    stop_hint = P(lang, f, de=("Zum Beenden drücken Sie die Assistenz-Taste.", "Zum Beenden drück die Assistenz-Taste."),
+                  en="Press the assistant button to stop.",
+                  fr=("Appuyez sur le bouton de l'assistant pour arrêter.", "Appuie sur le bouton de l'assistant pour arrêter."))
+    if status.get("recording"):
+        MEMO_STATE.update(on=True, lang=lang, f=f)
+        return SpeakThen(P(lang, f, de="Es läuft schon eine Aufnahme.", en="A recording is already running.",
+                           fr="Un enregistrement est déjà en cours.") + " " + stop_hint, lambda: None)
+    if DRY:
+        return "[MCP record_memo start]"
+    return SpeakThen(P(lang, f, de="Ich nehme auf.", en="Recording.", fr="J'enregistre.") + " " + stop_hint,
+                     lambda: memo_started(lang, f))
+
+
+def emilia_reply(hit, arg, f, lang):
+    """The spoken words for what play_genre, play_podcast or play_youtube found (not 'off', not None)."""
+    kind = hit[0]
+    if kind == "genre":
+        return P(lang, f, de=f"Ich spiele {hit[1]}.", en=f"Playing {hit[1]}.", fr=f"Je joue {hit[1]}.")
+    if kind == "station":
+        return P(lang, f, de=f"Ich spiele {hit[1]}.", en=f"Playing {hit[1]}.", fr=f"Je joue {hit[1]}.")
+    if kind == "youtube":
+        by = hit[2]
+        return P(lang, f, de=f"Ich spiele {hit[1]}" + (f" von {by}." if by else "."),
+                 en=f"Playing {hit[1]}" + (f" by {by}." if by else "."), fr=f"Je joue {hit[1]}" + (f" de {by}." if by else "."))
+    if kind == "short":
+        return P(lang, f, de=f"{hit[1]} hat nur {hit[2]} Folgen.", en=f"{hit[1]} has only {hit[2]} episodes.",
+                 fr=f"{hit[1]} n'a que {hit[2]} épisodes.")
+    _, title, show, n = hit
+    which = {"de": {1: "die neueste Folge", 2: "die vorletzte Folge", 3: "die drittletzte Folge"},
+             "en": {1: "the latest episode", 2: "the second latest episode", 3: "the third latest episode"},
+             "fr": {1: "le dernier épisode", 2: "l'avant-dernier épisode", 3: "l'antépénultième épisode"}}
+    w = which.get(lang, which["de"])[n]
+    return P(lang, f, de=f"Ich spiele {w} von {show}: {title}.", en=f"Playing {w} of {show}: {title}.",
+             fr=f"Je joue {w} de {show} : {title}.")
+
+
 def do_music(text, f, lang, rnd):
     raw = llm(S2["music"], text, G2["music"], 24)
     tool, _, arg = raw.partition(" | ")
@@ -1984,22 +2329,60 @@ def do_music(text, f, lang, rnd):
         HOLD = 0
     if locked() and tool not in LOCKED_MUSIC:
         return unlock_first(f, lang)
+    if tool == "memo":
+        return start_memo(f, lang, rnd)
+    if tool == "subscriptions":
+        if DRY:
+            return "[MCP subscriptions]"
+        try:
+            found = new_in_subscriptions()
+        except Exception as e:
+            rnd.error = f"{type(e).__name__}: {e}"
+            return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.")
+        if found is None:
+            return P(lang, f, de="Dafür muss in Emilia die MCP-Schnittstelle an sein.",
+                     en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.")
+        return subscriptions_reply(found, f, lang)
     status = player()
     if tool.startswith("play_"):
         if DRY:
             rnd.silent = True
             return f"[MCP {tool} {arg}]"
         try:
-            hit = play_by_name(tool[5:], arg)
+            if tool == "play_genre":
+                hit = play_genre(arg)
+                if hit is None:  # a band or song after all
+                    hit = play_by_name("any", arg)
+            elif tool == "play_youtube":
+                hit = play_youtube(arg)
+            elif tool == "play_podcast":
+                hit = play_podcast(text, arg)
+            else:
+                hit = play_by_name(tool[5:], arg)
+                if hit is None and tool == "play_any":  # "Spiel Rap": a genre after all
+                    hit = play_genre(arg)
         except Exception as e:
             rnd.error = f"{type(e).__name__}: {e}"
             return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.")
         if hit == "off":
             return P(lang, f, de="Dafür muss in Emilia die MCP-Schnittstelle an sein.",
                      en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.")
+        if hit == "disabled":
+            return P(lang, f, de="Dafür muss in Emilia YouTube eingeschaltet sein.",
+                     en="That needs YouTube switched on in Emilia.", fr="Il faut activer YouTube dans Emilia.")
         if hit is None:
+            if tool == "play_youtube":
+                return P(lang, f, de=f"Zu „{arg}“ habe ich bei YouTube nichts gefunden.", en=f"Nothing found for {arg} on YouTube.",
+                         fr=f"Rien trouvé pour « {arg} » sur YouTube.")
+            if tool == "play_podcast":
+                return P(lang, f, de=f"Einen Podcast „{arg}“ hast du in Emilia nicht abonniert.",
+                         en=f"You haven't subscribed to a podcast called {arg} in Emilia.",
+                         fr=f"Tu n'es pas abonné à un podcast « {arg} » dans Emilia.")
             return P(lang, f, de=f"Zu „{arg}“ habe ich in Emilia nichts gefunden.", en=f"Nothing found for {arg} in Emilia.",
                      fr=f"Rien trouvé pour « {arg} » dans Emilia.")
+        if hit[0] in ("genre", "station", "youtube", "episode", "short"):
+            rnd.silent = hit[0] != "short"
+            return emilia_reply(hit, arg, f, lang)
         kind, name, by = hit
         what = {"de": {"artist": f"{name}", "song": f"{name}" + (f" von {by}" if by else ""),
                        "album": f"das Album {name}" + (f" von {by}" if by else ""), "playlist": f"die Playlist {name}",
@@ -2183,6 +2566,8 @@ def feedback(event):
 ASSISTANT_NAME = "org.plinius.Assistant1"
 ASSISTANT_PATH = "/org/plinius/Assistant1"
 ASSISTANT_XML = """<node><interface name='org.plinius.Assistant1'>
+  <method name='Press'/>
+  <method name='Stop'/>
   <property name='State' type='s' access='read'/>
   <signal name='Level'><arg name='level' type='d'/></signal>
   <signal name='Turn'><arg name='conversation' type='x'/><arg name='kind' type='s'/><arg name='text' type='s'/>
@@ -2254,10 +2639,16 @@ def on_get_property(conn, sender, path, iface, name):
     return GLib.Variant("s", PHASE) if name == "State" else None
 
 
+def on_method_call(conn, sender, path, iface, method, params, invocation):
+    """The assistant button through plinius-assist: Press as the button does, Stop only stops."""
+    (press if method == "Press" else stop)()
+    invocation.return_value(None)
+
+
 def export_phase():
     global EXPORTED
     info = Gio.DBusNodeInfo.new_for_xml(ASSISTANT_XML)
-    SESSION.register_object(ASSISTANT_PATH, info.interfaces[0], None, on_get_property, None)
+    SESSION.register_object(ASSISTANT_PATH, info.interfaces[0], on_method_call, on_get_property, None)
     Gio.bus_own_name_on_connection(SESSION, ASSISTANT_NAME, Gio.BusNameOwnerFlags.NONE, None, None)
     EXPORTED = True
 
@@ -2633,6 +3024,8 @@ class Round:
             return False
         if DRY:
             print("  ->", "[silent]" if self.silent else "[spoken]", reply if not personal else "[reply]")
+        elif isinstance(reply, SpeakThen):  # spoken, then its action; the microphone stays closed
+            speak(reply, lang, then=reply.then)
         elif not self.silent:  # commands just happen; only answers and failures are spoken
             # a question ("Wen meinst du?") always waits for its answer, any other answer with the setting
             seconds = FOLLOW_ASK if self.listen == FOLLOW_ASK else FOLLOW_LISTEN if self.prefs["follow-up-listening"] \
@@ -2683,7 +3076,6 @@ def start_round(headset=None, touch=True):
     except GLib.Error as e:
         log({"result": "dictate failed", "error": e.message})
         end_round()
-    PRESS["round"] = CURRENT
 
 
 def interrupt():
@@ -2712,32 +3104,6 @@ def log(entry):
     print(json.dumps(entry, ensure_ascii=False), flush=True)
 
 
-def key_device(sysfs="/sys/class/input", dev="/dev/input"):
-    """The event node of the assistant button: gpio-keys (the session user gets an ACL on it from the
-    device package's 72-plinius-input-session.rules)."""
-    for name_file in sorted(glob.glob(os.path.join(sysfs, "event*", "device", "name"))):
-        with open(name_file) as fh:
-            if fh.read().strip() == "gpio-keys":
-                return os.path.join(dev, name_file.split(os.sep)[-3])
-    raise SystemExit("no gpio-keys input device")
-
-
-PRESS = {"t": 0.0, "round": None}  # the last press and the round it started
-
-
-def on_key(source, cond):
-    data = os.read(source, 24 * 16)
-    for i in range(0, len(data) - 23, 24):
-        _s, _us, etype, code, value = struct.unpack("llHHi", data[i:i + 24])
-        if etype != EV_KEY or code != KEY_ASSISTANT:
-            continue
-        if value == 1:
-            press()
-        elif value == 0:
-            release()
-    return True
-
-
 def stop_listening(r, result):
     """The round listening now ends without a request; a question it asked counts as no, silently."""
     r.cancelled = True
@@ -2748,7 +3114,10 @@ def stop_listening(r, result):
 
 
 def press():
-    PRESS.update(t=time.monotonic(), round=None)
+    """The button: a new request, or the one listening ends, or what the assistant says or works on stops and
+    it listens anew. While a memo the assistant started records, the button ends it."""
+    if memo_stop():
+        return
     if CURRENT is not None and CURRENT.listening:
         stop_listening(CURRENT, "stopped")  # pressed again while it listens: done, nothing new starts
         return
@@ -2766,6 +3135,8 @@ def on_voice_recognition(conn, sender, path, iface, name, params, data):
     works on stops, and nothing new starts."""
     _address, active = params.unpack()
     log({"headset": "voice recognition " + ("on" if active else "off")})
+    if active and memo_stop():
+        return
     if active:
         if CURRENT is not None and CURRENT.listening:
             return
@@ -2777,7 +3148,16 @@ def on_voice_recognition(conn, sender, path, iface, name, params, data):
             cancel_work()
             return
         start_round(headset=True, touch=False)
-    elif CURRENT is not None and CURRENT.listening:
+    else:
+        stop()
+
+
+def stop():
+    """Listening ends, or what the assistant says or works on stops, or a memo it started ends; nothing new
+    starts."""
+    if memo_stop():
+        return
+    if CURRENT is not None and CURRENT.listening:
         stop_listening(CURRENT, "stopped")
     elif interrupt():
         if WORK:
@@ -2786,14 +3166,29 @@ def on_voice_recognition(conn, sender, path, iface, name, params, data):
             end_round()
 
 
-def release():
-    """Held long and nothing said yet: the press only stopped the assistant, it listens to nothing new."""
-    r, PRESS["round"] = PRESS["round"], None
-    if r is None or r is not CURRENT or not r.listening or "speech" in r.t:
+BUTTON_SCHEMA = "org.plinius.assistant-button"  # plinius-assist's
+BUTTON_PRESSES = ("short-press", "double-press", "long-press")
+
+
+def claim_button():
+    """The first start puts the assistant on a short press of the assistant button, unless a press has it
+    already; from then on GNOME Settings > Assistant Button alone decides. Without plinius-assist's schema
+    knowing the assistant (plinius-assist >= 0.3-4) nothing is claimed, so the next start tries again."""
+    source = Gio.SettingsSchemaSource.get_default()
+    ai_schema = source.lookup(AI_SCHEMA, True) if source is not None else None
+    button_schema = source.lookup(BUTTON_SCHEMA, True) if source is not None else None
+    if ai_schema is None or button_schema is None or \
+            not button_schema.get_key("short-press").range_check(GLib.Variant("s", "assistant")):
         return
-    if time.monotonic() - PRESS["t"] < LONG_PRESS:
+    ai = Gio.Settings.new(AI_SCHEMA)
+    if ai.get_boolean("button-claimed"):
         return
-    stop_listening(r, "stopped")
+    button = Gio.Settings.new(BUTTON_SCHEMA)
+    if all(button.get_string(p) != "assistant" for p in BUTTON_PRESSES):
+        button.set_string("short-press", "assistant")
+        log({"button": "short press"})
+    ai.set_boolean("button-claimed", True)
+    Gio.Settings.sync()
 
 
 SESSION = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -2813,8 +3208,7 @@ if __name__ == "__main__":
             r.prefs = dict(PREFS)
             r.handle(text)
         sys.exit(0)
-    fd = os.open(key_device(), os.O_RDONLY | os.O_NONBLOCK)
-    GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, fd, GLib.IOCondition.IN, on_key)
+    claim_button()
     SESSION.signal_subscribe(None, "org.plinius.HandsFree1", "VoiceRecognition", "/org/plinius/HandsFree1", None, 0,
                              on_voice_recognition, None)
     call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Prepare")

@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=32
+pkgrel=33
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -370,7 +370,7 @@ sha256sums=('SKIP'
 	'24fbf993d27afb83075e46d90361d145ebac97dda1d1937e3e259a91ba32dac4'
 	'a8e9d1c081674688e6f065eb0d7745126c552de997c2e81d977a06172b182729'
 	'ccd571f320ead43c006728345ffc3c25b56c4ba84d1893d84bcebfd6f6a2d48f'
-	'1fd01c615ab85a3cdd656d01a27553b450b5278ebe08e6c9dd59377a831da1ed'
+	'c98efb5cf60d59fbbdf8cbab603a8962a00e68aecdd45a81f6da2981e78732ba'
 	'e5bdab8212c0d05a58cce2bb0986f522079ebdbd68da5330d0077012f524e52b'
 	'66b1dea995a9385d6a485024e51faa673bceff9550c2e6965ca88157fd42075a'
 	'dafe6fb695d2a390c0404bdb62450868190ccec0675e5d85b77aaf03bfb7ddc9'

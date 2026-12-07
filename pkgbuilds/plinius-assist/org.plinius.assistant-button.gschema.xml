@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- plinius-assist: what the assistant button (KEY_ASSISTANT) does, set in GNOME Settings > Power;
-     and whether a flip cover (Hall sensor) switches the screen -->
+<!-- plinius-assist: what the assistant button (KEY_ASSISTANT) does, set in GNOME Settings >
+     Assistant Button; and whether a flip cover (Hall sensor) switches the screen. "assistant" is
+     the voice assistant of plinius-ai (org.plinius.Assistant1), which puts itself on a short press
+     the first time it runs. -->
 <schemalist>
   <enum id="org.plinius.assistant-button.Action">
     <value nick="none" value="0"/>
@@ -10,6 +12,7 @@
     <value nick="silent" value="4"/>
     <value nick="lock" value="5"/>
     <value nick="custom" value="6"/>
+    <value nick="assistant" value="7"/>
   </enum>
   <schema id="org.plinius.assistant-button" path="/org/plinius/assistant-button/">
     <key name="short-press" enum="org.plinius.assistant-button.Action">

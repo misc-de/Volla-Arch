@@ -219,6 +219,38 @@ def test_lock_screen(assist):
     assert actions(out) == ["at 0 call org.gnome.ScreenSaver.Lock()"]
 
 
+ASSISTANT = "org.plinius.Assistant1"
+
+
+@pytest.mark.parametrize("press, steps, at", [
+    ("short-press", ["down", "wait=100", "up"], 100),
+    ("double-press", ["down", "wait=80", "up", "wait=200", "down", "wait=80", "up"], 360),
+    ("long-press", ["down", "wait=700", "up"], 600),
+])
+def test_voice_assistant_on_its_press(assist, press, steps, at):
+    d, binary = assist
+    out = binary(f"set:{press}='assistant'", *steps, "wait=1000").stdout
+    assert actions(out) == [f"at {at} call {ASSISTANT}.Press()"]
+
+
+def test_a_long_press_at_nothing_stops_the_voice_assistant(assist):
+    d, binary = assist
+    out = binary("set:short-press='assistant'", "down", "wait=700", "up", "wait=100", "down", "up").stdout
+    # Held: only stops; the short press after it starts a request
+    assert actions(out) == [f"at 600 call {ASSISTANT}.Stop()", f"at 800 call {ASSISTANT}.Press()"]
+
+
+def test_a_long_press_at_nothing_without_the_voice_assistant_does_nothing(assist):
+    d, binary = assist
+    assert actions(binary("set:short-press='torch'", "down", "wait=700", "up").stdout) == []
+
+
+def test_a_long_press_with_its_own_action_leaves_the_voice_assistant(assist):
+    d, binary = assist
+    out = binary("set:double-press='assistant'", "set:long-press='lock'", "down", "wait=700", "up").stdout
+    assert actions(out) == ["at 600 call org.gnome.ScreenSaver.Lock()"]
+
+
 def test_cover(assist):
     d, binary = assist
     out = binary("cover=1", "cover=1", "cover=0").stdout
@@ -697,6 +729,16 @@ def test_service_failed_call_is_a_warning(service):
     device(d, "event0")
     r = start("set:short-press='lock'", "reply:Lock=!Access denied", "press", "term")
     assert "Locking the screen failed: Access denied" in r.stderr
+    assert r.returncode == 0
+
+
+def test_service_voice_assistant_not_running_is_a_warning(service):
+    d, start = service
+    device(d, "event0")
+    r = start("set:short-press='assistant'", "reply:Press=!The name org.plinius.Assistant1 was not provided",
+              "press", "term")
+    assert bus_lines(r.stdout) == ["call org.plinius.Assistant1 /org/plinius/Assistant1 org.plinius.Assistant1 Press()"]
+    assert "Calling the voice assistant failed: The name org.plinius.Assistant1 was not provided" in r.stderr
     assert r.returncode == 0
 
 

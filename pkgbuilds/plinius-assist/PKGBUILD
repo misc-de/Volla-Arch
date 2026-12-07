@@ -2,25 +2,26 @@
 
 pkgname=plinius-assist
 pkgver=0.3
-pkgrel=3
+pkgrel=4
 pkgdesc="Actions for the assistant button of the Volla Phone Plinius (short, double, long press), flip cover"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
-# The actions use logind (torch), Phosh (screenshot, lock), feedbackd (silent) and Snapshot
-# (camera) when they are there; the choice is made in GNOME Settings > Power. The flip cover
-# blanks and unblanks through Phosh.
+# The actions use logind (torch), Phosh (screenshot, lock), feedbackd (silent), Snapshot (camera)
+# and plinius-ai's voice assistant (org.plinius.Assistant1) when they are there; the choice is made
+# in GNOME Settings > Assistant Button. The flip cover blanks and unblanks through Phosh.
 depends=(glib2)
 optdepends=('gnome-control-center-plinius: choosing the actions'
 	'plinius-torch>=0.5: the torch at the brightness picked in the quick settings'
 	'snapshot: camera action'
-	'feedbackd: silent mode action')
+	'feedbackd: silent mode action'
+	'plinius-ai>=0.1-14: voice assistant action')
 source=(plinius-assist.c
 	plinius-assist.desktop
 	org.plinius.assistant-button.gschema.xml
 	LICENSE)
-sha256sums=('152a2e8bfb89e5d38761b43ff01a20a497929c70b7611e2cda530a91ee1c7b0a'
+sha256sums=('d8c7fe49c6adf03ab56d462ec5df0884fc228467a9519e321f4188b8c42b8505'
 	'efa5111bcb713c6e12a665bbef8ccbedca7020ea7f626da6ed75adef45dad31e'
-	'050a063fe2fdd9b16cb6f74a90cb7ea16a8324d4b0521004e54fbfe211bf1923'
+	'fbf4db1ccba851c333e2e4ee8202e2a7e1457b3d5d42ce63abf4838343dc8227'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {

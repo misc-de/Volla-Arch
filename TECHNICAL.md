@@ -124,13 +124,16 @@ image to download yet.
 - background downloads on a metered connection (mobile data): the update check once a week, the
   vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
   unless it was just switched on
-- a voice assistant on the assistant button, off by default and not in the image: speech in
+- a voice assistant on the assistant button (the press set for it in Settings > Assistant Button,
+  a short press at first), off by default and not in the image: speech in
   (plinius-dictate; with a language set, what Parakeet took for another language is recognized
   again in that one by NeMo Canary), a local language model (llama.cpp, Gemma 4 E2B as measured; the model is not
   packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts, calls and
-  calendar entries after a spoken yes, mail and SMS as drafts, music in Emilia by name (plinius-ai,
-  prototype); with a Bluetooth headset it listens through the headset's microphone, a long press on
-  the headset starts it, and the conversation stays in hands-free
+  calendar entries after a spoken yes, mail and SMS as drafts; in Emilia music by name or genre, the
+  newest or an earlier podcast episode, a song from YouTube, what is new in the subscriptions and voice
+  memos, ended with the assistant button (plinius-ai, prototype); with a Bluetooth headset it
+  listens through the headset's microphone, a long press on the headset starts it, and the
+  conversation stays in hands-free
 
 ### Open
 

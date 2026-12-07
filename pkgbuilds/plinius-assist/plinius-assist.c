@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 // plinius-assist: actions for the assistant button of the Volla Phone Plinius (KEY_ASSISTANT on
 // gpio-keys). A short, a double and a long press each run the action chosen in GNOME Settings >
-// Power (schema org.plinius.assistant-button): torch, screenshot, camera, silent mode, lock
-// screen, or a custom command.
+// Assistant Button (schema org.plinius.assistant-button): torch, screenshot, camera, silent mode,
+// lock screen, a custom command, or the voice assistant of plinius-ai (org.plinius.Assistant1 on
+// the session bus: Press starts a request, or ends or interrupts the one going on). While the
+// voice assistant has a press, a long press left at "Nothing" only stops it (Stop), as holding
+// the button did before the assistant had a press of its own.
 //
 // Also the Hall sensor on the same device, for a flip cover: closing it blanks the screen (and
 // locks it as set for blanking), opening it turns the screen on again, both through Phosh's
@@ -37,11 +40,17 @@
 #define TORCH_SCHEMA "org.plinius.torch"
 #define LEDS_DIR "/sys/class/leds"
 #define CAMERA_APP "org.gnome.Snapshot.desktop"
+/* plinius-ai's voice assistant */
+#define ASSISTANT_NAME "org.plinius.Assistant1"
+#define ASSISTANT_PATH "/org/plinius/Assistant1"
 
 /* Pressed while a magnet is near the Hall sensor: KEY_MACRO1 through the hwdb, else KEY_F2 */
 #define IS_COVER_KEY(code) ((code) == KEY_MACRO1 || (code) == KEY_F2)
 
-enum action { ACTION_NONE, ACTION_TORCH, ACTION_SCREENSHOT, ACTION_CAMERA, ACTION_SILENT, ACTION_LOCK, ACTION_CUSTOM };
+enum action { ACTION_NONE, ACTION_TORCH, ACTION_SCREENSHOT, ACTION_CAMERA, ACTION_SILENT, ACTION_LOCK, ACTION_CUSTOM,
+	      ACTION_ASSISTANT };
+
+static const char *const presses[] = { "short-press", "double-press", "long-press" };
 
 static struct {
 	GMainLoop *loop;
@@ -205,6 +214,24 @@ static void run_custom(const char *command)
 		g_warning("Running \"%s\" failed: %s", command, error->message);
 }
 
+/*
+ * The voice assistant: "Press" or "Stop". It is not started for this (its user unit, switched in
+ * GNOME Settings > AI): without it running the call fails with a warning.
+ */
+static void call_assistant(const char *method)
+{
+	g_dbus_connection_call(self.session, ASSISTANT_NAME, ASSISTANT_PATH, ASSISTANT_NAME, method, NULL, NULL,
+			       G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, call_done, "Calling the voice assistant");
+}
+
+static gboolean assistant_has_a_press(void)
+{
+	for (guint i = 0; i < G_N_ELEMENTS(presses); i++)
+		if (g_settings_get_enum(self.settings, presses[i]) == ACTION_ASSISTANT)
+			return TRUE;
+	return FALSE;
+}
+
 /* @press: "short-press", "double-press" or "long-press" */
 static void run_action(const char *press)
 {
@@ -232,7 +259,13 @@ static void run_action(const char *press)
 		run_custom(command);
 		break;
 	}
+	case ACTION_ASSISTANT:
+		call_assistant("Press");
+		break;
 	default:
+		/* Held without an action of its own: what the voice assistant says or hears stops */
+		if (g_str_equal(press, "long-press") && assistant_has_a_press())
+			call_assistant("Stop");
 		break;
 	}
 }

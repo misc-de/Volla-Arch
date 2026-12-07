@@ -2,14 +2,17 @@
 # and a long press, bound to plinius-assist's schema org.plinius.assistant-button, and for
 # "Custom" a command row written on apply or filled from a file picked in the file chooser
 # portal (fake_file_chooser.py), quoted, with the script's interpreter when it cannot run itself.
+# "Voice Assistant" is one of the actions while plinius-ai's schema org.plinius.ai is installed
+# (the session's schemas hold it).
 
 import ast
 import os
 
 import pytest
 
+from conftest import PKG
 from fake_file_chooser import FileChooserPortal
-from fake_schemas import no_schemas, schemas_without
+from fake_schemas import no_schemas, schemas_with, schemas_without
 from gcc_harness import (apply, build_panel, call, click, dump, gcc_session, gcc_world,  # noqa: F401
                          select, set_text, settle, wait, wait_for)
 
@@ -39,8 +42,8 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 SCHEMA = "org.plinius.assistant-button"
 PRESSES = ("Short Press", "Double Press", "Long Press")
 KEYS = ("short-press", "double-press", "long-press")
-NAMES = ["Nothing", "Torch", "Screenshot", "Camera", "Silent Mode", "Lock Screen", "Custom"]
-NICKS = ["none", "torch", "screenshot", "camera", "silent", "lock", "custom"]
+NAMES = ["Nothing", "Voice Assistant", "Torch", "Screenshot", "Camera", "Silent Mode", "Lock Screen", "Custom"]
+NICKS = ["none", "assistant", "torch", "screenshot", "camera", "silent", "lock", "custom"]
 COMMAND = "Command or Script Path"
 
 
@@ -81,7 +84,7 @@ def test_rows_for_the_three_presses(program, gcc_world):
     assert not r.warnings()
 
 
-@pytest.mark.parametrize("index", range(7))
+@pytest.mark.parametrize("index", range(len(NICKS)))
 def test_a_choice_is_written_as_the_schemas_nick(program, gcc_world, index):
     r = gcc_world.run(program, [settle(), select(index=index, type="AdwComboRow", text="Long Press"),
                                 settle(), *map(gget, KEYS)])
@@ -90,7 +93,7 @@ def test_a_choice_is_written_as_the_schemas_nick(program, gcc_world, index):
     assert r.value("short-press") == r.value("double-press") == "'none'"
 
 
-@pytest.mark.parametrize("index", range(7))
+@pytest.mark.parametrize("index", range(len(NICKS)))
 def test_the_setting_shows_in_its_row(program, gcc_world, index):
     r = gcc_world.run(program, [gset("double-press", f"'{NICKS[index]}'"), {"op": "setup"}, settle(),
                                 dump("main")])
@@ -208,3 +211,40 @@ def test_without_any_schema_no_group(program, gcc_world, tmp_path):
     r = gcc_world.run(program, [settle(), call("added")])
     assert r.value("added") is False
 
+
+
+def without_ai(world, tmp_path):
+    world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(
+        schemas_without(world.session, tmp_path / "schemas", "org.plinius.ai"))
+
+
+def test_without_plinius_ai_no_voice_assistant(program, gcc_world, tmp_path):
+    without_ai(gcc_world, tmp_path)
+    r = gcc_world.run(program, [settle(), call("added"), dump("main"),
+                                select(item="Custom", type="AdwComboRow", text="Double Press"), settle(),
+                                gget("double-press")])
+    assert r.value("added") is True
+    rows = r.dump("main").find(type="AdwComboRow")
+    assert all(row["items"] == [n for n in NAMES if n != "Voice Assistant"] for row in rows)
+    # The rows map to the nicks without it
+    assert r.value("double-press") == "'custom'"
+
+
+def test_without_plinius_ai_a_press_on_the_assistant_shows_nothing_chosen(program, gcc_world, tmp_path):
+    without_ai(gcc_world, tmp_path)
+    r = gcc_world.run(program, [gset("short-press", "'assistant'"), {"op": "setup"}, settle(),
+                                dump("main"), gget("short-press")])
+    # Not in the list: the row keeps its first entry, the setting stays as it is
+    assert combos(r.dump("main"))["Short Press"] == "Nothing"
+    assert r.value("short-press") == "'assistant'"
+
+
+def test_a_plinius_assist_without_the_assistant_does_not_offer_it(program, gcc_world, tmp_path):
+    """plinius-ai installed, but plinius-assist older than 0.3-4: its schema has no "assistant"."""
+    xml = (PKG / "plinius-assist" / f"{SCHEMA}.gschema.xml").read_text()
+    old = xml.replace('<value nick="assistant" value="7"/>', "")
+    assert old != xml
+    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(
+        schemas_with(gcc_world.session, tmp_path / "schemas", {SCHEMA: old}))
+    r = gcc_world.run(program, [settle(), dump("main")])
+    assert all("Voice Assistant" not in row["items"] for row in r.dump("main").find(type="AdwComboRow"))

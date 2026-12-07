@@ -41,5 +41,10 @@
       <summary>Keep conversations for days</summary>
       <description>What was said and answered stays this many days in ~/.local/share/plinius-ai/conversations.sqlite, shown by the Assistant app; 0 keeps nothing.</description>
     </key>
+    <key name="button-claimed" type="b">
+      <default>false</default>
+      <summary>The assistant button was set up</summary>
+      <description>Set by the assistant at its first start, when it put itself on a short press of the assistant button (org.plinius.assistant-button) unless a press had it already. From then on only GNOME Settings > Assistant Button changes the presses.</description>
+    </key>
   </schema>
 </schemalist>
