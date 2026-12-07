@@ -56,3 +56,8 @@ pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
 pref("browser.newtabpage.activity-stream.showSponsored", false);
 pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false);
 pref("datareporting.healthreport.uploadEnabled", false);
+// No region lookup at location.services.mozilla.com (country from the IP address, asked at
+// the first start and again now and then): the region-dependent defaults (search engine,
+// new tab page) then follow the system language
+pref("browser.region.network.url", "");
+pref("browser.region.update.enabled", false);

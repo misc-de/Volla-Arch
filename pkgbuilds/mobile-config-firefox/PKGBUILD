@@ -2,7 +2,7 @@
 
 pkgname=mobile-config-firefox
 pkgver=5.5.2
-pkgrel=11
+pkgrel=12
 pkgdesc="Mobile and privacy friendly configuration for Firefox (postmarketOS)"
 arch=(any)
 url="https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox"
@@ -36,7 +36,7 @@ source=("$url/-/archive/$pkgver/$pkgname-$pkgver.tar.gz"
         plinius-fullscreen.css)
 noextract=(swipe-gestures-0.2.12.xpi "ublock_origin-$_ublock.xpi")
 sha256sums=('3b69740272619d74c7bdada4ffe6284c40c7535821023afc178f56d55b8dd9ec'
-            'a0e6b301f0889f7a11bce8e7de2ef1e9102ec3a410853679e5ad8a8c4e08fafa'
+            '59aad5b1673a1a3ab465ae1c9bd3387298630254ae235329bba89b934015a1e6'
             'd1e043ccb39eabe781b8715fe7d1d4a456c434d4d7cfa8ce979032760c19f9ac'
             'e2df503cce7cf5069130618c349695f62bdddb9eb8c189156d027269ae4ae267'
             'f8a0ff883113ca254e73066e51878dfa6c7b508224ab2e11f9b9864625ca113c'
