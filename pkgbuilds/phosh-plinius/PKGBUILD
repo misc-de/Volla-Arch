@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=58
+pkgrel=59
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -206,6 +206,7 @@ source=(
 	0140-plugins-USB-tile-says-when-USB-is-switched-off.patch
 	0141-po-The-USB-tile-in-every-language.patch
 	0142-assistant-glow-Light-the-notch-while-the-voice-assis.patch
+	0143-notify-manager-The-notification-list-for-the-voice-a.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -356,6 +357,7 @@ sha256sums=('SKIP'
 	'c4abf5cde4cb3754e8b97c4c88031906c721dd5a304f08a81b6c9c5c7abd6522'
 	'e656044a02225b295b1d63791abb15ce67c0dd5725a72bbe0d759c623af55029'
 	'edd23938dddd873642a1e1bc4f4ad621c353241bc629ef6104ca2ef97547ebf5'
+	'121841a0f48a1adc4d10b14486cb0daac437ec0494d27eebb6c8c4a52aaa7854'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -720,6 +722,9 @@ prepare() {
 	# Light at the notch while the voice assistant (plinius-ai) listens (a beam that moves with the
 	# voice like an equalizer) or thinks (a wobbling rim); white in dark mode
 	patch -d phosh -Np1 -i "$srcdir/0142-assistant-glow-Light-the-notch-while-the-voice-assis.patch"
+	# The notification list for the voice assistant (plinius-ai, "Anything new?"): org.plinius.Notifications1
+	# List, only for plinius-ai-assistant.service and only while unlocked; app, summary, time, no bodies
+	patch -d phosh -Np1 -i "$srcdir/0143-notify-manager-The-notification-list-for-the-voice-a.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
