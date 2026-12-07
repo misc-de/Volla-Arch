@@ -707,6 +707,17 @@ static void add_ms(struct timespec *t, long ms)
 #define IN_RETRY_MAX_MS 16000
 #endif
 
+/* A headset on SCO may send exact zeros while nobody speaks (its noise suppression), the same
+ * as the headset's source gives before SCO stands. Its zeros become the least noise there is
+ * (±1, about -90 dBFS, inaudible): a recording can tell when the link stands (plinius-dictate
+ * waits for that before the voice assistant asks to speak). */
+static void headset_floor(int16_t *s, size_t samples)
+{
+	for (size_t i = 0; i < samples; i++)
+		if (!s[i])
+			s[i] = i & 1 ? 1 : -1;
+}
+
 /* Sources (the microphone, a Bluetooth headset's microphone): read() whole HAL periods (smaller
  * reads still wait a full period), then run as many graph cycles per streaming source as there
  * are graph periods queued, each after the last one took its data. Both share one HAL input. */
@@ -754,6 +765,8 @@ static void *capture_thread(void *data)
 			size = echo_cancel(b, buf, size / 2, cancelled);
 			data = cancelled;
 		}
+		if (n > 0 && headset && atomic_load(&b->sco))
+			headset_floor(buf, (size_t)n / 2);
 		/* The headset's source carries only the headset: silence until the HAL is on SCO, never
 		 * the phone's microphone */
 		const void *headset_data = atomic_load(&b->sco) ? (const void *)buf : (const void *)quiet;

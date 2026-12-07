@@ -2,7 +2,7 @@
 
 pkgname=audio-hal-bridge
 pkgver=0.6
-pkgrel=23
+pkgrel=24
 pkgdesc="Vendor legacy audio HAL (through libhybris) as PipeWire speaker, earpiece and microphone, with callaudiod's call API, echo cancellation for voice apps, Bluetooth hands-free through the HAL and the FM tuner's sound as a source"
 arch=(aarch64)  # needs the Android HAL through libhybris
 license=(MIT)
@@ -21,7 +21,7 @@ source=(audio-hal-bridge.c
 	60-audio-hal-bridge.conf
 	call-end.wav
 	LICENSE)
-sha256sums=('59c91f9aa240d4f141714a3ef1396d0e790448846850cb23f1b1a54698506e6e'
+sha256sums=('e4d4f30f8c8d0ea53355bc137cdf534a04e331b5e0a8e488b5120b0c614b6273'
 	'2116e3e2264ffe5f110b2146bdeb5691080fdf27220a47d8cae93f0b8f1dc207'
 	'27cc88e004e0d73e60ed2f650c397d3c9708012e21d316498572021f17fad79e'
 	'df0f5f7b5ccbee7a9b6ac1f323bebc58d0d6f7f97f943da06309183cdc4a23d7'

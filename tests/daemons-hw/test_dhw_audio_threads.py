@@ -220,6 +220,17 @@ def test_capture_headset_source(audio):
     assert delivered(out) == ["2048 offset=0 first=100 last=100 stride=2"] * 2
 
 
+def test_capture_headset_zeros_on_sco_become_the_least_noise(audio):
+    out = capture(audio, "set:in_low:0", "set:in_high:0", "connect-port:hal_headset_input",
+                  "at:in-standby:1:async:on:hal_headset_input", "at:in-read:1:sync:on:hal_input",
+                  "at:in-read:2:sync:sco:1", "at:in-read:3:sync:off:hal_input",
+                  "at:in-read:3:sync:off:hal_headset_input", "at:in-standby:2:async:quit")
+    # Before SCO exact silence; on SCO a quiet headset's zeros are ±1, so a recording can tell
+    # that the link stands
+    assert delivered(out, "hal_headset_input") == ["2048 offset=0 first=0 last=0 stride=2",
+                                                   "2048 offset=0 first=-1 last=1 stride=2"]
+
+
 def test_capture_graph_that_does_not_run(audio):
     out = capture(audio, "stream:hal_input:driving:0", "at:in-standby:1:async:on:hal_input",
                   "at:in-read:2:sync:off:hal_input", "at:in-standby:2:async:quit")
