@@ -54,8 +54,8 @@ DISABLED_STUBS = {
 # Every file the tests below read, besides those the patches touch
 FILES = {
     "drivers/cpufreq/cpufreq.c", "drivers/ufs/core/ufshcd.c", "fs/namei.c",
-    "include/linux/if_vlan.h", "include/linux/refcount.h", "include/linux/skbuff.h",
-    "net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c", "net/bluetooth/iso.c",
+    "include/linux/if_vlan.h", "include/net/bluetooth/hci.h", "include/linux/refcount.h", "include/linux/skbuff.h",
+    "net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c", "net/bluetooth/hci_event.c", "net/bluetooth/iso.c",
     "net/bluetooth/l2cap_core.c", "net/bluetooth/sco.c", "net/core/filter.c", "net/core/gro.c",
     "net/ipv4/inet_connection_sock.c", "net/ipv4/inet_hashtables.c",
     "net/ipv4/inet_timewait_sock.c", "net/ipv4/syncookies.c", "net/ipv4/tcp.c",
@@ -563,3 +563,16 @@ def test_cpufreq_cache_written_only_by_resolve_freq(trees):
     target = function(src, "__cpufreq_driver_target")
     assert "__resolve_freq(policy, target_freq, relation, &idx);" in target
     assert "__target_index(policy, idx);" in target and "cached_resolved_idx" not in target
+
+
+@pytest.mark.parametrize("path", ["net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c",
+                                  "net/bluetooth/hci_event.c", "net/bluetooth/l2cap_core.c"])
+def test_hci_error_codes_used_are_defined(trees, path):
+    # android14-6.1 lacks some of linux-6.1.y's HCI error defines; 6.1.194 uses
+    # HCI_ERROR_UNSUPPORTED_REMOTE_FEATURE, which has to be 0x1a (f6685a96c8c8)
+    _, new, _ = trees
+    defined = dict(re.findall(r"^#define (HCI_ERROR_\w+)\s+(0x[0-9a-f]+)",
+                              (new / "include/net/bluetooth/hci.h").read_text(), re.M))
+    used = set(re.findall(r"\bHCI_ERROR_\w+", (new / path).read_text()))
+    assert used <= set(defined), sorted(used - set(defined))
+    assert defined.get("HCI_ERROR_UNSUPPORTED_REMOTE_FEATURE") == "0x1a"
