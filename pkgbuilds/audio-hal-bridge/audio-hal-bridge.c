@@ -120,6 +120,11 @@
 #define BT_MAX 8               /* Bluetooth audio devices followed (nodes: twice as many) */
 #define SCO_SWITCH_MS 8000     /* the headset has this long to take hands-free */
 #define SCO_RELEASE_MS 1500    /* hands-free stays this long after the last use (apps reopen) */
+/* After hands-free the speaker plays silence this long. The streams that went to the HAL during
+ * hands-free (sco-to-hal.lua) are still linked to the speaker node when the HAL turns back to
+ * the speaker, until WirePlumber has moved them to the headset's music sink (some 300 ms
+ * measured): heard on the phone, with a crack, without this. A ringtone or new hands-free ends it. */
+#define AFTER_SCO_QUIET_MS 1500
 /* feedbackd plays the ringtone anew for every ring, one stream after the other: ringing lasts
  * this long past the last one */
 #define RINGTONE_GAP_MS 2000
@@ -319,6 +324,7 @@ struct bridge {
 	struct spa_hook sco_hold_listener;
 	bool sco_hold_streaming;    /* PipeWire thread */
 	atomic_bool sco;            /* HAL streams on Bluetooth SCO: route(), playback volume */
+	atomic_int quiet_ms;        /* the speaker plays silence this much longer (AFTER_SCO_QUIET_MS) */
 	/* Around the HAL calls on b->out and b->in, which hal_sco() replaces. Lock order:
 	 * route_lock, then the port locks, then these. */
 	pthread_mutex_t hal_out_lock, hal_in_lock;
@@ -650,6 +656,15 @@ static void *playback_thread(void *data)
 			}
 		}
 		pthread_mutex_unlock(&b->out_lock);
+		/* Just after hands-free: what still comes to the speaker was meant for the headset */
+		int quiet = atomic_load(&b->quiet_ms);
+		if (quiet > 0 && !sco) {
+			memset(mix, 0, chunk);
+			if (aec_on)
+				memset(unmixed, 0, chunk * 2);
+			/* not over a new value set meanwhile */
+			atomic_compare_exchange_strong(&b->quiet_ms, &quiet, SPA_MAX(quiet - (int)chunk_ms, 0));
+		}
 		if (aec_on) {
 			for (size_t s = 0; s < chunk / 2; s++)
 				ref[s] = SPA_CLAMP(unmixed[s], INT16_MIN, INT16_MAX);
@@ -1965,6 +1980,8 @@ static void hal_sco(struct bridge *b, bool on, bool wbs)
 		}
 	}
 	atomic_store(&b->sco, on);
+	if (on)
+		atomic_store(&b->quiet_ms, 0);
 	bt_log("bluetooth sco %s%s, input %u channels\n", on ? "on" : "off", on ? (wbs ? " (wide band)" : " (narrow band)") : "",
 		    b->in_channels);
 	route(b); /* the routing of the new streams, and call mode as it is */
@@ -1983,7 +2000,12 @@ static void sco_stop(struct bridge *b, const char *why)
 		g_source_remove(b->sco_release);
 	b->sco_timeout = b->sco_release = 0;
 	bt_log("bluetooth hands-free off: %s\n", why);
+	struct bt_device *d = bt_device_by_id(b, b->sco_device);
+	bool restore = d && d->proxy && b->sco_restore >= 0;
 	if (atomic_load(&b->sco)) {
+		/* The headset goes back to music: its streams reach it only after a moment */
+		if (restore)
+			atomic_store(&b->quiet_ms, AFTER_SCO_QUIET_MS);
 		pw_thread_loop_unlock(b->loop);
 		hal_sco(b, false, false);
 		pw_thread_loop_lock(b->loop);
@@ -1991,8 +2013,7 @@ static void sco_stop(struct bridge *b, const char *why)
 	sco_hold_stop(b);
 	/* Back to where it was, unless it was in hands-free before (somebody chose that). Always
 	 * asked: the device's report of its active profile may lag behind. */
-	struct bt_device *d = bt_device_by_id(b, b->sco_device);
-	if (d && d->proxy && b->sco_restore >= 0)
+	if (restore)
 		bt_set_profile(d, b->sco_restore);
 	b->sco_state = SCO_OFF;
 	b->sco_codec[0] = 0;
@@ -2100,6 +2121,7 @@ static gboolean bt_update(gpointer data)
 			g_source_remove(b->ring_gap);
 		b->ring_gap = 0;
 		b->ringing = true;
+		atomic_store(&b->quiet_ms, 0); /* the ringtone is heard */
 	} else if (b->ringing && !b->ring_gap) {
 		b->ring_gap = g_timeout_add(RINGTONE_GAP_MS, on_ring_gap, b);
 	}

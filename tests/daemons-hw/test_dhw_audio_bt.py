@@ -287,6 +287,19 @@ def test_call_on_the_headset(audio):
     assert after_all(lines, i, ["audio-hal-bridge: bluetooth sco off, input 2 channels", "out routing=2",
                                 "stream-destroy audio-hal-bridge.sco-hold", "set-profile 50 Profile index=1 save=0"])
     assert states[1]["sco_state"] == "0" and states[1]["sco"] == "0" and states[1]["hold"] == "0"
+    # The speaker stays silent while the streams the HAL had move to the headset's music sink
+    assert states[0]["quiet"] == "0" and states[1]["quiet"] == "1500"
+
+
+def test_ringing_ends_the_silence_after_hands_free(audio):
+    out = audio(*HEADSET, *TO_SCO, "call:0:0", "idle", "fire:1500", "bt", WEARABLE, *RINGTONE, "idle", "bt")
+    assert [s["quiet"] for s in bt(out)] == ["1500", "0"]
+
+
+def test_hands_free_again_ends_the_silence(audio):
+    out = audio(*HEADSET, *TO_SCO, "call:0:0", "idle", "fire:1500", "bt", *TO_SCO, "bt")
+    states = bt(out)
+    assert states[0]["quiet"] == "1500" and states[1]["sco_state"] == "2" and states[1]["quiet"] == "0"
 
 
 def after_all(lines, start, wanted):
@@ -337,6 +350,7 @@ def test_headset_already_in_hands_free(audio):
     assert "audio-hal-bridge: bluetooth sco on (narrow band), input 1 channels" in out
     states = bt(out)
     assert states[0]["restore"] == "-1" and states[1]["sco_state"] == "0"
+    assert states[1]["quiet"] == "0"  # its streams stay where they are: nothing to wait for
 
 
 def test_profile_unknown_restores_a2dp(audio):

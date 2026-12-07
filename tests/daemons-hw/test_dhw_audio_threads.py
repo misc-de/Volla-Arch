@@ -83,6 +83,26 @@ def test_playback_on_bluetooth_undoes_the_volume(audio):
     assert "out-write data 1000..1000 x2" in hal(out)
 
 
+def test_playback_silent_just_after_hands_free(audio):
+    # 250 ms of silence: three transfers of 85 ms play nothing, then the sound comes
+    out = playback(audio, "quiet:250", "at:out-standby:1:async:on:hal_output", "at:out-write:12:sync:off:hal_output",
+                   "at:out-standby:2:async:quit")
+    assert hal(out) == ["out-standby", "out routing=2", "out-write silence x9", "out-write data 1000..1000 x3",
+                        "out-write silence x35", "out-standby", "playback thread ended"]
+
+
+def test_playback_silence_after_hands_free_not_on_sco(audio):
+    out = playback(audio, "quiet:250", "sco:1", "at:out-standby:1:async:on:hal_output", "at:out-write:8:sync:quit")
+    assert "out-write data 1000..1000 x2" in hal(out)
+
+
+def test_playback_silence_also_for_the_echo_reference(audio):
+    out = playback(audio, "quiet:100", "aec:1", "at:out-standby:1:async:on:hal_output", "at:out-write:7:sync:ref",
+                   "at:out-write:7:sync:quit")
+    # The muted transfer is silence for the canceller too
+    assert [line for line in out.splitlines() if line.startswith("ref ")] == ["ref count=8 first=0 fill=256"]
+
+
 def test_playback_echo_reference(audio):
     out = playback(audio, "control:hal_output:volume:0.5", "aec:1", "at:out-standby:1:async:on:hal_output",
                    "at:out-write:8:sync:ref", "at:out-write:8:sync:aec:0", "at:out-write:9:sync:ref",

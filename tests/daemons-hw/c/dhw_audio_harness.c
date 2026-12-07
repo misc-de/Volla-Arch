@@ -1397,10 +1397,10 @@ static void *thread_of(void *(*fn)(void *))
 static void print_bt(void)
 {
 	say("bt sco_state=%d sco_device=%u restore=%d blocked=%d codec=%s sco=%d headset=%s/%u source=%d links=%zu "
-	    "default=%s hold=%d ringing=%d",
+	    "default=%s hold=%d ringing=%d quiet=%d",
 	    B->sco_state, B->sco_device, B->sco_restore, B->sco_blocked, B->sco_codec, atomic_load(&B->sco), B->headset_name,
 	    B->headset_device, B->bt_mic.stream != NULL, B->n_headset_links, B->default_sink, B->sco_hold != NULL,
-	    B->ringing);
+	    B->ringing, atomic_load(&B->quiet_ms));
 }
 
 static void exec_locked(char **a, const char *line)
@@ -1640,6 +1640,9 @@ static void exec_locked(char **a, const char *line)
 		set_quit(false);
 	} else if (!strcmp(cmd, "sco")) {
 		atomic_store(&B->sco, atoi(a[1]));
+	} else if (!strcmp(cmd, "quiet")) {
+		/* quiet:<ms>: the speaker's silence after hands-free */
+		atomic_store(&B->quiet_ms, atoi(a[1]));
 	} else if (!strcmp(cmd, "aec")) {
 		if (!strcmp(a[1], "null"))
 			B->aec = NULL;
