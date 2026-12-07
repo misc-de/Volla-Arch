@@ -2,8 +2,8 @@
 
 pkgname=plinius-wakeword
 pkgver=0.1
-pkgrel=2
-pkgdesc="Start the voice assistant with \"Hey Plinius\", while the phone is awake anyway (sherpa-onnx keyword spotting)"
+pkgrel=3
+pkgdesc="Start the voice assistant with \"Hey Plinius\" or words of your own, while the phone is awake anyway (sherpa-onnx keyword spotting)"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 url="https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models"
 # The service MIT; the keyword model (streaming zipformer trained on GigaSpeech, about 5 MB as
@@ -20,12 +20,14 @@ source=("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$_kw
 	plinius-wakeword.service
 	org.plinius.wakeword.gschema.xml
 	keywords.txt
+	pieces.txt
 	LICENSE)
 sha256sums=('f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a'
-	'b5f84699898e7a88ec0680791f36512149977a9f34d5d5e75790a65a261f9b9c'
+	'44b1472215c2f50bd5ffb382abdd4c4f8a90183752809873d63cd71591faedd1'
 	'f53bab47602542a9dff9dce863336ace9ba7cb0fb2e0185c3f0c8e76f48f68a4'
-	'78295128edd4b2218abe5ede541ed76678360ddf3291ce9e1ccfc0f786a99c82'
+	'78cb130f97dcda27f580cbcb03269204d382e54878c91ee7d637ab0d1ad723ba'
 	'11c8863cc1bfab1c102409a674fcb8efbe6e1e8147b7a13bab64d8cfe0d1fc1f'
+	'c200a6f9711e61978f27d1ce0ed58a73de1e4f49e4034863f1a4f5e04972a5e9'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -44,6 +46,9 @@ package() {
 	# "Hey Plinius" as the model's pieces (tools/kws-tokens.py), also as "Hey Plenius": the English
 	# model hears the German short i as an e. Each with its own bonus (:) and threshold (#)
 	install -Dm644 keywords.txt -t "$dir"
+	# The model's pieces with their log probabilities (tools/kws-tokens.py --pieces bpe.model):
+	# other words set in Settings are split with them
+	install -Dm644 pieces.txt -t "$dir"
 	install -Dm644 org.plinius.wakeword.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
 	install -Dm644 plinius-wakeword.service -t "$pkgdir/usr/lib/systemd/user"
 	install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"

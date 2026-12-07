@@ -2,9 +2,11 @@
 # screen on, charging or a car kit), the samples from pw-record to the keyword spotter, Press() on
 # the word, the sleep inhibitor while listening, and the pauses. sherpa-onnx is
 # fakes/sherpa-onnx/c-api/c-api.h (a 100 ms chunk holding the value 7.0 is the word), the buses
-# fakes/dhw_scripted_gdbus.h, pw-record a stub on PATH that writes the samples of a file.
+# fakes/dhw_scripted_gdbus.h, pw-record a stub on PATH that writes the samples of a file. The words
+# set in Settings (phrase) are split with the packaged pieces.txt, as tools/kws-tokens.py does.
 
 import functools
+import shutil
 import struct
 import subprocess
 import sys
@@ -14,11 +16,13 @@ import pytest
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
 SRC = PKG / "plinius-wakeword" / "plinius-wakeword.c"
+PIECES_TXT = PKG / "plinius-wakeword" / "pieces.txt"
 
 SCHEMA = """<?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
   <schema id="org.plinius.wakeword" path="/org/plinius/wakeword/">
     <key name="enabled" type="b"><default>false</default></key>
+    <key name="phrase" type="s"><default>'Hey Plinius'</default></key>
   </schema>
 </schemalist>
 """
@@ -88,6 +92,9 @@ static GVariant *fake_inhibit(GDBusConnection *bus, const char *dest, const char
 }
 #define g_dbus_connection_call_with_unix_fd_list_sync fake_inhibit
 
+/* Where the pieces are read from: the packaged pieces.txt, or another file (command pieces:) */
+static const char *pieces_file = PIECES_FILE;
+
 #define main real_main
 #include "plinius-wakeword.c"
 #undef main
@@ -133,6 +140,20 @@ static void command(const char *a)
 	} else if (g_str_has_prefix(a, "switch:")) {
 		g_autoptr(GSettings) s = g_settings_new("org.plinius.wakeword");
 		g_settings_set_boolean(s, "enabled", !strcmp(a + 7, "on"));
+	} else if (g_str_has_prefix(a, "phrase:")) {
+		g_autoptr(GSettings) s = g_settings_new("org.plinius.wakeword");
+		g_settings_set_string(s, "phrase", a + 7);
+	} else if (g_str_has_prefix(a, "pieces:")) {
+		pieces_file = a + 7;
+	} else if (g_str_has_prefix(a, "words:")) {
+		g_autofree char *w = phrase_words(a + 6);
+		printf("words %s\n", w ? w : "(none)");
+	} else if (g_str_has_prefix(a, "line:")) {
+		g_autofree char *line = keywords_line(a + 5, pieces_file);
+		printf("line %s", line ? line : "(none)\n");
+	} else if (!strcmp(a, "spotter")) {
+		printf("spotter %s loaded=%d words=%s\n", fake_spotter.keywords, fake_kws_spotters,
+		       st.words ? st.words : "(none)");
 	} else if (g_str_has_prefix(a, "deliver:")) {
 		g_auto(GStrv) kv = g_strsplit(a + 8, "=", 2);
 		sg_deliver(kv[0], kv[1]);
@@ -233,14 +254,18 @@ def samples(*chunks):
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     d = tmp_path_factory.mktemp("wakeword")
-    sandboxed_source(SRC, d, [("/usr/share/plinius-wakeword", d / "model")])
+    sandboxed_source(SRC, d, [("/usr/share/plinius-wakeword", d / "model"),
+                              ('keywords_line(words, MODEL_DIR "/pieces.txt")', "keywords_line(words, pieces_file)")])
+    (d / "model").mkdir()
+    shutil.copy(PIECES_TXT, d / "model/pieces.txt")
     (d / "schemas").mkdir()
     (d / "schemas/ai.gschema.xml").write_text(SCHEMA)
     subprocess.run(["glib-compile-schemas", str(d / "schemas")], check=True)
     (d / "bin").mkdir()
     (d / "bin/pw-record").write_text(PW_RECORD.format(python=sys.executable))
     (d / "bin/pw-record").chmod(0o755)
-    exe = build_harness(d, "wakeword", HARNESS, pkgs=("gio-unix-2.0",))
+    exe = build_harness(d, "wakeword", HARNESS.replace("PIECES_FILE", f'"{d / "model/pieces.txt"}"'),
+                        pkgs=("gio-unix-2.0",))
     return d, exe
 
 
@@ -480,6 +505,111 @@ def test_needs_the_buses(wake):
     assert "D-Bus: fake bus: no system bus" in r.stderr
 
 
+# --- the words set in Settings (phrase) -----------------------------------------------------------
+
+@pytest.mark.parametrize("phrase, words", [
+    ("Hey Plinius", "HEY PLINIUS"),
+    ("  hallo-Plinius! ", "HALLO PLINIUS"),
+    ("Grüß dich, Ömer", "GRUESS DICH OEMER"),
+    ("ÄÜ ẞ", "AEUE SS"),
+    ("Café olé", "CAFE OLE"),
+    ("O'Neil's 'friend'", "O'NEIL'S FRIEND"),
+    ("R2D2", "R D"),
+    ("Hey Привет", "HEY"),
+    ("Привет 42 !", None),
+    ("", None),
+])
+def test_phrase_as_the_models_words(wake, phrase, words):
+    r = wake("start", f"words:{phrase}", check=False)
+    assert f"words {words or '(none)'}" in r.stdout.splitlines()
+
+
+def pieces_table():
+    return {p: float(s) for p, s in (line.split("\t") for line in PIECES_TXT.read_text().splitlines())}
+
+
+@pytest.mark.parametrize("words", ["HEY PLINIUS", "HEY PLENIUS", "COMPUTER", "HALLO PLINIUS", "O'NEIL QUIZ JAX"])
+def test_words_split_as_kws_tokens_does(wake, words):
+    # The packaged pieces, split here as tools/kws-tokens.py splits them: the same pieces
+    r = wake("start", f"line:{words}", check=False)
+    line = [x for x in r.stdout.splitlines() if x.startswith("line ")][0]
+    expected = " ".join(kws.tokens(words, pieces_table()))
+    assert line == f"line {expected} :1.5 #0.12 @{'_'.join(words.split())}"
+
+
+def test_the_packaged_pieces_make_the_packaged_keywords(wake):
+    lines = (PKG / "plinius-wakeword" / "keywords.txt").read_text().splitlines()
+    for words, keywords in zip(["HEY PLINIUS", "HEY PLENIUS"], lines):
+        r = wake("start", f"line:{words}", check=False)
+        assert f"line {keywords.split(' :')[0]} :1.5" in r.stdout
+
+
+def test_words_the_pieces_cannot_make(wake, tmp_path):
+    # No "Q" and no "▁Q": "QUIZ" cannot be split; lines without a tab or a piece are skipped
+    (tmp_path / "pieces.txt").write_text("▁\t-3.0\nU\t-4.0\nI\t-4.0\nZ\t-5.0\nno tab here\n\t-1.0\n")
+    r = wake("start", f"pieces:{tmp_path / 'pieces.txt'}", "line:QUIZ", "line:ZU", check=False)
+    assert '"QUIZ" cannot be made of the model\'s pieces' in r.stderr
+    assert [x for x in r.stdout.splitlines() if x.startswith("line ")] == ["line (none)", "line ▁ Z U :1.5 #0.12 @ZU"]
+
+
+def test_without_the_pieces(wake, tmp_path):
+    r = wake("start", f"pieces:{tmp_path / 'missing.txt'}", "line:HEY", check=False)
+    assert "missing.txt" in r.stderr and "line (none)" in r.stdout
+
+
+def test_listens_for_the_packaged_words_by_default(wake, built):
+    d, _ = built
+    r = wake(ON, *phone(), "start", ASSISTANT, "run:100", "spotter")
+    assert f"spotter {d / 'model'}/keywords.txt loaded=1 words=HEY PLINIUS" in r.stdout
+    assert "the wake word: HEY PLINIUS" in r.stderr
+    # Written in other ways, the same words: still the tuned keywords
+    r = wake(ON, "phrase:hey, plinius!", *phone(), "start", ASSISTANT, "run:100", "spotter")
+    assert f"spotter {d / 'model'}/keywords.txt loaded=1" in r.stdout
+
+
+def test_listens_for_words_of_its_own(wake):
+    computer = " ".join(kws.tokens("COMPUTER", pieces_table()))
+    r = wake(ON, "phrase:Computer", *phone(), "start", ASSISTANT, "run:300", "spotter", "state",
+             audio=samples(False, True))
+    assert f"spotter buf:{computer} :1.5 #0.12 @COMPUTER\n loaded=1 words=COMPUTER" in r.stdout
+    assert "heard the wake word" in r.stderr
+
+
+def test_new_words_load_the_spotter_anew_and_listening_goes_on(wake):
+    r = wake(ON, *phone(), "start", ASSISTANT, "run:100", "state", "phrase:Hallo Plinius", "run:100", "state",
+             "spotter", audio=samples(False))
+    assert [s.split()[1:4] for s in r.states] == [["listening=1", "inhibited=1", "streams=1"],
+                                                  ["listening=1", "inhibited=1", "streams=1"]]
+    assert " loads=2 " in r.states[1]
+    assert "loaded=1 words=HALLO PLINIUS" in r.stdout
+    assert len(r.pw) == 2
+
+
+def test_new_words_while_switched_off_wait_for_the_switch(wake):
+    r = wake(*phone(), "start", ASSISTANT, "run:50", "phrase:Computer", "run:50", "state", "spotter")
+    assert r.states == ["state listening=0 inhibited=0 streams=0 loads=0 resets=0 accepted=0"]
+    assert "loaded=0 words=(none)" in r.stdout
+
+
+@pytest.mark.parametrize("phrase, warning", [
+    ("42 !", 'no words in "42 !": listening for "Hey Plinius"'),
+    ("Quiz", 'listening for "Hey Plinius" instead of "Quiz"'),
+])
+def test_words_it_cannot_use_fall_back(wake, built, tmp_path, phrase, warning):
+    d, _ = built
+    (tmp_path / "pieces.txt").write_text("▁\t-3.0\nU\t-4.0\n")
+    r = wake(ON, f"phrase:{phrase}", f"pieces:{tmp_path / 'pieces.txt'}", *phone(), "start", ASSISTANT, "run:100",
+             "spotter")
+    assert warning in r.stderr
+    assert f"spotter {d / 'model'}/keywords.txt loaded=1 words=HEY PLINIUS" in r.stdout
+
+
+def test_a_model_that_did_not_load_is_tried_again_with_new_words(wake):
+    r = wake(ON, "kws-fails", *phone(), "start", ASSISTANT, "run:50", "state", "phrase:Computer", "run:50", "state")
+    assert r.stderr.count("did not load: not listening") == 2
+    assert "not listening: no model" in r.stderr
+
+
 # --- tools/kws-tokens.py: the wake word as the model's pieces -----------------------------------
 import importlib.util  # noqa: E402
 import io  # noqa: E402
@@ -550,7 +680,23 @@ def test_kws_tokens_errors(tmp_path, capsys):
     with pytest.raises(ValueError, match="wire type 3"):
         kws.load(pb_varint(1 << 3 | 3))
     assert kws.main(["kws-tokens.py"]) == 2
-    assert "usage: kws-tokens.py BPE_MODEL" in capsys.readouterr().err
+    assert "usage: kws-tokens.py [--pieces] BPE_MODEL" in capsys.readouterr().err
+
+
+def test_kws_tokens_pieces_table(tmp_path):
+    (tmp_path / "bpe.model").write_bytes(sp_model(PIECES[:4]))
+    out = io.StringIO()
+    assert kws.main(["kws-tokens.py", "--pieces", str(tmp_path / "bpe.model")], io.StringIO(""), out) == 0
+    assert out.getvalue() == "▁\t-3.0\nH\t-4.0\nE\t-4.0\n"
+    assert kws.main(["kws-tokens.py", "--other", str(tmp_path / "bpe.model")]) == 2
+
+
+def test_the_packaged_pieces_table():
+    # Every letter and the apostrophe, also alone, so that any word can be split
+    table = pieces_table()
+    assert len(table) == 497 and "▁" in table
+    assert all(c in table for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ'")
+    assert " ".join(kws.tokens("HEY PLINIUS", table)) == "▁HE Y ▁P LI N I US"
 
 
 def test_kws_tokens_as_a_program(tmp_path):

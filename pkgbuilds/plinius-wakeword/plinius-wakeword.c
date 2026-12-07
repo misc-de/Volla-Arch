@@ -1,5 +1,12 @@
 // plinius-wakeword: "Hey Plinius" starts the voice assistant, as its button does.
 //
+// The words are set in GNOME Settings > AI > Wake Word (org.plinius.wakeword phrase). "Hey
+// Plinius" is the packaged keywords.txt, tuned on the phone (also heard as "Hey Plenius"). Other
+// words are split here into the model's pieces as sentencepiece does (the most probable split by
+// the pieces' log probabilities in pieces.txt, as tools/kws-tokens.py makes them): letters only,
+// upper case, umlauts as AE, OE, UE, other accents without them. Words that cannot be split fall
+// back to "Hey Plinius". A new phrase loads the spotter anew at the next listening.
+//
 // Off unless switched on in GNOME Settings > AI (org.plinius.wakeword enabled). Even then the
 // microphone is open only while the phone is awake anyway, so the word costs no standby:
 //
@@ -34,9 +41,17 @@
 
 #define SCHEMA "org.plinius.wakeword"
 #define KEY "enabled"
+#define KEY_PHRASE "phrase"
 
 #define MODEL_DIR "/usr/share/plinius-wakeword"
 #define SAMPLE_RATE 16000
+// The packaged words, tuned: used as keywords.txt has them
+#define DEFAULT_WORDS "HEY PLINIUS"
+// Other words: bonus and threshold as for the packaged ones
+#define WORDS_TUNING ":1.5 #0.12"
+// sentencepiece's mark of a word's start, and the longest piece in bytes
+#define WORD_START "\xe2\x96\x81"
+#define LONGEST_PIECE 40
 // The phone's microphone: the source audio-hal-bridge makes of the HAL's input. Never a
 // headset's: that would switch it from music to hands-free for as long as the word is listened for
 #define MICROPHONE "hal_input"
@@ -77,6 +92,7 @@ static struct {
 	gboolean charging;
 	gboolean car;
 	gboolean broken;	// the model did not load: nothing to listen with
+	char *words;		// what the spotter listens for (DEFAULT_WORDS: the packaged keywords)
 	guint after_word;	// AFTER_WORD_MS after the word
 	guint restart;		// RESTART_S after pw-record ended by itself
 	const SherpaOnnxKeywordSpotter *spotter;
@@ -114,11 +130,148 @@ static const char *listen_reason(const char **why_not)
 	return NULL;
 }
 
+// --- the words ---------------------------------------------------------------------------------
+
+static void add_letters(GString *word, GPtrArray *words, const char *text)
+{
+	for (const char *p = text; *p; p++) {
+		if (g_ascii_isalpha(*p) || (*p == '\'' && word->len > 0)) {
+			g_string_append_c(word, g_ascii_toupper(*p));
+			continue;
+		}
+		// Anything else ends the word; a trailing apostrophe is no letter
+		while (word->len > 0 && word->str[word->len - 1] == '\'')
+			g_string_truncate(word, word->len - 1);
+		if (word->len > 0)
+			g_ptr_array_add(words, g_strdup(word->str));
+		g_string_truncate(word, 0);
+	}
+}
+
+// The phrase as the model's words: upper case letters, umlauts as AE, OE, UE, ß as SS, other
+// letters without their accents; spaces, hyphens, digits and signs part the words. NULL if no
+// letter is left. Settings (cc-ai-panel.c) takes a phrase by the same rules.
+static char *phrase_words(const char *phrase)
+{
+	g_autoptr(GPtrArray) words = g_ptr_array_new_with_free_func(g_free);
+	g_autoptr(GString) word = g_string_new(NULL);
+	for (const char *p = phrase; *p; p = g_utf8_next_char(p)) {
+		gunichar c = g_unichar_toupper(g_utf8_get_char(p));
+		char one[8] = { 0 };
+		g_autofree char *ascii = NULL;
+		switch (c) {
+		case 0xc4: add_letters(word, words, "AE"); continue;	// Ä
+		case 0xd6: add_letters(word, words, "OE"); continue;	// Ö
+		case 0xdc: add_letters(word, words, "UE"); continue;	// Ü
+		case 0xdf: case 0x1e9e: add_letters(word, words, "SS"); continue;	// ß, ẞ
+		}
+		g_unichar_to_utf8(c, one);
+		ascii = g_str_to_ascii(one, "C");
+		// A letter that has no plain form ("?"), a digit or a sign parts the words like a space
+		add_letters(word, words, g_ascii_isalpha(ascii[0]) || ascii[0] == '\'' ? ascii : " ");
+	}
+	add_letters(word, words, " ");
+	if (words->len == 0)
+		return NULL;
+	g_ptr_array_add(words, NULL);
+	return g_strjoinv(" ", (char **)words->pdata);
+}
+
+// pieces.txt: "PIECE<TAB>LOG PROBABILITY" per line
+static GHashTable *load_pieces(const char *path)
+{
+	g_autofree char *text = NULL;
+	g_autoptr(GError) error = NULL;
+	if (!g_file_get_contents(path, &text, NULL, &error)) {
+		g_warning("%s", error->message);
+		return NULL;
+	}
+	GHashTable *pieces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	g_auto(GStrv) lines = g_strsplit(text, "\n", -1);
+	for (char **l = lines; *l; l++) {
+		char *tab = strchr(*l, '\t');
+		if (!tab || tab == *l)
+			continue;
+		double *score = g_new(double, 1);
+		*score = g_ascii_strtod(tab + 1, NULL);
+		g_hash_table_insert(pieces, g_strndup(*l, tab - *l), score);
+	}
+	return pieces;
+}
+
+// Appends the word's pieces (with a space before each) to out: the split with the highest sum of
+// log probabilities, the first found of equal ones; FALSE if the pieces cannot make it
+static gboolean split_word(GHashTable *pieces, const char *word, GString *out)
+{
+	g_autofree char *text = g_strconcat(WORD_START, word, NULL);
+	gsize n = strlen(text);
+	g_autofree double *best = g_new0(double, n + 1);
+	g_autofree gsize *from = g_new0(gsize, n + 1);
+	g_autofree gboolean *reached = g_new0(gboolean, n + 1);
+	reached[0] = TRUE;
+	for (gsize end = 1; end <= n; end++) {
+		for (gsize start = end > LONGEST_PIECE ? end - LONGEST_PIECE : 0; start < end; start++) {
+			if (!reached[start])
+				continue;
+			g_autofree char *piece = g_strndup(text + start, end - start);
+			const double *score = g_hash_table_lookup(pieces, piece);
+			if (score && (!reached[end] || best[start] + *score > best[end])) {
+				best[end] = best[start] + *score;
+				from[end] = start;
+				reached[end] = TRUE;
+			}
+		}
+	}
+	if (!reached[n])
+		return FALSE;
+	g_autoptr(GArray) cuts = g_array_new(FALSE, FALSE, sizeof(gsize));
+	for (gsize end = n; end > 0; end = from[end])
+		g_array_prepend_val(cuts, end);
+	gsize start = 0;
+	for (guint i = 0; i < cuts->len; i++) {
+		gsize end = g_array_index(cuts, gsize, i);
+		g_string_append_c(out, ' ');
+		g_string_append_len(out, text + start, end - start);
+		start = end;
+	}
+	return TRUE;
+}
+
+// The keywords line for the words ("▁HE Y ... :1.5 #0.12 @HEY_THERE"), NULL if a word cannot be split
+static char *keywords_line(const char *words, const char *pieces_file)
+{
+	g_autoptr(GHashTable) pieces = load_pieces(pieces_file);
+	g_autoptr(GString) line = g_string_new(NULL);
+	g_auto(GStrv) each = g_strsplit(words, " ", -1);
+	if (!pieces)
+		return NULL;
+	for (char **w = each; *w; w++) {
+		if (!split_word(pieces, *w, line)) {
+			g_warning("\"%s\" cannot be made of the model's pieces", *w);
+			return NULL;
+		}
+	}
+	g_autofree char *label = g_strjoinv("_", each);
+	g_string_append_printf(line, " " WORDS_TUNING " @%s\n", label);
+	g_string_erase(line, 0, 1);
+	return g_string_free(g_steal_pointer(&line), FALSE);
+}
+
 // --- the spotter -------------------------------------------------------------------------------
 
 static gboolean load_spotter(void)
 {
 	SherpaOnnxKeywordSpotterConfig c;
+	g_autofree char *phrase = g_settings_get_string(st.settings, KEY_PHRASE);
+	g_autofree char *words = phrase_words(phrase);
+	g_autofree char *line = NULL;
+	if (words && strcmp(words, DEFAULT_WORDS) != 0) {
+		line = keywords_line(words, MODEL_DIR "/pieces.txt");
+		if (!line)
+			g_warning("listening for \"Hey Plinius\" instead of \"%s\"", phrase);
+	} else if (!words) {
+		g_warning("no words in \"%s\": listening for \"Hey Plinius\"", phrase);
+	}
 	memset(&c, 0, sizeof c);
 	c.feat_config.sample_rate = SAMPLE_RATE;
 	c.feat_config.feature_dim = 80;
@@ -133,12 +286,28 @@ static gboolean load_spotter(void)
 	c.keywords_score = 1.0;
 	c.keywords_threshold = 0.25;
 	c.keywords_file = MODEL_DIR "/keywords.txt";
+	if (line) {
+		c.keywords_buf = line;
+		c.keywords_buf_size = strlen(line);
+	}
 	st.spotter = SherpaOnnxCreateKeywordSpotter(&c);
 	if (!st.spotter) {
 		g_warning("the keyword model in %s did not load: not listening", MODEL_DIR);
 		st.broken = TRUE;
+		return FALSE;
 	}
-	return st.spotter != NULL;
+	g_free(st.words);
+	st.words = g_strdup(line ? words : DEFAULT_WORDS);
+	g_message("the wake word: %s", st.words);
+	return TRUE;
+}
+
+static void drop_spotter(void)
+{
+	if (st.spotter)
+		SherpaOnnxDestroyKeywordSpotter(st.spotter);
+	st.spotter = NULL;
+	st.broken = FALSE;
 }
 
 // --- sleep inhibitor ---------------------------------------------------------------------------
@@ -499,6 +668,14 @@ static void on_switch(GSettings *settings, const char *key, gpointer data)
 	update();
 }
 
+// New words: the spotter is loaded anew with them (listening goes on at once if it may)
+static void on_phrase(GSettings *settings, const char *key, gpointer data)
+{
+	stop_listening();
+	drop_spotter();
+	update();
+}
+
 static gboolean on_term(gpointer data)
 {
 	stop_listening();
@@ -525,6 +702,7 @@ int main(int argc, char **argv)
 	st.settings = g_settings_new(SCHEMA);
 	st.enabled = g_settings_get_boolean(st.settings, KEY);
 	g_signal_connect(st.settings, "changed::" KEY, G_CALLBACK(on_switch), NULL);
+	g_signal_connect(st.settings, "changed::" KEY_PHRASE, G_CALLBACK(on_phrase), NULL);
 
 	g_dbus_connection_signal_subscribe(st.system, MCE_NAME, "com.nokia.mce.signal", "display_status_ind",
 					   "/com/nokia/mce/signal", NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_display, NULL,

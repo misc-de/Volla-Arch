@@ -6,5 +6,10 @@
       <summary>Start the voice assistant with "Hey Plinius"</summary>
       <description>Listens only while the phone is awake anyway: screen on, charging or a car kit connected over Bluetooth. Paused during calls and while the assistant has the microphone. Nothing is recorded.</description>
     </key>
+    <key name="phrase" type="s">
+      <default>'Hey Plinius'</default>
+      <summary>The wake word</summary>
+      <description>The words that start the assistant. Letters only count (umlauts as AE, OE, UE, other accents dropped); spaces, hyphens, digits and signs part the words. "Hey Plinius" is tuned on the phone; other words are split into the pieces of the English keyword model, so English-sounding words are heard best. Words it cannot use fall back to "Hey Plinius".</description>
+    </key>
   </schema>
 </schemalist>

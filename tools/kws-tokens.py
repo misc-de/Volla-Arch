@@ -9,6 +9,9 @@
 #
 # Usage: tools/kws-tokens.py BPE_MODEL < phrases     one phrase per line, upper case for that model
 #        prints "PIECES @PHRASE_WITH_UNDERSCORES" per line, as keywords.txt takes it
+#        tools/kws-tokens.py --pieces BPE_MODEL       the normal pieces with their log probabilities,
+#        "PIECE<TAB>SCORE" per line (pkgbuilds/plinius-wakeword/pieces.txt: plinius-wakeword splits
+#        a wake word set in Settings itself, the same way)
 # SPDX-License-Identifier: MIT
 
 import struct
@@ -99,11 +102,16 @@ def tokens(phrase, pieces):
 
 
 def main(argv, stdin=sys.stdin, stdout=sys.stdout):
-    if len(argv) != 2:
-        print("usage: kws-tokens.py BPE_MODEL < phrases", file=sys.stderr)
+    table = len(argv) == 3 and argv[1] == "--pieces"
+    if len(argv) != 2 and not table:
+        print("usage: kws-tokens.py [--pieces] BPE_MODEL < phrases", file=sys.stderr)
         return 2
-    with open(argv[1], "rb") as f:
+    with open(argv[-1], "rb") as f:
         pieces = load(f.read())
+    if table:
+        for piece, score in pieces.items():
+            print(f"{piece}\t{score!r}", file=stdout)
+        return 0
     for line in stdin:
         phrase = line.strip()
         if phrase:
