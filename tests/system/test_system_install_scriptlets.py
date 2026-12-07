@@ -747,6 +747,8 @@ def test_every_install_script_is_tested():
               "waydroid-plinius",
               "gnome-keyring-plinius",
               # tests/apps/test_apps_login_keyring.py
-              "plinius-login-keyring"}
+              "plinius-login-keyring",
+              # tests/daemons-hw/test_dhw_wakeword.py
+              "plinius-wakeword"}
     found = {p.stem for p in PKG.glob("*/*.install")}
     assert found - tested == set()
