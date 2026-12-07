@@ -1,5 +1,6 @@
 # plinius-suspend: one suspend attempt (wakeup_count handshake, never with the display on),
-# the retry back-off, the USB host and display checks, what keeps the phone awake in the log. /sys/power and the DRM connector are
+# the retry back-off, the USB host and display checks, what keeps the phone awake in the log,
+# the wake-ups for the always-on display and for alarms of GNOME Clocks. /sys/power and the DRM connector are
 # files in tmp, so "mem" is written to a plain file; the D-Bus parts (logind inhibitors,
 # timesyncd, the mce signal) are not run.
 
@@ -101,6 +102,7 @@ def built(tmp_path_factory):
         ("/sys/kernel/wakeup_reasons/last_resume_reason", d / "resume_reason"),
         ("/sys/class/wakeup", d / "wakeup"),
         ("/run/user/*/plinius-aod", f"{d}/run-user/*/plinius-aod"),
+        ("/run/user/*/plinius-alarms", f"{d}/run-user/*/plinius-alarms"),
     ])
     exe = build_harness(d, "suspend", HARNESS, pkgs=("gio-unix-2.0",))
     return d, functools.partial(run, exe)
@@ -463,6 +465,7 @@ def service_built(tmp_path_factory):
         ("/sys/kernel/wakeup_reasons/last_resume_reason", d / "resume_reason"),
         ("/sys/class/wakeup", d / "wakeup"),
         ("/run/user/*/plinius-aod", f"{d}/run-user/*/plinius-aod"),
+        ("/run/user/*/plinius-alarms", f"{d}/run-user/*/plinius-alarms"),
     ])
     exe = build_harness(d, "suspend_service", SERVICE, pkgs=("gio-unix-2.0",))
     return d, functools.partial(run, exe)
@@ -753,3 +756,89 @@ def test_service_names_wakeup_sources_when_the_count_read_blocks(service):
     r = binary("--off-delay=0", "--", LOGIND_OK, ON_AT_START, "start", "log-after:50", "display:off", "run:200", "state")
     assert "wakeup events in progress for 0 s, active wakeup sources: bt_drv_io (3 s)" in r.stderr
     assert state_lines(r.stdout)[-1]["busy"] == "1"
+
+
+# ---- Alarms of GNOME Clocks (plinius-alarm-wake writes "START END" per active alarm) ----
+
+def alarm_value(out):
+    line = [x for x in out.splitlines() if x.startswith("alarm clock=")][0]
+    clock = int(line.split("clock=")[1].split()[0])
+    sec, nsec = line.split("value=")[1].split(".")
+    return clock, int(sec), int(nsec)
+
+
+def test_service_wakes_before_the_next_alarm(service):
+    import time
+    d, binary = service
+    now = int(time.time())
+    # Two alarms, a past one and a broken line: the nearer one ahead counts, 20 s before it rings
+    (d / "run-user/1000/plinius-alarms").write_text(
+        f"{now + 7200} {now + 7500}\n{now + 3600} {now + 3900}\n{now - 9000} {now - 8700}\nnonsense\n"
+        f"{now + 100} {now + 50}\n")
+    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, "alarm:1", "start", "display:off",
+               "wait-attempt:1", "alarm?", "state")
+    clock, sec, nsec = alarm_value(r.stdout)
+    assert " alarm=1 " in r.stdout and (sec, nsec) == (now + 3600 - 20, 0)
+    assert "alarm closed" in r.stdout and state_lines(r.stdout)[-1]["suspends"] == "1"
+
+
+def test_service_alarm_and_always_on_display_take_the_earlier(service):
+    import time
+    d, binary = service
+    (d / "run-user/1000/plinius-aod").write_text("")
+    now = int(time.time())
+    (d / "run-user/1000/plinius-alarms").write_text(f"{now + 3600} {now + 3900}\n")
+    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, "alarm:1", "start", "display:off",
+               "wait-attempt:1", "alarm?")
+    clock, sec, nsec = alarm_value(r.stdout)
+    # The next minute comes first
+    assert sec % 60 == 0 and sec <= now + 61 and nsec == 300_000_000
+
+
+def test_service_without_aod_or_alarm_sets_no_timer(service):
+    import time
+    d, binary = service
+    now = int(time.time())
+    (d / "run-user/1000/plinius-alarms").write_text(f"{now - 4000} {now - 3700}\n")
+    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, "alarm:1", "start", "display:off",
+               "wait-attempt:1", "alarm?", "state")
+    assert alarm_value(r.stdout)[0] == -1     # never created
+    assert state_lines(r.stdout)[-1]["suspends"] == "1"
+
+
+def test_service_stays_awake_while_an_alarm_rings(service):
+    import datetime
+    import time
+    d, binary = service
+    now = int(time.time())
+    end = now + 290
+    (d / "run-user/1000/plinius-alarms").write_text(f"{now - 10} {end}\n")
+    r = binary("--off-delay=0", "--", LOGIND_OK, ON_AT_START, "start", "log-after:0", "display:off", "run:100",
+               "state")
+    last = state_lines(r.stdout)[-1]
+    assert last["suspends"] == "0" and last["timer"] == "1"
+    assert (d / "state").read_text() == ""
+    clock = datetime.datetime.fromtimestamp(end).strftime("%H:%M")
+    assert any(f"not suspending for 0 s: an alarm rings until {clock}" in m for m in blocker_messages(r.stderr))
+
+
+def test_service_stays_awake_just_before_an_alarm(service):
+    import time
+    d, binary = service
+    now = int(time.time())
+    # Within the 20 s before it rings: already awake for it
+    (d / "run-user/1000/plinius-alarms").write_text(f"{now + 10} {now + 310}\n")
+    r = binary("--off-delay=0", "--", LOGIND_OK, ON_AT_START, "start", "display:off", "run:100", "state")
+    assert state_lines(r.stdout)[-1]["suspends"] == "0"
+
+
+def test_service_suspends_once_the_alarm_was_stopped(service):
+    import time
+    d, binary = service
+    now = int(time.time())
+    alarms = d / "run-user/1000/plinius-alarms"
+    alarms.write_text(f"{now - 10} {now + 290}\n")
+    # Stopped in Clocks: the line moves to tomorrow, the next look suspends
+    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, ON_AT_START, "start", "display:off", "run:100",
+               f"write:{alarms}={now + 86390} {now + 86690}\n", "timer", "wait-attempt:1", "state")
+    assert state_lines(r.stdout)[-1]["suspends"] == "1"

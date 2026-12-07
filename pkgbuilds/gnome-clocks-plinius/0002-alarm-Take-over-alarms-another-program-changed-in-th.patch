@@ -1,0 +1,141 @@
+From 29ddfb9a876e34666c5d73ae182d03e0ac391e00 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 14:27:51 +0100
+Subject: [PATCH 2/3] alarm: Take over alarms another program changed in the
+ settings
+
+Clocks reads the alarms once and writes its own list back at every
+change, so an alarm a voice assistant puts into org.gnome.clocks alarms
+while Clocks runs never rings and is overwritten later. Follow the
+setting: alarms with a known id are updated in place (one that rings
+goes on ringing unless its ring time changed), new ones are added and
+removed ones stop ringing. Clocks' own writes are told apart by the
+value it wrote last.
+---
+ src/alarm-face.vala | 53 +++++++++++++++++++++++++++++++++++++++++++--
+ src/alarm-item.vala | 26 ++++++++++++++++++++++
+ 2 files changed, 77 insertions(+), 2 deletions(-)
+
+diff --git a/src/alarm-face.vala b/src/alarm-face.vala
+index 48a1a30..e6e7d95 100644
+--- a/src/alarm-face.vala
++++ b/src/alarm-face.vala
+@@ -30,6 +30,9 @@ public class Face : Adw.Bin, Clocks.Clock {
+     private ContentStore alarms;
+     private Gtk.SortListModel sorted_alarms;
+     private GLib.Settings settings;
++    // What was last read from or written to the settings, to tell another program's change
++    private Variant? saved = null;
++    private bool reloading = false;
+     [GtkChild]
+     private unowned Gtk.Widget empty_view;
+     [GtkChild]
+@@ -99,6 +102,7 @@ public class Face : Adw.Bin, Clocks.Clock {
+         });
+ 
+         load ();
++        settings.changed["alarms"].connect (() => reload ());
+ 
+         alarms.items_changed.connect ((position, removed, added) => {
+             save ();
+@@ -129,13 +133,58 @@ public class Face : Adw.Bin, Clocks.Clock {
+     }
+ 
+     private void load () {
+-        alarms.deserialize (settings.get_value ("alarms"), Item.deserialize);
++        saved = settings.get_value ("alarms");
++        alarms.deserialize ((!) saved, Item.deserialize);
+ 
+         alarms.foreach (item => connect_item ((Item) item));
+     }
+ 
+     private void save () {
+-        settings.set_value ("alarms", alarms.serialize ());
++        if (reloading) {
++            return;
++        }
++        saved = alarms.serialize ();
++        settings.set_value ("alarms", (!) saved);
++    }
++
++    // Another program (a voice assistant) changed the alarms in the settings: take them over.
++    // An alarm kept (same id) stays the same object, so one that rings goes on ringing unless
++    // its ring time changed; one removed stops ringing.
++    private void reload () {
++        var value = settings.get_value ("alarms");
++        if (saved != null && value.equal ((!) saved)) {
++            return;
++        }
++
++        reloading = true;
++        var incoming = new ContentStore ();
++        incoming.deserialize (value, Item.deserialize);
++
++        var gone = new List<Item> ();
++        alarms.foreach ((i) => {
++            var id = ((Item) i).id;
++            if (incoming.find ((n) => ((Item) n).id == id) == null) {
++                gone.append ((Item) i);
++            }
++        });
++        foreach (var item in gone) {
++            item.silence ();
++            alarms.remove (item);
++        }
++
++        incoming.foreach ((n) => {
++            var item = (Item) n;
++            var old = alarms.find ((i) => ((Item) i).id == item.id);
++            if (old == null) {
++                alarms.add (item);
++                connect_item (item);
++            } else {
++                ((Item) old).take (item);
++            }
++        });
++        reloading = false;
++        // Written back as Clocks keeps them (a ring time it worked out itself)
++        save ();
+     }
+ 
+     private void show_ring_time_toast (Item alarm) {
+diff --git a/src/alarm-item.vala b/src/alarm-item.vala
+index 7b6735d..21c1341 100644
+--- a/src/alarm-item.vala
++++ b/src/alarm-item.vala
+@@ -242,6 +242,32 @@ private class Item : Object, ContentItem {
+         bell.ring ();
+     }
+ 
++    // Takes over another program's change of this alarm (the same id)
++    public void take (Item other) {
++        if (name != other.name || !sound_file.equal (other.sound_file)) {
++            sound_file = other.sound_file;
++            name = other.name;
++        }
++        if (!time.is_eq (other.time)) {
++            time = other.time;
++        }
++        days = other.days;
++        ring_minutes = other.ring_minutes;
++        snooze_minutes = other.snooze_minutes;
++
++        var same = ring_time == null ? other.ring_time == null
++                   : other.ring_time != null && ((!) ring_time).equal ((!) other.ring_time);
++        if (!same) {
++            ring_time = other.ring_time;
++            state = State.READY;
++        }
++    }
++
++    // Removed by another program: it stops ringing
++    public void silence () {
++        state = State.READY;
++    }
++
+     public void snooze () {
+         ring_time = ring_time.add_minutes (snooze_minutes);
+         state = State.SNOOZING;
+-- 
+2.56.1
+

@@ -23,6 +23,11 @@
 // the picture with the CRTC off, so suspending is fine; an alarm wakes the phone at each full
 // minute so that Phosh can draw the new time (the CRTC comes on for a moment for that).
 //
+// Alarms: plinius-alarm-wake (gnome-clocks-plinius) writes $XDG_RUNTIME_DIR/plinius-alarms, a
+// line "START END" (seconds since the epoch) per active alarm of GNOME Clocks. An alarm timer
+// wakes the phone ALARM_WAKE_BEFORE_S before the next START, and from then until END (or until
+// the line changes: stopped, snoozed) it does not suspend, so that Clocks rings in full.
+//
 // Time sync: the kernel fires every TFD_TIMER_CANCEL_ON_SET timer at each resume, which
 // systemd-timesyncd takes for a clock jump, so it asks its server at every wake-up, hundreds of
 // times a night (docs/STANDBY.md). It is stopped before the first suspend of a dark phase and
@@ -51,6 +56,11 @@
 #define AOD_FLAG "/run/user/*/plinius-aod"
 // Wake this long after the full minute: the clock has changed by then
 #define AOD_WAKE_AFTER_MINUTE_MS 300
+// Written by plinius-alarm-wake: "START END" per active alarm of GNOME Clocks
+#define ALARMS_FILE "/run/user/*/plinius-alarms"
+// Wake this long before an alarm rings: Clocks looks at the wall clock each second, and the
+// phone stays awake from then on
+#define ALARM_WAKE_BEFORE_S 20
 
 #define MCE_SERVICE "com.nokia.mce"
 #define MCE_REQUEST_PATH "/com/nokia/mce/request"
@@ -281,6 +291,36 @@ static void timesync_start(void)
 		timesync_call("StartUnit");
 }
 
+// The users' alarms at the wall clock time now (seconds): *next the earliest wake-up still
+// ahead (START minus ALARM_WAKE_BEFORE_S, 0: none), and the return value the END of an alarm
+// ringing now or about to (0: none)
+static gint64 alarms_at(gint64 now, gint64 *next)
+{
+	glob_t g;
+	gint64 ringing = 0;
+	*next = 0;
+	int found = glob(ALARMS_FILE, GLOB_NOSORT, NULL, &g);
+	for (size_t i = 0; found == 0 && i < g.gl_pathc; i++) {
+		g_autofree char *text = NULL;
+		if (!g_file_get_contents(g.gl_pathv[i], &text, NULL, NULL))
+			continue;
+		g_auto(GStrv) lines = g_strsplit(text, "\n", -1);
+		for (char **l = lines; *l; l++) {
+			char *rest;
+			gint64 start = g_ascii_strtoll(*l, &rest, 10), wake = start - ALARM_WAKE_BEFORE_S;
+			gint64 end = g_ascii_strtoll(rest, NULL, 10);
+			if (start <= 0 || end < start)
+				continue;
+			if (wake <= now && now <= end)
+				ringing = MAX(ringing, end);
+			else if (wake > now && (!*next || wake < *next))
+				*next = wake;
+		}
+	}
+	globfree(&g);
+	return ringing;
+}
+
 static gboolean aod_shown(void)
 {
 	glob_t g;
@@ -289,23 +329,32 @@ static gboolean aod_shown(void)
 	return shown;
 }
 
-// An alarm timer that wakes the phone from suspend shortly after the next full minute, or -1.
-// It stays armed while the fd is open; closing it after the wake-up removes it.
-static int arm_minute_alarm(void)
+// An alarm timer that wakes the phone from suspend: shortly after the next full minute while
+// the always-on display is shown, before the next alarm of Clocks, whichever comes first; -1 when
+// neither is wanted or the timer cannot be set. It stays armed while the fd is open; closing it
+// after the wake-up removes it.
+static int arm_wake_alarm(void)
 {
+	struct timespec now;
+	clock_gettime(CLOCK_REALTIME, &now);
+	struct itimerspec when = { 0 };
+	if (aod_shown()) {
+		when.it_value.tv_sec = (now.tv_sec / 60 + 1) * 60;
+		when.it_value.tv_nsec = AOD_WAKE_AFTER_MINUTE_MS * 1000000L;
+	}
+	gint64 next;
+	alarms_at(now.tv_sec, &next);
+	if (next && (!when.it_value.tv_sec || next < when.it_value.tv_sec)) {
+		when.it_value.tv_sec = next;
+		when.it_value.tv_nsec = 0;
+	}
+	if (!when.it_value.tv_sec)
+		return -1;
 	int fd = timerfd_create(CLOCK_REALTIME_ALARM, TFD_CLOEXEC);
 	if (fd < 0) {
 		g_warning("alarm timer: %s", g_strerror(errno));
 		return -1;
 	}
-	struct timespec now;
-	clock_gettime(CLOCK_REALTIME, &now);
-	struct itimerspec when = {
-		.it_value = {
-			.tv_sec = (now.tv_sec / 60 + 1) * 60,
-			.tv_nsec = AOD_WAKE_AFTER_MINUTE_MS * 1000000L,
-		},
-	};
 	if (timerfd_settime(fd, TFD_TIMER_ABSTIME, &when, NULL) < 0) {
 		g_warning("alarm timer: %s", g_strerror(errno));
 		close(fd);
@@ -355,7 +404,7 @@ static void attempt_thread(GTask *task, gpointer source, gpointer data, GCancell
 	} else if (g_atomic_int_get(&st.cancel) || !display_is_off()) {
 		res->result = ATTEMPT_CANCELLED;
 	} else {
-		int alarm = aod_shown() ? arm_minute_alarm() : -1;
+		int alarm = arm_wake_alarm();
 		double boot0 = clock_seconds(CLOCK_BOOTTIME), mono0 = clock_seconds(CLOCK_MONOTONIC);
 		gboolean slept = write_file(POWER_STATE, "mem", &error);
 		if (alarm >= 0)
@@ -435,6 +484,7 @@ static void on_attempt_done(GObject *source, GAsyncResult *result, gpointer data
 
 static gboolean on_timer(gpointer data)
 {
+	gint64 until, next;
 	st.timer = 0;
 	if (!st.display_off || st.busy)
 		return G_SOURCE_REMOVE;
@@ -442,6 +492,12 @@ static gboolean on_timer(gpointer data)
 		// The signal said off, the connector still says on: try again shortly
 		set_blocker(g_strdup("the display connector is still on"));
 		schedule(RETRY_MIN_MS);
+	} else if ((until = alarms_at(g_get_real_time() / G_USEC_PER_SEC, &next))) {
+		// Clocks rings (or is about to): not before END, unless the line changes
+		g_autoptr(GDateTime) end = g_date_time_new_from_unix_local(until);
+		g_autofree char *clock = g_date_time_format(end, "%H:%M");
+		set_blocker(g_strdup_printf("an alarm rings until %s", clock));
+		schedule(BLOCKED_POLL_MS);
 	} else if (usb_host_connected()) {
 		set_blocker(g_strdup("a USB host is connected"));
 		schedule(BLOCKED_POLL_MS);

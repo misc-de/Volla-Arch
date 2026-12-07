@@ -10,14 +10,15 @@ Restart=on-failure
 RestartSec=5
 # Writes /sys/power/{wakeup_count,state}; everything else stays read-only
 ProtectSystem=strict
-# Read-only, not "yes": that empties /run/user, where the always-on display's flag lies
+# Read-only, not "yes": that empties /run/user, where the always-on display's flag and the
+# alarms of GNOME Clocks (plinius-alarm-wake) lie
 ProtectHome=read-only
 PrivateTmp=yes
 NoNewPrivileges=yes
 # More sandbox (docs/DIENSTE-HAERTEN.md). /sys/power/state and wakeup_count belong to
 # aid_system without group write: CAP_DAC_OVERRIDE, which also lets it look in /run/user for
-# the always-on display's flag. CAP_WAKE_ALARM for the alarm timer that wakes it for the
-# always-on clock each minute; ProtectClock= would take that capability away.
+# the always-on display's flag and the alarms. CAP_WAKE_ALARM for the alarm timer that wakes it
+# for the always-on clock each minute and for alarms; ProtectClock= would take that capability away.
 CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_WAKE_ALARM
 PrivateNetwork=yes
 DevicePolicy=closed

@@ -1,0 +1,73 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=gnome-clocks-plinius
+pkgver=51.0
+pkgrel=1
+pkgdesc="GNOME Clocks whose alarms ring without the app opened and wake the phone from suspend, set also by the voice assistant"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+url="https://apps.gnome.org/Clocks"
+# Clocks GPL-2.0-or-later; plinius-alarm-wake MIT
+license=(GPL-2.0-or-later MIT)
+# As Arch's gnome-clocks; plinius-suspend >= 0.5 reads the alarms plinius-alarm-wake writes
+depends=(
+	dconf geoclue geocode-glib-2 glib2 glibc gnome-desktop-4 gsettings-desktop-schemas gtk4
+	hicolor-icon-theme icu libadwaita libgcc libgweather-4
+	'plinius-suspend>=0.5'
+)
+makedepends=(git gobject-introspection meson vala vorbis-tools yelp-tools)
+provides=("gnome-clocks=$pkgver")
+conflicts=(gnome-clocks)
+# An update takes gnome-clocks-plinius in place of gnome-clocks by itself (a plain conflict
+# stops --noconfirm)
+replaces=(gnome-clocks)
+# The commit of tag $pkgver: a tag can move, a commit hash cannot
+_commit=56dc2ba02dc192471480fb41fe681ac558e3bfff
+source=(
+	"git+https://gitlab.gnome.org/GNOME/gnome-clocks.git#commit=$_commit"
+	0001-application-A-background-action-that-runs-the-alarms.patch
+	0002-alarm-Take-over-alarms-another-program-changed-in-th.patch
+	0003-alarm-Ring-with-an-urgent-notification.patch
+	plinius-alarm-wake.c
+	plinius-alarm-wake.service
+	LICENSE
+)
+sha256sums=('SKIP'
+            '21f8b3bfe2ceed0fd005b08ccd19e37548e6eeff59945a892d19b0fe2e15f305'
+            'cb0ef5c9e6c4538e9b971f3c257a1dde0fc54c051ee89178df4abbebb46d9d95'
+            'eed86fa5e655ef11d1abc67eb7f5f1ad3cb0b404ca0a1eaf94381404beab5b3e'
+            '3bf0557ea78dcc3c890f6d74fcda2ee8b246c3a90ac8f3c0f390a578c5c5ac72'
+            'ef7f37e14112ff66d60e80c6fca44267f435575148e34275985b26540aeba659'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+prepare() {
+	# app.background: the window is created hidden, so the alarm page ticks and rings without
+	# Clocks having been opened; plinius-alarm-wake starts Clocks with it while an alarm is set
+	patch -d gnome-clocks -Np1 -i "$srcdir/0001-application-A-background-action-that-runs-the-alarms.patch"
+	# Alarms another program puts into org.gnome.clocks alarms (the voice assistant, plinius-ai)
+	# are taken over while Clocks runs instead of being overwritten
+	patch -d gnome-clocks -Np1 -i "$srcdir/0002-alarm-Take-over-alarms-another-program-changed-in-th.patch"
+	# A ringing alarm is an urgent notification: Phosh turns the screen on for it
+	patch -d gnome-clocks -Np1 -i "$srcdir/0003-alarm-Ring-with-an-urgent-notification.patch"
+}
+
+build() {
+	arch-meson gnome-clocks build
+	meson compile -C build
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+		-o plinius-alarm-wake plinius-alarm-wake.c \
+		$(pkg-config --cflags --libs gio-unix-2.0) $LDFLAGS
+}
+
+check() {
+	meson test -C build --print-errorlogs
+}
+
+package() {
+	meson install -C build --no-rebuild --destdir "$pkgdir"
+	install -Dm755 plinius-alarm-wake -t "$pkgdir/usr/lib"
+	install -Dm644 plinius-alarm-wake.service -t "$pkgdir/usr/lib/systemd/user"
+	install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+	ln -s ../plinius-alarm-wake.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

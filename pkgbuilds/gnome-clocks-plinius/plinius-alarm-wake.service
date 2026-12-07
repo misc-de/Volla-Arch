@@ -1,0 +1,13 @@
+[Unit]
+Description=Wake the phone for alarms of GNOME Clocks and keep Clocks running while one is set
+# Writes $XDG_RUNTIME_DIR/plinius-alarms for plinius-suspend; starts Clocks hidden (app.background)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/plinius-alarm-wake
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
