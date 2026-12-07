@@ -1,0 +1,25 @@
+# The service is a user unit of the graphical session: it starts at the next login by itself.
+# Started (and on an upgrade restarted, for the new program and keywords) right away in the
+# sessions running now; switched off in Settings it only waits.
+
+restart_in_sessions() {
+	local user
+	for user in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+		systemctl --user -M "$user@" restart plinius-wakeword.service 2>/dev/null || true
+	done
+}
+
+post_install() {
+	restart_in_sessions
+}
+
+post_upgrade() {
+	restart_in_sessions
+}
+
+pre_remove() {
+	local user
+	for user in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+		systemctl --user -M "$user@" stop plinius-wakeword.service 2>/dev/null || true
+	done
+}

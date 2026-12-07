@@ -315,6 +315,28 @@ def test_listens_again_once_the_assistant_is_idle(wake):
     assert r.stderr.count("listening: the screen is on") - r.stderr.count("not listening: the screen") == 2
 
 
+def test_the_word_turns_a_dark_screen_on(wake):
+    # At the charger with the screen off: the screen comes on first (the light at the notch shows),
+    # then the assistant starts
+    r = wake(ON, *phone("off", "false"), "reply:SetActive=()", "start", ASSISTANT, "run:300", "state",
+             audio=samples(False, True))
+    wake_call = "call org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver SetActive(false,)"
+    press = "call org.plinius.Assistant1 /org/plinius/Assistant1 org.plinius.Assistant1 Press()"
+    assert wake_call in r.stdout and r.stdout.index(wake_call) < r.stdout.index(press)
+    assert "turning the screen on" not in r.stderr
+
+
+def test_the_screen_that_cannot_be_turned_on(wake):
+    r = wake(ON, *phone("off", "false"), "start", ASSISTANT, "run:300", audio=samples(True))
+    assert "turning the screen on: fake bus: no reply for SetActive" in r.stderr
+    assert "Press()" in r.stdout
+
+
+def test_a_screen_already_on_is_left_alone(wake):
+    r = wake(ON, *phone(), "start", ASSISTANT, "run:300", audio=samples(True))
+    assert "SetActive" not in r.stdout and "Press()" in r.stdout
+
+
 def test_a_failed_press_frees_the_microphone(wake):
     r = wake(ON, *phone()[:-1], "reply:Press=!no such method", "start", ASSISTANT, "run:300", "after-word-now",
              "state", audio=samples(True))
@@ -539,5 +561,26 @@ def test_kws_tokens_as_a_program(tmp_path):
 
 
 def test_the_packaged_wake_word():
-    # One phrase, as kws-tokens.py writes it
-    assert (PKG / "plinius-wakeword" / "keywords.txt").read_text() == "▁HE Y ▁P LI N I US @HEY_PLINIUS\n"
+    # As kws-tokens.py writes it, also as "Hey Plenius" (how the English model hears a German
+    # "Plinius", measured on the phone 2026-12-07), each with its bonus and threshold
+    assert (PKG / "plinius-wakeword" / "keywords.txt").read_text().splitlines() == [
+        "▁HE Y ▁P LI N I US :1.5 #0.12 @HEY_PLINIUS", "▁HE Y ▁P LE N I US :1.5 #0.12 @HEY_PLINIUS"]
+    pieces = kws.load(sp_model(PIECES + [("LE", -5.0)]))
+    assert " ".join(kws.tokens("HEY PLENIUS", pieces)) == "▁HE Y ▁P LE N I US"
+
+
+@pytest.mark.parametrize("step, action", [("post_install", "restart"), ("post_upgrade", "restart"),
+                                          ("pre_remove", "stop")])
+def test_install_script_reaches_the_running_sessions(tmp_path, step, action):
+    # loginctl names two users; systemctl fails for the second (no user manager): never an error
+    (tmp_path / "loginctl").write_text("#!/bin/sh\necho ' 32011 plinius no active'\necho ' 1001 guest no closing'\n")
+    (tmp_path / "systemctl").write_text(f"#!/bin/sh\necho \"$*\" >> {tmp_path}/calls\n"
+                                        "case \"$*\" in *guest@*) exit 1;; esac\n")
+    for f in ("loginctl", "systemctl"):
+        (tmp_path / f).chmod(0o755)
+    script = PKG / "plinius-wakeword" / "plinius-wakeword.install"
+    r = subprocess.run(["bash", "-c", f"set -e; . '{script}'; {step}"], env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        f"--user -M plinius@ {action} plinius-wakeword.service", f"--user -M guest@ {action} plinius-wakeword.service"]

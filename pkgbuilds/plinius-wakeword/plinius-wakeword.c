@@ -17,7 +17,9 @@
 // phone's microphone. Nothing is recorded or kept: the samples go to the spotter and are gone.
 // The spotter is loaded at the first listening and kept (about 20 MB). After the word the
 // microphone closes, the assistant gets Press() and has it to itself; listening starts again once
-// the assistant is idle (at the earliest AFTER_WORD_MS later).
+// the assistant is idle (at the earliest AFTER_WORD_MS later). With the screen off (charging, in the
+// car) the word turns it on first (Phosh's org.gnome.ScreenSaver SetActive false; the phone stays
+// locked), so that the light at the notch shows that the assistant listens, as after the button.
 //
 // Usage: plinius-wakeword (a user unit of the graphical session)
 // SPDX-License-Identifier: MIT
@@ -56,6 +58,8 @@
 #define UPOWER_PATH "/org/freedesktop/UPower"
 #define BLUEZ_NAME "org.bluez"
 #define BLUEZ_DEVICE "org.bluez.Device1"
+#define SCREENSAVER_NAME "org.gnome.ScreenSaver"
+#define SCREENSAVER_PATH "/org/gnome/ScreenSaver"
 #define PROPERTIES "org.freedesktop.DBus.Properties"
 #define OBJECT_MANAGER "org.freedesktop.DBus.ObjectManager"
 // Class of Device: major class audio/video (0x04), minor class car audio (0x08)
@@ -195,6 +199,14 @@ static void on_pressed(GObject *bus, GAsyncResult *result, gpointer data)
 	}
 }
 
+static void on_screen_woken(GObject *bus, GAsyncResult *result, gpointer data)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(bus), result, &error);
+	if (!reply)
+		g_warning("turning the screen on: %s", error->message);
+}
+
 static gboolean on_after_word(gpointer data)
 {
 	st.after_word = 0;
@@ -206,6 +218,10 @@ static void heard(void)
 {
 	g_message("heard the wake word");
 	stop_listening();
+	if (!st.display_on)
+		g_dbus_connection_call(st.session, SCREENSAVER_NAME, SCREENSAVER_PATH, SCREENSAVER_NAME, "SetActive",
+				       g_variant_new("(b)", FALSE), NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
+				       on_screen_woken, NULL);
 	st.after_word = g_timeout_add(AFTER_WORD_MS, on_after_word, NULL);
 	// Until it says otherwise: the assistant has the microphone from now on
 	st.assistant_idle = FALSE;

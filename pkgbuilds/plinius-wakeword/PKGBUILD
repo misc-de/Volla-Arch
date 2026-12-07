@@ -2,7 +2,7 @@
 
 pkgname=plinius-wakeword
 pkgver=0.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Start the voice assistant with \"Hey Plinius\", while the phone is awake anyway (sherpa-onnx keyword spotting)"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 url="https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models"
@@ -12,6 +12,7 @@ license=(MIT Apache-2.0)
 # The C API structs grew in sherpa-onnx 2.0 without a soname change: built against 2.x only
 depends=(glib2 glibc pipewire 'sherpa-onnx>=2.0.1')
 makedepends=(gcc pkgconf)
+install=plinius-wakeword.install
 _kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 _epoch=epoch-12-avg-2-chunk-16-left-64
 source=("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$_kws.tar.bz2"
@@ -21,10 +22,10 @@ source=("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$_kw
 	keywords.txt
 	LICENSE)
 sha256sums=('f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a'
-	'e5c2275cd68eec0c7610ff2f12c173db22c7636736be2e74342af08757d0f802'
+	'b5f84699898e7a88ec0680791f36512149977a9f34d5d5e75790a65a261f9b9c'
 	'f53bab47602542a9dff9dce863336ace9ba7cb0fb2e0185c3f0c8e76f48f68a4'
 	'78295128edd4b2218abe5ede541ed76678360ddf3291ce9e1ccfc0f786a99c82'
-	'1bbcfa8728f572237dfaedd243ce1998fb0067ef47cd6d6fb40949407a99e139'
+	'11c8863cc1bfab1c102409a674fcb8efbe6e1e8147b7a13bab64d8cfe0d1fc1f'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -40,7 +41,8 @@ package() {
 		install -Dm644 "$_kws/$part-$_epoch.int8.onnx" "$dir/$part.int8.onnx"
 	done
 	install -Dm644 "$_kws/tokens.txt" -t "$dir"
-	# "Hey Plinius" as the model's pieces (tools/kws-tokens.py)
+	# "Hey Plinius" as the model's pieces (tools/kws-tokens.py), also as "Hey Plenius": the English
+	# model hears the German short i as an e. Each with its own bonus (:) and threshold (#)
 	install -Dm644 keywords.txt -t "$dir"
 	install -Dm644 org.plinius.wakeword.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
 	install -Dm644 plinius-wakeword.service -t "$pkgdir/usr/lib/systemd/user"
