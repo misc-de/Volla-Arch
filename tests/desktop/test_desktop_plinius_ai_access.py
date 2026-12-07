@@ -54,7 +54,7 @@ def test_the_areas_are_all_open_by_default(ai):
     ("calendar", True, "de", "Kein Zugriff auf den Kalender erlaubt."),
     ("email", False, "en", "No access to email allowed."),
     ("media", True, "fr", "Accès à la musique et aux podcasts non autorisé."),
-    ("calls", False, "es", "Kein Zugriff auf Anrufe erlaubt."),  # the assistant's fallback
+    ("calls", False, "es", "No access to calls allowed."),  # the assistant's fallback: English
 ])
 def test_no_access_says_where_it_is_switched_off(ai, area, f, lang, said):
     assert ai.no_access(area, f, lang) == said
@@ -125,7 +125,7 @@ def test_other_areas_closed_leave_the_request_alone(ai, dialog, monkeypatch):
 
 # --- contacts: no lookup by name ---------------------------------------------------------------------------
 def test_no_contact_looked_up(ai, monkeypatch):
-    monkeypatch.setattr(ai, "find_contacts", lambda name: pytest.fail("the contacts are closed"))
+    monkeypatch.setattr(ai, "lookup_contacts", lambda name: pytest.fail("the contacts are closed"))
     without(ai, "contacts")
     assert ai.pick_contact("Anna", False, "de") == "Kein Zugriff auf Kontakte erlaubt."
     assert ai.pick_contact("Anna", True, "en", Rnd(), lambda c, r: "ok") == \
@@ -135,7 +135,7 @@ def test_no_contact_looked_up(ai, monkeypatch):
 
 def test_a_number_said_as_digits_needs_no_contacts(ai, monkeypatch):
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "any 01234567")
-    monkeypatch.setattr(ai, "find_contacts", lambda name: pytest.fail("digits are not looked up"))
+    monkeypatch.setattr(ai, "lookup_contacts", lambda name: pytest.fail("digits are not looked up"))
     without(ai, "contacts")
     reply = ai.do_call("Wähl null eins zwei drei vier fünf sechs sieben", False, "de", Rnd())
     assert isinstance(reply, ai.Confirm) and "0 1 2 3 4 5 6 7" in reply.question

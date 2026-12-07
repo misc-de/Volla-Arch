@@ -44,6 +44,12 @@ question it asked counts as no); three seconds without a word after the button e
 thinks or speaks the button interrupts: what it says stops, what it heard or was working on is dropped, a
 question it asked counts as no, and it listens anew. A long press left at "Nothing" calls Stop: it only stops.
 Music it interrupts stays turned down until the new request is done.
+To hear names right, every request passes plinius-dictate the words it is likely to hear (hotwords, plinius-dictate
+0.5): command words, the names of the contacts, Emilia's stations, podcasts and artists (each only with its area
+open) and the apps; they are read anew after a request when older than ten minutes. A contact name heard only
+roughly alike ("Christoph" for Krzysztof) is asked about ("Meinst du Krzysztof Nowak?"); what the user confirms
+there, or by the "ja" before a call or message to a contact found by sound, is learned
+(~/.local/share/plinius-ai/learned.json, at most 200 names) and found at once the next time.
 With a Bluetooth headset or car kit as the input (audio-hal-bridge's source hal_headset_input), it listens
 through the headset's microphone, and a long press on the headset (AT+BVRA, pipewire-audio-plinius 0004:
 signal org.plinius.HandsFree1.VoiceRecognition) starts a request as the button does; pressed again it ends it.
@@ -71,6 +77,7 @@ HISTORY = os.path.join(DATA, "conversations.sqlite")
 GAP = 600  # seconds after the last turn a new conversation starts (plinius-ai-conversations uses the same)
 APP_ID = "org.plinius.AI"
 SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
+LANGS = ("de", "en", "fr")  # the languages the assistant speaks: its templates, patterns and examples
 QUIET = 3  # seconds without a word after the button (or after a sound that held none): the request ends
 DRY = False
 PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news", "maps", "emergency", "files"}
@@ -319,7 +326,7 @@ def style_of(text):
 
 def P(lang, f, **t):
     """Pick a template: t[lang] is (formal, casual) or one string for both."""
-    v = t.get(lang) or t["de"]
+    v = t.get(lang) or t.get("en") or t["de"]
     return (v[0] if f else v[1]) if isinstance(v, tuple) else v
 
 
@@ -387,16 +394,21 @@ def prefs():
 
 def no_access(area, f, lang):
     """The reply to a request into an area switched off in GNOME Settings > AI."""
-    what = AREA_NAMES.get(lang, AREA_NAMES["de"])[area]
+    what = AREA_NAMES.get(lang, AREA_NAMES["en"])[area]
     return P(lang, f, de=f"Kein Zugriff auf {what} erlaubt.", en=f"No access to {what} allowed.",
              fr=f"Accès {what} non autorisé.")
+
+
+def home_lang():
+    """The system's language when the assistant speaks it, else English: never German words in another voice."""
+    return SYSLANG if SYSLANG in LANGS else "en"
 
 
 def apply_prefs(p, f, lang):
     """A form of address or a language set in Settings wins over the one heard."""
     if p["address"] != "auto":
         f = p["address"] == "formal"
-    if p["language"] != "auto":
+    if p["language"] in LANGS:
         lang = p["language"]
     return f, lang
 
@@ -570,7 +582,7 @@ def do_timer(text, minutes, f, lang, rnd):
     TIMERS.append(entry)
     rnd.silent = True
     unit = {"de": "Minute" if minutes == 1 else "Minuten", "en": "minute" if minutes == 1 else "minutes",
-            "fr": "minute" if minutes == 1 else "minutes"}.get(lang, "Minuten")
+            "fr": "minute" if minutes == 1 else "minutes"}.get(lang, "minutes" if minutes != 1 else "minute")
     return P(lang, f, de=(f"Gerne, der Timer läuft {minutes} {unit}.", f"Okay, {minutes} {unit}."),
              en=(f"Certainly, the timer is set for {minutes} {unit}.", f"Okay, {minutes} {unit}."),
              fr=(f"Bien sûr, le minuteur de {minutes} {unit} est lancé.", f"Ok, {minutes} {unit}."))
@@ -718,7 +730,7 @@ def say_alarm(a, lang, today):
 
 
 def new_alarm(hour, minute, days, ring, lang, sound):
-    a = {"name": GLib.Variant("s", ALARM_NAME.get(lang, "Wecker")), "id": GLib.Variant("s", Gio.dbus_generate_guid()),
+    a = {"name": GLib.Variant("s", ALARM_NAME.get(lang, "Alarm")), "id": GLib.Variant("s", Gio.dbus_generate_guid()),
          "hour": GLib.Variant("i", hour), "minute": GLib.Variant("i", minute), "days": GLib.Variant("ai", days),
          "ring_time": GLib.Variant("s", ring.isoformat(timespec="seconds")),
          "snooze_minutes": GLib.Variant("i", 10), "ring_minutes": GLib.Variant("i", 5)}
@@ -933,7 +945,7 @@ class Unreachable(Exception):
 
 
 def sky(code, lang):
-    i = {"de": 0, "en": 1, "fr": 2}.get(lang, 0)
+    i = {"de": 0, "en": 1, "fr": 2}.get(lang, 1)
     return next((words[i] for codes, words in SKY if code in codes), ("wechselhaft", "changeable", "variable")[i])
 
 
@@ -986,7 +998,7 @@ def here(timeout=10):
 
 def degrees(t, lang):
     n = round(t)
-    return {"de": f"{n} Grad", "en": f"{n} degrees", "fr": f"{n} degrés"}.get(lang, f"{n} Grad")
+    return {"de": f"{n} Grad", "en": f"{n} degrees", "fr": f"{n} degrés"}.get(lang, f"{n} degrees")
 
 
 def do_weather(text, f, lang, rnd):
@@ -1074,7 +1086,7 @@ def do_translate(text, f, lang, rnd):
     rnd.raw2 = said
     if not said:
         return P(lang, f, de="Das kann ich nicht übersetzen.", en="I can't translate that.", fr="Je ne sais pas traduire cela.")
-    name = LANG_NAMES.get(lang, LANG_NAMES["de"])[target]
+    name = LANG_NAMES.get(lang, LANG_NAMES["en"])[target]
     intro = P(lang, f, de=f"Auf {name}:", en=f"In {name}:", fr=f"En {name} :")
     if target == lang or target not in voices():  # one voice for both: the reader of the user's language
         return f"{intro} {said}"
@@ -1394,7 +1406,7 @@ LABEL = {"torch": ("Taschenlampe", "torch", "lampe"), "silent": ("Lautlos", "sil
 
 
 def label(name, lang):
-    return LABEL[name][{"de": 0, "en": 1, "fr": 2}.get(lang, 0)]
+    return LABEL[name][{"de": 0, "en": 1, "fr": 2}.get(lang, 1)]
 
 
 def torch_level():
@@ -1802,7 +1814,8 @@ def client_for(src, kind):
     return CLIENTS[key]
 
 
-def find_contacts(name):
+def exact_contacts(name):
+    """(name, contacts) whose name or nickname holds the spoken one ("Anna", also "Annas")."""
     name = TITLE.sub("", name.strip().rstrip("?.!")).strip()
     if not name:
         return name, []
@@ -1828,10 +1841,55 @@ def find_contacts(name):
         if hits:
             name = attempt
             break
-    if not hits:
-        return name, near_contacts(name)
     best = max((h[0] for h in hits.values()), default=0)
     return name, [(fn, fields) for score, fn, fields in hits.values() if score == best]
+
+
+def lookup_contacts(name):
+    """(name, contacts, how): by spelling ("exact"), by a name the user confirmed for it before ("learned"), by
+    sound ("near"), or a guess from the sound codes alone ("guess": asked about before it is used); "none"."""
+    name, found = exact_contacts(name)
+    if found or not name:
+        return name, found, "exact" if found else "none"
+    key = fold(name).strip()
+    fn = learned_contacts().get(key)
+    if fn:
+        hits = [h for h in exact_contacts(fn)[1] if fold(h[0]) == fold(fn)]
+        if hits:
+            return name, hits[:1], "learned"
+        unlearn_contact(key)  # the contact is gone or renamed
+    cards = all_contacts()
+    near = near_contacts(name, cards)
+    if near:
+        return name, near, "near"
+    guess = guess_contacts(name, cards)
+    return name, guess, "guess" if guess else "none"
+
+
+def find_contacts(name):
+    """(name, contacts) by spelling, a learned name or sound; a mere guess finds nobody here."""
+    name, found, how = lookup_contacts(name)
+    return name, [] if how == "guess" else found
+
+
+def all_contacts():
+    """(fn, fields) of every contact with a name, of all address books."""
+    out = []
+    for src in REG.list_enabled(EDataServer.SOURCE_EXTENSION_ADDRESS_BOOK):
+        try:
+            ok, contacts = client_for(src, "book").get_contacts_sync('(contains "x-evolution-any-field" "")', None)
+        except GLib.Error:
+            continue
+        for c in contacts or []:
+            fields = vcard_fields(c)
+            fn = next((v for n, _, v in fields if n == "FN"), "")
+            if fn:
+                out.append((fn, fields))
+    return out
+
+
+def name_words(fn, fields):
+    return re.findall(r"\w+", fn + " " + next((v for n, _, v in fields if n == "NICKNAME"), ""))
 
 
 def cologne(word):
@@ -1886,30 +1944,90 @@ def word_likeness(said, name):
 NEAR_CONTACT = 0.8  # each spoken word must be at least this like a word of the name
 
 
-def near_contacts(name):
+def likest(said, cards, likeness, least):
+    """The cards every spoken word of which is at least least like a word of the name or nickname; the likest
+    ones only."""
+    found = {}
+    for fn, fields in cards:
+        words = name_words(fn, fields)
+        if not words:
+            continue
+        score = min(max(likeness(w, n) for n in words) for w in said)
+        key = fold(fn)
+        if score >= least and (key not in found or len(fields) > len(found[key][2])):
+            found[key] = (score, fn, fields)
+    best = max((h[0] for h in found.values()), default=0)
+    return [(fn, fields) for score, fn, fields in sorted(found.values(), key=lambda h: -h[0]) if score >= best - 0.05]
+
+
+def near_contacts(name, cards=None):
     """The contacts whose name sounds or is written almost like the spoken one ("Catrin Meyer" for
     "Katrin Maier"): every spoken word like one word of the name or nickname; the likest ones only."""
     said = re.findall(r"\w+", name)
     if not said:
         return []
-    found = {}
-    for src in REG.list_enabled(EDataServer.SOURCE_EXTENSION_ADDRESS_BOOK):
-        try:
-            ok, contacts = client_for(src, "book").get_contacts_sync('(contains "x-evolution-any-field" "")', None)
-        except GLib.Error:
-            continue
-        for c in contacts or []:
-            fields = vcard_fields(c)
-            fn = next((v for n, _, v in fields if n == "FN"), "")
-            words = re.findall(r"\w+", fn + " " + next((v for n, _, v in fields if n == "NICKNAME"), ""))
-            if not fn or not words:
-                continue
-            score = min(max(word_likeness(w, n) for n in words) for w in said)
-            key = fold(fn)
-            if score >= NEAR_CONTACT and (key not in found or len(fields) > len(found[key][2])):
-                found[key] = (score, fn, fields)
-    best = max((h[0] for h in found.values()), default=0)
-    return [(fn, fields) for score, fn, fields in found.values() if score >= best - 0.05]
+    return likest(said, all_contacts() if cards is None else cards, word_likeness, NEAR_CONTACT)
+
+
+GUESS_CONTACT = 0.8  # each spoken word's sound code at least this like that of a word of the name: asked about
+
+
+def sound_likeness(said, word):
+    """0 to 1: how alike the sound codes of two words are ("Christoph" 47823, "Krzysztof" 478823: 0.91)."""
+    a, b = cologne(said), cologne(word)
+    return difflib.SequenceMatcher(None, a, b).ratio() if len(a) >= 3 and len(b) >= 3 else 0.0
+
+
+def guess_contacts(name, cards=None):
+    """The contacts the spoken name may mean though it is spelled and sounds only roughly like theirs (Parakeet
+    writes a name it does not know as a word it knows): at most three, to be asked about."""
+    said = re.findall(r"\w+", name)
+    if not said:
+        return []
+    return likest(said, all_contacts() if cards is None else cards, sound_likeness, GUESS_CONTACT)[:3]
+
+
+# --- names learned from the user's answers ------------------------------------------------------------------
+LEARNED = os.path.join(DATA, "learned.json")
+LEARN_MAX = 200  # learned names; the oldest goes first
+LEARN = None  # (said, name) of a contact found by sound in this request: learned once its action is confirmed
+
+
+def learned_contacts():
+    try:
+        with open(LEARNED, encoding="utf-8") as fh:
+            names = json.load(fh).get("contacts")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return names if isinstance(names, dict) else {}
+
+
+def save_learned(names):
+    os.makedirs(DATA, exist_ok=True)
+    tmp = LEARNED + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"contacts": names}, fh, ensure_ascii=False)
+    os.replace(tmp, LEARNED)
+
+
+def learn_contact(said, fn):
+    """The user confirmed that the name heard as said is the contact fn: next time it is found at once."""
+    key = fold(said).strip()
+    if not key or key == fold(fn):
+        return
+    names = learned_contacts()
+    names.pop(key, None)
+    names[key] = fn
+    while len(names) > LEARN_MAX:
+        names.pop(next(iter(names)))
+    save_learned(names)
+    log({"learned": "contact"})  # never the names
+
+
+def unlearn_contact(key):
+    names = learned_contacts()
+    if names.pop(key, None) is not None:
+        save_learned(names)
 
 
 def phones(fields):
@@ -1923,24 +2041,34 @@ def phones(fields):
 
 def join_names(names, lang, word=None):
     word = word or {"de": " und ", "en": " and ", "fr": " et "}
-    return ", ".join(names[:-1]) + word.get(lang, word["de"]) + names[-1] if len(names) > 1 else names[0]
+    return ", ".join(names[:-1]) + word.get(lang, word["en"]) + names[-1] if len(names) > 1 else names[0]
 
 
 def pick_contact(name, f, lang, rnd=None, resume=None):
     """(fn, fields) or a reply string when nothing or too much was found. With resume(contact, round), several
     hits end in "Wen meinen Sie?" and the answer ("den zweiten", "Schmidt") resumes the action. Without access to
     the contacts nothing is looked up."""
+    global LEARN
     if "contacts" not in ACCESS:
         return no_access("contacts", f, lang)
-    name, found = find_contacts(name)
+    name, found, how = lookup_contacts(name)
+    if how == "guess" and resume is None:
+        found = []
     if not found:
         return P(lang, f, de=f"Ich finde keinen Kontakt „{name}“.", en=f"I can't find a contact called {name}.",
                  fr=f"Je ne trouve pas de contact « {name} ».")
+    if how == "guess":
+        # "Meinst du Krzysztof Nowak?": a yes (or the name) resumes the action and teaches the name
+        remember(rnd, "contacts", found, lang, resume=resume, listen=FOLLOW_ASK, learn=name)
+        lst = join_names([fn for fn, _ in found], lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+        return P(lang, f, de=(f"Meinen Sie {lst}?", f"Meinst du {lst}?"), en=f"Do you mean {lst}?",
+                 fr=f"Vous voulez dire {lst} ?")
     if len(found) > 1:
         names = [fn for fn, _ in found][:3]
         lst = join_names(names, lang)
         if resume is not None:
-            remember(rnd, "contacts", found[:3], lang, resume=resume, listen=FOLLOW_ASK)
+            remember(rnd, "contacts", found[:3], lang, resume=resume, listen=FOLLOW_ASK,
+                     learn=name if how == "near" else None)
             return P(lang, f, de=(f"Ich habe {len(found)} gefunden: {lst}. Wen meinen Sie?",
                                   f"Hab {len(found)} gefunden: {lst}. Wen meinst du?"),
                      en=f"I found {len(found)}: {lst}. Who do you mean?",
@@ -1949,6 +2077,8 @@ def pick_contact(name, f, lang, rnd=None, resume=None):
                               f"Hab {len(found)} gefunden: {lst}. Sag mal den ganzen Namen."),
                  en=f"I found {len(found)}: {lst}. Please say the full name.",
                  fr=f"J'en ai trouvé {len(found)} : {lst}. Dites le nom complet.")
+    if how == "near":
+        LEARN = (name, found[0][0])
     return found[0]
 
 
@@ -1970,7 +2100,7 @@ def contact_reply(c, field, f, lang, rnd):
              "work": {"de": "Arbeit", "en": "Work", "fr": "Travail"}, "other": {"de": "Telefon", "en": "Phone", "fr": "Téléphone"}}
     lines = []
     if field in ("phone", "all"):
-        lines += [f"{kinds[k].get(lang, kinds[k]['de'])}: {digits(v, lang)}" for k, v in phones(fields)]
+        lines += [f"{kinds[k].get(lang, kinds[k]['en'])}: {digits(v, lang)}" for k, v in phones(fields)]
     if field in ("email", "all"):
         lines += [f"E-Mail: {address(v, lang)}" for n, _, v in fields if n == "EMAIL"]
     if field in ("address", "all"):
@@ -1997,7 +2127,7 @@ def digits(number, lang):
 
 def address(mail, lang):
     """An e-mail address read aloud: @ and dots as words."""
-    at, dot = {"de": (" ät ", " Punkt "), "en": (" at ", " dot "), "fr": (" arobase ", " point ")}.get(lang, (" ät ", " Punkt "))
+    at, dot = {"de": (" ät ", " Punkt "), "en": (" at ", " dot "), "fr": (" arobase ", " point ")}.get(lang, (" at ", " dot "))
     return re.sub(r"(?<=\w)\.(?=\w)", dot, mail.replace("@", at))
 
 
@@ -2054,7 +2184,7 @@ def kind_parts(kind):
 
 
 def name_numbers(nums, lang, word=None):
-    return join_names([NUMBER_NAMES.get(lang, NUMBER_NAMES["de"])[k] for k, _ in nums], lang, word)
+    return join_names([NUMBER_NAMES.get(lang, NUMBER_NAMES["en"])[k] for k, _ in nums], lang, word)
 
 
 def call_confirm(c, kind, f, lang, rnd):
@@ -2085,7 +2215,7 @@ def call_confirm(c, kind, f, lang, rnd):
 
 
 def confirm_number(number, who, kind, f, lang):
-    where = NUMBER_WHERE.get(lang, NUMBER_WHERE["de"]).get(kind, "")
+    where = NUMBER_WHERE.get(lang, NUMBER_WHERE["en"]).get(kind, "")
     q = P(lang, f, de=(f"Soll ich {who}{where} anrufen?", f"{who}{where} anrufen?"),
           en=f"Call {who}{where}?", fr=f"J'appelle {who}{where} ?")
     def go():
@@ -2164,8 +2294,9 @@ def emergency_request(text):
         said = next((c for c, _ in listed if c == "112"), listed[0][0] if listed else "112")
     lang = "fr" if re.search(r"urgence|pompier|samu|appel", t, re.I) else \
         "en" if re.search(r"\b(emergency|call|dial|phone|get|ambulance|fire)\b", t, re.I) and SYSLANG != "fr" else \
-        "de" if re.search(r"notruf|notfall|polizei|feuerwehr|krankenwagen|rettung|notarzt|ruf|wähl|hol", t, re.I) else SYSLANG
-    return said, lang if lang in ("de", "en", "fr") else "de"
+        "de" if re.search(r"notruf|notfall|polizei|feuerwehr|krankenwagen|rettung|notarzt|ruf|wähl|hol", t, re.I) else \
+        home_lang()
+    return said, lang
 
 
 def emergency_confirm(number, f, lang):
@@ -2871,7 +3002,7 @@ def change_event(e, action, target, f, lang):
 
 
 def do_calendar(text, f, lang, rnd):
-    lang = lang if lang in ("de", "en", "fr") else "de"
+    lang = lang if lang in LANGS else home_lang()
     raw = llm(S2["calendar"], text, G2["calendar"], 40)
     p = [x.strip() for x in raw.split("|")] + ["-", "-"]
     action, when, title = p[0], p[1], p[2]
@@ -3336,7 +3467,7 @@ def announce_messages():
     new = read_db(CHATTY_DB, CHATTY_NEW, (since, int(time.time()) - READ_RECENT))
     if not new:
         return
-    lang = SYSLANG if SYSLANG in ("de", "en", "fr") else "de"
+    lang = home_lang()
     book = contacts_by_number() if "contacts" in p["data-access"] else {}
     unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu"}[lang]
     lines = []
@@ -3367,8 +3498,9 @@ class Context:
     """What the last answer named (kind "events", "contacts" or "numbers"). In memory only, never logged; gone after
     FOLLOW_CONTEXT seconds and when the phone locks."""
 
-    def __init__(self, kind, items, lang, said=None, day=None, resume=None):
+    def __init__(self, kind, items, lang, said=None, day=None, resume=None, learn=None):
         self.kind, self.items, self.lang, self.day, self.resume = kind, list(items), lang, day, resume
+        self.learn = learn  # the name as heard: the contact picked is learned for it
         self.said = len(self.items) if said is None else said  # how many of them were read out
         self.focus = 0 if self.said == 1 else None              # the one asked about last
         self.at = time.monotonic()
@@ -3454,12 +3586,23 @@ def follow_up(ctx, text, f, lang, rnd):
     return {"contacts": follow_contacts, "numbers": follow_numbers}.get(ctx.kind, follow_events)(ctx, text, f, lang, rnd)
 
 
+NO = re.compile(r"\b(nein|nee|nö|no|non|nicht|nine|falsch|wrong|faux)\b", re.I)
+
+
 def follow_contacts(ctx, text, f, lang, rnd):
     n = len(ctx.items)
     i = ordinal(text, n)
+    if i is None and n == 1 and ctx.learn is not None:  # the answer to "Meinst du …?"
+        if NO.search(text):
+            forget()
+            rnd.listen = FOLLOW_ASK
+            return P(lang, f, de=("Dann sagen Sie bitte den ganzen Namen.", "Dann sag bitte den ganzen Namen."),
+                     en="Then please say the full name.", fr="Alors dites le nom complet.")
+        if YES.search(text):
+            i = 0
     if i is None:
         names = [words_of(fn) for fn, _ in ctx.items]
-        common = set.intersection(*names)
+        common = set.intersection(*names) if n > 1 else set()  # one asked about: any word of it names it
         said = words_of(text)
         hits = [k for k, w in enumerate(names) if (w - common) & said]
         i = hits[0] if len(hits) == 1 else None
@@ -3477,6 +3620,8 @@ def follow_contacts(ctx, text, f, lang, rnd):
         rnd.listen = FOLLOW_ASK
         return only_n(n, f, lang)
     forget()
+    if ctx.learn is not None:
+        learn_contact(ctx.learn, ctx.items[i][0])
     return ctx.resume(ctx.items[i], rnd)
 
 
@@ -4176,9 +4321,9 @@ def names_list(names, lang):
     names = list(names)
     more = len(names) > 4
     names = names[:4]
-    last = {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " und ")
+    last = {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " and ")
     text = names[0] if len(names) == 1 else ", ".join(names[:-1]) + last + names[-1]
-    return text + ({"de": " und anderen", "en": " and others", "fr": " et d'autres"}.get(lang, "") if more else "")
+    return text + ({"de": " und anderen", "en": " and others", "fr": " et d'autres"}.get(lang, " and others") if more else "")
 
 
 def subscriptions_reply(found, f, lang):
@@ -4233,9 +4378,9 @@ def memo_started(lang, f):
 def duration_words(ms, lang):
     m, sec = divmod(int(round((ms or 0) / 1000)), 60)
     unit = {"de": (("Minute", "Minuten"), ("Sekunde", "Sekunden")), "en": (("minute", "minutes"), ("second", "seconds")),
-            "fr": (("minute", "minutes"), ("seconde", "secondes"))}.get(lang, (("Minute", "Minuten"), ("Sekunde", "Sekunden")))
+            "fr": (("minute", "minutes"), ("seconde", "secondes"))}.get(lang, (("minute", "minutes"), ("second", "seconds")))
     parts = ([f"{m} {unit[0][m != 1]}"] if m else []) + ([f"{sec} {unit[1][sec != 1]}"] if sec or not m else [])
-    return {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " und ").join(parts)
+    return {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " and ").join(parts)
 
 
 def memo_stop():
@@ -4311,7 +4456,7 @@ def emilia_reply(hit, arg, f, lang):
     which = {"de": {1: "die neueste Folge", 2: "die vorletzte Folge", 3: "die drittletzte Folge"},
              "en": {1: "the latest episode", 2: "the second latest episode", 3: "the third latest episode"},
              "fr": {1: "le dernier épisode", 2: "l'avant-dernier épisode", 3: "l'antépénultième épisode"}}
-    w = which.get(lang, which["de"])[n]
+    w = which.get(lang, which["en"])[n]
     return P(lang, f, de=f"Ich spiele {w} von {show}: {title}.", en=f"Playing {w} of {show}: {title}.",
              fr=f"Je joue {w} de {show} : {title}.")
 
@@ -4393,7 +4538,7 @@ def do_music(text, f, lang, rnd):
                        "playlist": f"the playlist {name}", "station": name},
                 "fr": {"artist": name, "song": name + (f" de {by}" if by else ""), "album": f"l'album {name}",
                        "playlist": f"la playlist {name}", "station": name}}
-        w = what.get(lang, what["de"])[kind]
+        w = what.get(lang, what["en"])[kind]
         rnd.silent = True
         return P(lang, f, de=f"Ich spiele {w}.", en=f"Playing {w}.", fr=f"Je joue {w}.")
     if tool == "favorite":
@@ -4655,20 +4800,101 @@ def export_phase():
     EXPORTED = True
 
 
-def start_dictation(language, headset=False):
+def start_dictation(language, headset=False, words=()):
     """Open the microphone (Dictate1). With a language set in Settings, plinius-dictate recognizes an utterance
     it took for another language once more in this one ("Ja." heard as "Yeah."); with headset, it records from
-    the Bluetooth headset's microphone (plinius-dictate 0.4)."""
+    the Bluetooth headset's microphone (plinius-dictate 0.4); words are the hotwords it prefers (0.5)."""
     opts = {}
     if language and language != "auto":
         opts["language"] = GLib.Variant("s", language)
     if headset:
         opts["microphone"] = GLib.Variant("s", "headset")
+    if words:
+        opts["hotwords"] = GLib.Variant("as", list(words))
     if opts:
         call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "StartWith",
              GLib.Variant("(a{sv})", (opts,)))
     else:
         call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+
+
+# --- the words the user is likely to say: hotwords for plinius-dictate ------------------------------------
+# Parakeet prefers them a little: measured on the phone with 20 spoken requests, 11 heard right instead of 4.
+# The command words are those of the requests ("Off the" was heard for "Öffne"), in the languages the assistant
+# speaks; the effect is measured for German.
+COMMAND_WORDS = {"de": ("Ruf", "Spiel", "Öffne", "Mach", "Stell", "Ja", "Nein", "Stopp", "Danke"),
+                 "en": ("Call", "Play", "Open", "Turn", "Set", "Yes", "No", "Stop", "Thanks"),
+                 "fr": ("Appelle", "Joue", "Ouvre", "Mets", "Allume", "Éteins", "Oui", "Non", "Stop", "Merci")}
+VOCAB_EVERY = 600    # seconds the names are kept before they are read anew (after a request, never during one)
+VOCAB_MAX = 600      # phrases, as many as plinius-dictate takes
+VOCAB_ARTISTS = 200  # Emilia's artists with the most tracks
+VOCAB = {"at": None, "access": set(), "contacts": [], "media": [], "apps": []}
+
+
+def contact_names():
+    names = []
+    for fn, fields in all_contacts():
+        names.append(fn)
+        names += [v.strip() for n, _, v in fields if n == "NICKNAME" and v.strip()]
+    return names
+
+
+def media_names():
+    """Emilia's stations (web and FM), podcasts and the artists with the most tracks, read from her library:
+    read only, Emilia is not started for it."""
+    db = os.path.expanduser("~/.local/share/emilia/library.db")
+    if not os.path.exists(db):
+        return []
+    names = []
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        for sql in ("select name from stream", "select name from fm_station", "select title from podcast",
+                    "select artist from track where coalesce(artist, '') != '' group by artist "
+                    f"order by count(*) desc limit {VOCAB_ARTISTS}"):
+            try:
+                names += [r[0] for r in con.execute(sql) if r[0]]
+            except sqlite3.Error:
+                continue  # a table an older Emilia lacks
+    finally:
+        con.close()
+    return names
+
+
+def app_names():
+    return [a.get_display_name() for a in Gio.AppInfo.get_all() if a.should_show() and a.get_display_name()]
+
+
+def refresh_vocab(force=False):
+    """Read the names anew once they are older than VOCAB_EVERY (or the data areas changed); only of the areas
+    open to the assistant. Runs from the main loop between requests."""
+    access = set(prefs()["data-access"])
+    if not force and VOCAB["at"] is not None and time.monotonic() - VOCAB["at"] < VOCAB_EVERY \
+            and access == VOCAB["access"]:
+        return False
+    VOCAB["at"], VOCAB["access"] = time.monotonic(), access
+    for key, area, read in (("contacts", "contacts", contact_names), ("media", "media", media_names),
+                            ("apps", None, app_names)):
+        try:
+            VOCAB[key] = read() if area is None or area in access else []
+        except Exception as e:
+            VOCAB[key] = []
+            log({"vocab": key, "error": type(e).__name__})
+    return False
+
+
+def hotwords(language, access):
+    """The phrases of this request: the command words, then the names of the areas open to it, then the apps."""
+    lang = language if language and language != "auto" else SYSLANG
+    groups = [COMMAND_WORDS.get(lang, ()), VOCAB["contacts"] if "contacts" in access else (),
+              VOCAB["media"] if "media" in access else (), VOCAB["apps"]]
+    out, seen = [], set()
+    for group in groups:
+        for phrase in group:
+            key = fold(phrase).strip()
+            if key and key not in seen:
+                seen.add(key)
+                out.append(phrase)
+    return out[:VOCAB_MAX]
 
 
 # --- a Bluetooth headset: its microphone, the whole conversation in hands-free ------------------------------
@@ -4824,7 +5050,8 @@ class Round:
                                              self.on_signal, None) for sig in ("Text", "Activity", "Level")]
         set_phase("listening")
         try:
-            start_dictation(prefs()["language"], self.connecting)
+            p = prefs()
+            start_dictation(p["language"], self.connecting, hotwords(p["language"], set(p["data-access"])))
         except GLib.Error:
             for s in self.sub:
                 SESSION.signal_unsubscribe(s)
@@ -4943,7 +5170,7 @@ class Round:
             log({"error": type(e).__name__, "t": self.rel()})
             set_phase("idle")
             end_round()
-            lang = self.lang or (SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
+            lang = self.lang or home_lang()
             said = P(lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
                      fr="Ça n'a pas marché.")
             record("a", said)
@@ -4954,8 +5181,11 @@ class Round:
             return False
 
     def finish_confirm(self, text):
-        global CURRENT
-        yes = bool(YES.search(text)) and not re.search(r"\b(nein|nee|nö|no|non|nicht)\b", text, re.I)
+        global CURRENT, LEARN
+        yes = bool(YES.search(text)) and not NO.search(text)
+        if yes and LEARN is not None:  # a call or message to a contact found by sound: the name is learned
+            learn_contact(*LEARN)
+        LEARN = None
         try:
             # a confirmed action runs without a word; a plain "no" needs none either, silence does
             reply = self.confirm.action() if yes else None if text else P(
@@ -4984,7 +5214,8 @@ class Round:
         bye = bool(said) and said <= CLOSING | CLOSING_TOO and bool(CLOSING & said) and not (
             said & MUSIC_STOP and player() == "Playing") and not (CLOSING & said <= CLOSING_SOFT and context())
         thanks = bool(THANKS & said)
-        stray = self.kind == "follow" and len(re.sub(r"\W", "", text)) <= 2
+        stray = self.kind == "follow" and len(re.sub(r"\W", "", text)) <= 2 and not (
+            YES.search(text) and context() is not None)  # "Ja" answers "Meinst du …?"
         if not (bye or stray):
             return False
         record("u", text)
@@ -4993,7 +5224,7 @@ class Round:
         set_phase("idle")
         log({"result": "closed", "thanks": thanks, "t": self.rel()})
         if thanks and not DRY:
-            lang = SYSLANG if SYSLANG in ("de", "en", "fr") else "de"
+            lang = home_lang()
             said = P(lang, self.style == "formal", de="Gern.", en="You're welcome.", fr="Avec plaisir.")
             record("a", said)
             speak(said, lang)
@@ -5019,7 +5250,7 @@ class Round:
         return None if reply is None else (f, lang, reply)
 
     def handle(self, text):
-        global CURRENT, ACCESS, ONLINE
+        global CURRENT, ACCESS, ONLINE, LEARN
         self.prefs = prefs()
         ACCESS = set(self.prefs["data-access"])
         ONLINE = set(self.prefs["online-sources"])
@@ -5036,18 +5267,20 @@ class Round:
         if ring is not None:
             forget()
             record("u", text)
-            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
+            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", home_lang())
             self.t["answer"] = time.monotonic()
             return self.reply(text, "call", "-", f, lang, answer_ringing(ring, f, lang, self))
         is_locked = locked()
         if is_locked and not self.prefs["lock-screen"]:
             forget()
-            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
+            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", home_lang())
             self.t["answer"] = time.monotonic()
             record("u", text)
             return self.reply(text, "locked", "-", f, lang, unlock_first(f, lang))
         fu = self.follow(text, is_locked)
         record("u", text)
+        if fu is None:
+            LEARN = None  # a new request: what the last one found by sound is not confirmed by its answers
         if fu is not None:
             model, intent, (f, lang, reply) = "-", "followup", fu
             self.t["answer"] = time.monotonic()
@@ -5062,7 +5295,7 @@ class Round:
             intent = "music"
         f = style_of(text) == "formal"
         lang = p[3] if len(p) == 4 and len(text.split()) >= 3 else SYSLANG
-        lang = lang if lang in ("de", "en", "fr") else SYSLANG
+        lang = lang if lang in LANGS else home_lang()
         f, lang = apply_prefs(self.prefs, f, lang)
         try:
             if is_locked and intent not in LOCKED_OK | {"setting", "music"}:
@@ -5105,7 +5338,7 @@ class Round:
                 reply = do_music(text, f, lang, self)
             elif intent == "question":
                 reply = state_answer(text, f, lang) or llm(
-                    ANSWER.format(lang=LANGNAME.get(lang, "German"), style=STYLE["formal" if f else "casual"]),
+                    ANSWER.format(lang=LANGNAME.get(lang, "English"), style=STYLE["formal" if f else "casual"]),
                     text, None, 70, 0.3)
             else:
                 reply = reply_basic("other", f, lang)
@@ -5179,6 +5412,7 @@ def end_round():
     CURRENT = None
     unduck()
     release_headset()
+    GLib.timeout_add_seconds(2, refresh_vocab)  # names read anew while nothing listens, if they are old
 
 
 def start_round(headset=None, touch=True):
@@ -5341,6 +5575,7 @@ if __name__ == "__main__":
     except GLib.Error as e:
         print("warm-up:", e.message, flush=True)
     export_phase()
+    refresh_vocab(force=True)
     unduck()  # music a crash left turned down
     GLib.timeout_add_seconds(READ_EVERY, watch_messages)
     log({"started": True, "version": 2, "voices": voices(), "syslang": SYSLANG})

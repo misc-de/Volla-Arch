@@ -286,6 +286,7 @@ def test_tone_follows_the_last_clear_marker(ai):
     assert ai.style_of("Wie spät ist es?") == "casual"
     assert ai.P("de", True, de=("Gern.", "Klar."), en="Sure.") == "Gern."
     assert ai.P("fr", False, de=("Gern.", "Klar.")) == "Klar."  # German when a language is missing
+    assert ai.P("es", False, de="Klar.", en="Sure.", fr="Bien sûr.") == "Sure."  # English before German
 
 
 @pytest.mark.parametrize("hm, said", [((1, 8), "Gleich zehn nach 1."), ((1, 40), "Zwanzig vor 2."),
@@ -561,7 +562,7 @@ TWO = [("Daniel Müller", [("FN", "", "Daniel Müller"), ("TEL", "CELL", "+49 30
 
 @pytest.fixture
 def two(ai, monkeypatch):
-    monkeypatch.setattr(ai, "find_contacts", lambda name: (name, list(TWO)))
+    monkeypatch.setattr(ai, "lookup_contacts", lambda name: (name, list(TWO), "exact"))
     ai.forget()
 
 
@@ -839,7 +840,12 @@ def test_round_waits_shorter_after_an_answer(ai, monkeypatch):
     glib.fire(sid)
     assert not r.listening and logged[-1]["result"] == "no follow-up" and ai.CURRENT is None
     ai.Round()
-    assert sorted(glib.sources[s][1] for s in glib.of_kind("seconds")) == [ai.QUIET, 12]
+    assert sorted(glib.sources[s][1] for s in listening(ai, glib)) == [ai.QUIET, 12]
+
+
+def listening(ai, glib):
+    """The timers of the listening windows: not the names read anew after a request."""
+    return [s for s in glib.of_kind("seconds") if glib.sources[s][2] is not ai.refresh_vocab]
 
 
 def activity(r, a):
@@ -857,7 +863,7 @@ def test_three_quiet_seconds_end_the_request(ai, monkeypatch):
     (quiet,) = [s for s in glib.of_kind("seconds") if glib.sources[s][1] == ai.QUIET == 3]
     glib.fire(quiet)
     assert not r.listening and ai.CURRENT is None and logged[-1]["result"] == "nothing heard"
-    assert glib.of_kind("seconds") == [] and r.quiet == 0 and r.timeout == 0
+    assert listening(ai, glib) == [] and r.quiet == 0 and r.timeout == 0
 
 
 def test_words_keep_the_request_and_a_wordless_sound_waits_three_seconds_more(ai, monkeypatch):
@@ -1127,6 +1133,46 @@ def test_stage_one_answer_takes_the_settings(ai, dialog, monkeypatch):
     assert logged[-1]["style"] == "formal" and logged[-1]["lang"] == "de"
 
 
+@pytest.mark.parametrize("syslang, home", [("de", "de"), ("en", "en"), ("fr", "fr"), ("es", "en"), ("it", "en"),
+                                           ("C", "en")])
+def test_home_language_is_the_systems_when_spoken(ai, monkeypatch, syslang, home):
+    monkeypatch.setattr(ai, "SYSLANG", syslang)
+    assert ai.home_lang() == home
+
+
+def test_a_language_set_that_the_assistant_lacks_is_passed_over(ai):
+    assert ai.apply_prefs(dict(ai.PREFS, language="es"), False, "fr") == (False, "fr")
+
+
+@pytest.mark.parametrize("stage1, text", [("battery - casual es", "¿Cuánta batería me queda?"),
+                                          ("battery - casual es", "Batería"),  # short: the system's language
+                                          ("battery - casual de", "Batería")])
+def test_another_system_language_is_answered_in_english(ai, dialog, monkeypatch, stage1, text):
+    said, _rounds, logged = dialog
+    spoken = []
+    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None: (said.append((t, then)), spoken.append(lang)))
+    ai.forget()
+    monkeypatch.setattr(ai, "SYSLANG", "es")
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: stage1)
+    monkeypatch.setattr(ai, "battery", lambda: (80, False))
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle(text)
+    assert said[-1][0] == "80 percent." and spoken[-1] == logged[-1]["lang"] == "en"
+
+
+def test_thanks_and_emergencies_in_english_on_another_system_language(ai, dialog, calls, monkeypatch):
+    said, _rounds, logged = dialog
+    spoken = []
+    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None: (said.append((t, then)), spoken.append(lang)))
+    monkeypatch.setattr(ai, "SYSLANG", "it")
+    assert ai.emergency_request("911") == ("911", "en")  # no word of a language the assistant speaks
+    r = ai.Round()
+    r.kind, r.style = "follow", "casual"
+    assert r.closing("Thanks, bye") is True
+    assert said[-1][0] == "You're welcome." and spoken[-1] == "en"
+
+
 def test_schema_matches_the_assistant(ai):
     import xml.etree.ElementTree as ET
     root = ET.parse(DIR / "org.plinius.ai.gschema.xml").getroot()
@@ -1180,6 +1226,7 @@ def bus(ai, monkeypatch):
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
     monkeypatch.setattr(ai, "default_source", lambda: "hal_input")  # no headset
+    monkeypatch.setattr(ai, "hotwords", lambda language, access: [])  # their own tests below
     ai.export_phase()
     ai.CURRENT = None
     return session, owned, calls, said, logged
@@ -1267,7 +1314,9 @@ def test_dictation_starts_in_the_language_set(ai, bus, monkeypatch, language, st
 
 def test_dictation_depends_on_the_second_try():
     pkgbuild = (PKG / "plinius-ai" / "PKGBUILD").read_text()
-    assert "'plinius-dictate>=0.4'" in pkgbuild and " plinius-dictate-canary " in pkgbuild
+    assert "'plinius-dictate>=0.5'" in pkgbuild and " plinius-dictate-canary " in pkgbuild
+    # The tokenizer for the hotwords comes with the model
+    assert "'plinius-dictate-models>=1-3'" in pkgbuild
 
 
 def test_nothing_heard_ends_the_light(ai, bus):
@@ -1379,7 +1428,7 @@ def test_numbers_are_read_digit_by_digit(ai, number, said):
 @pytest.mark.parametrize("mail, lang, said", [("max.muster@example.org", "de", "max Punkt muster ät example Punkt org"),
                                               ("jo@example.org", "fr", "jo arobase example point org"),
                                               ("jo@example.org", "en", "jo at example dot org"),
-                                              ("jo@example.org", "nl", "jo ät example Punkt org")])
+                                              ("jo@example.org", "nl", "jo at example dot org")])
 def test_mail_addresses_are_read_out(ai, mail, lang, said):
     assert ai.address(mail, lang) == said
 
@@ -2483,7 +2532,7 @@ ANNA = ("Anna Weber", [("FN", "", "Anna Weber"), ("TEL", "HOME", "+49 30 111"), 
 
 @pytest.fixture
 def anna(ai, monkeypatch):
-    monkeypatch.setattr(ai, "find_contacts", lambda name: (name, [ANNA]))
+    monkeypatch.setattr(ai, "lookup_contacts", lambda name: (name, [ANNA], "exact"))
     ai.forget()
 
 
