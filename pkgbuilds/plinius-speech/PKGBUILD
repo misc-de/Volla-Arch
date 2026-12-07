@@ -2,7 +2,7 @@
 
 pkgname=plinius-speech
 pkgver=0.1
-pkgrel=7
+pkgrel=8
 pkgdesc="Speech output for the Plinius: one voice and rate for every speech output, and the caller announcement in a Bluetooth headset"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 # The service links libespeak-ng (GPL-3.0-or-later)
@@ -34,7 +34,7 @@ source=(plinius-speechd.c
 	plinius.conf
 	voices.json
 	"${_langs[@]/%/.po}")
-sha256sums=('545d500536ab795b1ab423b3505e0769459e223ae5dc4abfca9cceab1b54b208'
+sha256sums=('df9ae04fa7ca17ea1b24d298af89fcd65829498c281960c74cbeba8db6b302c2'
 	'14607d8a121e0775202c19fa9b174b5f6d0ea6875467b1b768cdbf5b4157625e'
 	'593c81f51058f93c4b4cf9ac7d034b8be34bd87427fa5ef831486457b8900cd5'
 	'ee3404c58abf739b223cbdbbeb12ad3ec041df8fe6d66231d9e51568b4149000'

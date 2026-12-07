@@ -944,6 +944,32 @@ static void worker_unload (Speech *s)
   g_clear_pointer (&s->loaded_id, g_free);
 }
 
+/* Loads the model of a Pocket TTS or Phonon voice; whatever was loaded goes first */
+static gboolean neural_open (Speech *s, const Voice *v, Library *lib, gboolean pocket)
+{
+  worker_unload (s);
+  if (pocket) {
+    s->neural = lib->pocket_new (v->config, true, TTS_THREADS);
+    s->neural_rate = s->neural ? (int) lib->pocket_sample_rate (s->neural) : 0;
+  } else {
+    g_auto (GStrv) known = g_strsplit (PTTS_LANGUAGES, " ", -1);
+    const char *lang = g_strv_contains ((const char * const *) known, v->language) ? v->language : "none";
+    s->neural = lib->ptts_new (v->config, 0, lang);
+    s->neural_rate = PTTS_RATE;
+  }
+  if (!s->neural || s->neural_rate <= 0) {
+    g_warning ("voice %s: %s", v->id,
+               pocket ? lib->pocket_last_error (s->neural) : lib->ptts_last_error (s->neural));
+    if (s->neural)
+      pocket ? lib->pocket_free (s->neural) : lib->ptts_free (s->neural);
+    s->neural = NULL;
+    return FALSE;
+  }
+  s->neural_engine = v->engine;
+  s->neural_dir = g_strdup (v->model);
+  return TRUE;
+}
+
 /* The model of a Pocket TTS or Phonon voice; it stays loaded while the next voice is of the
  * same model, only the voice changes */
 static gboolean worker_load_neural (Speech *s, const Voice *v)
@@ -952,30 +978,22 @@ static gboolean worker_load_neural (Speech *s, const Voice *v)
   Library *lib = pocket ? &s->pocket : &s->ptts;
   if (!library_open (lib, v->engine))
     return FALSE;
+  gboolean fresh = FALSE;
   if (!s->neural || s->neural_engine != v->engine || g_strcmp0 (s->neural_dir, v->model)) {
-    worker_unload (s);
-    if (pocket) {
-      s->neural = lib->pocket_new (v->config, true, TTS_THREADS);
-      s->neural_rate = s->neural ? (int) lib->pocket_sample_rate (s->neural) : 0;
-    } else {
-      g_auto (GStrv) known = g_strsplit (PTTS_LANGUAGES, " ", -1);
-      const char *lang = g_strv_contains ((const char * const *) known, v->language) ? v->language : "none";
-      s->neural = lib->ptts_new (v->config, 0, lang);
-      s->neural_rate = PTTS_RATE;
-    }
-    if (!s->neural || s->neural_rate <= 0) {
-      g_warning ("voice %s: %s", v->id,
-                 pocket ? lib->pocket_last_error (s->neural) : lib->ptts_last_error (s->neural));
-      if (s->neural)
-        pocket ? lib->pocket_free (s->neural) : lib->ptts_free (s->neural);
-      s->neural = NULL;
+    if (!neural_open (s, v, lib, pocket))
       return FALSE;
-    }
-    s->neural_engine = v->engine;
-    s->neural_dir = g_strdup (v->model);
+    fresh = TRUE;
   }
   g_clear_pointer (&s->loaded_id, g_free);
-  if (!(pocket ? lib->pocket_set_voice (s->neural, v->speaker) : lib->ptts_set_voice (s->neural, v->speaker))) {
+  gboolean set = pocket ? lib->pocket_set_voice (s->neural, v->speaker) : lib->ptts_set_voice (s->neural, v->speaker);
+  /* Phonon knows the voices that were in its folder when the model loaded: one downloaded since
+   * (GNOME Settings fetches them one after another) needs the model loaded anew */
+  if (!set && !pocket && !fresh) {
+    if (!neural_open (s, v, lib, pocket))
+      return FALSE;
+    set = lib->ptts_set_voice (s->neural, v->speaker);
+  }
+  if (!set) {
     g_warning ("voice %s: %s", v->id, pocket ? lib->pocket_last_error (s->neural) : lib->ptts_last_error (s->neural));
     return FALSE;
   }

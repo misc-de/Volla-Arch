@@ -754,6 +754,8 @@ if mode == "hang":
 # libpocket_tts_ffi and libptts_ffi in one: logs every call to FAKE_NEURAL_LOG; speaks three
 # pieces of 1920 samples of 0.1 (Pocket from a thread of its own, as the library does), with
 # FAKE_NEURAL_DELAY_MS before each; FAKE_NEURAL_FAIL=new|voice|speak|rate makes that step fail.
+# FAKE_NEURAL_VOICES, if set, lists the voices ptts_new finds, as the real one does: set_voice
+# then knows only those.
 # ptts_speak writes its result without looking, as the real one does. The broken variant lacks
 # calls.
 FAKE_NEURAL = r"""
@@ -768,7 +770,7 @@ FAKE_NEURAL = r"""
 typedef bool (*FrameFn)(const float *pcm, size_t n, void *user);
 typedef struct { size_t samples; double ttfa_ms, total_ms; } PocketResult;
 typedef struct { uint32_t frames; size_t samples; double ttfa_ms, total_ms; } PttsResult;
-typedef struct { int pocket; } Handle;
+typedef struct { int pocket; char *voices; } Handle;
 
 static void logf_(const char *fmt, const char *a, const char *b)
 {
@@ -847,6 +849,15 @@ void pocket_free(Handle *h)
 bool ptts_set_voice(Handle *h, const char *name)
 {
 	logf_("ptts_set_voice %s%s", name, NULL);
+	if (h->voices) {
+		char *copy = strdup(h->voices), *save = NULL;
+		bool known = false;
+		for (char *w = strtok_r(copy, " ", &save); w; w = strtok_r(NULL, " ", &save))
+			known |= !strcmp(w, name);
+		free(copy);
+		if (!known)
+			return false;
+	}
 	return !failing("voice");
 }
 
@@ -861,6 +872,7 @@ const char *ptts_last_error(const Handle *h) { return h ? "it failed" : "no mode
 void ptts_free(Handle *h)
 {
 	logf_("ptts_free%s", "", NULL);
+	free(h->voices);
 	free(h);
 }
 #endif
@@ -878,7 +890,12 @@ void *ptts_new(const char *dir, uint32_t unit, const char *lang)
 	char opts[32];
 	snprintf(opts, sizeof opts, " %u %s", unit, lang);
 	logf_("ptts_new %s%s", dir, opts);
-	return failing("new") ? NULL : calloc(1, sizeof(Handle));
+	if (failing("new"))
+		return NULL;
+	Handle *h = calloc(1, sizeof(Handle));
+	const char *v = getenv("FAKE_NEURAL_VOICES");
+	h->voices = v && *v ? strdup(v) : NULL;
+	return h;
 }
 """
 
@@ -1241,6 +1258,45 @@ def test_neural_voice_that_does_not_load(service, fail, loaded):
     assert "Finished(1, false)" in out and "Finished(2, true)" in out   # the next request loads it
     assert state(out, 0)["loaded"] == loaded
     assert state(out)["loaded"] == "pocket-de-juergen"
+
+
+def test_phonon_voice_downloaded_after_the_model_loaded(service):
+    """ptts lists a model's voices when it loads; GNOME Settings downloads them one after another,
+    so a voice that came later finds the model without it: it is loaded anew, once"""
+    d, binary = service
+    user = d / "data/plinius-speech/voices"
+    make_neural(user, "phonon-de", "phonon", "de", [
+        ("phonon-de-annika", "p6Uutkyi3j2iNAUu", None), ("phonon-de-henrik", "yyS1KYWs6mXoEw7D", None),
+        ("phonon-de-ghost", "ghost", None)])
+    annika = "Speak::1.42:('a', {'voice': <'phonon-de-annika'>})"
+    henrik = "Speak::1.42:('h', {'voice': <'phonon-de-henrik'>})"
+    out = binary("setenv:FAKE_NEURAL_VOICES=p6Uutkyi3j2iNAUu", "start", annika, "wait-idle",
+                 "setenv:FAKE_NEURAL_VOICES=p6Uutkyi3j2iNAUu yyS1KYWs6mXoEw7D", henrik, "wait-idle", "state",
+                 annika, "wait-idle",
+                 "Speak::1.42:('g', {'voice': <'phonon-de-ghost'>})", "wait-idle", "state").stdout
+    assert [x.split(None, 4)[4] for x in lines(out, "signal ") if "Finished" in x] == [
+        "Finished(1, true)", "Finished(2, true)", "Finished(3, true)", "Finished(4, false)"]
+    assert state(out, 0)["loaded"] == "phonon-de-henrik"
+    assert state(out)["loaded"] == "-" and state(out)["neural"] == "1"
+    new = f"ptts_new {user}/phonon-de 0 de"
+    assert neural_log(d) == [
+        new, "ptts_set_voice p6Uutkyi3j2iNAUu", "speak a",
+        "ptts_set_voice yyS1KYWs6mXoEw7D", "ptts_free", new, "ptts_set_voice yyS1KYWs6mXoEw7D", "speak h",
+        "ptts_set_voice p6Uutkyi3j2iNAUu", "speak a",
+        # a voice the folder does not have: loaded anew once, then given up
+        "ptts_set_voice ghost", "ptts_free", new, "ptts_set_voice ghost",
+    ]
+
+
+def test_phonon_reload_that_fails(service):
+    d, binary = service
+    out = binary("setenv:FAKE_NEURAL_VOICES=other", "start",
+                 "Speak::1.42:('x', {'voice': <'phonon-de-henrik'>})", "wait-idle", "setenv:FAKE_NEURAL_FAIL=new",
+                 "Speak::1.42:('x', {'voice': <'phonon-de-henrik'>})", "wait-idle", "state").stdout
+    assert "Finished(1, false)" in out and "Finished(2, false)" in out
+    assert state(out)["neural"] == "0"
+    assert neural_log(d)[-3:] == ["ptts_set_voice yyS1KYWs6mXoEw7D", "ptts_free",
+                                  f"ptts_new {d}/data/plinius-speech/voices/phonon-de 0 de"]
 
 
 def test_phonon_that_does_not_load(service):
