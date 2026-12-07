@@ -196,6 +196,7 @@ for everyone. Here is what that means today.
 - Face unlock without a liveness check
 - eSIM: profiles in Settings, moving a contract to the phone not tested yet
 - App security (Access Control), not finished yet
+- Satellite connection, not tested yet
 
 </td>
 <td valign="top">
