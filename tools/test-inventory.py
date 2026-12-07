@@ -38,11 +38,11 @@ CATEGORIES = [
         "plinius-suspend", "plinius-mce", "plinius-torch", "plinius-backlight-wake",
         "hybris-gbm", "hybris-vulkan", "gl4es", "vkmark-plinius", "plinius-tflite", "plinius-vdec", "device-volla-ansuz", "bluebinder",
         "pipewire-audio-plinius", "pipewire-pulse-plinius", "furios-audio-bt-reconnect", "bluez-obex-plinius",
-        "wpa_supplicant-plinius", "nfcd", "libncicore", "plinius-dictate", "cups-plinius",
+        "wpa_supplicant-plinius", "nfcd", "libncicore", "plinius-dictate", "plinius-wakeword", "cups-plinius",
         "plinius-pdf-printer", "plinius-headset", "openscq30-cli", "geoclue-plinius"]),
     ("ui", "User interface (shell, settings, apps)", [
         "gnome-control-center-plinius", "phosh-plinius", "phosh-tour-plinius", "phoc-plinius",
-        "stevia-plinius", "snapshot-plinius", "libhandy-plinius", "gtk3-plinius", "plinius-desktop",
+        "stevia-plinius", "snapshot-plinius", "gnome-clocks-plinius", "libhandy-plinius", "gtk3-plinius", "plinius-desktop",
         "plinius-remote", "plinius-cardshare", "plinius-screentime", "plinius-ambient",
         "plinius-assist",
         "plinius-apps", "plinius-nfc-lab", "gnome-usage-plinius", "gnome-online-accounts-plinius",

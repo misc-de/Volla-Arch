@@ -1,5 +1,5 @@
 /*
- * Host stand-in for the parts of sherpa-onnx's C API that plinius-dictated uses
+ * Host stand-in for the parts of sherpa-onnx's C API that plinius-dictated and plinius-wakeword use
  * (tests/daemons-hw). No model is loaded: the voice activity detector reports what the test
  * sets in fake_vad_speech and hands out the segments in fake_vad_segments; the recognizer
  * "recognizes" an utterance as fake_text_for(samples, n). A recognizer made with a Canary
@@ -186,6 +186,102 @@ static void SherpaOnnxDestroyOfflineRecognizerResult(const SherpaOnnxOfflineReco
 static void SherpaOnnxDestroyOfflineStream(const SherpaOnnxOfflineStream *s)
 {
 	free((void *)s);
+}
+
+/*
+ * Keyword spotting (plinius-wakeword). No model: the stream collects samples, is ready for each
+ * FAKE_KWS_CHUNK of them, and a chunk holding the sample value FAKE_KWS_WORD (7.0) is the word
+ * heard. fake_kws_fails makes the spotter fail to load.
+ */
+#define FAKE_KWS_CHUNK 1600
+#define FAKE_KWS_WORD 7.0f
+typedef struct {
+	const char *encoder, *decoder, *joiner;
+} SherpaOnnxOnlineTransducerModelConfig;
+typedef struct {
+	SherpaOnnxOnlineTransducerModelConfig transducer;
+	const char *tokens;
+	int32_t num_threads;
+	const char *provider;
+	int32_t debug;
+} SherpaOnnxOnlineModelConfig;
+typedef struct {
+	SherpaOnnxFeatureConfig feat_config;
+	SherpaOnnxOnlineModelConfig model_config;
+	int32_t max_active_paths;
+	int32_t num_trailing_blanks;
+	float keywords_score;
+	float keywords_threshold;
+	const char *keywords_file;
+} SherpaOnnxKeywordSpotterConfig;
+typedef struct {
+	char keywords[256];
+} SherpaOnnxKeywordSpotter;
+typedef struct {
+	long pending;            /* samples not yet decoded */
+	int word;                /* a pending sample was FAKE_KWS_WORD */
+	int heard;               /* the last decoded chunk held it */
+} SherpaOnnxOnlineStream;
+typedef struct {
+	const char *keyword;
+} SherpaOnnxKeywordResult;
+static SherpaOnnxKeywordSpotter fake_spotter;
+static int fake_kws_fails, fake_kws_loads, fake_kws_streams, fake_kws_resets;
+static long fake_kws_accepted;
+static const SherpaOnnxKeywordSpotter *SherpaOnnxCreateKeywordSpotter(const SherpaOnnxKeywordSpotterConfig *c)
+{
+	if (fake_kws_fails)
+		return NULL;
+	snprintf(fake_spotter.keywords, sizeof fake_spotter.keywords, "%s", c->keywords_file);
+	fake_kws_loads++;
+	return &fake_spotter;
+}
+static const SherpaOnnxOnlineStream *SherpaOnnxCreateKeywordStream(const SherpaOnnxKeywordSpotter *k)
+{
+	fake_kws_streams++;
+	return calloc(1, sizeof(SherpaOnnxOnlineStream));
+}
+static void SherpaOnnxDestroyOnlineStream(const SherpaOnnxOnlineStream *s)
+{
+	fake_kws_streams--;
+	free((void *)s);
+}
+static void SherpaOnnxOnlineStreamAcceptWaveform(const SherpaOnnxOnlineStream *cs, int32_t rate, const float *samples,
+						 int32_t n)
+{
+	SherpaOnnxOnlineStream *s = (SherpaOnnxOnlineStream *)cs;
+	for (int32_t i = 0; i < n; i++)
+		s->word |= samples[i] == FAKE_KWS_WORD;
+	s->pending += n;
+	fake_kws_accepted += n;
+}
+static int32_t SherpaOnnxIsKeywordStreamReady(const SherpaOnnxKeywordSpotter *k, const SherpaOnnxOnlineStream *s)
+{
+	return s->pending >= FAKE_KWS_CHUNK;
+}
+static void SherpaOnnxDecodeKeywordStream(const SherpaOnnxKeywordSpotter *k, const SherpaOnnxOnlineStream *cs)
+{
+	SherpaOnnxOnlineStream *s = (SherpaOnnxOnlineStream *)cs;
+	s->pending -= FAKE_KWS_CHUNK;
+	s->heard = s->word;
+	s->word = 0;
+}
+static const SherpaOnnxKeywordResult *SherpaOnnxGetKeywordResult(const SherpaOnnxKeywordSpotter *k,
+								  const SherpaOnnxOnlineStream *s)
+{
+	SherpaOnnxKeywordResult *r = calloc(1, sizeof *r);
+	r->keyword = s->heard ? "HEY PLINIUS" : "";
+	return r;
+}
+static void SherpaOnnxDestroyKeywordResult(const SherpaOnnxKeywordResult *r)
+{
+	free((void *)r);
+}
+static void SherpaOnnxResetKeywordStream(const SherpaOnnxKeywordSpotter *k, const SherpaOnnxOnlineStream *cs)
+{
+	SherpaOnnxOnlineStream *s = (SherpaOnnxOnlineStream *)cs;
+	s->pending = s->word = s->heard = 0;
+	fake_kws_resets++;
 }
 
 #endif

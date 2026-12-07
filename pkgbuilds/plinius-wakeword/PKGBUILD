@@ -1,0 +1,50 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=plinius-wakeword
+pkgver=0.1
+pkgrel=1
+pkgdesc="Start the voice assistant with \"Hey Plinius\", while the phone is awake anyway (sherpa-onnx keyword spotting)"
+arch=(aarch64 x86_64)  # x86_64 for the KVM preview
+url="https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models"
+# The service MIT; the keyword model (streaming zipformer trained on GigaSpeech, about 5 MB as
+# int8) Apache-2.0, as converted to ONNX by the sherpa-onnx project
+license=(MIT Apache-2.0)
+# The C API structs grew in sherpa-onnx 2.0 without a soname change: built against 2.x only
+depends=(glib2 glibc pipewire 'sherpa-onnx>=2.0.1')
+makedepends=(gcc pkgconf)
+_kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+_epoch=epoch-12-avg-2-chunk-16-left-64
+source=("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$_kws.tar.bz2"
+	plinius-wakeword.c
+	plinius-wakeword.service
+	org.plinius.wakeword.gschema.xml
+	keywords.txt
+	LICENSE)
+sha256sums=('f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a'
+	'e5c2275cd68eec0c7610ff2f12c173db22c7636736be2e74342af08757d0f802'
+	'f53bab47602542a9dff9dce863336ace9ba7cb0fb2e0185c3f0c8e76f48f68a4'
+	'78295128edd4b2218abe5ede541ed76678360ddf3291ce9e1ccfc0f786a99c82'
+	'1bbcfa8728f572237dfaedd243ce1998fb0067ef47cd6d6fb40949407a99e139'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# sherpa-onnx.pc adds an rpath and libraries we do not use; link the C API directly
+	gcc $CPPFLAGS $CFLAGS -Wall -o plinius-wakeword plinius-wakeword.c \
+		$(pkg-config --cflags --libs gio-unix-2.0) -lsherpa-onnx-c-api $LDFLAGS
+}
+
+package() {
+	install -Dm755 plinius-wakeword -t "$pkgdir/usr/lib/plinius-wakeword"
+	local dir="$pkgdir/usr/share/plinius-wakeword" part
+	for part in encoder decoder joiner; do
+		install -Dm644 "$_kws/$part-$_epoch.int8.onnx" "$dir/$part.int8.onnx"
+	done
+	install -Dm644 "$_kws/tokens.txt" -t "$dir"
+	# "Hey Plinius" as the model's pieces (tools/kws-tokens.py)
+	install -Dm644 keywords.txt -t "$dir"
+	install -Dm644 org.plinius.wakeword.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
+	install -Dm644 plinius-wakeword.service -t "$pkgdir/usr/lib/systemd/user"
+	install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+	ln -s ../plinius-wakeword.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

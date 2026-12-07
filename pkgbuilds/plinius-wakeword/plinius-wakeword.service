@@ -1,0 +1,13 @@
+[Unit]
+Description=Start the voice assistant with "Hey Plinius"
+# Idle unless switched on in GNOME Settings > AI; listens only while the phone is awake anyway
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/plinius-wakeword/plinius-wakeword
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
