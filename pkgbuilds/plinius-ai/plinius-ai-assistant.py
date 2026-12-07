@@ -7,6 +7,8 @@ The language model answers on 127.0.0.1:8099 (plinius-ai-llm.service: llama-serv
 Assistant button -> org.plinius.Dictate1 -> stage 1 (category, Gemma 4 E2B with a grammar) -> service rules ->
 stage 2 (details with a grammar per category) -> action -> reply from templates -> org.plinius.Speech1.
 Calls, calendar entries and switching Wi-Fi off ask back ("ja"/"nein") before they act.
+"Gibt's was Neues?" names the missed calls (Calls), the unread messages (Chatty), the other notifications
+(Phosh's list, phosh-plinius 0143) and what is left of today; "Ruf zurück" and "Lies sie vor" refer to it.
 Mail and SMS stay drafts. Personal data never reaches the log: for contact, call, calendar, mail and SMS
 rounds only the category and timings are logged.
 Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer to the events or contacts the
@@ -32,7 +34,7 @@ signal org.plinius.HandsFree1.VoiceRecognition) starts a request as the button d
 The whole conversation then stays in hands-free (a recording to nowhere holds the voice link), the windows for
 words start once the link stands, and two short notes in the headset say so.
 """
-import collections, contextlib, datetime, difflib, glob, http.client, json, math, os, re, signal, socket, sqlite3, struct, subprocess, sys
+import collections, contextlib, datetime, difflib, glob, html, http.client, json, math, os, re, signal, socket, sqlite3, struct, subprocess, sys
 import threading, time
 import unicodedata, urllib.parse, urllib.request, uuid
 import gi
@@ -57,7 +59,7 @@ EV_KEY = 1
 LONG_PRESS = 0.6  # seconds held: only stop, listen to nothing new (plinius-assist counts a long press the same)
 QUIET = 3  # seconds without a word after the button (or after a sound that held none): the request ends
 DRY = False
-PERSONAL = {"contact", "call", "email", "message", "calendar", "followup"}
+PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news"}
 LOCKED_OK = {"time", "date", "battery", "timer", "question", "other"}
 LOCKED_SETTINGS = {"torch", "silent", "volume", "brightness"}
 LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep"}
@@ -190,6 +192,9 @@ def rules(text, intent):
         return "setting"
     if TILE.search(text) and intent in ("other", "music", "message", "email") and not QFORM.search(text):
         return "setting"
+    if NEWS.search(text) and intent not in ("music", "setting", "timer", "email", "contact") \
+            and not SENDING.search(text) and not re.match(r"\s*(ruf|call|appelle)", text, re.I):
+        return "news"  # no category of the model: rules alone, like the date
     if NOW_PLAYING.search(text):
         return "music"
     if DATE_Q.search(text) and intent in ("time", "question", "other"):
@@ -1298,6 +1303,238 @@ def calendar_list(day, f, lang, rnd):
              en=f"{span.capitalize()}: {say_events(evs, lang, today)}.", fr=f"{span.capitalize()} : {say_events(evs, lang, today)}.")
 
 
+# --- what is new: missed calls, unread messages, notifications, the rest of today --------------------------
+CALLS_DB = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "calls", "records.db")
+CHATTY_DB = os.path.expanduser("~/.purple/chatty/db/chatty-history.db")
+MISSED_SPAN = 86400  # seconds a missed call counts as new, unless a later call with the number dealt with it
+COUNTED = {"org.gnome.Calls.desktop", "sm.puri.Chatty.desktop", APP_ID + ".desktop"}  # said as calls and messages
+NEWS = re.compile(r"\b(neuigkeit\w*|(was|etwas|irgendwas|nichts) neues|(gibt'?s|gibt es) neues|verpasst\w*|"
+                  r"neue\w* (nachricht|sms)\w*|wer hat (mich )?angerufen|news|what'?s new|anything new|"
+                  r"did i miss|have i missed|missed|who called|quoi de neuf|du nouveau|rien de nouveau|"
+                  r"j'ai (raté|manqué)|manqués?|nouveaux? messages?|qui (m'a )?appelé)\b", re.I)
+SENDING = re.compile(r"\b(schreib\w*|schick\w*|send\w*|write|écri\w*|envoie\w*)\b", re.I)
+ONLY_CALLS = re.compile(r"\b(anruf\w*|angerufen|calls?|called|appels?|appelé)\b", re.I)
+ONLY_MESSAGES = re.compile(r"\b(nachricht\w*|sms|messages?|textos?)\b", re.I)
+CHATTY_UNREAD = ("SELECT t.id, t.name, t.alias, COUNT(m.id) FROM threads t "
+                 "JOIN messages m ON m.thread_id = t.id AND m.id >= t.last_read_id "  # Chatty counts the same way
+                 "WHERE t.last_read_id IS NOT NULL AND t.visibility = 0 AND m.direction = 1 "
+                 "GROUP BY t.id ORDER BY MAX(m.time) DESC")
+CHATTY_TEXTS = ("SELECT m.body, m.body_type FROM messages m JOIN threads t ON t.id = m.thread_id "
+                "WHERE t.id = ? AND m.id >= t.last_read_id AND m.direction = 1 ORDER BY m.id")
+
+
+def read_db(path, sql, args=()):
+    """Rows of a database another app keeps (Calls, Chatty), opened read-only; none when it is missing or busy."""
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{urllib.parse.quote(path)}?mode=ro", uri=True, timeout=1)) as db:
+            return db.execute(sql, args).fetchall()
+    except sqlite3.Error:
+        return []
+
+
+def tail(number):
+    """The last nine digits: +49 170 … and 0170 … are the same line."""
+    return re.sub(r"\D", "", number or "")[-9:]
+
+
+def missed_calls(now=None, path=None):
+    """[(number, times)] of the calls missed in the last day, newest first, that no later call with the number
+    (answered, or made by the user) has dealt with."""
+    now = time.time() if now is None else now
+    out = {}
+    for target, inbound, start, answered in read_db(path or CALLS_DB,
+                                                    "SELECT target, inbound, start, answered FROM calls ORDER BY id"):
+        number = re.sub(r"^tel:", "", target or "", flags=re.I)
+        try:
+            at = datetime.datetime.fromisoformat(start.replace("Z", "+00:00")).timestamp()
+        except (AttributeError, ValueError):
+            continue
+        key = tail(number)
+        if not key:
+            continue
+        if inbound and not answered:
+            if now - at <= MISSED_SPAN:
+                out[key] = (number, out[key][1] + 1 if key in out else 1, at)
+        else:
+            out.pop(key, None)
+    return [(number, times) for number, times, _ in sorted(out.values(), key=lambda c: -c[2])]
+
+
+def contacts_by_number():
+    """{last nine digits: (fn, fields)} of every contact with a number."""
+    out = {}
+    for src in REG.list_enabled(EDataServer.SOURCE_EXTENSION_ADDRESS_BOOK):
+        try:
+            ok, contacts = client_for(src, "book").get_contacts_sync('(contains "x-evolution-any-field" "")', None)
+        except GLib.Error:
+            continue
+        for c in contacts or []:
+            fields = vcard_fields(c)
+            fn = next((v for n, _, v in fields if n == "FN"), "")
+            for _, number in phones(fields):
+                if fn and tail(number):
+                    out.setdefault(tail(number), (fn, fields))
+    return out
+
+
+def unread_messages(path=None):
+    """[(thread id, address, alias, count)] of the chats with unread incoming messages, newest first; archived
+    and blocked chats stay out."""
+    return read_db(path or CHATTY_DB, CHATTY_UNREAD)
+
+
+def message_texts(thread_id, lang, path=None):
+    """The unread incoming messages of a chat as text; a picture or a file only by name."""
+    out = []
+    for body, kind in read_db(path or CHATTY_DB, CHATTY_TEXTS, (thread_id,)):
+        if kind in (3, 4):  # HTML
+            body = html.unescape(re.sub(r"<[^>]+>", " ", body))
+        elif kind == 2:  # HTML-escaped text
+            body = html.unescape(body)
+        elif kind not in (0, 1):  # a link, a place, a file, a picture
+            body = {"de": "ein Anhang", "en": "an attachment", "fr": "une pièce jointe"}[lang]
+        body = " ".join(body.split())
+        if body:
+            out.append(body if len(body) <= 200 else body[:200].rsplit(" ", 1)[0] + " …")
+    return out
+
+
+def notifications():
+    """[(app id, app name, summary)] of Phosh's notification list (phosh-plinius 0143), without the apps whose
+    calls and messages are said already; none without that Phosh or while the phone is locked."""
+    try:
+        items = call(SESSION, "org.freedesktop.Notifications", "/org/plinius/Notifications",
+                     "org.plinius.Notifications1", "List", None, GLib.VariantType("(a(sssx))"))[0]
+    except GLib.Error:
+        return []
+    return [(app, name, summary) for app, name, summary, _ in items if app not in COUNTED and (name or summary)]
+
+
+def senders(names, unknown, lang):
+    """The names after "from", the unknown numbers taken together."""
+    known = [n for n in names if n]
+    u = len(names) - len(known)
+    if u == 1:
+        known.append(unknown)
+    elif u > 1:
+        known.append({"de": f"{u} unbekannten Nummern", "en": f"{u} unknown numbers", "fr": f"{u} numéros inconnus"}[lang])
+    return join_names(known, lang)
+
+
+def do_news(text, f, lang, rnd):
+    """"Gibt's was Neues?": missed calls, unread messages, the other notifications and what is left of today.
+    Asked about calls or messages alone, only those. The callers and chats it names stay for "Ruf zurück" and
+    "Lies sie vor"."""
+    calls_only = bool(ONLY_CALLS.search(text)) and not ONLY_MESSAGES.search(text)
+    messages_only = bool(ONLY_MESSAGES.search(text)) and not calls_only
+    book = contacts_by_number()
+    unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu"}[lang]
+    parts, items = [], []
+    missed = [] if messages_only else missed_calls()
+    if missed:
+        names = [book[tail(n)][0] if tail(n) in book else None for n, _ in missed]
+        items += [("call", book.get(tail(n)) or (digits(n, lang), [("TEL", "CELL", n)])) for n, _ in missed]
+        total, who = sum(t for _, t in missed), senders(names, unknown, lang)
+        parts.append(P(lang, f, de=f"Ein verpasster Anruf von {who}." if total == 1 else f"{total} verpasste Anrufe, von {who}.",
+                       en=f"A missed call from {who}." if total == 1 else f"{total} missed calls, from {who}.",
+                       fr=f"Un appel manqué de {who}." if total == 1 else f"{total} appels manqués, de {who}."))
+    chats = [] if calls_only else unread_messages()
+    if chats:
+        names = []
+        for tid, address, alias, _ in chats:
+            c = book.get(tail(address))
+            name = c[0] if c else alias if alias and not re.fullmatch(r"[\d\s+()/-]+", alias) else None
+            names.append(name)
+            items.append(("chat", (tid, name or unknown)))
+        total, who = sum(c[3] for c in chats), senders(names, unknown, lang)
+        parts.append(P(lang, f, de=f"Eine neue Nachricht von {who}." if total == 1 else f"{total} neue Nachrichten, von {who}.",
+                       en=f"A new message from {who}." if total == 1 else f"{total} new messages, from {who}.",
+                       fr=f"Un nouveau message de {who}." if total == 1 else f"{total} nouveaux messages, de {who}."))
+    if calls_only or messages_only:
+        if items:
+            remember(rnd, "news", items, lang)
+            return " ".join(parts)
+        return P(lang, f, de=("Sie haben keine verpassten Anrufe.", "Keine verpassten Anrufe.") if calls_only else
+                 ("Sie haben keine neuen Nachrichten.", "Keine neuen Nachrichten."),
+                 en="No missed calls." if calls_only else "No new messages.",
+                 fr="Aucun appel manqué." if calls_only else "Aucun nouveau message.")
+    notes = notifications()
+    if notes:
+        said = [f"{name or app}, {summary}" if summary else name for app, name, summary in notes[:3]]
+        more = len(notes) - len(said)
+        head = P(lang, f, de="Eine Benachrichtigung: " if len(notes) == 1 else f"{len(notes)} Benachrichtigungen: ",
+                 en="One notification: " if len(notes) == 1 else f"{len(notes)} notifications: ",
+                 fr="Une notification : " if len(notes) == 1 else f"{len(notes)} notifications : ")
+        tail_ = {"de": f", und {more} weitere", "en": f", and {more} more", "fr": f", et {more} autres"}[lang] if more else ""
+        parts.append(head + ". ".join(s.rstrip(".") for s in said) + tail_ + ".")
+    now = datetime.datetime.now().astimezone()
+    midnight = datetime.datetime.combine(now.date() + datetime.timedelta(1), datetime.time()).astimezone()
+    today = [e for e in events(now, midnight) if e.allday or e.start >= now]
+    if not parts:
+        if not today:
+            return P(lang, f, de=("Es gibt nichts Neues.", "Nix Neues."), en="Nothing new.", fr="Rien de nouveau.")
+        parts.append(P(lang, f, de=("Sie haben nichts verpasst.", "Nix verpasst."), en="Nothing missed.",
+                       fr="Rien de manqué."))
+    if today:
+        s = say_events(today, lang, now.date())
+        parts.append(P(lang, f, de=f"Heute noch: {s}.", en=f"Still today: {s}.", fr=f"Encore aujourd'hui : {s}."))
+    if items:
+        remember(rnd, "news", items, lang)
+    return " ".join(parts)
+
+
+READ = re.compile(r"\b(lies\w*|vorlesen|was (schreibt|schrieb|steht|stand|will|wollte)|read|what does|lis|lisez|"
+                  r"que dit)\b", re.I)
+BACK = re.compile(r"\b(zurück\w*|back|rappel\w*)\b", re.I)
+
+
+def follow_news(ctx, text, f, lang, rnd):
+    """"Ruf zurück" (or "Ruf Anna an", "den zweiten") calls a missed caller after asking; "Lies sie vor" reads the
+    unread messages. Anything else is a new request."""
+    if len(text.split()) > 10 or TILE.search(text):
+        return None
+    calls = [c for k, c in ctx.items if k == "call"]
+    chats = [c for k, c in ctx.items if k == "chat"]
+    if calls and (CALLING.search(text) or BACK.search(text)):
+        i = ordinal(text, len(calls))
+        if i is None:
+            names = [words_of(fn) for fn, _ in calls]
+            common = set.intersection(*names) if len(names) > 1 else set()
+            hits = [k for k, w in enumerate(names) if (w - common) & words_of(text)]
+            i = hits[0] if len(hits) == 1 else None
+        if i is None and not (BACK.search(text) or PRONOUN.search(text)):
+            return None  # someone else: a new request
+        if i is not None and i >= len(calls):
+            rnd.listen = FOLLOW_ASK
+            return only_n(len(calls), f, lang)
+        if i is None and len(calls) > 1:
+            lst = join_names([fn for fn, _ in calls[:3]], lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+            remember(rnd, "contacts", calls[:3], lang, resume=lambda c, r: call_confirm(c, "any", f, lang, r),
+                     listen=FOLLOW_ASK)
+            return P(lang, f, de=(f"Wen meinen Sie: {lst}?", f"Wen meinst du: {lst}?"), en=f"Who do you mean: {lst}?",
+                     fr=f"Qui voulez-vous dire : {lst} ?")
+        forget()
+        return call_confirm(calls[i or 0], "any", f, lang, rnd)
+    if READ.search(text):
+        if not chats:
+            return P(lang, f, de=("Da ist nichts zum Vorlesen.", "Nix zum Vorlesen."), en="Nothing to read.",
+                     fr="Rien à lire.")
+        said = words_of(text)
+        picked = [c for c in chats if words_of(c[1]) & said - STOPWORDS] or chats
+        lines = []
+        for tid, name in picked:
+            lines += [f"{name}: {t}" for t in message_texts(tid, lang)][:4 - len(lines)]
+            if len(lines) >= 4:
+                break
+        ctx.at = time.monotonic()
+        rnd.listen = FOLLOW_LISTEN
+        if not lines:
+            return P(lang, f, de=("Die Nachrichten sind inzwischen gelesen.", "Schon gelesen."),
+                     en="They have been read since.", fr="Ils ont été lus entre-temps.")
+        return " ".join(s if s.endswith((".", "!", "?", "…")) else s + "." for s in lines)
+    return None
+
+
 # --- follow-up questions -----------------------------------------------------------------------------------
 FOLLOW_CONTEXT = 120  # seconds the last answer can be asked about
 FOLLOW_LISTEN = 5     # seconds the microphone stays open after a spoken answer, for the next request
@@ -1384,6 +1621,8 @@ def only_n(n, f, lang):
 
 def follow_up(ctx, text, f, lang, rnd):
     """Reply to a question about the last answer, or None when the text is a new request."""
+    if ctx.kind == "news":  # "Lies die Nachrichten vor" names what FOREIGN takes for a new request
+        return follow_news(ctx, text, f, lang, rnd)
     if len(text.split()) > 10 or FOREIGN.search(text) or TILE.search(text):
         return None
     ctx.at = time.monotonic()  # a conversation keeps its context
@@ -2348,6 +2587,8 @@ class Round:
                 reply = do_draft(intent, text, f, lang, self)
             elif intent == "calendar":
                 reply = do_calendar(text, f, lang, self)
+            elif intent == "news":
+                reply = do_news(text, f, lang, self)
             elif intent == "music":
                 reply = do_music(text, f, lang, self)
             elif intent == "question":

@@ -1337,7 +1337,11 @@ def test_drafts_are_read_out(ai, two, monkeypatch):
 
 
 def test_no_notifications_at_all():
-    assert "org.freedesktop.Notifications" not in SCRIPT.read_text()
+    # it only reads Phosh's list ("Gibt's was Neues?", org.plinius.Notifications1), it never sends one
+    text = SCRIPT.read_text()
+    assert '"Notify"' not in text and "/org/freedesktop/Notifications" not in text
+    assert "org.gtk.Notifications" not in text and "send_notification" not in text
+    assert text.count('"org.freedesktop.Notifications"') == 1 and '"org.plinius.Notifications1", "List"' in text
 
 
 def test_all_details_of_a_contact_are_read_out(ai):
