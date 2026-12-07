@@ -1,9 +1,14 @@
-# The patches plinius-kernel's prepare() applies on top of its source commit, against the real
-# files of that commit: they apply without fuzz, change no struct/union/enum/typedef definition
-# (as genksyms sees it: a changed type the vendor modules reach changes the CRCs they import, and
-# build() fails), and change header inline functions only where the config never compiles them.
+# The source of plinius-kernel: its source commit with the patches prepare() applies on top (none
+# while every fix is in the commit), against the real files of that commit. Patches apply without
+# fuzz, change no struct/union/enum/typedef definition (as genksyms sees it: a changed type the
+# vendor modules reach changes the CRCs they import, and build() fails), and change header inline
+# functions only where the config never compiles them. The merge of a linux-6.1.y release keeps
+# the genksyms view of the types the vendor modules use, against the commit they were checked with.
 # The files come from the commit's tarball next to the PKGBUILD (tools/kernel-source.sh) or from
 # build/kernel-trial; without either the tests are skipped.
+#
+# The fixes below were the patches 0001-0010 of 6.1.193-101..111; since 6.1.194-1 they are part
+# of the source commit.
 #
 # CVE-2025-68304 (0001): the Bluetooth receive path must look up hci_conn and take what it needs
 # from it in one hdev->lock section, never with the lock dropped in between.
@@ -21,6 +26,11 @@
 # CVE-2026-99932 (0009): ufshcd_abort() no longer completes a command whose doorbell bit is clear.
 # CVE-2024-56591 (0010): the works of a hci_conn are cancelled once more at the end of its
 # deletion, since 6.1 cannot disable them.
+#
+# 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
+# and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
+# works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
+# channel once; the cpufreq cache fixes run on android14-6.1's __resolve_freq().
 
 import re
 import shutil
@@ -39,6 +49,42 @@ KMI = load_script(TOOLS / "kernel-kmi.py")
 DISABLED_STUBS = {
     ("inline", "sco_recv_scodata"): "BT_BREDR",
     ("inline", "iso_recv"): "BT_LE",
+}
+
+# Every file the tests below read, besides those the patches touch
+FILES = {
+    "drivers/cpufreq/cpufreq.c", "drivers/ufs/core/ufshcd.c", "fs/namei.c",
+    "include/linux/if_vlan.h", "include/linux/refcount.h", "include/linux/skbuff.h",
+    "net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c", "net/bluetooth/iso.c",
+    "net/bluetooth/l2cap_core.c", "net/bluetooth/sco.c", "net/core/filter.c", "net/core/gro.c",
+    "net/ipv4/inet_connection_sock.c", "net/ipv4/inet_hashtables.c",
+    "net/ipv4/inet_timewait_sock.c", "net/ipv4/syncookies.c", "net/ipv4/tcp.c",
+    "net/ipv4/tcp_fastopen.c", "net/ipv6/inet6_hashtables.c", "net/unix/af_unix.c",
+    "sound/core/pcm_lib.c", "sound/soc/soc-component.c",
+}
+
+# The source commit of 6.1.193-plinius100..111, whose types the vendor modules were checked
+# against (2560 CRCs): a later merge of linux-6.1.y keeps them as genksyms sees them
+KMI_BASE = "68ec656752b738e6c420def339c66b98e8c36792"
+
+# The types a linux-6.1.y merge changed, with the header that defines them; each keeps its
+# genksyms view through a KABI slot, a hole or padding, or a __GENKSYMS__ shield
+KMI_TYPES = {
+    ("struct", "sk_buff"): "include/linux/skbuff.h",
+    ("struct", "net_device"): "include/linux/netdevice.h",
+    ("struct", "inet_connection_sock"): "include/net/inet_connection_sock.h",
+    ("struct", "cpufreq_policy"): "include/linux/cpufreq.h",
+    ("struct", "inet_bind_bucket"): "include/net/inet_hashtables.h",
+    ("struct", "nf_queue_entry"): "include/net/netfilter/nf_queue.h",
+    ("struct", "kernel_clone_args"): "include/linux/sched/task.h",
+    ("struct", "phylink_pcs"): "include/linux/phylink.h",
+    ("struct", "bpf_prog_aux"): "include/linux/bpf.h",
+    ("enum", "bpf_iter_feature"): "include/linux/bpf.h",
+    ("struct", "l2cap_conn"): "include/net/bluetooth/l2cap.h",
+    ("struct", "saved_syn"): "include/net/request_sock.h",
+    ("struct", "xsk_buff_pool"): "include/net/xsk_buff_pool.h",
+    ("struct", "netns_nf"): "include/net/netns/netfilter.h",
+    ("enum", "skb_drop_reason"): "include/net/dropreason.h",
 }
 
 pytestmark = pytest.mark.slow
@@ -89,9 +135,7 @@ def fetch(commit, files, dest):
 def trees(tmp_path_factory):
     """(original, patched) trees of the files the patches touch; patched is None without patches."""
     commit = pkgbuild_var("_kcommit")
-    files = sorted({f for p in patches() for f in touched(p)} | {
-        "net/bluetooth/hci_core.c", "net/bluetooth/l2cap_core.c", "net/bluetooth/sco.c",
-        "net/bluetooth/iso.c"})
+    files = sorted({f for p in patches() for f in touched(p)} | FILES | set(KMI_TYPES.values()))
     base = tmp_path_factory.mktemp("kernel-patches")
     orig, new = base / "orig", base / "new"
     fetch(commit, set(files), orig)
@@ -383,10 +427,8 @@ def test_refwalk_refuses_a_name_unlinked_under_it(trees):
 
 
 def test_ufs_abort_does_not_complete_a_finished_command(trees):
-    orig, new, _ = trees
-    old = function((orig / "drivers/ufs/core/ufshcd.c").read_text(), "ufshcd_abort")
+    _, new, _ = trees
     body = function((new / "drivers/ufs/core/ufshcd.c").read_text(), "ufshcd_abort")
-    assert "__ufshcd_transfer_req_compl(hba, 1UL << tag);" in old
     assert "__ufshcd_transfer_req_compl" not in body
     assert "without a notifying intr" not in body
     # The rest of the abort stays: try to abort, then clear the request
@@ -410,3 +452,114 @@ def test_hci_conn_works_cancelled_at_the_end_of_the_deletion(trees):
     for w in works:
         assert deletion.index(f"cancel_delayed_work_sync(&conn->{w});") < deletion.index(
             "hci_conn_cleanup(conn);")
+
+
+@pytest.fixture(scope="module")
+def kmi_base(tmp_path_factory):
+    """The headers of KMI_TYPES in KMI_BASE."""
+    base = tmp_path_factory.mktemp("kernel-kmi-base")
+    fetch(KMI_BASE, set(KMI_TYPES.values()), base)
+    return base
+
+
+@pytest.mark.parametrize("key", sorted(KMI_TYPES), ids=lambda k: k[1])
+def test_merged_types_keep_their_genksyms_view(trees, kmi_base, key):
+    _, new, _ = trees
+    path = KMI_TYPES[key]
+    config = (KPKG / "config").read_text()
+    old = KMI.definitions(configured((kmi_base / path).read_text(errors="replace"), config),
+                          genksyms=True)
+    now = KMI.definitions(configured((new / path).read_text(errors="replace"), config),
+                          genksyms=True)
+    assert now[key] == old[key], f"{key[1]} changed for genksyms"
+
+
+def configured(src, config):
+    """src with its #ifdef/#ifndef CONFIG_* blocks resolved as the config builds them; other
+    conditionals stay."""
+    on = set(re.findall(r"^CONFIG_(\w+)=[ym]$", config, re.M))
+    out, stack = [], []  # (resolved here, branch kept)
+    for line in src.splitlines():
+        active = all(keep for _, keep in stack)
+        m = re.match(r"\s*#\s*(ifdef|ifndef)\s+CONFIG_(\w+)\s*$", line)
+        if m:
+            stack.append((True, (m.group(2) in on) == (m.group(1) == "ifdef")))
+        elif re.match(r"\s*#\s*if", line):
+            stack.append((False, True))
+            if active:
+                out.append(line)
+        elif re.match(r"\s*#\s*else\b", line) and stack and stack[-1][0]:
+            stack[-1] = (True, not stack[-1][1])
+        elif re.match(r"\s*#\s*endif\b", line) and stack:
+            ours, _ = stack.pop()
+            if not ours and all(keep for _, keep in stack):
+                out.append(line)
+        elif active:
+            out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def test_sk_buff_keeps_vlan_present(trees):
+    # The vendor modules have skb_vlan_tag_present() and __vlan_hwaccel_put_tag() compiled in,
+    # with vlan_present as the first bit of its byte and remcsum_offload further on
+    _, new, _ = trees
+    skbuff = (new / "include/linux/skbuff.h").read_text()
+    body = KMI.definitions(skbuff)[("struct", "sk_buff")]
+    assert "__u8 vlan_present:1;" in body and "vlan_all" not in body
+    assert body.index("__u8 vlan_present:1;") < body.index("__u8 remcsum_offload:1;")
+    assert "#define PKT_VLAN_PRESENT_BIT\t0" in skbuff
+    vlan = (new / "include/linux/if_vlan.h").read_text()
+    assert "#define skb_vlan_tag_present(__skb)\t((__skb)->vlan_present)" in vlan
+    assert "skb->vlan_present = 1;" in inline_body(vlan, "__vlan_hwaccel_put_tag")
+
+
+def test_gro_compares_protocol_and_vlan_tag(trees):
+    # CVE-2026-143201: packets of another protocol are not merged, on 6.1.193's vlan check
+    _, new, _ = trees
+    src = (new / "net/core/gro.c").read_text()
+    start = src.index("static void gro_list_prepare(")
+    body = src[start:src.index("\n}\n", start)]
+    dev = body.index("diffs = (unsigned long)p->dev ^ (unsigned long)skb->dev;")
+    proto = body.index("diffs |= p->protocol != skb->protocol;")
+    vlan = body.index("diffs |= skb_vlan_tag_present(p) ^ skb_vlan_tag_present(skb);")
+    tag = body.index("diffs |= skb_vlan_tag_get(p) ^ skb_vlan_tag_get(skb);")
+    assert dev < proto < vlan < tag < body.index("diffs |= skb_metadata_differs(p, skb);")
+
+
+def test_l2cap_conn_del_cancels_the_works_before_the_lock(trees):
+    # info_timer, id_addr_update_work and pending_rx_work take conn->lock: cancelling them
+    # synchronously with it held would wait on itself
+    _, new, _ = trees
+    body = function((new / "net/bluetooth/l2cap_core.c").read_text(), "l2cap_conn_del")
+    lock = body.index("mutex_lock(&conn->lock);")
+    for work in ("cancel_delayed_work_sync(&conn->info_timer);",
+                 "cancel_work_sync(&conn->id_addr_update_work);",
+                 "cancel_work_sync(&conn->pending_rx_work);"):
+        assert body.count(work) == 1 and body.index(work) < lock, work
+    # The HCI channel goes once, after the pointer is cleared (plinius22), under the lock
+    assert body.count("hci_chan_del(") == 1
+    clear = body.index("WRITE_ONCE(conn->hchan, NULL);")
+    assert lock < clear < body.index("hci_chan_del(hchan);") < body.index(
+        "mutex_unlock(&conn->lock);")
+
+
+def test_l2cap_has_no_chan_lock_left(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/l2cap_core.c").read_text()
+    assert "conn->chan_lock" not in src
+    body = function(src, "l2cap_recv_acldata")
+    assert body.index("mutex_lock(&conn->lock);") < body.index("\nunlock:\n\tmutex_unlock(&conn->lock);")
+
+
+def test_cpufreq_cache_written_only_by_resolve_freq(trees):
+    # cached_target_freq/cached_resolved_idx belong to the fast_switch path; set_policy and
+    # __cpufreq_driver_target() no longer race with it
+    _, new, _ = trees
+    src = (new / "drivers/cpufreq/cpufreq.c").read_text()
+    resolve = function(src, "__resolve_freq")
+    assert "cached_" not in resolve and "*idx_p = idx;" in resolve
+    public = function(src, "cpufreq_driver_resolve_freq")
+    assert "&policy->cached_resolved_idx" in public and "policy->cached_target_freq = " in public
+    target = function(src, "__cpufreq_driver_target")
+    assert "__resolve_freq(policy, target_freq, relation, &idx);" in target
+    assert "__target_index(policy, idx);" in target and "cached_resolved_idx" not in target

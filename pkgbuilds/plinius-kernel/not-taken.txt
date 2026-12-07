@@ -5,7 +5,11 @@
 # Not in this list although their change differs from linux-6.1.y: bab016bb80d7 (fscrypt,
 # CVE-2026-68147; ACK carries it as BACKPORT c3e0109ec) and 4987d336abf3 (cpuset,
 # CVE-2026-93150; applied in the 6.1.192 merge c74855c1c). Both fixes are in the tree.
+# From 6.1.194: 97c96ccf7c5b (net: remove skb->vlan_present) is reverted for the sk_buff
+# layout, and 07186956b80b (gro: vlan_all compare) with it; both only prepared CVE-2026-143201,
+# whose fix (dc52d03dc) is in the tree on the vlan check of 6.1.193.
 0352b588ed92f748b4c1b6114c1f0bccd7cded25
+07186956b80b70d20035fa89c8c5ea200abc6c44
 0721a4f85d12a364002a9476c84b930fbc993f83
 0743aca879298c7fee9e0ae60f365bd10f361358
 099f1e6587738f81d744b14b7f2ce57794ade8f3
@@ -94,6 +98,7 @@
 8b7648962d417e8c4d3a3a51594633b87a3d0054
 8b927ad2d13d09e6ea077ae7533fd241bf598da1
 914c5b7dc6735a35324653e42d8b10abae33b4bf
+97c96ccf7c5bdd32090f27eb5a3222f3e2939b75
 97ee033735087f2b2dca17072f27863acfac759a
 9a59f30bf62f7528e7879f6750eb5335d9006279
 9bd5d5e3244242e7be26e86025b74eff3cf20d8c
