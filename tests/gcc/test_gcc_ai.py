@@ -218,7 +218,7 @@ def test_page_with_the_assistant_off_and_a_model(program, gcc_world, phone):
     assert switch(s, LOCK)["active"] is True
     assert combo(s, "Form of Address")["selected_text"] == "Automatic"
     assert combo(s, "Language")["selected_text"] == "Automatic"
-    assert [i for i in combo(s, "Language")["items"]] == ["Automatic", "Deutsch", "English", "Français"]
+    assert [i for i in combo(s, "Language")["items"]] == ["Automatic", "Deutsch", "English", "Français", "Español"]
     assert not phone.progs.calls("systemctl")
     assert not r.warnings()
 
@@ -322,10 +322,10 @@ def test_conversation_rows_write_the_settings(program, gcc_world, phone):
     r = gcc_world.run(program, [settle(), set_active(False, type="AdwSwitchRow", text=FOLLOW),
                                 set_active(False, type="AdwSwitchRow", text=LOCK),
                                 select(item="Formal", type="AdwComboRow", text="Form of Address"),
-                                select(item="Français", type="AdwComboRow", text="Language"), settle(),
+                                select(item="Español", type="AdwComboRow", text="Language"), settle(),
                                 get("follow-up-listening"), get("lock-screen"), get("address"), get("language")])
     assert [r.value(k) for k in ("follow-up-listening", "lock-screen", "address", "language")] == [
-        "false", "false", "'formal'", "'fr'"]
+        "false", "false", "'formal'", "'es'"]
     r = gcc_world.run(program, [settle(), select(item="Informal", type="AdwComboRow", text="Form of Address"),
                                 select(item="Automatic", type="AdwComboRow", text="Language"), settle(),
                                 get("address"), get("language")])

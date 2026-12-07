@@ -70,7 +70,7 @@
 
 /* The settings' nicks in the order of the rows */
 static const char *const address_nicks[] = { "auto", "formal", "informal" };
-static const char *const language_nicks[] = { "auto", "de", "en", "fr" };
+static const char *const language_nicks[] = { "auto", "de", "en", "fr", "es" };
 static const char *const read_nicks[] = { "off", "headset", "always" };
 
 /* The areas of data-access in the order of their rows; the nicks as plinius-ai knows them */
@@ -1347,7 +1347,7 @@ cc_ai_panel_init (CcAiPanel *self)
     GtkWidget *online_group = adw_preferences_group_new ();
     const char *address_labels[] = { P_("Automatic"), P_("Formal"), P_("Informal"), NULL };
     /* Each language in its own words, as language choosers show them */
-    const char *language_labels[] = { P_("Automatic"), "Deutsch", "English", "Français", NULL };
+    const char *language_labels[] = { P_("Automatic"), "Deutsch", "English", "Français", "Español", NULL };
     const char *read_labels[] = { P_("Off"), P_("Only with a Headset"), P_("Always"), NULL };
 
     adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), P_("AI"));

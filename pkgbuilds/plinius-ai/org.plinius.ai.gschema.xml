@@ -13,6 +13,7 @@
     <value nick="de" value="1"/>
     <value nick="en" value="2"/>
     <value nick="fr" value="3"/>
+    <value nick="es" value="4"/>
   </enum>
   <enum id="org.plinius.ai.ReadMessages">
     <value nick="off" value="0"/>

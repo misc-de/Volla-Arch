@@ -492,7 +492,7 @@ def test_memo_that_does_not_start(ai, emilia, memo):
 @pytest.mark.parametrize("ms, lang, words", [
     (72_400, "de", "1 Minute und 12 Sekunden"), (5_000, "de", "5 Sekunden"), (1_000, "de", "1 Sekunde"),
     (120_000, "en", "2 minutes"), (61_000, "fr", "1 minute et 1 seconde"), (None, "en", "0 seconds"),
-    (3_000, "it", "3 Sekunden"),
+    (3_000, "it", "3 seconds"), (61_000, "es", "1 minuto y 1 segundo"), (3_000, "es", "3 segundos"),
 ])
 def test_duration_words(ai, ms, lang, words):
     assert ai.duration_words(ms, lang) == words

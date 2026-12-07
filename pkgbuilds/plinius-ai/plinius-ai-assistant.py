@@ -77,7 +77,7 @@ HISTORY = os.path.join(DATA, "conversations.sqlite")
 GAP = 600  # seconds after the last turn a new conversation starts (plinius-ai-conversations uses the same)
 APP_ID = "org.plinius.AI"
 SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
-LANGS = ("de", "en", "fr")  # the languages the assistant speaks: its templates, patterns and examples
+LANGS = ("de", "en", "fr", "es")  # the languages the assistant speaks: its templates, patterns and examples
 QUIET = 3  # seconds without a word after the button (or after a sound that held none): the request ends
 DRY = False
 PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news", "maps", "emergency", "files"}
@@ -105,7 +105,8 @@ S1 = (
     "new podcast episodes or videos of subscriptions, recording a voice memo), "
     "question (any other question, also questions about a setting's state), other (anything else).\n"
     "minutes: timer length in minutes, else -.\n"
-    "style: formal (Sie, vous, please, would you) or casual (du, tu, slang, fragments); German du-forms are casual even with bitte.\n"
+    "style: formal (Sie, vous, usted, please, would you) or casual (du, tu, tú, slang, fragments); German du-forms are casual even "
+    "with bitte.\n"
     "lang: language of the user's words.\n"
     "Examples:\n"
     "Ey, Uhr jetzt -> time - casual de\n"
@@ -135,7 +136,14 @@ S1 = (
     "Gibt es neue Folgen bei meinen Podcasts? -> music - casual de\n"
     "Starte ein Memo -> music - casual de\n"
     "Wie spät ist es in Tokio? -> question - casual de\n"
-    "Pourriez-vous couper le son ? -> setting - formal fr"
+    "Pourriez-vous couper le son ? -> setting - formal fr\n"
+    "¿Qué hora es? -> time - casual es\n"
+    "Pon un temporizador de diez minutos -> timer 10 casual es\n"
+    "¿Podría apagar el wifi, por favor? -> setting - formal es\n"
+    "Llama a Ana -> call - casual es\n"
+    "Mándale un SMS a Pablo: llego tarde -> message - casual es\n"
+    "¿Qué tengo mañana? -> calendar - casual es\n"
+    "Pon algo de Rosalía -> music - casual es"
 )
 
 TXT = r'[^\n|]{1,60}'
@@ -169,15 +177,17 @@ S2 = {
                "VNC-Desktop einschalten -> vnc on\nVisitenkarte teilen -> cardshare on\nStreaming beenden -> cast off\n"
                "VPN verbinden -> vpn on\nBildschirm anlassen -> caffeine on\nLass den Bildschirm an -> caffeine on\n"
                "Bildschirm darf wieder ausgehen -> caffeine off\nMach ein Bildschirmfoto -> screenshot on\n"
-               "Schalte den Energiesparmodus an -> other on",
+               "Schalte den Energiesparmodus an -> other on\nEnciende la linterna -> torch on\nApaga el wifi -> wifi off\n"
+               "Despiértame a las siete y media -> alarm 07:30\nSube el volumen -> volume up",
     "contact": "Which detail of which person? Output: field name (the name as said).\nExamples:\n"
                "Wie ist die Nummer von Anna? -> phone Anna\nWann hat Tom Geburtstag? -> birthday Tom\n"
-               "Wo wohnt Oma? -> address Oma\nGib mir Toms Mailadresse -> email Tom\nWie alt ist Tom? -> other Tom\nWer ist Toms Chef? -> other Tom",
+               "Wo wohnt Oma? -> address Oma\nGib mir Toms Mailadresse -> email Tom\nWie alt ist Tom? -> other Tom\nWer ist Toms Chef? -> other Tom\n"
+               "¿Cuál es el número de Ana? -> phone Ana\n¿Cuándo es el cumpleaños de Pablo? -> birthday Pablo",
     "call": "Whom to call? Output: kind target (name as said, or the digits).\nExamples:\n"
             "Use any unless the user names the line: Handy/mobile/portable -> mobile, Büro/Arbeit/work/office/bureau -> work, "
-            "zu Hause/Festnetz/home/maison -> home.\n"
+            "zu Hause/Festnetz/home/maison -> home; móvil -> mobile, trabajo/oficina -> work, casa/fijo -> home.\n"
             "Ruf Anna auf dem Handy an -> mobile Anna\nRuf Tom an -> any Tom\nCall Sue at work -> work Sue\n"
-            "Appelle Luc -> any Luc\nWähl null eins zwei drei vier -> any 01234",
+            "Appelle Luc -> any Luc\nLlama a Ana al móvil -> mobile Ana\nWähl null eins zwei drei vier -> any 01234",
     "email": "Recipient, a short subject and the text of the email in the user's language and style, written as the "
              "user would send it. Output: recipient | subject | text.\nExamples:\nSchreib Tom eine Mail, dass das Treffen "
              "ausfällt -> Tom | Treffen fällt aus | Hallo Tom, das Treffen fällt aus. Viele Grüße\n"
@@ -185,11 +195,13 @@ S2 = {
              "morgen leider krank. Mit freundlichen Grüßen",
     "message": "Recipient and the text of the SMS, short, as the user would send it. Output: recipient | text.\n"
                "Examples:\nSchick Anna eine SMS: bin unterwegs -> Anna | Bin unterwegs.\n"
-               "Schreib Paul, dass ich später komme -> Paul | Ich komme später.",
+               "Schreib Paul, dass ich später komme -> Paul | Ich komme später.\n"
+               "Mándale un SMS a Ana: llego en diez minutos -> Ana | Llego en diez minutos.",
     "calendar": "Calendar action, the time words copied exactly as the user said them, in the user's language (never translate), and the title. Output: action | when | title "
                 "(- if missing).\nExamples:\nWas steht heute an? -> list | heute | -\nWann ist mein nächster Termin? -> next | - | -\n"
                 "Trag morgen um 15 Uhr Zahnarzt ein -> add | morgen um 15 Uhr | Zahnarzt\n"
-                "Verschieb den Zahnarzt auf Freitag -> move | Freitag | Zahnarzt\nLösch das Training am Montag -> delete | Montag | Training",
+                "Verschieb den Zahnarzt auf Freitag -> move | Freitag | Zahnarzt\nLösch das Training am Montag -> delete | Montag | Training\n"
+                "Apunta el dentista mañana a las diez -> add | mañana a las diez | dentista",
     "music": "Which music action and its argument (name as said, seconds, minutes). Output: tool | arg (- if none). "
              "Use play_any for a name unless the user says the kind: Album, Playlist, Sender/Radio/station, Podcast/Folge/episode, "
              "YouTube; play_genre for a kind of music (Reggae, Rap, Hip-Hop, Jazz, Klassik); the argument of play_podcast is the "
@@ -202,32 +214,38 @@ S2 = {
              "Spiel die vorletzte Folge von Lage der Nation -> play_podcast | Lage der Nation\n"
              "Spiel einen Podcast von Logbuch Netzpolitik -> play_podcast | Logbuch Netzpolitik\n"
              "Gibt es neue Videos bei meinen YouTube-Abos? -> subscriptions | -\nStarte eine Sprachnotiz -> memo | -\n"
-             "Welches Lied ist das? -> now_playing | -\nSchlaf-Timer 20 Minuten -> sleep | 20\nSpul 30 Sekunden vor -> seek | 30",
+             "Welches Lied ist das? -> now_playing | -\nSchlaf-Timer 20 Minuten -> sleep | 20\nSpul 30 Sekunden vor -> seek | 30\n"
+             "Pon algo de Rosalía -> play_any | Rosalía\nPon la emisora Cadena SER -> play_station | Cadena SER\n"
+             "Pon la canción Despacito en YouTube -> play_youtube | Despacito",
 }
 
-QFORM = re.compile(r"^(wie|was|wann|welche[rsn]?|wo|wer|warum|ist|sind|hab|habe|hast|hat|bin|gibt|how|what|when|which|who|where|is|are|do|does|did|have|has|"
-                   r"combien|quel|quelle|qui|où|est-ce|pourquoi)\b", re.I)
-ALARM = re.compile(r"\b(weck\w*|aufweck\w*|wake\b|alarm\w*|réveil\w*|schlummer\w*|snooze)", re.I)  # not "awake"
-SLEEP = re.compile(r"schlaf|sleep|sommeil", re.I)
-DURATION = re.compile(r"minute|stunde|sekunde|hour|second|heure|\bmin\b", re.I)
+QFORM = re.compile(r"^¿?(wie|was|wann|welche[rsn]?|wo|wer|warum|ist|sind|hab|habe|hast|hat|bin|gibt|how|what|when|which|who|where|is|are|do|does|did|have|has|"
+                   r"combien|quel|quelle|qui|où|est-ce|pourquoi|"
+                   r"qué|cuándo|cuál\w*|dónde|quién\w*|cómo|cuánt\w*|por qué|hay|tengo|tienes?|está|están)\b", re.I)
+ALARM = re.compile(r"\b(weck\w*|aufweck\w*|wake\b|alarm\w*|réveil\w*|schlummer\w*|snooze|despiért\w*|despert\w*|"
+                   r"pospón|pospon\w*)", re.I)  # not "awake"
+SLEEP = re.compile(r"schlaf|sleep|sommeil|dormir", re.I)
+DURATION = re.compile(r"minute|stunde|sekunde|hour|second|heure|\bmin\b|minuto|segundo|\bhoras?\b", re.I)
 ACTIONS = {"setting", "timer", "call", "email", "message"}
 
 
 NOW_PLAYING = re.compile(r"(was|welche[sr]?) (läuft|spielt|lied|song)|what('s| is) (playing|this song)|"
-                         r"qu'est-ce qui (joue|passe)|quelle chanson", re.I)
+                         r"qu'est-ce qui (joue|passe)|quelle chanson|qué (está sonando|suena|canción)", re.I)
 
 
 DATE_Q = re.compile(r"\b(datum|wochentag|welche[rn]? tag|was für (ein|einen) tag|date|what day|weekday|quel jour|"
-                    r"quelle date|on est quel)\b", re.I)
+                    r"quelle date|on est quel|fecha|qué día|a qué estamos|día de la semana)\b", re.I)
 TILE = re.compile(r"\b(nfc|usb|dateifreigabe|file sharing|vnc|visitenkarte|vpn|bildschirmfoto|screenshot|hotspot|"
-                  r"flugmodus|airplane|mobilfunk|mobile daten|koffein|streaming)\b", re.I)
+                  r"flugmodus|airplane|mobilfunk|mobile daten|koffein|streaming|compartir archivos|tarjeta de visita|"
+                  r"captura de pantalla|modo avión|datos móviles|red móvil)\b", re.I)
 
 
 SUBSCRIBED = re.compile(r"\b(youtube|podcasts?|abos?|abonnements?|subscriptions?|folgen|episoden?|episodes?|videos?|"
-                        r"beitr[aä]ge?|uploads?|[ée]pisodes?)\b", re.I)
-NEW = re.compile(r"\b(neu\w*|new\w*|nouve\w*)\b", re.I)
+                        r"beitr[aä]ge?|uploads?|[ée]pisodes?|episodios?|vídeos?|suscripci\w+|pódcasts?)\b", re.I)
+NEW = re.compile(r"\b(neu\w*|new\w*|nouve\w*|nuev\w*|novedad\w*)\b", re.I)
 MEMO = re.compile(r"\b(memo|sprachnotiz\w*|sprachmemo\w*|nimm (\w+ ){0,2}auf|aufnahme (starten|beginnen)|starte? (\w+ )?aufnahme|"
-                  r"voice (memo|note)|record (a )?(memo|note)|start recording|m[ée]mo vocal|enregistre\w*)\b", re.I)
+                  r"voice (memo|note)|record (a )?(memo|note)|start recording|m[ée]mo vocal|enregistre\w*|nota de voz|"
+                  r"grab\w*|grabación)\b", re.I)
 
 
 def rules(text, intent):
@@ -264,10 +282,10 @@ def rules(text, intent):
     if WEATHER.search(text) and intent not in ("music", "call", "email", "message", "calendar", "setting") \
             and not SENDING.search(text):
         return "weather"  # the forecast from Open-Meteo, never the model's guess
-    if ALARM.search(text) and not re.search(r"timer|minuteur|countdown", text, re.I) and \
+    if ALARM.search(text) and not re.search(r"timer|minuteur|countdown|temporizador|cuenta atrás", text, re.I) and \
             intent not in ("music", "call", "email", "message", "calendar"):
         return "alarm"  # Clocks' alarms: set, named, switched off, deleted, stopped and snoozed while ringing
-    if re.search(r"timer|minuteur|countdown", text, re.I) and (CANCEL.search(text) or REMAIN.search(text)):
+    if re.search(r"timer|minuteur|countdown|temporizador|cuenta atrás", text, re.I) and (CANCEL.search(text) or REMAIN.search(text)):
         return "timer"
     if intent == "timer" and SLEEP.search(text):
         return "music"
@@ -287,32 +305,38 @@ LANGNAME = {"de": "German", "en": "English", "fr": "French", "es": "Spanish", "i
 
 DAYS = {"de": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
         "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-        "fr": ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]}
+        "fr": ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"],
+        "es": ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]}
 MONTHS = {"de": ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
                  "November", "Dezember"],
           "en": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
                  "November", "December"],
           "fr": ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
-                 "novembre", "décembre"]}
+                 "novembre", "décembre"],
+                 "es": ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+                 "noviembre", "diciembre"]}
 
 # --- style, language, rules ---------------------------------------------------------------------------------
-FORMAL = re.compile(r"(?<!^)\b(Sie|Ihnen|Ihr|Ihre[nmrs]?)\b|\bvous\b|\bvotre\b|\bplease\b|\b(could|would) you\b")
-CASUAL = re.compile(r"\b(du|dich|dir|dein\w*|tu|toi|te|ton|ta|tes)\b", re.I)
+FORMAL = re.compile(r"(?<!^)\b(Sie|Ihnen|Ihr|Ihre[nmrs]?)\b|\bvous\b|\bvotre\b|\bplease\b|\b(could|would) you\b|"
+                    r"\b[Uu]sted(es)?\b|\bpor favor\b|\b[Pp]odría\b")
+CASUAL = re.compile(r"\b(du|dich|dir|dein\w*|tu|toi|te|ton|ta|tes|tú|ti|tus|contigo)\b", re.I)
 LAST_STYLE = "casual"
-SHORT_PLAYER = re.compile(r"^(weiter|pause|stopp?|nächst\w*|zurück|skip|next|resume|continue|suivant|reprends)\b", re.I)
+SHORT_PLAYER = re.compile(r"^(weiter|pause|stopp?|nächst\w*|zurück|skip|next|resume|continue|suivant|reprends|pausa|"
+                          r"siguiente|sigue|continúa|anterior)\b", re.I)
 # The conversation is over: a reply made only of thanks or goodbye words ends it (thanks get a short "gladly"),
 # never "can't do that yet" followed by another open microphone. "Stopp", "Halt" and "Ende" only while nothing
 # plays: then they mean the music. "Okay", "gut" and the like only when the last answer left nothing to ask
 # about: then they may answer it.
-THANKS = {"danke", "dankeschön", "dank", "thanks", "thank", "merci"}
+THANKS = {"danke", "dankeschön", "dank", "thanks", "thank", "merci", "gracias"}
 CLOSING = THANKS | {"tschüss", "tschüs", "tschau", "ciao", "bye", "goodbye", "passt", "nichts", "nothing", "rien",
                     "tout", "revoir", "ende", "stopp", "stop", "schluss", "fertig", "halt", "war's", "wars", "war",
-                    "that's", "thats", "all"} | {"ok", "okay", "gut", "super", "prima", "klar", "alright"}
-CLOSING_SOFT = {"ok", "okay", "gut", "super", "prima", "klar", "alright"}
+                    "that's", "thats", "all", "adiós", "adios", "chao", "nada", "listo", "basta", "para", "eso", "todo",
+                    "hasta", "luego"} | {"ok", "okay", "gut", "super", "prima", "klar", "alright", "vale", "perfecto", "genial"}
+CLOSING_SOFT = {"ok", "okay", "gut", "super", "prima", "klar", "alright", "vale", "perfecto", "genial"}
 CLOSING_TOO = {"ja", "jo", "das", "dir", "ihnen", "sehr", "schön", "vielen", "you", "very", "much", "it", "mehr",
                "schon", "no", "nein", "au", "c'est", "so", "beaucoup", "is", "then", "alles", "yeah", "ah", "oh", "na",
-               "nee"}
-MUSIC_STOP = {"stopp", "stop", "halt", "ende", "schluss"}
+               "nee", "muchas", "mil", "sí", "pues", "bueno", "es", "ya", "nada"}
+MUSIC_STOP = {"stopp", "stop", "halt", "ende", "schluss", "para", "basta"}
 
 
 def style_of(text):
@@ -376,7 +400,10 @@ AREA_NAMES = {"de": {"contacts": "Kontakte", "calls": "Anrufe", "messages": "Nac
                      "files": "files and photos"},
               "fr": {"contacts": "aux contacts", "calls": "aux appels", "messages": "aux messages", "email": "aux e-mails",
                      "calendar": "au calendrier", "notifications": "aux notifications",
-                     "media": "à la musique et aux podcasts", "files": "aux fichiers et aux photos"}}
+                     "media": "à la musique et aux podcasts", "files": "aux fichiers et aux photos"},
+                     "es": {"contacts": "a los contactos", "calls": "a las llamadas", "messages": "a los mensajes", "email": "al correo",
+                     "calendar": "al calendario", "notifications": "a las notificaciones",
+                     "media": "a la música y los pódcasts", "files": "a los archivos y las fotos"}}
 
 
 def prefs():
@@ -396,7 +423,7 @@ def no_access(area, f, lang):
     """The reply to a request into an area switched off in GNOME Settings > AI."""
     what = AREA_NAMES.get(lang, AREA_NAMES["en"])[area]
     return P(lang, f, de=f"Kein Zugriff auf {what} erlaubt.", en=f"No access to {what} allowed.",
-             fr=f"Accès {what} non autorisé.")
+             fr=f"Accès {what} non autorisé.", es=f"No tengo permitido el acceso {what}.")
 
 
 def home_lang():
@@ -502,19 +529,30 @@ def say_clock(h, m, lang):
         return f"{h % 12 or 12}{':%02d' % m if m else ''} {'pm' if h >= 12 else 'am'}"
     if lang == "fr":
         return f"{h} h {m:02d}" if m else f"{h} h"
+    if lang == "es":
+        return f"{h}:{m:02d}"
     return f"{h}:{m:02d} Uhr" if m else f"{h} Uhr"
+
+
+def at_clock(h, m, lang):
+    """A time with its preposition: "um 7 Uhr", "at 7 am", "à 7 h", "a las 7:00" ("a la 1:00")."""
+    at = {"de": "um ", "en": "at ", "fr": "à ", "es": "a la " if h in (1, 13) else "a las "}[lang]
+    return at + say_clock(h, m, lang)
 
 
 def say_day(d, lang, today):
     delta = (d - today).days
     rel = {"de": {0: "heute", 1: "morgen", 2: "übermorgen"}, "en": {0: "today", 1: "tomorrow"},
-           "fr": {0: "aujourd'hui", 1: "demain", 2: "après-demain"}}[lang]
+           "fr": {0: "aujourd'hui", 1: "demain", 2: "après-demain"},
+           "es": {0: "hoy", 1: "mañana", 2: "pasado mañana"}}[lang]
     if delta in rel:
         return rel[delta]
     if lang == "en":
         return f"on {DAYS['en'][d.weekday()]}, {MONTHS['en'][d.month - 1]} {d.day}"
     if lang == "fr":
         return f"le {DAYS['fr'][d.weekday()]} {d.day} {MONTHS['fr'][d.month - 1]}"
+    if lang == "es":
+        return f"el {DAYS['es'][d.weekday()]} {d.day} de {MONTHS['es'][d.month - 1]}"
     return f"am {DAYS['de'][d.weekday()]}, {d.day}. {MONTHS['de'][d.month - 1]}"
 
 
@@ -531,7 +569,8 @@ def reply_basic(intent, f, lang):
     if intent == "time":
         return P(lang, f, de=(f"Es ist {now:%H:%M} Uhr.", de_casual_time(now)),
                  en=(f"It is {now:%I:%M %p}.".replace(" 0", " "), f"It's {now:%I:%M}.".replace(" 0", " ")),
-                 fr=(f"Il est {now.hour} heures {now.minute:02d}.", f"{now.hour} h {now.minute:02d}."))
+                 fr=(f"Il est {now.hour} heures {now.minute:02d}.", f"{now.hour} h {now.minute:02d}."),
+                 es=(f"Son las {now:%H:%M}.", f"Las {now:%H:%M}."))
     if intent == "date":
         d, m = now.weekday(), now.month - 1
         return P(lang, f, de=(f"Heute ist {DAYS['de'][d]}, der {now.day}. {MONTHS['de'][m]} {now.year}.",
@@ -539,7 +578,9 @@ def reply_basic(intent, f, lang):
                  en=(f"Today is {DAYS['en'][d]}, {MONTHS['en'][m]} {now.day}, {now.year}.",
                      f"{DAYS['en'][d]}, {MONTHS['en'][m]} {now.day}."),
                  fr=(f"Nous sommes le {DAYS['fr'][d]} {now.day} {MONTHS['fr'][m]} {now.year}.",
-                     f"{DAYS['fr'][d].capitalize()} {now.day} {MONTHS['fr'][m]}."))
+                     f"{DAYS['fr'][d].capitalize()} {now.day} {MONTHS['fr'][m]}."),
+                     es=(f"Hoy es {DAYS['es'][d]}, {now.day} de {MONTHS['es'][m]} de {now.year}.",
+                     f"{DAYS['es'][d].capitalize()}, {now.day} de {MONTHS['es'][m]}."))
     if intent == "battery":
         p, ch = battery()
         return P(lang, f, de=(f"Der Akku ist zu {p} Prozent geladen" + (" und lädt gerade." if ch else "."),
@@ -547,16 +588,19 @@ def reply_basic(intent, f, lang):
                  en=(f"The battery is at {p} percent" + (" and charging." if ch else "."),
                      f"{p} percent" + (", charging." if ch else ".")),
                  fr=(f"La batterie est à {p} pour cent" + (" et en charge." if ch else "."),
-                     f"{p} pour cent" + (", en charge." if ch else ".")))
+                     f"{p} pour cent" + (", en charge." if ch else ".")),
+                     es=(f"La batería está al {p} por ciento" + (" y cargando." if ch else "."),
+                     f"{p} por ciento" + (", cargando." if ch else ".")))
     return P(lang, f, de=("Das kann ich leider noch nicht.", "Kann ich noch nicht."),
              en=("I'm afraid I can't do that yet.", "Can't do that yet."),
-             fr=("Je ne sais pas encore faire cela.", "Je sais pas encore faire ça."))
+             fr=("Je ne sais pas encore faire cela.", "Je sais pas encore faire ça."),
+             es=("Lo siento, eso todavía no lo sé hacer.", "Eso aún no lo sé hacer."))
 
 
 # --- timer --------------------------------------------------------------------------------------------------
 TIMERS = []  # [source id, end monotonic, minutes, lang]
-CANCEL = re.compile(r"abbrech|beend|stopp|stop\b|lösch|aus\b|cancel|annule|arrête", re.I)
-REMAIN = re.compile(r"wie lange|noch\b|übrig|remaining|how long|left|combien de temps|reste", re.I)
+CANCEL = re.compile(r"abbrech|beend|stopp|stop\b|lösch|aus\b|cancel|annule|arrête|detén|deten\w*|borra|quita|apaga", re.I)
+REMAIN = re.compile(r"wie lange|noch\b|übrig|remaining|how long|left|combien de temps|reste|queda|falta", re.I)
 
 
 def do_timer(text, minutes, f, lang, rnd):
@@ -566,26 +610,32 @@ def do_timer(text, minutes, f, lang, rnd):
             GLib.source_remove(t[0])
         TIMERS.clear()
         if not n:
-            return P(lang, f, de="Es läuft kein Timer.", en="No timer is running.", fr="Aucun minuteur en cours.")
+            return P(lang, f, de="Es läuft kein Timer.", en="No timer is running.", fr="Aucun minuteur en cours.",
+                                                                                    es="No hay ningún temporizador en marcha.")
         rnd.silent = True
-        return P(lang, f, de=("Der Timer ist beendet.", "Timer ist aus."), en="Timer cancelled.", fr="Minuteur annulé.")
+        return P(lang, f, de=("Der Timer ist beendet.", "Timer ist aus."), en="Timer cancelled.", fr="Minuteur annulé.",
+                                                                                                  es="Temporizador cancelado.")
     if REMAIN.search(text) or not minutes:
         if not TIMERS:
-            return P(lang, f, de="Es läuft kein Timer.", en="No timer is running.", fr="Aucun minuteur en cours.")
+            return P(lang, f, de="Es läuft kein Timer.", en="No timer is running.", fr="Aucun minuteur en cours.",
+                                                                                    es="No hay ningún temporizador en marcha.")
         left = max(0, TIMERS[0][1] - time.monotonic())
         mm, ss = int(left // 60), int(left % 60)
         return P(lang, f, de=f"Noch {mm} Minuten und {ss} Sekunden." if mm else f"Noch {ss} Sekunden.",
                  en=f"{mm} minutes and {ss} seconds left." if mm else f"{ss} seconds left.",
-                 fr=f"Encore {mm} minutes et {ss} secondes." if mm else f"Encore {ss} secondes.")
+                 fr=f"Encore {mm} minutes et {ss} secondes." if mm else f"Encore {ss} secondes.",
+                 es=f"Quedan {mm} minutos y {ss} segundos." if mm else f"Quedan {ss} segundos.")
     entry = [0, time.monotonic() + minutes * 60, minutes, lang]
     entry[0] = GLib.timeout_add_seconds(int(minutes * 60), timer_done, entry)
     TIMERS.append(entry)
     rnd.silent = True
     unit = {"de": "Minute" if minutes == 1 else "Minuten", "en": "minute" if minutes == 1 else "minutes",
-            "fr": "minute" if minutes == 1 else "minutes"}.get(lang, "minutes" if minutes != 1 else "minute")
+            "fr": "minute" if minutes == 1 else "minutes",
+            "es": "minuto" if minutes == 1 else "minutos"}.get(lang, "minutes" if minutes != 1 else "minute")
     return P(lang, f, de=(f"Gerne, der Timer läuft {minutes} {unit}.", f"Okay, {minutes} {unit}."),
              en=(f"Certainly, the timer is set for {minutes} {unit}.", f"Okay, {minutes} {unit}."),
-             fr=(f"Bien sûr, le minuteur de {minutes} {unit} est lancé.", f"Ok, {minutes} {unit}."))
+             fr=(f"Bien sûr, le minuteur de {minutes} {unit} est lancé.", f"Ok, {minutes} {unit}."),
+             es=(f"Claro, el temporizador de {minutes} {unit} está en marcha.", f"Vale, {minutes} {unit}."))
 
 
 def timer_done(entry):
@@ -594,7 +644,7 @@ def timer_done(entry):
     m, lang = entry[2], entry[3]
     feedback("alarm-clock-elapsed")
     said = P(lang, False, de=f"Die {m} Minuten sind um.", en=f"Your {m} minutes are up.",
-             fr=f"Les {m} minutes sont écoulées.")
+             fr=f"Les {m} minutes sont écoulées.", es=f"Han pasado los {m} minutos.")
     record("a", said)
     speak(said, lang)
     return False
@@ -607,18 +657,25 @@ def timer_done(entry):
 CLOCKS_SCHEMA = "org.gnome.clocks"
 ALARM_WAKE = "/usr/lib/plinius-alarm-wake"  # gnome-clocks-plinius: without it an alarm would not wake the phone
 ALARM_OFF = re.compile(r"\b(aus|ausschalt\w*|ausmach\w*|abstell\w*|abschalt\w*|stell\w*\b.*\bab|deaktivier\w*|stopp\w*|"
-                       r"off|turn off|disable|stop|désactiv\w*|arrête\w*|éteins)\b", re.I)
-ALARM_DELETE = re.compile(r"\b(lösch\w*|entfern\w*|delete|remove|supprim\w*|efface\w*)\b", re.I)
-ALARM_SNOOZE = re.compile(r"\b(schlummer\w*|snooze|später|noch (ein paar|fünf|zehn|\d+) minuten|plus tard|répétition)\b", re.I)
-ALARM_ALL = re.compile(r"\b(alle|all|tous|toutes)\b", re.I)
-ALARM_IN = re.compile(r"\b(?:in|dans)\s+(?:(\w+)\s+)?(halbe[nr]? stunde|half an hour|demi-heure|minuten?|stunden?|minutes?|hours?|heures?)\b",
+                       r"off|turn off|disable|stop|désactiv\w*|arrête\w*|éteins|apag\w*|apág\w*|desactiv\w*|quit\w*|detén|"
+                       r"deten\w*)\b", re.I)
+ALARM_DELETE = re.compile(r"\b(lösch\w*|entfern\w*|delete|remove|supprim\w*|efface\w*|borr\w*|bórr\w*|elimin\w*|elimín\w*)\b",
+                          re.I)
+ALARM_SNOOZE = re.compile(r"\b(schlummer\w*|snooze|später|noch (ein paar|fünf|zehn|\d+) minuten|plus tard|répétition|"
+                          r"pospón|pospon\w*|más tarde|(unos|cinco|diez|\d+) minutos más)\b", re.I)
+ALARM_ALL = re.compile(r"\b(alle|all|tous|toutes|todas|todos)\b", re.I)
+ALARM_IN = re.compile(r"\b(?:in|dans|en|dentro de)\s+(?:(\w+)\s+)?(halbe[nr]? stunde|half an hour|demi-heure|media hora|"
+                      r"minuten?|stunden?|minutes?|hours?|heures?|minutos?|horas?)\b",
                       re.I)
-EVERY = re.compile(r"\b(jede[nrs]?|every|chaque|tous les|toutes les)\b", re.I)
-DAILY = re.compile(r"\b(täglich|jeden tag|every ?day|daily|tous les jours|chaque jour)\b", re.I)
-WORKDAYS = re.compile(r"\b(werktags|wochentags|unter der woche|(on )?weekdays|en semaine)\b", re.I)
-WEEKENDS = re.compile(r"\b(am wochenende|wochenends|(at|on) (the )?weekends?|le week-end)\b", re.I)
-PLURAL_DAY = re.compile(r"\b(montags|dienstags|mittwochs|donnerstags|freitags|samstags|sonntags)\b", re.I)
-ALARM_NAME = {"de": "Wecker", "en": "Alarm", "fr": "Réveil"}
+EVERY = re.compile(r"\b(jede[nrs]?|every|chaque|tous les|toutes les|cada|todos los|todas las)\b", re.I)
+DAILY = re.compile(r"\b(täglich|jeden tag|every ?day|daily|tous les jours|chaque jour|todos los días|cada día|a diario)\b", re.I)
+WORKDAYS = re.compile(r"\b(werktags|wochentags|unter der woche|(on )?weekdays|en semaine|entre semana|días laborables|"
+                      r"de lunes a viernes)\b", re.I)
+WEEKENDS = re.compile(r"\b(am wochenende|wochenends|(at|on) (the )?weekends?|le week-end|los fines de semana|el fin de semana)\b",
+                      re.I)
+PLURAL_DAY = re.compile(r"\b(montags|dienstags|mittwochs|donnerstags|freitags|samstags|sonntags|"
+                        r"los (lunes|martes|miércoles|jueves|viernes|sábados|domingos))\b", re.I)
+ALARM_NAME = {"de": "Wecker", "en": "Alarm", "fr": "Réveil", "es": "Alarma"}
 
 
 def clock_now():
@@ -687,6 +744,7 @@ def next_ring(hour, minute, days, now):
 def alarm_clock(text):
     """(hour, minute) of a wake-up time: a bare 1 to 6 is in the morning, not as for appointments."""
     t = re.sub(r"\b(auf|für|for|pour)\s+(?=\d|halb|viertel|[a-zäöü]+ uhr)", "um ", text, flags=re.I)
+    t = re.sub(r"\bpara (?=las? )", "a ", t, flags=re.I)  # "para las siete": the time it rings at
     return parse_clock(t + " früh")
 
 
@@ -696,15 +754,15 @@ def alarm_in(text, now):
     if not m:
         return None
     unit = m.group(2).lower()
-    if re.match(r"halbe|half|demi", unit):
+    if re.match(r"halbe|half|demi|media", unit) or (m.group(1) or "").lower() == "media":  # "en media hora"
         minutes = 30
     else:
         n = num(m.group(1)) if m.group(1) else None
-        if n is None and (m.group(1) or "").lower() in ("einer", "einem", "an", "a", "one", "une", "un"):
+        if n is None and (m.group(1) or "").lower() in ("einer", "einem", "an", "a", "one", "une", "un", "una"):
             n = 1
         if n is None:
             return None
-        minutes = n * 60 if re.match(r"stunde|hour|heure", unit) else n
+        minutes = n * 60 if re.match(r"stunde|hour|heure|hora", unit) else n
     at = now + datetime.timedelta(minutes=minutes)
     return at.replace(second=0, microsecond=0) + (datetime.timedelta(minutes=1) if at.second or at.microsecond else
                                                   datetime.timedelta())
@@ -712,21 +770,22 @@ def alarm_in(text, now):
 
 def say_days(days, lang):
     if days == list(range(1, 8)):
-        return {"de": "täglich", "en": "every day", "fr": "tous les jours"}[lang]
+        return {"de": "täglich", "en": "every day", "fr": "tous les jours", "es": "todos los días"}[lang]
     if days == [1, 2, 3, 4, 5]:
-        return {"de": "werktags", "en": "on weekdays", "fr": "en semaine"}[lang]
+        return {"de": "werktags", "en": "on weekdays", "fr": "en semaine", "es": "entre semana"}[lang]
     names = [DAYS[lang][d - 1] for d in days]
     if lang == "de":
         return join_names([n.lower() + "s" for n in names], lang)
     if lang == "fr":
         return "le " + join_names(names, lang)
+    if lang == "es":
+        return "los " + join_names([n if n.endswith("s") else n + "s" for n in names], lang)
     return "on " + join_names([n + "s" for n in names], lang)
 
 
 def say_alarm(a, lang, today):
     ring = alarm_ring(a)
-    return f"{say_day(ring.date(), lang, today)} {'um ' if lang == 'de' else 'at ' if lang == 'en' else 'à '}" \
-           f"{say_clock(ring.hour, ring.minute, lang)}"
+    return f"{say_day(ring.date(), lang, today)} {at_clock(ring.hour, ring.minute, lang)}"
 
 
 def new_alarm(hour, minute, days, ring, lang, sound):
@@ -744,7 +803,9 @@ def do_alarm(text, f, lang, rnd):
         return P(lang, f, de=("Für Wecker installieren Sie bitte die App Uhr aus Software.",
                               "Für Wecker brauchst du die App Uhr aus Software."),
                  en="For alarms, please install the Clocks app from Software.",
-                 fr="Pour les réveils, installez l'application Horloges depuis Logithèque.")
+                 fr="Pour les réveils, installez l'application Horloges depuis Logithèque.",
+                 es=("Para las alarmas, instale la aplicación Relojes desde Software.",
+                     "Para las alarmas, instala la aplicación Relojes desde Software."))
     now = clock_now()
     today = now.date()
     alarms = read_alarms()
@@ -756,9 +817,11 @@ def do_alarm(text, f, lang, rnd):
                                           .replace(microsecond=0).isoformat())
         write_alarms(alarms)
         rnd.silent = True
-        return P(lang, f, de=("Ich wecke Sie gleich noch einmal.", "Okay, gleich nochmal."), en="Snoozed.", fr="Je vous réveille plus tard.")
+        return P(lang, f, de=("Ich wecke Sie gleich noch einmal.", "Okay, gleich nochmal."), en="Snoozed.", fr="Je vous réveille plus tard.",
+                                                                                                            es=("Le despierto de nuevo en un momento.", "Vale, en un rato otra vez."))
     if ALARM_SNOOZE.search(text) and not ringing and not alarm_clock(text) and not alarm_in(text, now):
-        return P(lang, f, de="Gerade klingelt kein Wecker.", en="No alarm is ringing.", fr="Aucun réveil ne sonne.")
+        return P(lang, f, de="Gerade klingelt kein Wecker.", en="No alarm is ringing.", fr="Aucun réveil ne sonne.",
+                                                                                        es="No está sonando ninguna alarma.")
     if ringing and (ALARM_OFF.search(text) or ALARM_DELETE.search(text)) and not alarm_clock(text):
         for a in ringing:  # as Clocks' stop: a one-time alarm goes off, one with days moves on to the next day
             days = list(a["days"].unpack()) if "days" in a else []
@@ -769,7 +832,7 @@ def do_alarm(text, f, lang, rnd):
                 a.pop("ring_time", None)
         write_alarms(alarms)
         rnd.silent = True
-        return P(lang, f, de="Wecker aus.", en="Alarm off.", fr="Réveil arrêté.")
+        return P(lang, f, de="Wecker aus.", en="Alarm off.", fr="Réveil arrêté.", es="Alarma apagada.")
     if ALARM_OFF.search(text) or ALARM_DELETE.search(text):
         return alarm_change(text, alarms, "delete" if ALARM_DELETE.search(text) else "off", f, lang, rnd, now)
     clock = alarm_clock(text)
@@ -788,12 +851,14 @@ def do_alarm(text, f, lang, rnd):
             if ring <= now:
                 return P(lang, f, de=f"{say_day(day[0], 'de', today).capitalize()} um {say_clock(hour, minute, 'de')} ist schon vorbei.",
                          en=f"{say_clock(hour, minute, 'en')} {say_day(day[0], 'en', today)} has passed already.",
-                         fr=f"{say_clock(hour, minute, 'fr')} {say_day(day[0], 'fr', today)}, c'est déjà passé.")
+                         fr=f"{say_clock(hour, minute, 'fr')} {say_day(day[0], 'fr', today)}, c'est déjà passé.",
+                         es=f"{say_day(day[0], 'es', today).capitalize()} {at_clock(hour, minute, 'es')} ya ha pasado.")
         else:
             ring = next_ring(hour, minute, days, now)
     else:
         return P(lang, f, de=("Für wann soll ich den Wecker stellen?", "Wann soll der Wecker klingeln?"),
-                 en="When should the alarm ring?", fr="Pour quelle heure ?") if not alarms or not asks \
+                 en="When should the alarm ring?", fr="Pour quelle heure ?",
+                                                   es=("¿Para qué hora pongo la alarma?", "¿A qué hora suena la alarma?")) if not alarms or not asks \
             else list_alarms(alarms, f, lang, now)
     same = [a for a in alarms if a["hour"].get_int32() == hour and a["minute"].get_int32() == minute
             and sorted(a["days"].unpack() if "days" in a else []) == days]
@@ -814,21 +879,26 @@ def do_alarm(text, f, lang, rnd):
         return P(lang, f, de=(f"Der Wecker klingelt {rep} um {say_clock(hour, minute, 'de')}, zuerst {when}.",
                               f"Wecker {rep} um {say_clock(hour, minute, 'de')}, zuerst {when}."),
                  en=f"The alarm rings {rep} at {say_clock(hour, minute, 'en')}, first {when}.",
-                 fr=f"Le réveil sonne {rep} à {say_clock(hour, minute, 'fr')}, d'abord {when}.")
+                 fr=f"Le réveil sonne {rep} à {say_clock(hour, minute, 'fr')}, d'abord {when}.",
+                 es=(f"La alarma suena {rep} {at_clock(hour, minute, 'es')}, primero {when}.",
+                     f"Alarma {rep} {at_clock(hour, minute, 'es')}, primero {when}."))
     return P(lang, f, de=(f"Der Wecker klingelt {when}.", f"Wecker {when} ist gestellt."),
-             en=f"The alarm rings {when}.", fr=f"Le réveil sonnera {when}.")
+             en=f"The alarm rings {when}.", fr=f"Le réveil sonnera {when}.",
+                                            es=(f"La alarma sonará {when}.", f"Alarma puesta {when}."))
 
 
 def list_alarms(alarms, f, lang, now):
     today = now.date()
     on = sorted((a for a in alarms if alarm_ring(a) is not None), key=alarm_ring)
     if not on:
-        return P(lang, f, de="Es ist kein Wecker gestellt.", en="No alarm is set.", fr="Aucun réveil n'est réglé.")
+        return P(lang, f, de="Es ist kein Wecker gestellt.", en="No alarm is set.", fr="Aucun réveil n'est réglé.",
+                                                                                    es="No hay ninguna alarma puesta.")
     parts = join_names([say_alarm(a, lang, today) for a in on[:4]], lang)
     if len(on) == 1:
-        return P(lang, f, de=f"Der Wecker klingelt {parts}.", en=f"The alarm rings {parts}.", fr=f"Le réveil sonnera {parts}.")
+        return P(lang, f, de=f"Der Wecker klingelt {parts}.", en=f"The alarm rings {parts}.", fr=f"Le réveil sonnera {parts}.",
+                                                                                              es=f"La alarma sonará {parts}.")
     return P(lang, f, de=f"{len(on)} Wecker sind gestellt: {parts}.", en=f"{len(on)} alarms are set: {parts}.",
-             fr=f"{len(on)} réveils sont réglés : {parts}.")
+             fr=f"{len(on)} réveils sont réglés : {parts}.", es=f"Hay {len(on)} alarmas puestas: {parts}.")
 
 
 def alarm_change(text, alarms, action, f, lang, rnd, now):
@@ -845,19 +915,22 @@ def alarm_change(text, alarms, action, f, lang, rnd, now):
     if not pool:
         return P(lang, f, de="Da ist kein Wecker gestellt." if clock or day else "Es ist kein Wecker gestellt.",
                  en="There is no such alarm." if clock or day else "No alarm is set.",
-                 fr="Il n'y a pas ce réveil." if clock or day else "Aucun réveil n'est réglé.")
+                 fr="Il n'y a pas ce réveil." if clock or day else "Aucun réveil n'est réglé.",
+                 es="No existe esa alarma." if clock or day else "No hay ninguna alarma puesta.")
     if len(pool) > 1 and not ALARM_ALL.search(text):
         names = [say_clock(a["hour"].get_int32(), a["minute"].get_int32(), lang) for a in pool[:4]]
-        lst = join_names(names, lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+        lst = join_names(names, lang, {"de": " oder ", "en": " or ", "fr": " ou ", "es": " o "})
         if locked():  # a follow-up is not kept on the lock screen: the time has to come with the request
             return P(lang, f, de=(f"Es sind {len(pool)} Wecker gestellt: {lst}. Sagen Sie bitte die Uhrzeit dazu.",
                                   f"Da sind {len(pool)} Wecker: {lst}. Sag die Uhrzeit dazu."),
                      en=f"There are {len(pool)} alarms: {lst}. Please say which time.",
-                     fr=f"Il y a {len(pool)} réveils : {lst}. Dites l'heure, s'il vous plaît.")
+                     fr=f"Il y a {len(pool)} réveils : {lst}. Dites l'heure, s'il vous plaît.",
+                     es=(f"Hay {len(pool)} alarmas puestas: {lst}. Dígame la hora, por favor.",
+                     f"Hay {len(pool)} alarmas: {lst}. Dime la hora."))
         remember(rnd, "alarms", pool[:4], lang, listen=FOLLOW_ASK,
                  resume=lambda a, r: alarm_confirm([a], action, f, lang, r))
         return P(lang, f, de=(f"Welchen Wecker: {lst}?", f"Welchen: {lst}?"), en=f"Which alarm: {lst}?",
-                 fr=f"Quel réveil : {lst} ?")
+                 fr=f"Quel réveil : {lst} ?", es=(f"¿Qué alarma: {lst}?", f"¿Cuál: {lst}?"))
     return alarm_confirm(pool, action, f, lang, rnd)
 
 
@@ -867,15 +940,16 @@ def alarm_confirm(pool, action, f, lang, rnd):
     if len(pool) == 1:
         a = pool[0]
         what = say_alarm(a, lang, today) if alarm_ring(a) is not None else \
-            ("um " if lang == "de" else "at " if lang == "en" else "à ") + \
-            say_clock(a["hour"].get_int32(), a["minute"].get_int32(), lang)
+            at_clock(a["hour"].get_int32(), a["minute"].get_int32(), lang)
         q = P(lang, f, de=f"Den Wecker {what} {'löschen' if action == 'delete' else 'ausschalten'}?",
               en=f"{'Delete' if action == 'delete' else 'Switch off'} the alarm {what}?",
-              fr=f"{'Supprimer' if action == 'delete' else 'Désactiver'} le réveil {what} ?")
+              fr=f"{'Supprimer' if action == 'delete' else 'Désactiver'} le réveil {what} ?",
+              es=f"¿{'Borro' if action == 'delete' else 'Apago'} la alarma {what}?")
     else:
         q = P(lang, f, de=f"Alle {len(pool)} Wecker {'löschen' if action == 'delete' else 'ausschalten'}?",
               en=f"{'Delete' if action == 'delete' else 'Switch off'} all {len(pool)} alarms?",
-              fr=f"{'Supprimer' if action == 'delete' else 'Désactiver'} les {len(pool)} réveils ?")
+              fr=f"{'Supprimer' if action == 'delete' else 'Désactiver'} les {len(pool)} réveils ?",
+              es=f"¿{'Borro' if action == 'delete' else 'Apago'} las {len(pool)} alarmas?")
 
     def go():
         alarms = read_alarms()  # as they are now: Clocks may have moved a ring time meanwhile
@@ -886,7 +960,7 @@ def alarm_confirm(pool, action, f, lang, rnd):
                 if "id" in a and a["id"].get_string() in ids:
                     a.pop("ring_time", None)
         write_alarms(alarms)
-        return P(lang, f, de="Erledigt.", en="Done.", fr="C'est fait.")
+        return P(lang, f, de="Erledigt.", en="Done.", fr="C'est fait.", es="Hecho.")
     return Confirm(q, go)
 
 
@@ -901,14 +975,14 @@ def follow_alarms(ctx, text, f, lang, rnd):
     if i is None:
         if NOBODY.search(text):
             forget()
-            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.", es="Cancelado.")
         if len(text.split()) > 4:
             return None
         rnd.listen = FOLLOW_ASK
         lst = join_names([say_clock(a["hour"].get_int32(), a["minute"].get_int32(), lang) for a in ctx.items], lang,
-                         {"de": " oder ", "en": " or ", "fr": " ou "})
+                         {"de": " oder ", "en": " or ", "fr": " ou ", "es": " o "})
         return P(lang, f, de=(f"Welchen Wecker: {lst}?", f"Welchen: {lst}?"), en=f"Which alarm: {lst}?",
-                 fr=f"Quel réveil : {lst} ?")
+                 fr=f"Quel réveil : {lst} ?", es=(f"¿Qué alarma: {lst}?", f"¿Cuál: {lst}?"))
     if i >= n:
         rnd.listen = FOLLOW_ASK
         return only_n(n, f, lang)
@@ -922,22 +996,27 @@ def follow_alarms(ctx, text, f, lang, rnd):
 WEATHER = re.compile(r"\b(wetter\w*|regnet|regen\w*|schnee\w*|schneit|gewitter\w*|sonnig|wie (warm|kalt|heiß)|temperatur\w*|"
                      r"grad (draußen|heute|morgen)|regenschirm|weather|forecast|rain\w*|snow\w*|sunny|how (warm|cold|hot)|"
                      r"temperature|umbrella|météo|pleu\w*|pluie|neige\w*|orage\w*|température|parapluie|"
-                     r"fait-il (chaud|froid|beau))\b", re.I)
+                     r"fait-il (chaud|froid|beau)|tiempo hace|qué tiempo|el tiempo|llov\w*|llueve|lluvia|nieve|nieva|"
+                     r"tormenta\w*|soleado|(hace|hará) (calor|frío|sol)|temperatura\w*|paraguas|previsión)\b", re.I)
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 GEOCODING = "https://geocoding-api.open-meteo.com/v1/search"
 GEOCLUE = "org.freedesktop.GeoClue2"
 WEATHER_DAYS = 7
-PLACE = re.compile(r"\b(?:in|für|bei|at|for|near|à|au|en|pour)\s+((?:[\w'\-]+\s?){1,3})", re.I)
-NOT_PLACE = re.compile(r"^(der|die|das|den|dem|einer?|the|a|la|le|les|l'|une?|nächste\w*|next|\d)", re.I)
+PLACE = re.compile(r"\b(?:in|für|bei|at|for|near|à|au|en|pour|para|cerca de)\s+((?:[\w'\-]+\s?){1,3})", re.I)
+NOT_PLACE = re.compile(r"^(der|die|das|den|dem|einer?|the|a|la|le|les|l'|une?|nächste\w*|next|el|los|las|una?|"
+                       r"próxim\w*|este|esta|\d)", re.I)
 PLACE_END = re.compile(r"\s+(heute|morgen|übermorgen|am|um|diese|nächste|today|tomorrow|this|next|on|aujourd'hui|demain|"
                        r"cette|ce|le|la|samstag|sonntag|montag|dienstag|mittwoch|donnerstag|freitag|weekend|"
-                       r"wochenende)\b.*$", re.I)
+                       r"wochenende|hoy|mañana|pasado|este|esta|el|lunes|martes|miércoles|jueves|viernes|sábado|domingo|"
+                       r"fin de semana)\b.*$", re.I)
 # WMO weather codes, as Open-Meteo gives them
-SKY = [((0,), ("klar", "clear", "dégagé")), ((1, 2), ("heiter", "partly cloudy", "peu nuageux")),
-       ((3,), ("bewölkt", "cloudy", "couvert")), ((45, 48), ("Nebel", "fog", "brouillard")),
-       ((51, 53, 55, 56, 57), ("Nieselregen", "drizzle", "bruine")), ((61, 63, 65, 66, 67), ("Regen", "rain", "pluie")),
-       ((71, 73, 75, 77), ("Schnee", "snow", "neige")), ((80, 81, 82), ("Regenschauer", "showers", "averses")),
-       ((85, 86), ("Schneeschauer", "snow showers", "averses de neige")), ((95, 96, 99), ("Gewitter", "thunderstorms", "orages"))]
+SKY = [((0,), ("klar", "clear", "dégagé", "despejado")), ((1, 2), ("heiter", "partly cloudy", "peu nuageux", "poco nuboso")),
+       ((3,), ("bewölkt", "cloudy", "couvert", "nublado")), ((45, 48), ("Nebel", "fog", "brouillard", "niebla")),
+       ((51, 53, 55, 56, 57), ("Nieselregen", "drizzle", "bruine", "llovizna")),
+       ((61, 63, 65, 66, 67), ("Regen", "rain", "pluie", "lluvia")), ((71, 73, 75, 77), ("Schnee", "snow", "neige", "nieve")),
+       ((80, 81, 82), ("Regenschauer", "showers", "averses", "chubascos")),
+       ((85, 86), ("Schneeschauer", "snow showers", "averses de neige", "chubascos de nieve")),
+       ((95, 96, 99), ("Gewitter", "thunderstorms", "orages", "tormentas"))]
 
 
 class Unreachable(Exception):
@@ -945,8 +1024,8 @@ class Unreachable(Exception):
 
 
 def sky(code, lang):
-    i = {"de": 0, "en": 1, "fr": 2}.get(lang, 1)
-    return next((words[i] for codes, words in SKY if code in codes), ("wechselhaft", "changeable", "variable")[i])
+    i = {"de": 0, "en": 1, "fr": 2, "es": 3}.get(lang, 1)
+    return next((words[i] for codes, words in SKY if code in codes), ("wechselhaft", "changeable", "variable", "variable")[i])
 
 
 def http_json(url, params):
@@ -998,7 +1077,7 @@ def here(timeout=10):
 
 def degrees(t, lang):
     n = round(t)
-    return {"de": f"{n} Grad", "en": f"{n} degrees", "fr": f"{n} degrés"}.get(lang, f"{n} degrees")
+    return {"de": f"{n} Grad", "en": f"{n} degrees", "fr": f"{n} degrés", "es": f"{n} grados"}.get(lang, f"{n} degrees")
 
 
 def do_weather(text, f, lang, rnd):
@@ -1006,20 +1085,22 @@ def do_weather(text, f, lang, rnd):
         return P(lang, f, de=("Das Wetter ist aus. Sie schalten es unter Einstellungen, KI, Online-Quellen ein.",
                               "Das Wetter ist aus. Du schaltest es unter Einstellungen, KI, Online-Quellen ein."),
                  en="The weather is off. Switch it on in Settings, AI, Online Sources.",
-                 fr="La météo est désactivée. Activez-la dans Paramètres, IA, Sources en ligne.")
+                 fr="La météo est désactivée. Activez-la dans Paramètres, IA, Sources en ligne.",
+                 es=("El tiempo está desactivado. Actívelo en Ajustes, IA, Fuentes en línea.",
+                     "El tiempo está desactivado. Actívalo en Ajustes, IA, Fuentes en línea."))
     today = clock_now().date()
     day = parse_day(text, today)
     offset = (day[0] - today).days if day else 0
     if not 0 <= offset < WEATHER_DAYS:
         return P(lang, f, de="So weit reicht die Vorhersage nicht.", en="The forecast doesn't reach that far.",
-                 fr="Les prévisions ne vont pas si loin.")
+                 fr="Les prévisions ne vont pas si loin.", es="La previsión no llega tan lejos.")
     place = weather_place(text)
     try:
         if place:
             found = geocode(place, lang)
             if found is None:
                 return P(lang, f, de=f"Den Ort {place} finde ich nicht.", en=f"I can't find {place}.",
-                         fr=f"Je ne trouve pas {place}.")
+                         fr=f"Je ne trouve pas {place}.", es=f"No encuentro {place}.")
             lat, lon, name = found
         else:
             pos = here()
@@ -1027,7 +1108,9 @@ def do_weather(text, f, lang, rnd):
                 return P(lang, f, de=("Ich weiß gerade nicht, wo Sie sind. Nennen Sie bitte den Ort dazu.",
                                       "Ich weiß gerade nicht, wo du bist. Sag den Ort dazu."),
                          en="I don't know where you are right now. Please name the place.",
-                         fr="Je ne sais pas où vous êtes. Dites-moi le lieu, s'il vous plaît.")
+                         fr="Je ne sais pas où vous êtes. Dites-moi le lieu, s'il vous plaît.",
+                         es=("Ahora mismo no sé dónde está. Dígame el lugar, por favor.",
+                     "Ahora mismo no sé dónde estás. Dime el lugar."))
             (lat, lon), name = pos, None
         w = http_json(FORECAST, {"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": WEATHER_DAYS,
                                  "current": "temperature_2m,weather_code",
@@ -1035,15 +1118,16 @@ def do_weather(text, f, lang, rnd):
     except Unreachable as e:
         log({"weather": str(e)})
         return P(lang, f, de="Der Wetterdienst ist gerade nicht erreichbar.", en="The weather service can't be reached.",
-                 fr="Le service météo est injoignable.")
+                 fr="Le service météo est injoignable.", es="No se puede contactar con el servicio del tiempo.")
     d = w["daily"]
     hi, lo, code = d["temperature_2m_max"][offset], d["temperature_2m_min"][offset], d["weather_code"][offset]
     rain = (d.get("precipitation_probability_max") or [None] * WEATHER_DAYS)[offset]
     when = say_day(today + datetime.timedelta(offset), lang, today)
-    where = f" {'in' if lang != 'fr' else 'à'} {name}" if name else ""
+    where = f" {({'fr': 'à', 'es': 'en'}).get(lang, 'in')} {name}" if name else ""
     head = when[0].upper() + when[1:] + where
     rain_part = "" if rain is None or rain < 20 else {
-        "de": f", Regen zu {rain} Prozent", "en": f", {rain} percent chance of rain", "fr": f", pluie à {rain} pour cent"}[lang]
+        "de": f", Regen zu {rain} Prozent", "en": f", {rain} percent chance of rain", "fr": f", pluie à {rain} pour cent",
+                                                                                      "es": f", {rain} por ciento de probabilidad de lluvia"}[lang]
     if offset == 0 and w.get("current"):
         now = w["current"]
         return P(lang, f, de=f"{head}: jetzt {degrees(now['temperature_2m'], 'de')}, {sky(now['weather_code'], 'de')}, "
@@ -1051,25 +1135,32 @@ def do_weather(text, f, lang, rnd):
                  en=f"{head}: now {degrees(now['temperature_2m'], 'en')}, {sky(now['weather_code'], 'en')}, "
                     f"up to {degrees(hi, 'en')}{rain_part}.",
                  fr=f"{head} : actuellement {degrees(now['temperature_2m'], 'fr')}, {sky(now['weather_code'], 'fr')}, "
-                    f"jusqu'à {degrees(hi, 'fr')}{rain_part}.")
+                    f"jusqu'à {degrees(hi, 'fr')}{rain_part}.",
+                    es=f"{head}: ahora {degrees(now['temperature_2m'], 'es')}, {sky(now['weather_code'], 'es')}, "
+                    f"hasta {degrees(hi, 'es')}{rain_part}.")
     return P(lang, f, de=f"{head}: {sky(code, 'de')}, {round(lo)} bis {degrees(hi, 'de')}{rain_part}.",
              en=f"{head}: {sky(code, 'en')}, {round(lo)} to {degrees(hi, 'en')}{rain_part}.",
-             fr=f"{head} : {sky(code, 'fr')}, de {round(lo)} à {degrees(hi, 'fr')}{rain_part}.")
+             fr=f"{head} : {sky(code, 'fr')}, de {round(lo)} à {degrees(hi, 'fr')}{rain_part}.",
+             es=f"{head}: {sky(code, 'es')}, de {round(lo)} a {degrees(hi, 'es')}{rain_part}.")
 
 
 # --- translating: the local language model, the translation spoken with the voice of its language ----------------
 TRANSLATE = re.compile(r"\b(übersetz\w*|was heißt|wie sagt man|was bedeutet|translate|how do you say|what does \w+ mean|"
-                       r"traduis\w*|tradu\w*|comment dit-on|que veut dire)\b", re.I)
-LANG_SAID = {"de": r"deutsch\w*|german|allemand", "en": r"englisch\w*|english|anglais", "fr": r"französisch\w*|french|français",
-             "es": r"spanisch\w*|spanish|espagnol", "it": r"italienisch\w*|italian|italien", "nl": r"niederländisch\w*|"
-             r"holländisch\w*|dutch|néerlandais", "pl": r"polnisch\w*|polish|polonais", "pt": r"portugiesisch\w*|portuguese|"
-             r"portugais", "ru": r"russisch\w*|russian|russe"}
+                       r"traduis\w*|tradu\w*|comment dit-on|que veut dire|tradúce\w*|cómo se dice|qué significa|"
+                       r"qué quiere decir)\b", re.I)
+LANG_SAID = {"de": r"deutsch\w*|german|allemand|alemán", "en": r"englisch\w*|english|anglais|inglés",
+             "fr": r"französisch\w*|french|français|francés", "es": r"spanisch\w*|spanish|espagnol|español|castellano",
+             "it": r"italienisch\w*|italian|italien|italiano", "nl": r"niederländisch\w*|holländisch\w*|dutch|néerlandais|"
+             r"neerlandés|holandés", "pl": r"polnisch\w*|polish|polonais|polaco", "pt": r"portugiesisch\w*|portuguese|"
+             r"portugais|portugués", "ru": r"russisch\w*|russian|russe|ruso"}
 LANG_NAMES = {"de": {"de": "Deutsch", "en": "Englisch", "fr": "Französisch", "es": "Spanisch", "it": "Italienisch",
                      "nl": "Niederländisch", "pl": "Polnisch", "pt": "Portugiesisch", "ru": "Russisch"},
               "en": {"de": "German", "en": "English", "fr": "French", "es": "Spanish", "it": "Italian", "nl": "Dutch",
                      "pl": "Polish", "pt": "Portuguese", "ru": "Russian"},
               "fr": {"de": "allemand", "en": "anglais", "fr": "français", "es": "espagnol", "it": "italien",
-                     "nl": "néerlandais", "pl": "polonais", "pt": "portugais", "ru": "russe"}}
+                     "nl": "néerlandais", "pl": "polonais", "pt": "portugais", "ru": "russe"},
+              "es": {"de": "alemán", "en": "inglés", "fr": "francés", "es": "español", "it": "italiano",
+                     "nl": "neerlandés", "pl": "polaco", "pt": "portugués", "ru": "ruso"}}
 TRANSLATOR = ("You translate for a voice assistant. The user asks for a word or phrase in {target}. Output only that "
               "word or phrase in {target}, nothing else, no quotes, no explanation.")
 
@@ -1085,9 +1176,10 @@ def do_translate(text, f, lang, rnd):
     said = llm(TRANSLATOR.format(target=LANGNAME[target]), text, None, 60, 0.0).strip().strip('"„“«»').strip()
     rnd.raw2 = said
     if not said:
-        return P(lang, f, de="Das kann ich nicht übersetzen.", en="I can't translate that.", fr="Je ne sais pas traduire cela.")
+        return P(lang, f, de="Das kann ich nicht übersetzen.", en="I can't translate that.", fr="Je ne sais pas traduire cela.",
+                                                                                             es="No sé traducir eso.")
     name = LANG_NAMES.get(lang, LANG_NAMES["en"])[target]
-    intro = P(lang, f, de=f"Auf {name}:", en=f"In {name}:", fr=f"En {name} :")
+    intro = P(lang, f, de=f"Auf {name}:", en=f"In {name}:", fr=f"En {name} :", es=f"En {name}:")
     if target == lang or target not in voices():  # one voice for both: the reader of the user's language
         return f"{intro} {said}"
     record("a", f"{intro} {said}")
@@ -1095,11 +1187,13 @@ def do_translate(text, f, lang, rnd):
 
 
 # --- files and photos: by name in the own folders, opened with their app; no indexer runs ------------------------
-FIND_FILE = re.compile(r"\b(such\w*|find\w*|wo ist|wo sind|where is|cherche\w*|trouve\w*|öffne\w*|open)\b.*?"
-                       r"\b(datei\w*|dokument\w*|pdf|file|document|fichier)\b", re.I)
-SHOW_PHOTOS = re.compile(r"\b(zeig\w*|show|montre\w*|öffne\w*|open)\b.*\b(fotos?|bilder?|photos?|pictures?|images?)\b", re.I)
+FIND_FILE = re.compile(r"\b(such\w*|find\w*|wo ist|wo sind|where is|cherche\w*|trouve\w*|öffne\w*|open|busca\w*|búsca\w*|"
+                       r"encuentra\w*|dónde está|abre)\b.*?\b(datei\w*|dokument\w*|pdf|file|document|fichier|archivo\w*|"
+                       r"documento\w*)\b", re.I)
+SHOW_PHOTOS = re.compile(r"\b(zeig\w*|show|montre\w*|öffne\w*|open|muestra\w*|muéstra\w*|enseña\w*|enséña\w*|abre)\b.*"
+                         r"\b(fotos?|bilder?|photos?|pictures?|images?|imágenes|imagen)\b", re.I)
 FILE_FILLER = re.compile(r"^(namens|mit dem namen|called|named|nommée?|appelée?|die|das|den|the|le|la|les|mit|with|"
-                         r"avec|von|of|de)\s+", re.I)
+                         r"avec|von|of|de|llamad[oa]|el|los|con|del)\s+", re.I)
 PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".heic", ".webp")
 FILE_DIRS = ("DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS", "DESKTOP")
 FILE_DEPTH, FILE_MAX = 4, 20000
@@ -1152,26 +1246,29 @@ def do_files(text, f, lang, rnd):
     q = file_query(text)
     if not q:
         return P(lang, f, de=("Wie heißt die Datei?", "Wie heißt die Datei?"), en="What is the file called?",
-                 fr="Comment s'appelle le fichier ?")
+                 fr="Comment s'appelle le fichier ?", es="¿Cómo se llama el archivo?")
     words = [w for w in fold(q).split() if w]
     hits = sorted(((p, t) for p, t in own_files(own_dirs()) if all(w in fold(os.path.basename(p)) for w in words)),
                   key=lambda h: -h[1])
     if not hits:
         return P(lang, f, de=f"Keine Datei mit „{q}“ gefunden.", en=f"No file with “{q}” found.",
-                 fr=f"Aucun fichier « {q} » trouvé.")
+                 fr=f"Aucun fichier « {q} » trouvé.", es=f"No he encontrado ningún archivo con «{q}».")
     items = [(os.path.basename(p), p) for p, _ in hits[:4]]
     if len(items) == 1:
         name, path = items[0]
         folder = os.path.basename(os.path.dirname(path))
         return Confirm(P(lang, f, de=f"{name} in {folder}. Öffnen?", en=f"{name} in {folder}. Open it?",
-                         fr=f"{name} dans {folder}. L'ouvrir ?"), lambda: open_file(path))
+                         fr=f"{name} dans {folder}. L'ouvrir ?",
+                         es=f"{name} en {folder}. ¿Lo abro?"), lambda: open_file(path))
     remember(rnd, "files", items, lang, listen=FOLLOW_ASK, resume=lambda item, r: open_file(item[1]))
     lst = join_names([n for n, _ in items], lang)
     more = len(hits) - len(items)
     return P(lang, f, de=(f"{len(hits)} Dateien: {lst}{f' und {more} weitere' if more else ''}. Welche soll ich öffnen?",
                           f"{len(hits)} Dateien: {lst}{f' und {more} weitere' if more else ''}. Welche?"),
              en=f"{len(hits)} files: {lst}{f' and {more} more' if more else ''}. Which one should I open?",
-             fr=f"{len(hits)} fichiers : {lst}{f' et {more} autres' if more else ''}. Lequel ouvrir ?")
+             fr=f"{len(hits)} fichiers : {lst}{f' et {more} autres' if more else ''}. Lequel ouvrir ?",
+             es=(f"{len(hits)} archivos: {lst}{f' y {more} más' if more else ''}. ¿Cuál abro?",
+                     f"{len(hits)} archivos: {lst}{f' y {more} más' if more else ''}. ¿Cuál?"))
 
 
 def show_photos(text, f, lang, rnd):
@@ -1191,12 +1288,13 @@ def show_photos(text, f, lang, rnd):
         photos = [(p, t) for p, t in photos if first <= datetime.date.fromtimestamp(t) < first + datetime.timedelta(n)]
     if not photos:
         return P(lang, f, de="Dazu finde ich keine Fotos.", en="I can't find any photos for that.",
-                 fr="Je ne trouve pas de photos.")
+                 fr="Je ne trouve pas de photos.", es="No encuentro fotos de eso.")
     photos.sort(key=lambda h: -h[1])
     open_file(photos[0][0])
     rnd.silent = len(photos) == 1
     return P(lang, f, de=f"{len(photos)} Fotos, das neueste ist offen.", en=f"{len(photos)} photos, the newest is open.",
-             fr=f"{len(photos)} photos, la plus récente est ouverte.")
+             fr=f"{len(photos)} photos, la plus récente est ouverte.",
+             es=f"{len(photos)} fotos, la más reciente está abierta.")
 
 
 def follow_files(ctx, text, f, lang, rnd):
@@ -1210,30 +1308,33 @@ def follow_files(ctx, text, f, lang, rnd):
     if i is None:
         if NOBODY.search(text):
             forget()
-            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.", es="Cancelado.")
         if len(text.split()) > 4:
             return None
         rnd.listen = FOLLOW_ASK
         return P(lang, f, de="Welche: die erste, zweite …?", en="Which one: the first, the second …?",
-                 fr="Lequel : le premier, le deuxième … ?")
+                 fr="Lequel : le premier, le deuxième … ?", es="¿Cuál: el primero, el segundo …?")
     if i >= n:
         rnd.listen = FOLLOW_ASK
         return only_n(n, f, lang)
     forget()
     ctx.resume(ctx.items[i], rnd)
     rnd.silent = True
-    return P(lang, f, de="Ist offen.", en="Opened.", fr="Ouvert.")
+    return P(lang, f, de="Ist offen.", en="Opened.", fr="Ouvert.", es="Abierto.")
 
 
 # --- the phone's own figures: mobile data, screen time, battery use per app -------------------------------------
 STATS = {"data": re.compile(r"\b(daten ?verbrauch|datenvolumen|(mobile[n]? )?daten (verbraucht|übrig|noch)|"
                             r"verbraucht\w* (\w+ )?daten|(wie ?viel\w*|how much) (mobile[n]? )?(daten|data)\b.*\b(verbraucht|übrig|"
                             r"used|left)|data (usage|used|left|plan)|how much (mobile )?data|"
-                            r"consommation de données|données (mobiles )?(consommées|restantes))\b", re.I),
+                            r"consommation de données|données (mobiles )?(consommées|restantes)|consumo de datos|"
+                            r"datos (móviles )?(gastados|consumidos|restantes|que me quedan)|cuántos datos)\b", re.I),
          "screen": re.compile(r"\b(bildschirmzeit|screen ?time|temps d'écran|wie lange (war|bin) ich\b.*\b(handy|telefon|smartphone|"
-                              r"am)\b|how long\b.*\bon (my|the) phone|combien de temps\b.*\btéléphone)", re.I),
-         "energy": re.compile(r"\b(was|welche \w+|which \w+|what|quelle \w*|qu'est-ce qui)\b.*\b(verbraucht|frisst|zieht|braucht|"
-                              r"uses?|drains?|eats?|consomme|vide)\b.*\b(akku|strom|energie|battery|power|batterie)\b", re.I)}
+                              r"am)\b|how long\b.*\bon (my|the) phone|combien de temps\b.*\btéléphone|tiempo de pantalla|"
+                              r"cuánto tiempo\b.*\b(móvil|teléfono))", re.I),
+         "energy": re.compile(r"\b(was|welche \w+|which \w+|what|quelle \w*|qu'est-ce qui|qué|cuál\w*)\b.*\b(verbraucht|frisst|"
+                              r"zieht|braucht|uses?|drains?|eats?|consomme|vide|gasta|consume|chupa)\b.*\b(akku|strom|energie|"
+                              r"battery|power|batterie|batería|energía)\b", re.I)}
 MM = ("org.freedesktop.ModemManager1", "/org/freedesktop/ModemManager1")
 DATA_USAGE = ("org.plinius.DataUsage", "/org/plinius/DataUsage", "org.plinius.DataUsage")
 SCREEN_HISTORY = os.path.join(GLib.get_user_data_dir(), "gnome-shell", "session-active-history.json")
@@ -1248,14 +1349,15 @@ def say_bytes(n, lang):
     """Bytes for the voice: "3,2 Gigabyte", "850 Megabyte"."""
     if n >= 10 ** 9:
         s = f"{n / 10 ** 9:.1f}".replace(".", "," if lang != "en" else ".").replace(",0", "").replace(".0", "")
-        return s + {"de": " Gigabyte", "en": " gigabytes", "fr": " gigaoctets"}[lang]
-    return f"{round(n / 10 ** 6)}" + {"de": " Megabyte", "en": " megabytes", "fr": " mégaoctets"}[lang]
+        return s + {"de": " Gigabyte", "en": " gigabytes", "fr": " gigaoctets", "es": " gigabytes"}[lang]
+    return f"{round(n / 10 ** 6)}" + {"de": " Megabyte", "en": " megabytes", "fr": " mégaoctets", "es": " megabytes"}[lang]
 
 
 def say_duration(secs, lang):
     h, m = int(secs // 3600), int(secs % 3600 // 60)
     words = {"de": ("Stunde", "Stunden", "Minute", "Minuten", " und "), "en": ("hour", "hours", "minute", "minutes", " and "),
-             "fr": ("heure", "heures", "minute", "minutes", " et ")}[lang]
+             "fr": ("heure", "heures", "minute", "minutes", " et "),
+             "es": ("hora", "horas", "minuto", "minutos", " y ")}[lang]
     parts = ([f"{h} {words[0] if h == 1 else words[1]}"] if h else []) + \
         ([f"{m} {words[2] if m == 1 else words[3]}"] if m or not h else [])
     return words[4].join(parts)
@@ -1343,70 +1445,90 @@ def do_stats(text, f, lang, rnd):
             u = None
         if u is None:
             return P(lang, f, de="Zum Datenverbrauch habe ich gerade keine Zahlen.", en="I have no data usage figures right now.",
-                     fr="Je n'ai pas de chiffres de consommation de données.")
+                     fr="Je n'ai pas de chiffres de consommation de données.",
+                     es="Ahora mismo no tengo datos de consumo.")
         used = say_bytes(u.get("received", 0) + u.get("sent", 0), lang)
         end = datetime.date.fromtimestamp(u["cycle-end"]) if u.get("cycle-end") else None
         limit = u.get("limit") or 0
         s = P(lang, f, de=f"Seit Beginn des Abrechnungszeitraums {used} mobile Daten", en=f"{used} of mobile data this billing period",
-              fr=f"{used} de données mobiles sur cette période")
+              fr=f"{used} de données mobiles sur cette période",
+              es=f"{used} de datos móviles en este periodo de facturación")
         if limit:
             s += {"de": f", von {say_bytes(limit, lang)}", "en": f", of {say_bytes(limit, lang)}",
-                  "fr": f", sur {say_bytes(limit, lang)}"}[lang]
+                  "fr": f", sur {say_bytes(limit, lang)}", "es": f", de {say_bytes(limit, lang)}"}[lang]
         if end:
             s += {"de": f". Er endet {say_day(end, lang, today)}", "en": f". It ends {say_day(end, lang, today)}",
-                  "fr": f". Elle se termine {say_day(end, lang, today)}"}[lang]
+                  "fr": f". Elle se termine {say_day(end, lang, today)}",
+                  "es": f". Termina {say_day(end, lang, today)}"}[lang]
         s += "."
         if u.get("paused"):
             s += P(lang, f, de=" Mobile Daten sind wegen des Limits pausiert.", en=" Mobile data is paused for the limit.",
-                   fr=" Les données mobiles sont suspendues à cause de la limite.")
+                   fr=" Les données mobiles sont suspendues à cause de la limite.",
+                   es=" Los datos móviles están en pausa por el límite.")
         return s
     if kind == "screen":
         day = today - datetime.timedelta(1) if re.search(r"gestern|yesterday|\bhier\b", text, re.I) else today
         secs = screen_time(day)
         if secs is None:
             return P(lang, f, de="Die Bildschirmzeit wird nicht aufgezeichnet.", en="Screen time isn't being recorded.",
-                     fr="Le temps d'écran n'est pas enregistré.")
-        when = say_day(day, lang, today) if day == today else {"de": "gestern", "en": "yesterday", "fr": "hier"}[lang]
+                     fr="Le temps d'écran n'est pas enregistré.", es="El tiempo de pantalla no se está registrando.")
+        when = say_day(day, lang, today) if day == today else {"de": "gestern", "en": "yesterday", "fr": "hier",
+                                                                                                   "es": "ayer"}[lang]
         return P(lang, f, de=f"{when.capitalize()} {say_duration(secs, lang)} am Telefon.",
                  en=f"{when.capitalize()} {say_duration(secs, lang)} on the phone.",
-                 fr=f"{when.capitalize()}, {say_duration(secs, lang)} sur le téléphone.")
+                 fr=f"{when.capitalize()}, {say_duration(secs, lang)} sur le téléphone.",
+                 es=f"{when.capitalize()}, {say_duration(secs, lang)} con el teléfono.")
     top = energy_by_app()
     if top is None:
         return P(lang, f, de="Den Akkuverbrauch der Apps kann ich nicht lesen.", en="I can't read the battery use of the apps.",
-                 fr="Je ne peux pas lire la consommation des applications.")
+                 fr="Je ne peux pas lire la consommation des applications.",
+                 es="No puedo leer el consumo de batería de las aplicaciones.")
     if not top:
         return P(lang, f, de="Für die letzten 24 Stunden gibt es noch keine Zahlen.", en="No figures for the last 24 hours yet.",
-                 fr="Pas encore de chiffres pour les dernières 24 heures.")
-    pc = {"de": "Prozent", "en": "percent", "fr": "pour cent"}[lang]
+                 fr="Pas encore de chiffres pour les dernières 24 heures.",
+                 es="Todavía no hay datos de las últimas 24 horas.")
+    pc = {"de": "Prozent", "en": "percent", "fr": "pour cent", "es": "por ciento"}[lang]
     lst = join_names([f"{name} {share} {pc}" for name, share in top[:3]], lang)
     return P(lang, f, de=f"In den letzten 24 Stunden brauchten am meisten: {lst}.",
-             en=f"The most in the last 24 hours: {lst}.", fr=f"Le plus sur les dernières 24 heures : {lst}.")
+             en=f"The most in the last 24 hours: {lst}.", fr=f"Le plus sur les dernières 24 heures : {lst}.",
+                                                          es=f"Lo que más en las últimas 24 horas: {lst}.")
 
 
 # --- settings -----------------------------------------------------------------------------------------------
 NM = ("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager")
 BLUEZ = ("org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1")
-LABEL = {"torch": ("Taschenlampe", "torch", "lampe"), "silent": ("Lautlos", "silent mode", "mode silencieux"),
-         "wifi": ("WLAN", "Wi-Fi", "le Wi-Fi"), "bluetooth": ("Bluetooth", "Bluetooth", "le Bluetooth"),
-         "mobile_data": ("Mobile Daten", "mobile data", "les données mobiles"),
-         "airplane": ("Flugmodus", "airplane mode", "le mode avion"), "location": ("Standort", "location", "la localisation"),
-         "hotspot": ("Hotspot", "hotspot", "le partage de connexion"), "brightness": ("Helligkeit", "brightness", "la luminosité"),
-         "volume": ("Lautstärke", "volume", "le volume"), "dnd": ("Nicht stören", "Do not disturb", "Ne pas déranger"),
-         "dark_mode": ("Dunkles Design", "dark mode", "le mode sombre"), "night_light": ("Nachtlicht", "night light", "l'éclairage nocturne"),
-         "rotation": ("Automatisch drehen", "auto-rotate", "la rotation automatique"), "alarm": ("Wecker", "alarm", "le réveil"),
-         "nfc": ("NFC", "NFC", "le NFC"), "cellular": ("Mobilfunk", "cellular", "le réseau mobile"),
-         "usb_files": ("USB-Dateifreigabe", "USB file sharing", "le partage de fichiers USB"),
-         "usb_network": ("USB-Netzwerk", "USB networking", "le réseau USB"),
-         "usb_internet": ("Internetfreigabe über USB", "USB internet sharing", "le partage Internet USB"),
-         "usb": ("USB", "USB", "l'USB"), "file_sharing": ("Dateifreigabe", "file sharing", "le partage de fichiers"),
-         "vnc": ("VNC-Desktop", "VNC desktop", "le bureau VNC"), "cardshare": ("Visitenkarte", "business card", "la carte de visite"),
-         "cast": ("Streaming", "streaming", "le streaming"), "vpn": ("VPN", "VPN", "le VPN"),
-         "caffeine": ("Bildschirm anlassen", "keep screen on", "l'écran toujours allumé"),
-         "screenshot": ("Bildschirmfoto", "screenshot", "la capture d'écran")}
+LABEL = {"torch": ("Taschenlampe", "torch", "lampe", "la linterna"),
+         "silent": ("Lautlos", "silent mode", "mode silencieux", "el modo silencio"),
+         "wifi": ("WLAN", "Wi-Fi", "le Wi-Fi", "el wifi"),
+         "bluetooth": ("Bluetooth", "Bluetooth", "le Bluetooth", "el Bluetooth"),
+         "mobile_data": ("Mobile Daten", "mobile data", "les données mobiles", "los datos móviles"),
+         "airplane": ("Flugmodus", "airplane mode", "le mode avion", "el modo avión"),
+         "location": ("Standort", "location", "la localisation", "la ubicación"),
+         "hotspot": ("Hotspot", "hotspot", "le partage de connexion", "el punto de acceso"),
+         "brightness": ("Helligkeit", "brightness", "la luminosité", "el brillo"),
+         "volume": ("Lautstärke", "volume", "le volume", "el volumen"),
+         "dnd": ("Nicht stören", "Do not disturb", "Ne pas déranger", "No molestar"),
+         "dark_mode": ("Dunkles Design", "dark mode", "le mode sombre", "el modo oscuro"),
+         "night_light": ("Nachtlicht", "night light", "l'éclairage nocturne", "la luz nocturna"),
+         "rotation": ("Automatisch drehen", "auto-rotate", "la rotation automatique", "la rotación automática"),
+         "alarm": ("Wecker", "alarm", "le réveil", "la alarma"),
+         "nfc": ("NFC", "NFC", "le NFC", "el NFC"),
+         "cellular": ("Mobilfunk", "cellular", "le réseau mobile", "la red móvil"),
+         "usb_files": ("USB-Dateifreigabe", "USB file sharing", "le partage de fichiers USB", "el uso compartido de archivos por USB"),
+         "usb_network": ("USB-Netzwerk", "USB networking", "le réseau USB", "la red USB"),
+         "usb_internet": ("Internetfreigabe über USB", "USB internet sharing", "le partage Internet USB", "la conexión compartida por USB"),
+         "usb": ("USB", "USB", "l'USB", "el USB"),
+         "file_sharing": ("Dateifreigabe", "file sharing", "le partage de fichiers", "el uso compartido de archivos"),
+         "vnc": ("VNC-Desktop", "VNC desktop", "le bureau VNC", "el escritorio VNC"),
+         "cardshare": ("Visitenkarte", "business card", "la carte de visite", "la tarjeta de visita"),
+         "cast": ("Streaming", "streaming", "le streaming", "el streaming"),
+         "vpn": ("VPN", "VPN", "le VPN", "la VPN"),
+         "caffeine": ("Bildschirm anlassen", "keep screen on", "l'écran toujours allumé", "la pantalla siempre encendida"),
+         "screenshot": ("Bildschirmfoto", "screenshot", "la capture d'écran", "la captura de pantalla")}
 
 
 def label(name, lang):
-    return LABEL[name][{"de": 0, "en": 1, "fr": 2}.get(lang, 1)]
+    return LABEL[name][{"de": 0, "en": 1, "fr": 2, "es": 3}.get(lang, 1)]
 
 
 def torch_level():
@@ -1444,7 +1566,7 @@ CAFFEINE = []  # cookie of our own idle/suspend inhibitor; it ends with this pro
 
 
 class Refuse(Exception):
-    """A switch that cannot be done now, with what to tell the user: Refuse(de=..., en=..., fr=...)."""
+    """A switch that cannot be done now, with what to tell the user: Refuse(de=..., en=..., fr=..., es=...)."""
     def __init__(self, **t):
         super().__init__(t.get("en", ""))
         self.t = t
@@ -1485,7 +1607,8 @@ def usb_functions():
     sysb = Gio.bus_get_sync(Gio.BusType.SYSTEM)
     if not prop_get(sysb, *USB, "Connected"):
         raise Refuse(de="Es ist kein Computer per USB angeschlossen.", en="No computer is connected over USB.",
-                     fr="Aucun ordinateur n'est branché en USB.")
+                     fr="Aucun ordinateur n'est branché en USB.",
+                         es="No hay ningún ordenador conectado por USB.")
     return list(prop_get(sysb, *USB, "Functions"))
 
 
@@ -1586,7 +1709,8 @@ def apply_setting(name, on):
         gsm = sorted((c for c in nm_conns() if c["type"] in ("gsm", "cdma")), key=lambda c: -c["ts"])
         if not gsm:
             raise Refuse(de="Es ist keine Mobilfunkverbindung eingerichtet.", en="No mobile connection is set up.",
-                         fr="Aucune connexion mobile n'est configurée.")
+                         fr="Aucune connexion mobile n'est configurée.",
+                             es="No hay ninguna conexión móvil configurada.")
         for c in (gsm[:1] if on else [c for c in gsm if c["active"]]):
             nmcli("connection", "modify", c["uuid"], "connection.autoconnect", "yes" if on else "no")
             nmcli("connection", "up" if on else "down", c["uuid"])
@@ -1594,11 +1718,12 @@ def apply_setting(name, on):
         if on:
             if not prop_get(sysb, *NM, "WirelessEnabled"):
                 raise Refuse(de="Dafür muss das WLAN an sein.", en="Wi-Fi needs to be on for that.",
-                             fr="Il faut d'abord activer le Wi-Fi.")
+                             fr="Il faut d'abord activer le Wi-Fi.", es="Para eso el wifi tiene que estar activado.")
             c = hotspot_conn(False)
             if c is None:
                 raise Refuse(de="Richte den Hotspot bitte einmal in den Einstellungen ein.",
-                             en="Please set up the hotspot in Settings once.", fr="Configurez d'abord le partage de connexion.")
+                             en="Please set up the hotspot in Settings once.", fr="Configurez d'abord le partage de connexion.",
+                             es="Configure primero el punto de acceso en Ajustes.")
             ap = os.path.exists("/sys/class/net/ap0")
             nmcli("connection", "up", c["uuid"], *(["ifname", "ap0"] if ap else []))
         else:
@@ -1610,7 +1735,8 @@ def apply_setting(name, on):
         if name == "usb":
             if on:
                 raise Refuse(de="Was soll über USB laufen: Dateien, Netzwerk oder Internet?",
-                             en="What should USB do: files, network or internet?", fr="L'USB pour quoi : fichiers, réseau ou Internet ?")
+                             en="What should USB do: files, network or internet?", fr="L'USB pour quoi : fichiers, réseau ou Internet ?",
+                             es="¿Para qué el USB: archivos, red o internet?")
             fns = []
         elif on:
             fns = [x for x in fns if not (USB_FN[name] == "mtp" and x == "webcam")] + [USB_FN[name]]
@@ -1622,7 +1748,8 @@ def apply_setting(name, on):
             st = prop_get(SESSION, *SHARING, "SharingStatus")
             if st != 3:
                 raise Refuse(de="Die Dateifreigabe geht nur in einem geschützten WLAN.", en="File sharing only works on a protected Wi-Fi.",
-                             fr="Le partage ne marche que sur un Wi-Fi protégé.")
+                             fr="Le partage ne marche que sur un Wi-Fi protégé.",
+                             es="Compartir archivos solo funciona en un wifi protegido.")
             call(SESSION, *SHARING, "EnableService", GLib.Variant("(s)", (WEBDAV,)))
         else:
             call(SESSION, *SHARING, "DisableService",
@@ -1630,7 +1757,7 @@ def apply_setting(name, on):
     elif name == "vnc":
         if not os.path.exists("/usr/lib/plinius-desktop/plinius-desktop-set"):
             raise Refuse(de="Der VNC-Desktop ist nicht installiert.", en="The VNC desktop isn't installed.",
-                         fr="Le bureau VNC n'est pas installé.")
+                         fr="Le bureau VNC n'est pas installé.", es="El escritorio VNC no está instalado.")
         subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", "plinius-desktop.socket"],
                        check=True, capture_output=True, timeout=20)
     elif name == "cardshare":
@@ -1638,12 +1765,13 @@ def apply_setting(name, on):
     elif name == "cast":
         if on:
             raise Refuse(de="Wähl das Gerät bitte in der Streaming-Kachel.", en="Please pick the device in the streaming tile.",
-                         fr="Choisissez l'appareil dans la tuile Streaming.")
+                         fr="Choisissez l'appareil dans la tuile Streaming.",
+                         es="Elija el dispositivo en el mosaico de streaming.")
         call(SESSION, *CAST, "Disconnect")
     elif name == "vpn":
         conns = vpn_conns()
         if not conns:
-            raise Refuse(de="Es ist kein VPN eingerichtet.", en="No VPN is set up.", fr="Aucun VPN n'est configuré.")
+            raise Refuse(de="Es ist kein VPN eingerichtet.", en="No VPN is set up.", fr="Aucun VPN n'est configuré.", es="No hay ninguna VPN configurada.")
         for c in (conns[:1] if on else [c for c in conns if c["active"]]):
             nmcli("connection", "up" if on else "down", c["uuid"])
     elif name == "caffeine":
@@ -1687,18 +1815,21 @@ def on_off_text(name, on, f, lang):
     if name == "silent":
         return P(lang, f, de=("Das Telefon ist jetzt lautlos.", "Ist stumm.") if on else ("Der Ton ist wieder an.", "Ton ist wieder an."),
                  en=("The phone is now silent.", "Muted.") if on else ("Sound is back on.", "Sound's on."),
-                 fr=("Le téléphone est en mode silencieux.", "Silence.") if on else ("Le son est réactivé.", "Son remis."))
+                 fr=("Le téléphone est en mode silencieux.", "Silence.") if on else ("Le son est réactivé.", "Son remis."),
+                 es=("El teléfono está en silencio.", "Silenciado.") if on else ("El sonido vuelve a estar activado.", "Sonido activado."))
     if name == "torch":
         return P(lang, f, de=("Die Taschenlampe ist eingeschaltet.", "Licht ist an.") if on else ("Die Taschenlampe ist ausgeschaltet.", "Licht ist aus."),
                  en=("The torch is on.", "Light's on.") if on else ("The torch is off.", "Light's off."),
-                 fr=("La lampe est allumée.", "Lampe allumée.") if on else ("La lampe est éteinte.", "Lampe éteinte."))
+                 fr=("La lampe est allumée.", "Lampe allumée.") if on else ("La lampe est éteinte.", "Lampe éteinte."),
+                 es=("La linterna está encendida.", "Luz encendida.") if on else ("La linterna está apagada.", "Luz apagada."))
     return P(lang, f, de=(f"{l} ist jetzt {'an' if on else 'aus'}.", f"{l} {'an' if on else 'aus'}."),
              en=(f"{l[0].upper() + l[1:]} is now {'on' if on else 'off'}.", f"{l[0].upper() + l[1:]} {'on' if on else 'off'}."),
-             fr=(f"{l[0].upper() + l[1:]} est {'activé' if on else 'désactivé'}.", f"{l[0].upper() + l[1:]}: {'activé' if on else 'désactivé'}."))
+             fr=(f"{l[0].upper() + l[1:]} est {'activé' if on else 'désactivé'}.", f"{l[0].upper() + l[1:]}: {'activé' if on else 'désactivé'}."),
+             es=(f"He {'activado' if on else 'desactivado'} {l}.", f"{'Activado' if on else 'Desactivado'}: {l}."))
 
 
 KEEP_ON = re.compile(r"(lass|halt)\w*\s+(den |das )?(bildschirm|display)\s+an\b|(bildschirm|display)\s+an\s?lassen|"
-                     r"keep (the )?screen on|écran allumé", re.I)
+                     r"keep (the )?screen on|écran allumé|(deja|mantén|mantener)\w* (la )?pantalla encendida", re.I)
 
 
 def do_setting(text, f, lang, rnd):
@@ -1710,18 +1841,20 @@ def do_setting(text, f, lang, rnd):
         rnd.raw2 = "caffeine on (rule)"
     if name == "other":
         return P(lang, f, de="Diese Einstellung kann ich noch nicht.", en="I can't change that setting yet.",
-                 fr="Je ne sais pas encore régler cela.")
+                 fr="Je ne sais pas encore régler cela.", es="Ese ajuste todavía no lo sé cambiar.")
     if name == "alarm":
         return do_alarm(text, f, lang, rnd)
     if locked() and name not in LOCKED_SETTINGS:
         return unlock_first(f, lang)
     if name in ("brightness", "volume"):
         if value == "off" and name == "brightness":
-            return P(lang, f, de="Ganz dunkel geht nicht.", en="I can't turn the screen fully dark.", fr="Impossible d'éteindre l'écran.")
+            return P(lang, f, de="Ganz dunkel geht nicht.", en="I can't turn the screen fully dark.", fr="Impossible d'éteindre l'écran.",
+                                                                                                      es="No puedo apagar la pantalla del todo.")
         new = set_level(name, value)
         rnd.silent = True
         return P(lang, f, de=(f"{label(name, lang)} steht auf {new} Prozent.", f"{label(name, lang)}: {new} Prozent."),
-                 en=f"{label(name, lang).capitalize()} is at {new} percent.", fr=f"{label(name, lang).capitalize()} : {new} pour cent.")
+                 en=f"{label(name, lang).capitalize()} is at {new} percent.", fr=f"{label(name, lang).capitalize()} : {new} pour cent.",
+                                                                              es=f"{label(name, lang).capitalize()} al {new} por ciento.")
     on = value in ("on", "up") or (value.isdigit() and int(value) > 0) or name == "screenshot"
     if DRY:
         rnd.silent = (name, on) not in ASK
@@ -1735,7 +1868,8 @@ def do_setting(text, f, lang, rnd):
             except Refuse as r:
                 return P(lang, f, **r.t)
             return None
-        return Confirm(P(lang, f, de=(q[0].format(l=a), q[1].format(l=label(name, "de"))), en=q[2].format(l=l), fr=q[3].format(l=l)), go)
+        return Confirm(P(lang, f, de=(q[0].format(l=a), q[1].format(l=label(name, "de"))), en=q[2].format(l=l), fr=q[3].format(l=l),
+                         es=(q[4].format(l=l), q[5].format(l=l))), go)
     try:
         apply_setting(name, on)
     except Refuse as r:
@@ -1744,9 +1878,11 @@ def do_setting(text, f, lang, rnd):
     return on_off_text(name, on, f, lang)
 
 
-# switches that open the phone to others or cut it off ask first (de formal, de casual, en, fr)
-_OFF = ("Soll ich {l} wirklich ausschalten?", "{l} echt aus?", "Really turn {l} off?", "Vraiment couper {l} ?")
-_ON = ("Soll ich {l} wirklich einschalten?", "{l} echt an?", "Really turn {l} on?", "Vraiment activer {l} ?")
+# switches that open the phone to others or cut it off ask first (de formal, de casual, en, fr, es formal, es casual)
+_OFF = ("Soll ich {l} wirklich ausschalten?", "{l} echt aus?", "Really turn {l} off?", "Vraiment couper {l} ?",
+        "¿Seguro que desactivo {l}?", "¿Desactivo {l} de verdad?")
+_ON = ("Soll ich {l} wirklich einschalten?", "{l} echt an?", "Really turn {l} on?", "Vraiment activer {l} ?",
+       "¿Seguro que activo {l}?", "¿Activo {l} de verdad?")
 ART = {"wifi": "das WLAN", "cellular": "den Mobilfunk", "airplane": "den Flugmodus", "hotspot": "den Hotspot",
        "file_sharing": "die Dateifreigabe", "vnc": "den VNC-Desktop", "usb_files": "die USB-Dateifreigabe",
        "usb_network": "das USB-Netzwerk", "usb_internet": "die Internetfreigabe über USB"}
@@ -1755,13 +1891,16 @@ ASK = {("wifi", False): _OFF, ("cellular", False): _OFF, ("airplane", True): _ON
        ("usb_internet", True): _ON}
 
 
-STATE_Q = [("wifi", r"wlan|wi-?fi"), ("bluetooth", r"bluetooth"), ("torch", r"licht|lampe|torch|flash ?light|lumière"),
-           ("silent", r"lautlos|stumm|silent|mute|silencieux"), ("brightness", r"hell|brightness|luminosit"),
-           ("volume", r"lautstärke|\blaut\b|volume"), ("dnd", r"nicht stören|do not disturb|ne pas déranger"),
-           ("dark_mode", r"dunkl|dark|sombre"), ("night_light", r"nachtlicht|night ?light"),
-           ("location", r"standort|location|localisation"), ("rotation", r"drehen|rotation|rotate"), ("nfc", r"\bnfc\b"), ("airplane", r"flugmodus|airplane|mode avion"),
-           ("hotspot", r"hotspot"), ("mobile_data", r"mobile daten|mobile data|données mobiles"), ("vpn", r"\bvpn\b"),
-           ("file_sharing", r"dateifreigabe|file sharing"), ("vnc", r"\bvnc\b"), ("cast", r"streaming|stream")]
+STATE_Q = [("wifi", r"wlan|wi-?fi"), ("bluetooth", r"bluetooth"),
+           ("torch", r"licht|lampe|torch|flash ?light|lumière|linterna|\bluz\b(?! nocturna)"),
+           ("silent", r"lautlos|stumm|silent|mute|silencieux|silencio"), ("brightness", r"hell|brightness|luminosit|brillo"),
+           ("volume", r"lautstärke|\blaut\b|volume"), ("dnd", r"nicht stören|do not disturb|ne pas déranger|no molestar"),
+           ("dark_mode", r"dunkl|dark|sombre|modo oscuro"), ("night_light", r"nachtlicht|night ?light|luz nocturna"),
+           ("location", r"standort|location|localisation|ubicación|localización"), ("rotation", r"drehen|rotation|rotate|rotación"),
+           ("nfc", r"\bnfc\b"), ("airplane", r"flugmodus|airplane|mode avion|modo avión"), ("hotspot", r"hotspot|punto de acceso"),
+           ("mobile_data", r"mobile daten|mobile data|données mobiles|datos móviles"), ("vpn", r"\bvpn\b"),
+           ("file_sharing", r"dateifreigabe|file sharing|compartir archivos|uso compartido"), ("vnc", r"\bvnc\b"),
+           ("cast", r"streaming|stream")]
 
 
 def state_answer(text, f, lang):
@@ -1777,14 +1916,15 @@ def state_answer(text, f, lang):
             if isinstance(v, bool):
                 return P(lang, f, de=f"{'Ja' if v else 'Nein'}, {l} ist {'an' if v else 'aus'}.",
                          en=f"{'Yes' if v else 'No'}, {l} is {'on' if v else 'off'}.",
-                         fr=f"{'Oui' if v else 'Non'}, {l} est {'activé' if v else 'désactivé'}.")
+                         fr=f"{'Oui' if v else 'Non'}, {l} est {'activé' if v else 'désactivé'}.",
+                         es=f"{'Sí' if v else 'No'}, {l}: {'activado' if v else 'desactivado'}.")
             return P(lang, f, de=f"{l} steht auf {v} Prozent.", en=f"{l.capitalize()} is at {v} percent.",
-                     fr=f"{l.capitalize()} est à {v} pour cent.")
+                     fr=f"{l.capitalize()} est à {v} pour cent.", es=f"{l.capitalize()} está al {v} por ciento.")
     return None
 
 
 # --- contacts -----------------------------------------------------------------------------------------------
-TITLE = re.compile(r"^(herrn?|frau|mr\.?|mrs\.?|ms\.?|dr\.?|madame|monsieur|mme|m\.)\s+", re.I)
+TITLE = re.compile(r"^(herrn?|frau|mr\.?|mrs\.?|ms\.?|dr\.?|madame|monsieur|mme|m\.|señora?|sra?\.|don|doña)\s+", re.I)
 
 
 def vcard_fields(contact):
@@ -2040,7 +2180,7 @@ def phones(fields):
 
 
 def join_names(names, lang, word=None):
-    word = word or {"de": " und ", "en": " and ", "fr": " et "}
+    word = word or {"de": " und ", "en": " and ", "fr": " et ", "es": " y "}
     return ", ".join(names[:-1]) + word.get(lang, word["en"]) + names[-1] if len(names) > 1 else names[0]
 
 
@@ -2056,13 +2196,13 @@ def pick_contact(name, f, lang, rnd=None, resume=None):
         found = []
     if not found:
         return P(lang, f, de=f"Ich finde keinen Kontakt „{name}“.", en=f"I can't find a contact called {name}.",
-                 fr=f"Je ne trouve pas de contact « {name} ».")
+                 fr=f"Je ne trouve pas de contact « {name} ».", es=f"No encuentro ningún contacto llamado {name}.")
     if how == "guess":
         # "Meinst du Krzysztof Nowak?": a yes (or the name) resumes the action and teaches the name
         remember(rnd, "contacts", found, lang, resume=resume, listen=FOLLOW_ASK, learn=name)
-        lst = join_names([fn for fn, _ in found], lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+        lst = join_names([fn for fn, _ in found], lang, {"de": " oder ", "en": " or ", "fr": " ou ", "es": " o "})
         return P(lang, f, de=(f"Meinen Sie {lst}?", f"Meinst du {lst}?"), en=f"Do you mean {lst}?",
-                 fr=f"Vous voulez dire {lst} ?")
+                 fr=f"Vous voulez dire {lst} ?", es=(f"¿Se refiere a {lst}?", f"¿Te refieres a {lst}?"))
     if len(found) > 1:
         names = [fn for fn, _ in found][:3]
         lst = join_names(names, lang)
@@ -2072,11 +2212,15 @@ def pick_contact(name, f, lang, rnd=None, resume=None):
             return P(lang, f, de=(f"Ich habe {len(found)} gefunden: {lst}. Wen meinen Sie?",
                                   f"Hab {len(found)} gefunden: {lst}. Wen meinst du?"),
                      en=f"I found {len(found)}: {lst}. Who do you mean?",
-                     fr=f"J'en ai trouvé {len(found)} : {lst}. Qui voulez-vous dire ?")
+                     fr=f"J'en ai trouvé {len(found)} : {lst}. Qui voulez-vous dire ?",
+                     es=(f"He encontrado {len(found)}: {lst}. ¿A quién se refiere?",
+                     f"He encontrado {len(found)}: {lst}. ¿A quién te refieres?"))
         return P(lang, f, de=(f"Ich habe {len(found)} gefunden: {lst}. Bitte sagen Sie den ganzen Namen.",
                               f"Hab {len(found)} gefunden: {lst}. Sag mal den ganzen Namen."),
                  en=f"I found {len(found)}: {lst}. Please say the full name.",
-                 fr=f"J'en ai trouvé {len(found)} : {lst}. Dites le nom complet.")
+                 fr=f"J'en ai trouvé {len(found)} : {lst}. Dites le nom complet.",
+                 es=(f"He encontrado {len(found)}: {lst}. Dígame el nombre completo, por favor.",
+                     f"He encontrado {len(found)}: {lst}. Dime el nombre completo."))
     if how == "near":
         LEARN = (name, found[0][0])
     return found[0]
@@ -2089,15 +2233,18 @@ def do_contact(text, f, lang, rnd):
     if field == "other":
         return P(lang, f, de="Dazu habe ich nur Nummer, Mail, Adresse und Geburtstag.",
                  en="I only have number, email, address and birthday.",
-                 fr="Je n'ai que le numéro, l'e-mail, l'adresse et l'anniversaire.")
+                 fr="Je n'ai que le numéro, l'e-mail, l'adresse et l'anniversaire.",
+                 es="Solo tengo número, correo, dirección y cumpleaños.")
     c = pick_contact(name, f, lang, rnd, lambda c, r: contact_reply(c, field, f, lang, r))
     return c if isinstance(c, str) else contact_reply(c, field, f, lang, rnd)
 
 
 def contact_reply(c, field, f, lang, rnd):
     fn, fields = c
-    kinds = {"mobile": {"de": "Mobil", "en": "Mobile", "fr": "Portable"}, "home": {"de": "Privat", "en": "Home", "fr": "Domicile"},
-             "work": {"de": "Arbeit", "en": "Work", "fr": "Travail"}, "other": {"de": "Telefon", "en": "Phone", "fr": "Téléphone"}}
+    kinds = {"mobile": {"de": "Mobil", "en": "Mobile", "fr": "Portable",
+                                                       "es": "Móvil"}, "home": {"de": "Privat", "en": "Home", "fr": "Domicile", "es": "Casa"},
+             "work": {"de": "Arbeit", "en": "Work", "fr": "Travail",
+                                                    "es": "Trabajo"}, "other": {"de": "Telefon", "en": "Phone", "fr": "Téléphone", "es": "Teléfono"}}
     lines = []
     if field in ("phone", "all"):
         lines += [f"{kinds[k].get(lang, kinds[k]['en'])}: {digits(v, lang)}" for k, v in phones(fields)]
@@ -2110,13 +2257,14 @@ def contact_reply(c, field, f, lang, rnd):
         m = re.match(r"(\d{4}|--)-?(\d\d)-?(\d\d)", bday or "")
         if not m:
             return P(lang, f, de=f"Bei {fn} ist kein Geburtstag eingetragen.", en=f"No birthday saved for {fn}.",
-                     fr=f"Pas d'anniversaire enregistré pour {fn}.")
+                     fr=f"Pas d'anniversaire enregistré pour {fn}.", es=f"No hay cumpleaños guardado para {fn}.")
         mo, d = int(m.group(2)), int(m.group(3))
         return P(lang, f, de=f"{fn} hat am {d}. {MONTHS['de'][mo - 1]} Geburtstag.",
-                 en=f"{fn}'s birthday is {MONTHS['en'][mo - 1]} {d}.", fr=f"L'anniversaire de {fn} est le {d} {MONTHS['fr'][mo - 1]}.")
+                 en=f"{fn}'s birthday is {MONTHS['en'][mo - 1]} {d}.", fr=f"L'anniversaire de {fn} est le {d} {MONTHS['fr'][mo - 1]}.",
+                                                                       es=f"El cumpleaños de {fn} es el {d} de {MONTHS['es'][mo - 1]}.")
     if not lines:
         return P(lang, f, de=f"Dazu ist bei {fn} nichts eingetragen.", en=f"Nothing saved for {fn}.",
-                 fr=f"Rien d'enregistré pour {fn}.")
+                 fr=f"Rien d'enregistré pour {fn}.", es=f"No hay nada guardado para {fn}.")
     return f"{fn}, " + ". ".join(lines) + "."
 
 
@@ -2127,7 +2275,8 @@ def digits(number, lang):
 
 def address(mail, lang):
     """An e-mail address read aloud: @ and dots as words."""
-    at, dot = {"de": (" ät ", " Punkt "), "en": (" at ", " dot "), "fr": (" arobase ", " point ")}.get(lang, (" at ", " dot "))
+    at, dot = {"de": (" ät ", " Punkt "), "en": (" at ", " dot "), "fr": (" arobase ", " point "),
+                                                                   "es": (" arroba ", " punto ")}.get(lang, (" at ", " dot "))
     return re.sub(r"(?<=\w)\.(?=\w)", dot, mail.replace("@", at))
 
 
@@ -2143,21 +2292,25 @@ def do_call(text, f, lang, rnd):
     return c if isinstance(c, str) else call_confirm(c, kind, f, lang, rnd)
 
 
-NUMBER_SAID = {"mobile": r"handy\w*|mobil\w*|cell\w*|portable|natel",
-               "home": r"privat\w*|zu ?hause|daheim|festnetz|home|personal|perso\w*|domicile|maison",
-               "work": r"geschäft\w*|arbeit\w*|büro|dienst\w*|firma|work|office|business|travail|pro|boulot"}
+NUMBER_SAID = {"mobile": r"handy\w*|mobil\w*|cell\w*|portable|natel|móvil|celular",
+               "home": r"privat\w*|zu ?hause|daheim|festnetz|home|personal|perso\w*|domicile|maison|casa|fijo",
+               "work": r"geschäft\w*|arbeit\w*|büro|dienst\w*|firma|work|office|business|travail|pro|boulot|trabajo|oficina"}
 NUMBER_NAMES = {"de": {"mobile": "Handy", ("mobile", "home"): "Handy privat", ("mobile", "work"): "Handy geschäftlich",
                        "home": "privat", "work": "geschäftlich", "other": "andere Nummer"},
                 "en": {"mobile": "mobile", ("mobile", "home"): "personal mobile", ("mobile", "work"): "work mobile",
                        "home": "home", "work": "work", "other": "other number"},
                 "fr": {"mobile": "portable", ("mobile", "home"): "portable perso", ("mobile", "work"): "portable pro",
-                       "home": "domicile", "work": "travail", "other": "autre numéro"}}
+                       "home": "domicile", "work": "travail", "other": "autre numéro"},
+                "es": {"mobile": "móvil", ("mobile", "home"): "móvil personal", ("mobile", "work"): "móvil del trabajo",
+                       "home": "casa", "work": "trabajo", "other": "otro número"}}
 NUMBER_WHERE = {"de": {"mobile": " auf dem Handy", ("mobile", "home"): " auf dem privaten Handy",
                        ("mobile", "work"): " auf dem Geschäftshandy", "home": " zu Hause", "work": " bei der Arbeit"},
                 "en": {"mobile": " on the mobile", ("mobile", "home"): " on the personal mobile",
                        ("mobile", "work"): " on the work mobile", "home": " at home", "work": " at work"},
                 "fr": {"mobile": " sur le portable", ("mobile", "home"): " sur le portable perso",
-                       ("mobile", "work"): " sur le portable pro", "home": " à la maison", "work": " au travail"}}
+                       ("mobile", "work"): " sur le portable pro", "home": " à la maison", "work": " au travail"},
+                       "es": {"mobile": " al móvil", ("mobile", "home"): " al móvil personal",
+                       ("mobile", "work"): " al móvil del trabajo", "home": " a casa", "work": " al trabajo"}}
 
 
 def numbers_of(fields):
@@ -2196,28 +2349,30 @@ def call_confirm(c, kind, f, lang, rnd):
     nums = numbers_of(fields)
     if not nums:
         return P(lang, f, de=f"Bei {who} ist keine Nummer eingetragen.", en=f"{who} has no number saved.",
-                 fr=f"{who} n'a pas de numéro.")
+                 fr=f"{who} n'a pas de numéro.", es=f"{who} no tiene ningún número guardado.")
     if kind != "any":
         nums = [n for n in nums if kind in kind_parts(n[0])]
         if not nums:
             return P(lang, f, de=f"Für {who} gibt es diese Nummer nicht.", en=f"{who} has no such number.",
-                     fr=f"{who} n'a pas ce numéro.")
+                     fr=f"{who} n'a pas ce numéro.", es=f"{who} no tiene ese número.")
         exact = [n for n in nums if n[0] == kind]
         nums = exact if len(exact) == 1 else nums
     if len(nums) == 1:
         return confirm_number(nums[0][1], who, nums[0][0] if kind != "any" else "any", f, lang)
     remember(rnd, "numbers", nums, lang, listen=FOLLOW_ASK,
              resume=lambda n, r: confirm_number(n[1], who, n[0], f, lang))
-    lst = name_numbers(nums, lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+    lst = name_numbers(nums, lang, {"de": " oder ", "en": " or ", "fr": " ou ", "es": " o "})
     return P(lang, f, de=f"{who} hat {len(nums)} Nummern. Welche: {lst}?",
              en=f"{who} has {len(nums)} numbers. Which one: {lst}?",
-             fr=f"{who} a {len(nums)} numéros. Lequel : {lst} ?")
+             fr=f"{who} a {len(nums)} numéros. Lequel : {lst} ?",
+             es=f"{who} tiene {len(nums)} números. ¿Cuál: {lst}?")
 
 
 def confirm_number(number, who, kind, f, lang):
     where = NUMBER_WHERE.get(lang, NUMBER_WHERE["en"]).get(kind, "")
     q = P(lang, f, de=(f"Soll ich {who}{where} anrufen?", f"{who}{where} anrufen?"),
-          en=f"Call {who}{where}?", fr=f"J'appelle {who}{where} ?")
+          en=f"Call {who}{where}?", fr=f"J'appelle {who}{where} ?",
+                                    es=(f"¿Llamo a {who}{where}?", f"¿Llamo a {who}{where}?"))
     def go():
         if not DRY:
             Gio.AppInfo.launch_default_for_uri("tel:" + number, None)
@@ -2244,26 +2399,29 @@ def follow_numbers(ctx, text, f, lang, rnd):
         return ctx.resume(ctx.items[hits[0]], rnd)
     if NOBODY.search(text):
         forget()
-        return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+        return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.", es="Cancelado.")
     if not hits and len(text.split()) > 4:
         return None  # a new request
     rnd.listen = FOLLOW_ASK
-    lst = name_numbers([ctx.items[k] for k in hits] or ctx.items, lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+    lst = name_numbers([ctx.items[k] for k in hits] or ctx.items, lang, {"de": " oder ", "en": " or ", "fr": " ou ",
+                                                                                                       "es": " o "})
     return P(lang, f, de=(f"Welche Nummer: {lst}?", f"Welche: {lst}?"), en=f"Which number: {lst}?",
-             fr=f"Quel numéro : {lst} ?")
+             fr=f"Quel numéro : {lst} ?", es=(f"¿Qué número: {lst}?", f"¿Cuál: {lst}?"))
 
 
 # --- emergency calls: asked back, then dialled through Calls, locked too ---------------------------------------
 EMERGENCY_CALLS = ("org.gnome.Calls", "/org/gnome/Calls", "org.gnome.Calls.EmergencyCalls")
-NOTRUF = re.compile(r"\b(notruf\w*|notfall ?nummer|emergency( call| number| services)?|911|urgences?|appel d'urgence)\b", re.I)
+NOTRUF = re.compile(r"\b(notruf\w*|notfall ?nummer|emergency( call| number| services)?|911|urgences?|appel d'urgence|"
+                    r"emergencias?|número de emergencia|llamada de emergencia)\b", re.I)
 SERVICES = {"police": r"polizei|police|polizia|politie|polic[ií]a|полици\w*",
             "ambulance": r"krankenwagen|rettungs\w*|notarzt|ambulan\w*|samu|скор\w*",
             "fire": r"feuerwehr|fire( brigade| department)?|pompiers?|bomber\w*|vigili del fuoco|brandweer|пожар\w*"}
 SERVICE_NAMES = {"police": r"poli|поли", "ambulance": r"ambul|rettung|kranken|скор|medic",
                  "fire": r"fire|feuer|pompier|bomber|fuoco|brand|пожар"}
-SUMMON = re.compile(r"\b(ruf\w*|anruf\w*|wähl\w*|hol\w*|verbind\w*|call|dial|phone|appel\w*|compos\w*)\b", re.I)
-ASKING = re.compile(r"^\W*(wie|was|wann|welche\w*|wo|wer|warum|how|what|when|which|who|where|why|quel\w*|combien|où|pourquoi)\b",
+SUMMON = re.compile(r"\b(ruf\w*|anruf\w*|wähl\w*|hol\w*|verbind\w*|call|dial|phone|appel\w*|compos\w*|llam\w*|marca\w*)\b",
                     re.I)
+ASKING = re.compile(r"^\W*(wie|was|wann|welche\w*|wo|wer|warum|how|what|when|which|who|where|why|quel\w*|combien|où|pourquoi|"
+                    r"qué|cuál\w*|cuándo|dónde|quién\w*|cómo|cuánt\w*|por qué)\b", re.I)
 ALWAYS_EMERGENCY = ("112", "911")  # dialled as emergency calls by every modem, with or without a SIM
 
 
@@ -2293,6 +2451,7 @@ def emergency_request(text):
     if said is None:
         said = next((c for c, _ in listed if c == "112"), listed[0][0] if listed else "112")
     lang = "fr" if re.search(r"urgence|pompier|samu|appel", t, re.I) else \
+        "es" if re.search(r"emergencia|bomberos|ambulancia|polic[ií]a|llam\w*|marca\w*", t, re.I) else \
         "en" if re.search(r"\b(emergency|call|dial|phone|get|ambulance|fire)\b", t, re.I) and SYSLANG != "fr" else \
         "de" if re.search(r"notruf|notfall|polizei|feuerwehr|krankenwagen|rettung|notarzt|ruf|wähl|hol", t, re.I) else \
         home_lang()
@@ -2303,7 +2462,8 @@ def emergency_confirm(number, f, lang):
     """"Notruf 1 1 2 wählen?"; "ja" dials it as an emergency call, which goes through on the lock screen too."""
     sp = " ".join(number)
     q = P(lang, f, de=(f"Soll ich den Notruf {sp} wählen?", f"Notruf {sp} wählen?"),
-          en=f"Call the emergency number {sp}?", fr=f"J'appelle le numéro d'urgence {sp} ?")
+          en=f"Call the emergency number {sp}?", fr=f"J'appelle le numéro d'urgence {sp} ?",
+                                                 es=(f"¿Llamo al número de emergencia {sp}?", f"¿Llamo al {sp}?"))
 
     def go():
         if DRY:
@@ -2317,7 +2477,9 @@ def emergency_confirm(number, f, lang):
                 return P(lang, f, de=(f"Der Notruf ging nicht raus. Bitte wählen Sie selbst die {sp}.",
                                       f"Der Notruf ging nicht raus. Wähl bitte selbst die {sp}."),
                          en=f"The emergency call failed. Please dial {sp} yourself.",
-                         fr=f"L'appel d'urgence a échoué. Composez vous-même le {sp}.")
+                         fr=f"L'appel d'urgence a échoué. Composez vous-même le {sp}.",
+                         es=(f"La llamada de emergencia ha fallado. Marque usted mismo el {sp}, por favor.",
+                     f"La llamada de emergencia ha fallado. Marca tú el {sp}."))
         return None
     return Confirm(q, go)
 
@@ -2326,11 +2488,12 @@ def emergency_confirm(number, f, lang):
 CALLS_CALL = "org.gnome.Calls.Call"
 CALL_INCOMING = 5  # CALLS_CALL_STATE_INCOMING
 RING_REJECT = re.compile(r"\b(ablehn\w*|abweis\w*|wegdrück\w*|drück\w* (\w+ )?weg|leg\w* auf|auflegen|nicht (ran|annehmen|abheben)\w*|"
-                         r"reject|decline|hang up|refuse\w*|rejette\w*|raccroch\w*)\b", re.I)
+                         r"reject|decline|hang up|refuse\w*|rejette\w*|raccroch\w*|rechaz\w*|cuelga|colgar)\b", re.I)
 RING_ACCEPT = re.compile(r"\b(annehm\w*|nimm\w*( \w+){0,2} an|abheb\w*|rangeh\w*|geh\w* ran|ran|accept\w*|answer\w*|pick (it )?up|"
-                         r"take it|décroch\w*|répond\w*)\b", re.I)
-RING_HUSH = re.compile(r"\b(leise\w*|stumm\w*|ruhe|lautlos|silence|mute|quiet|tais-toi|silencieux)\b", re.I)
-RING_WHO = re.compile(r"\b(wer (ruft|ist (das|dran))|who('s| is) (calling|it|that)|qui (appelle|est-ce))\b", re.I)
+                         r"take it|décroch\w*|répond\w*|contest\w*|cógelo|coge\w*|acept\w*)\b", re.I)
+RING_HUSH = re.compile(r"\b(leise\w*|stumm\w*|ruhe|lautlos|silence|mute|quiet|tais-toi|silencieux|silencia\w*|silencio|"
+                       r"cállate)\b", re.I)
+RING_WHO = re.compile(r"\b(wer (ruft|ist (das|dran))|who('s| is) (calling|it|that)|qui (appelle|est-ce)|quién (llama|es))\b", re.I)
 
 
 def incoming_call():
@@ -2377,13 +2540,15 @@ def answer_ringing(ring, f, lang, rnd):
         name = who if not re.fullmatch(r"[\d\s+()/-]+", who or "") else digits(who, lang)
         return P(lang, f, de=f"{name} ruft an." if name else "Eine unterdrückte Nummer.",
                  en=f"{name} is calling." if name else "A withheld number.",
-                 fr=f"{name} vous appelle." if name else "Un numéro masqué.")
+                 fr=f"{name} vous appelle." if name else "Un numéro masqué.",
+                 es=f"Te llama {name}." if name else "Un número oculto.")
     rnd.silent = True
     if not DRY:
         call(SESSION, "org.gnome.Calls", path, CALLS_CALL, {"accept": "Accept", "reject": "Hangup", "hush": "Silence"}[what])
     return P(lang, f, de={"accept": "Angenommen.", "reject": "Abgelehnt.", "hush": "Leise."}[what],
              en={"accept": "Answered.", "reject": "Declined.", "hush": "Silenced."}[what],
-             fr={"accept": "Décroché.", "reject": "Refusé.", "hush": "Silence."}[what])
+             fr={"accept": "Décroché.", "reject": "Refusé.", "hush": "Silence."}[what],
+             es={"accept": "Contestada.", "reject": "Rechazada.", "hush": "Silenciada."}[what])
 
 
 # --- mail and SMS: read out, confirmed, then sent ------------------------------------------------------------
@@ -2391,9 +2556,11 @@ GOA = ("org.gnome.OnlineAccounts", "/org/gnome/OnlineAccounts")
 GOA_IF = "org.gnome.OnlineAccounts."
 CHATTY = ("sm.puri.Chatty", "/sm/puri/Chatty")
 SENT = re.compile(r"^(inbox[./])?(sent|sent items|sent messages|sent mail|gesendet|gesendete (objekte|elemente|nachrichten)|"
-                  r"envoy[ée]s|[ée]l[ée]ments envoy[ée]s|messages envoy[ée]s)$", re.I)
+                  r"envoy[ée]s|[ée]l[ée]ments envoy[ée]s|messages envoy[ée]s|enviados|elementos enviados|mensajes enviados)$",
+                  re.I)
 MAIL_TIMEOUT = 20  # seconds for each step with the mail server
-WHAT_SENT = {"email": {"de": "Mail", "en": "Email", "fr": "Mail"}, "message": {"de": "SMS", "en": "Text", "fr": "SMS"}}
+WHAT_SENT = {"email": {"de": "Mail", "en": "Email", "fr": "Mail",
+                                                    "es": "Correo"}, "message": {"de": "SMS", "en": "Text", "fr": "SMS", "es": "SMS"}}
 
 
 class NotSent(Exception):
@@ -2666,20 +2833,25 @@ def not_sent(why, cat, f, lang):
     return {
         "account": P(lang, f, de="Es ist kein Mail-Konto eingerichtet. Das geht in den Einstellungen unter Online-Konten.",
                      en="There is no mail account. You can add one in Settings under Online Accounts.",
-                     fr="Aucun compte mail n'est configuré. Ajoutez-en un dans Paramètres, Comptes en ligne."),
+                     fr="Aucun compte mail n'est configuré. Ajoutez-en un dans Paramètres, Comptes en ligne.",
+                     es="No hay ninguna cuenta de correo. Puede añadir una en Ajustes, Cuentas en línea."),
         "login": P(lang, f, de="Das Mail-Konto lässt mich nicht rein. Die Mail ist nicht gesendet.",
                    en="The mail account won't let me sign in. The email was not sent.",
-                   fr="Le compte mail refuse la connexion. Le mail n'est pas parti."),
+                   fr="Le compte mail refuse la connexion. Le mail n'est pas parti.",
+                   es="La cuenta de correo no me deja iniciar sesión. El correo no se ha enviado."),
         "refused": P(lang, f, de="Der Mail-Server hat die Mail abgelehnt.", en="The mail server refused the email.",
-                     fr="Le serveur a refusé le mail."),
+                     fr="Le serveur a refusé le mail.", es="El servidor de correo ha rechazado el mensaje."),
         "network": P(lang, f, de="Der Mail-Server ist nicht erreichbar. Die Mail ist nicht gesendet.",
                      en="I can't reach the mail server. The email was not sent.",
-                     fr="Le serveur mail est injoignable. Le mail n'est pas parti."),
+                     fr="Le serveur mail est injoignable. Le mail n'est pas parti.",
+                     es="No llego al servidor de correo. El correo no se ha enviado."),
         "chatty": P(lang, f, de="Die Nachrichten-App läuft nicht. Die SMS ist nicht gesendet.",
                     en="The Chats app isn't running. The text was not sent.",
-                    fr="L'application Chats ne tourne pas. Le SMS n'est pas parti."),
+                    fr="L'application Chats ne tourne pas. Le SMS n'est pas parti.",
+                    es="La aplicación Chats no está abierta. El SMS no se ha enviado."),
     }.get(why) or P(lang, f, de=f"Die {w['de']} ist nicht gesendet.", en=f"The {w['en'].lower()} was not sent.",
-                    fr=f"Le {w['fr']} n'est pas parti.")
+                    fr=f"Le {w['fr']} n'est pas parti.",
+                    es=f"El {w['es'].lower() if w['es'] != 'SMS' else 'SMS'} no se ha enviado.")
 
 
 def send_confirm(cat, who, to, subject, body, f, lang):
@@ -2689,10 +2861,13 @@ def send_confirm(cat, who, to, subject, body, f, lang):
         q = P(lang, f, de=(f"Mail an {who}, Betreff {subject}: „{body}“ Soll ich sie senden?",
                            f"Mail an {who}, Betreff {subject}: „{body}“ Senden?"),
               en=f"Email to {who}, subject {subject}: “{body}” Send it?",
-              fr=f"Mail à {who}, objet {subject} : « {body} » Je l'envoie ?")
+              fr=f"Mail à {who}, objet {subject} : « {body} » Je l'envoie ?",
+              es=(f"Correo a {who}, asunto {subject}: «{body}». ¿Lo envío?",
+                     f"Correo a {who}, asunto {subject}: «{body}». ¿Enviar?"))
     else:
         q = P(lang, f, de=(f"SMS an {who}: „{body}“ Soll ich sie senden?", f"SMS an {who}: „{body}“ Senden?"),
-              en=f"Text to {who}: “{body}” Send it?", fr=f"SMS à {who} : « {body} » Je l'envoie ?")
+              en=f"Text to {who}: “{body}” Send it?", fr=f"SMS à {who} : « {body} » Je l'envoie ?",
+                                                      es=(f"SMS a {who}: «{body}». ¿Lo envío?", f"SMS a {who}: «{body}». ¿Enviar?"))
 
     def go():
         if DRY:
@@ -2705,9 +2880,10 @@ def send_confirm(cat, who, to, subject, body, f, lang):
         except NotSent as e:
             return not_sent(e.args[0], cat, f, lang)
         if cat == "email":
-            return P(lang, f, de=("Die Mail ist gesendet.", "Mail ist raus."), en="Email sent.", fr="Mail envoyé.")
+            return P(lang, f, de=("Die Mail ist gesendet.", "Mail ist raus."), en="Email sent.", fr="Mail envoyé.",
+                                                                                                 es=("El correo se ha enviado.", "Correo enviado."))
         return P(lang, f, de=("Die SMS ist unterwegs.", "SMS ist unterwegs."), en="Your text is on its way.",
-                 fr="Le SMS est parti.")
+                 fr="Le SMS est parti.", es=("El SMS está en camino.", "SMS enviado."))
     return Confirm(q, go)
 
 
@@ -2718,22 +2894,23 @@ def send_to(cat, c, subject, body, f, lang, rnd):
         addrs = [(t, v.strip()) for n, t, v in fields if n == "EMAIL" and v.strip()]
         if not addrs:
             return P(lang, f, de=f"Bei {who} ist keine Mail-Adresse eingetragen.", en=f"{who} has no email address saved.",
-                     fr=f"{who} n'a pas d'adresse mail.")
+                     fr=f"{who} n'a pas d'adresse mail.", es=f"{who} no tiene ninguna dirección de correo guardada.")
         pref = [v for t, v in addrs if "PREF" in t.split(",")]
         return send_confirm(cat, who, (pref or [addrs[0][1]])[0], subject, body, f, lang)
     nums = numbers_of(fields)
     nums = [n for n in nums if "mobile" in kind_parts(n[0])] or nums
     if not nums:
         return P(lang, f, de=f"Bei {who} ist keine Nummer eingetragen.", en=f"{who} has no number saved.",
-                 fr=f"{who} n'a pas de numéro.")
+                 fr=f"{who} n'a pas de numéro.", es=f"{who} no tiene ningún número guardado.")
     if len(nums) == 1:
         return send_confirm(cat, who, nums[0][1], subject, body, f, lang)
     remember(rnd, "numbers", nums, lang, listen=FOLLOW_ASK,
              resume=lambda n, r: send_confirm(cat, who, n[1], subject, body, f, lang))
-    lst = name_numbers(nums, lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+    lst = name_numbers(nums, lang, {"de": " oder ", "en": " or ", "fr": " ou ", "es": " o "})
     return P(lang, f, de=f"{who} hat {len(nums)} Nummern. Welche: {lst}?",
              en=f"{who} has {len(nums)} numbers. Which one: {lst}?",
-             fr=f"{who} a {len(nums)} numéros. Lequel : {lst} ?")
+             fr=f"{who} a {len(nums)} numéros. Lequel : {lst} ?",
+             es=f"{who} tiene {len(nums)} números. ¿Cuál: {lst}?")
 
 
 def do_send(cat, text, f, lang, rnd):
@@ -2746,7 +2923,8 @@ def do_send(cat, text, f, lang, rnd):
     rnd.raw2 = cat
     if not body or not to:
         return P(lang, f, de=("An wen, und was soll drinstehen?", "An wen, und was soll drinstehen?"),
-                 en="To whom, and what should it say?", fr="À qui, et que dois-je écrire ?")
+                 en="To whom, and what should it say?", fr="À qui, et que dois-je écrire ?",
+                                                        es="¿A quién, y qué escribo?")
     number = re.sub(r"[^\d+]", "", to)
     if cat == "message" and len(number) >= 3 and len(number) >= len(re.sub(r"\s", "", to)) - 2:
         return send_confirm(cat, digits(number, lang), number, subject, body, f, lang)
@@ -2760,9 +2938,14 @@ NUM = {"ein": 1, "eins": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf":
        "siebzehn": 17, "achtzehn": 18, "neunzehn": 19, "zwanzig": 20, "einundzwanzig": 21, "zweiundzwanzig": 22,
        "dreiundzwanzig": 23, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
        "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "noon": 12, "un": 1, "une": 1, "deux": 2, "trois": 3,
-       "quatre": 4, "cinq": 5, "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "midi": 12, "minuit": 0}
-WEEKDAYS = [r"montag|monday|lundi", r"dienstag|tuesday|mardi", r"mittwoch|wednesday|mercredi", r"donnerstag|thursday|jeudi",
-            r"freitag|friday|vendredi", r"samstag|sonnabend|saturday|samedi", r"sonntag|sunday|dimanche"]
+       "quatre": 4, "cinq": 5, "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "midi": 12, "minuit": 0,
+       "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9,
+       "diez": 10, "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciséis": 16, "diecisiete": 17,
+       "dieciocho": 18, "diecinueve": 19, "veinte": 20, "veintiuno": 21, "veintidós": 22, "veintitrés": 23,
+       "veinticinco": 25, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "mediodía": 12, "medianoche": 0}
+WEEKDAYS = [r"montag|monday|lundi|lunes", r"dienstag|tuesday|mardi|martes", r"mittwoch|wednesday|mercredi|mi[ée]rcoles",
+            r"donnerstag|thursday|jeudi|jueves", r"freitag|friday|vendredi|viernes", r"samstag|sonnabend|saturday|samedi|s[áa]bado",
+            r"sonntag|sunday|dimanche|domingo"]
 
 
 def num(w):
@@ -2772,27 +2955,30 @@ def num(w):
 def parse_day(s, today):
     """(first day, days) for a spoken time span; None if no day words."""
     t = s.lower()
-    if re.search(r"übermorgen|day after tomorrow|après-demain", t):
+    if re.search(r"übermorgen|day after tomorrow|après-demain|pasado mañana", t):
         return today + datetime.timedelta(2), 1
-    if re.search(r"heute|today|tonight|aujourd'hui|ce soir", t):
+    if re.search(r"heute|today|tonight|aujourd'hui|ce soir|\bhoy\b|esta (mañana|tarde|noche)", t):
         return today, 1
-    if re.search(r"\bmorgen\b|tomorrow|demain", t) and not re.search(r"heute morgen|this morning", t):
+    if re.search(r"\bmorgen\b|tomorrow|demain", t) and not re.search(r"heute morgen|this morning", t) or \
+            re.search(r"\bmañana\b", re.sub(r"(de|por) la mañana", "", t)):
         return today + datetime.timedelta(1), 1
-    if re.search(r"wochenende|weekend|week-end", t):
+    if re.search(r"wochenende|weekend|week-end|fin de semana", t):
         sat = today + datetime.timedelta((5 - today.weekday()) % 7)
         return (today, 7 - today.weekday()) if today.weekday() >= 5 else (sat, 2)
-    if re.search(r"nächste woche|next week|semaine prochaine", t):
+    if re.search(r"nächste woche|next week|semaine prochaine|(la )?(próxima semana|semana (que viene|próxima))", t):
         return today + datetime.timedelta(7 - today.weekday()), 7
-    if re.search(r"diese woche|this week|cette semaine", t):
+    if re.search(r"diese woche|this week|cette semaine|esta semana", t):
         return today, 7 - today.weekday()
     m = re.search(r"\b(\d{1,2})\.\s?(\d{1,2})\.?", t)
-    if m:
-        d = datetime.date(today.year, int(m.group(2)), int(m.group(1)))
+    named = re.search(r"\b(\d{1,2}) de (" + "|".join(MONTHS["es"]) + r")\b", t)  # "el 5 de marzo"
+    if m or named:
+        month = int(m.group(2)) if m else MONTHS["es"].index(named.group(2)) + 1
+        d = datetime.date(today.year, month, int((m or named).group(1)))
         return (d if d >= today else d.replace(year=today.year + 1)), 1
     for i, rx in enumerate(WEEKDAYS):
         if re.search(rx, t):
             delta = (i - today.weekday()) % 7
-            if delta == 0 and re.search(r"nächst|next|prochain", t):
+            if delta == 0 and re.search(r"nächst|next|prochain|próximo|que viene", t):
                 delta = 7
             return today + datetime.timedelta(delta), 1
     return None
@@ -2800,17 +2986,22 @@ def parse_day(s, today):
 
 def parse_clock(s):
     t = s.lower()
-    hw = r"(\d{1,2}|[a-zäöüé]+)"
+    hw = r"(\d{1,2}|[a-zäöüéáíóúñ]+)"
     m = re.search(r"halb " + hw, t)
+    es = re.search(r"\b(?:las?|sobre las?|hacia las?)\s+" + hw + r"\s+(y media|y cuarto|menos cuarto|y (\d{1,2}|[a-záéíóúñ]+))\b", t)
     if m and num(m.group(1)) is not None:
         h, mi = (num(m.group(1)) - 1) % 24, 30
+    elif es and num(es.group(1)) is not None and (es.group(3) is None or num(es.group(3)) is not None):
+        h = num(es.group(1))  # "a las siete y media", "a las ocho menos cuarto", "a las nueve y diez"
+        h, mi = ((h - 1) % 24, 45) if es.group(2) == "menos cuarto" else \
+            (h, {"y media": 30, "y cuarto": 15}.get(es.group(2)) or min(num(es.group(3) or "0"), 59))
     else:
         m = re.search(r"viertel (nach|vor) " + hw, t)
         if m and num(m.group(2)) is not None:
             h, mi = (num(m.group(2)) if m.group(1) == "nach" else num(m.group(2)) - 1) % 24, 15 if m.group(1) == "nach" else 45
         else:
             m = (re.search(r"\b(\d{1,2})[:h](\d\d)\b", t) or
-                 re.search(r"\b(?:um|at|à|gegen|ab)\s+" + hw + r"(?:\s*(?:uhr|h|heures?|o'clock))?(?:\s+(\d{1,2}|[a-z]+))?", t) or
+                 re.search(r"\b(?:um|at|à|gegen|ab|a las?|sobre las?|hacia las?)\s+" + hw + r"(?:\s*(?:uhr|h|heures?|o'clock))?(?:\s+(\d{1,2}|[a-z]+))?", t) or
                  re.search(r"(\d{1,2})\s*(?:uhr|h\b|heures?|pm|am|o'clock)", t))
             if not m:
                 return None
@@ -2822,9 +3013,11 @@ def parse_clock(s):
                 mi = num(m.group(2)) or 0
                 if mi > 59:
                     mi = 0
-    if re.search(r"\bpm\b|nachmittag|abend|evening|afternoon|soir", t) and h < 12:
+    if re.search(r"\bpm\b|nachmittag|abend|evening|afternoon|soir|de la tarde|por la tarde", t) and h < 12 or \
+            re.search(r"(de|por) la noche", t) and 7 <= h < 12:
         h += 12
-    elif 1 <= h <= 6 and not re.search(r"\bam\b|früh|morgens|morning|matin|nacht|night", t):
+    elif 1 <= h <= 6 and not re.search(r"\bam\b|früh|morgens|morning|matin|nacht|night|(de|por) la mañana|madrugada|"
+                                       r"(de|por) la noche", t):
         h += 12
     return h % 24, mi
 
@@ -2879,14 +3072,16 @@ def events(start, end):
 def say_events(evs, lang, today):
     parts = []
     for st, allday, summ, *_ in evs[:4]:
-        when = {"de": "ganztägig", "en": "all day", "fr": "toute la journée"}[lang] if allday else \
-            {"de": "um ", "en": "at ", "fr": "à "}[lang] + say_clock(st.hour, st.minute, lang)
+        when = {"de": "ganztägig", "en": "all day", "fr": "toute la journée",
+                                                    "es": "todo el día"}[lang] if allday else \
+            at_clock(st.hour, st.minute, lang)
         parts.append(f"{when} {summ}")
     more = len(evs) - len(parts)
-    joiner = {"de": " und ", "en": " and ", "fr": " et "}[lang]
+    joiner = {"de": " und ", "en": " and ", "fr": " et ", "es": " y "}[lang]
     s = ", ".join(parts[:-1]) + (joiner if len(parts) > 1 else "") + parts[-1]
     if more > 0:
-        s += {"de": f", und {more} weitere", "en": f", and {more} more", "fr": f", et {more} autres"}[lang]
+        s += {"de": f", und {more} weitere", "en": f", and {more} more", "fr": f", et {more} autres",
+                                                                         "es": f", y {more} más"}[lang]
     return s
 
 
@@ -2900,9 +3095,9 @@ def vevent(title, start, minutes=60):
         "\r\nSUMMARY:" + esc + "\r\nEND:VEVENT\r\n")
 
 
-TARGET = re.compile(r"\b(auf|to|à|au)\s+(?P<to>.+)$", re.I)  # where a move goes: "auf Freitag", "to 3 pm"
+TARGET = re.compile(r"\b(auf|to|à|au|al|para)\s+(?P<to>.+)$", re.I)  # where a move goes: "auf Freitag", "to 3 pm", "al viernes"
 DELETE = re.compile(r"\b(lösch\w*|entfern\w*|streich\w*|absag\w*|sag\w* .*\bab|delete|remove|cancel|supprim\w*|"
-                    r"annul\w*)\b", re.I)
+                    r"annul\w*|borr\w*|bórr\w*|elimin\w*|elimín\w*|cancel\w*|quit\w*)\b", re.I)
 
 
 def title_fits(title, summary):
@@ -2931,8 +3126,8 @@ def when_words(start, allday, lang, today, bare=False):
     """"morgen um 15 Uhr"; bare drops the article of a named day ("Freitag, 11. Dezember um 10 Uhr")."""
     day = say_day(start.date(), lang, today)
     if bare:
-        day = re.sub(r"^(am|on|le) ", "", day)
-    return day if allday else day + {"de": " um ", "en": " at ", "fr": " à "}[lang] + say_clock(start.hour, start.minute, lang)
+        day = re.sub(r"^(am|on|le|el) ", "", day)
+    return day if allday else day + " " + at_clock(start.hour, start.minute, lang)
 
 
 def moved_start(e, target, today):
@@ -2972,7 +3167,7 @@ def change_event(e, action, target, f, lang):
     if action == "delete":
         old = when_words(e.start, e.allday, lang, today)
         q = P(lang, f, de=(f"Soll ich {s} {old} löschen?", f"{s} {old} löschen?"), en=f"Delete {s} {old}?",
-              fr=f"Je supprime {s} {old} ?")
+              fr=f"Je supprime {s} {old} ?", es=(f"¿Borro {s} {old}?", f"¿Borrar {s} {old}?"))
         new = None
     else:
         new = moved_start(e, target or "", today)
@@ -2980,12 +3175,16 @@ def change_event(e, action, target, f, lang):
             return P(lang, f, de=(f"Auf wann soll ich {s} verschieben? Sagen Sie zum Beispiel: auf Freitag um 10 Uhr.",
                                   f"Auf wann soll {s}? Sag zum Beispiel: auf Freitag um 10 Uhr."),
                      en=f"When should {s} move to? Say for example: to Friday at 10 am.",
-                     fr=f"À quand dois-je déplacer {s} ? Dites par exemple : à vendredi à 10 h.")
+                     fr=f"À quand dois-je déplacer {s} ? Dites par exemple : à vendredi à 10 h.",
+                     es=(f"¿A cuándo muevo {s}? Diga por ejemplo: al viernes a las 10.",
+                     f"¿A cuándo muevo {s}? Di por ejemplo: al viernes a las 10."))
         if new == e.start:
-            return P(lang, f, de=f"{s} ist schon dann.", en=f"{s} is at that time already.", fr=f"{s} est déjà à ce moment-là.")
+            return P(lang, f, de=f"{s} ist schon dann.", en=f"{s} is at that time already.", fr=f"{s} est déjà à ce moment-là.",
+                                                                                             es=f"{s} ya es a esa hora.")
         old, to = (when_words(t, e.allday, lang, today, bare=True) for t in (e.start, new))
         q = P(lang, f, de=(f"Soll ich {s} von {old} auf {to} verschieben?", f"{s} von {old} auf {to} verschieben?"),
-              en=f"Move {s} from {old} to {to}?", fr=f"Je déplace {s} de {old} à {to} ?")
+              en=f"Move {s} from {old} to {to}?", fr=f"Je déplace {s} de {old} à {to} ?",
+                                                  es=(f"¿Muevo {s} de {old} a {to}?", f"¿Mover {s} de {old} a {to}?"))
 
     def go():
         if DRY:
@@ -2996,7 +3195,7 @@ def change_event(e, action, target, f, lang):
             event_apply(e, new)
         except (GLib.Error, RuntimeError):
             return P(lang, f, de="Das lässt der Kalender nicht zu.", en="The calendar didn't allow that.",
-                     fr="Le calendrier ne l'a pas permis.")
+                     fr="Le calendrier ne l'a pas permis.", es="El calendario no lo ha permitido.")
         return None
     return Confirm(q, go)
 
@@ -3006,7 +3205,8 @@ def do_calendar(text, f, lang, rnd):
     raw = llm(S2["calendar"], text, G2["calendar"], 40)
     p = [x.strip() for x in raw.split("|")] + ["-", "-"]
     action, when, title = p[0], p[1], p[2]
-    if action == "list" and parse_day(when, datetime.date.today()) is None and re.search(r"nächste[rn]? termin|next (meeting|appointment|event)|prochain rendez", text, re.I):
+    if action == "list" and parse_day(when, datetime.date.today()) is None and re.search(r"nächste[rn]? termin|next (meeting|appointment|event)|prochain rendez|"
+                                                                                            r"(próxima|siguiente) cita", text, re.I):
         action = "next"
     rnd.raw2 = action
     now = datetime.datetime.now().astimezone()
@@ -3018,14 +3218,16 @@ def do_calendar(text, f, lang, rnd):
         e = find_event(title, day, parse_clock(before) if m or action == "delete" else None, now)
         if e is None:
             return P(lang, f, de=("Ich finde keinen passenden Termin.", "Find keinen passenden Termin."),
-                     en="I can't find that appointment.", fr="Je ne trouve pas ce rendez-vous.")
+                     en="I can't find that appointment.", fr="Je ne trouve pas ce rendez-vous.",
+                                                          es="No encuentro esa cita.")
         return change_event(e, action, m["to"] if m else when, f, lang)
     if action == "add":
         day = parse_day(when, today) or parse_day(text, today)
         clock = parse_clock(when) or parse_clock(text)
         if not day or not clock or title in ("-", ""):
             return P(lang, f, de=("Bitte sagen Sie Tag, Uhrzeit und Titel.", "Sag mir Tag, Uhrzeit und worum's geht."),
-                     en="Please tell me the day, time and title.", fr="Dites-moi le jour, l'heure et le titre.")
+                     en="Please tell me the day, time and title.", fr="Dites-moi le jour, l'heure et le titre.",
+                                                                   es=("Dígame el día, la hora y el título, por favor.", "Dime el día, la hora y de qué va."))
         start = datetime.datetime(day[0].year, day[0].month, day[0].day, clock[0], clock[1]).astimezone()
         ev = vevent(title, start)  # parsed now, so a broken entry never reaches the question
         target = REG.ref_source("system-calendar")
@@ -3035,7 +3237,8 @@ def do_calendar(text, f, lang, rnd):
         q = P(lang, f, de=(f"Soll ich {title} {dayw} um {say_clock(*clock, 'de')} eintragen?",
                            f"{title} {dayw} um {say_clock(*clock, 'de')} eintragen?"),
               en=f"Add {title} {dayw} at {say_clock(*clock, 'en')}?",
-              fr=f"J'ajoute {title} {dayw} à {say_clock(*clock, 'fr')} ?")
+              fr=f"J'ajoute {title} {dayw} à {say_clock(*clock, 'fr')} ?",
+              es=(f"¿Añado {title} {dayw} {at_clock(*clock, 'es')}?", f"¿Apunto {title} {dayw} {at_clock(*clock, 'es')}?"))
         def go():
             if not DRY:
                 client_for(target, "cal").create_object_sync(ev, ECal.OperationFlags.NONE, None)
@@ -3045,12 +3248,13 @@ def do_calendar(text, f, lang, rnd):
         evs = [e for e in events(now, now + datetime.timedelta(days=30)) if e[0] >= now or e[1]]
         if not evs:
             return P(lang, f, de="In den nächsten 30 Tagen steht nichts an.", en="Nothing in the next 30 days.",
-                     fr="Rien dans les 30 prochains jours.")
+                     fr="Rien dans les 30 prochains jours.", es="Nada en los próximos 30 días.")
         st = evs[0][0]
         remember(rnd, "events", evs, lang, said=1)
         return P(lang, f, de=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
                  en=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
-                 fr=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.")
+                 fr=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
+                 es=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.")
     return calendar_list(parse_day(when, today) or parse_day(text, today) or (today, 1), f, lang, rnd)
 
 
@@ -3060,20 +3264,24 @@ def calendar_list(day, f, lang, rnd):
     start = datetime.datetime(day[0].year, day[0].month, day[0].day).astimezone()
     evs = events(start, start + datetime.timedelta(days=day[1]))
     span = say_day(day[0], lang, today) if day[1] == 1 else {"de": "in dem Zeitraum", "en": "in that time",
-                                                             "fr": "sur cette période"}[lang]
+                                                             "fr": "sur cette période", "es": "en ese tiempo"}[lang]
     remember(rnd, "events", evs, lang, said=1 if day[1] > 1 else min(4, len(evs)), day=day,
              listen=FOLLOW_LISTEN if evs else 0)
     if not evs:
         return P(lang, f, de=(f"{span.capitalize()} haben Sie keine Termine.", f"{span.capitalize()} hast du nichts vor."),
-                 en=f"Nothing {span}.", fr=f"Rien {span}.")
+                 en=f"Nothing {span}.", fr=f"Rien {span}.",
+                                        es=(f"{span.capitalize()} no tiene citas.", f"{span.capitalize()} no tienes nada."))
     if day[1] > 1:
         return P(lang, f, de=(f"Sie haben {len(evs)} Termine, der erste {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
                               f"{len(evs)} Termine, der erste {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}."),
                  en=f"{len(evs)} events, the first {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
-                 fr=f"{len(evs)} rendez-vous, le premier {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.")
+                 fr=f"{len(evs)} rendez-vous, le premier {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
+                 es=(f"Tiene {len(evs)} citas, la primera {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
+                     f"{len(evs)} citas, la primera {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}."))
     return P(lang, f, de=(f"{span.capitalize()} haben Sie {len(evs)} Termin{'e' if len(evs) > 1 else ''}: {say_events(evs, lang, today)}.",
                           f"{span.capitalize()}: {say_events(evs, lang, today)}."),
-             en=f"{span.capitalize()}: {say_events(evs, lang, today)}.", fr=f"{span.capitalize()} : {say_events(evs, lang, today)}.")
+             en=f"{span.capitalize()}: {say_events(evs, lang, today)}.", fr=f"{span.capitalize()} : {say_events(evs, lang, today)}.",
+                                                                         es=f"{span.capitalize()}: {say_events(evs, lang, today)}.")
 
 
 # --- what is new: missed calls, unread messages, notifications, the rest of today --------------------------
@@ -3084,13 +3292,15 @@ COUNTED = {"org.gnome.Calls.desktop", "sm.puri.Chatty.desktop", APP_ID + ".deskt
 NEWS = re.compile(r"\b(neuigkeit\w*|(was|etwas|irgendwas|nichts) neues|(gibt'?s|gibt es) neues|verpasst\w*|"
                   r"neue\w* (nachricht|sms)\w*|wer hat (mich )?angerufen|news|what'?s new|anything new|"
                   r"did i miss|have i missed|missed|who called|quoi de neuf|du nouveau|rien de nouveau|"
-                  r"j'ai (raté|manqué)|manqués?|nouveaux? messages?|qui (m'a )?appelé)\b", re.I)
-SENDING = re.compile(r"\b(schreib\w*|schick\w*|send\w*|write|écri\w*|envoie\w*)\b", re.I)
-ONLY_CALLS = re.compile(r"\b(anruf\w*|angerufen|calls?|called|appels?|appelé)\b", re.I)
-ONLY_MESSAGES = re.compile(r"\b(nachricht\w*|sms|messages?|textos?)\b", re.I)
-MAIL_WORD = re.compile(r"\b(e-?mails?|mails?|posteingang|inbox|courriels?)\b", re.I)
+                  r"j'ai (raté|manqué)|manqués?|nouveaux? messages?|qui (m'a )?appelé|novedad\w*|qué hay de nuevo|"
+                  r"algo nuevo|(me )?he perdido|perdidas?|mensajes? nuevos?|quién me ha llamado)\b", re.I)
+SENDING = re.compile(r"\b(schreib\w*|schick\w*|send\w*|write|écri\w*|envoie\w*|escrib\w*|escríbe\w*|envía\w*|envia\w*|"
+                     r"mand\w*|mánda\w*)\b", re.I)
+ONLY_CALLS = re.compile(r"\b(anruf\w*|angerufen|calls?|called|appels?|appelé|llamadas?|llamado)\b", re.I)
+ONLY_MESSAGES = re.compile(r"\b(nachricht\w*|sms|messages?|textos?|mensajes?)\b", re.I)
+MAIL_WORD = re.compile(r"\b(e-?mails?|mails?|posteingang|inbox|courriels?|correos?|bandeja de entrada)\b", re.I)
 MAIL_NEWS = re.compile(r"\b(neu\w*|ungelesen\w*|new|unread|nouveaux?|nouvelles?|non lus?|lies\w*|vorlesen|read|lis|"
-                       r"lisez|hab\w*|gibt|have|got|any|ai-je|j'ai)\b", re.I)
+                       r"lisez|hab\w*|gibt|have|got|any|ai-je|j'ai|nuevos?|sin leer|lee\w*|lée\w*|tengo|hay)\b", re.I)
 CHATTY_UNREAD = ("SELECT t.id, t.name, t.alias, COUNT(m.id) FROM threads t "
                  "JOIN messages m ON m.thread_id = t.id AND m.id >= t.last_read_id "  # Chatty counts the same way
                  "WHERE t.last_read_id IS NOT NULL AND t.visibility = 0 AND m.direction = 1 "
@@ -3168,7 +3378,8 @@ def message_texts(thread_id, lang, path=None):
         elif kind == 2:  # HTML-escaped text
             body = html.unescape(body)
         elif kind not in (0, 1):  # a link, a place, a file, a picture
-            body = {"de": "ein Anhang", "en": "an attachment", "fr": "une pièce jointe"}[lang]
+            body = {"de": "ein Anhang", "en": "an attachment", "fr": "une pièce jointe",
+                                                               "es": "un archivo adjunto"}[lang]
         body = " ".join(body.split())
         if body:
             out.append(body if len(body) <= 200 else body[:200].rsplit(" ", 1)[0] + " …")
@@ -3202,7 +3413,8 @@ def senders(names, unknown, lang):
     if u == 1:
         known.append(unknown)
     elif u > 1:
-        known.append({"de": f"{u} unbekannten Nummern", "en": f"{u} unknown numbers", "fr": f"{u} numéros inconnus"}[lang])
+        known.append({"de": f"{u} unbekannten Nummern", "en": f"{u} unknown numbers", "fr": f"{u} numéros inconnus",
+                                                                                      "es": f"{u} números desconocidos"}[lang])
     return join_names(known, lang)
 
 
@@ -3221,9 +3433,10 @@ def do_news(text, f, lang, rnd):
         return no_access("messages", f, lang)
     if not ACCESS & {"calls", "messages", "notifications", "calendar"}:
         return P(lang, f, de="Kein Zugriff für Neuigkeiten erlaubt.", en="No access allowed for news.",
-                 fr="Aucun accès autorisé pour les nouveautés.")
+                 fr="Aucun accès autorisé pour les nouveautés.", es="No tengo permitido el acceso a las novedades.")
     book = contacts_by_number() if "contacts" in ACCESS else {}
-    unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu"}[lang]
+    unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu",
+                                                                            "es": "un número desconocido"}[lang]
     parts, items = [], []
 
     def by(word, names, comma=False):
@@ -3239,7 +3452,8 @@ def do_news(text, f, lang, rnd):
         parts.append(P(lang, f, de=f"Ein verpasster Anruf{by('von', names)}." if total == 1 else
                        f"{total} verpasste Anrufe{by('von', names, True)}.",
                        en=f"A missed call{by('from', names)}." if total == 1 else f"{total} missed calls{by('from', names, True)}.",
-                       fr=f"Un appel manqué{by('de', names)}." if total == 1 else f"{total} appels manqués{by('de', names, True)}."))
+                       fr=f"Un appel manqué{by('de', names)}." if total == 1 else f"{total} appels manqués{by('de', names, True)}.",
+                       es=f"Una llamada perdida{by('de', names)}." if total == 1 else f"{total} llamadas perdidas{by('de', names, True)}."))
     chats = [] if calls_only or "messages" not in ACCESS else unread_messages()
     if chats:
         names = []
@@ -3253,7 +3467,8 @@ def do_news(text, f, lang, rnd):
                        f"{total} neue Nachrichten{by('von', names, True)}.",
                        en=f"A new message{by('from', names)}." if total == 1 else f"{total} new messages{by('from', names, True)}.",
                        fr=f"Un nouveau message{by('de', names)}." if total == 1 else
-                       f"{total} nouveaux messages{by('de', names, True)}."))
+                       f"{total} nouveaux messages{by('de', names, True)}.",
+                       es=f"Un mensaje nuevo{by('de', names)}." if total == 1 else f"{total} mensajes nuevos{by('de', names, True)}."))
     if calls_only or messages_only:
         if items:
             remember(rnd, "news", items, lang)
@@ -3261,7 +3476,9 @@ def do_news(text, f, lang, rnd):
         return P(lang, f, de=("Sie haben keine verpassten Anrufe.", "Keine verpassten Anrufe.") if calls_only else
                  ("Sie haben keine neuen Nachrichten.", "Keine neuen Nachrichten."),
                  en="No missed calls." if calls_only else "No new messages.",
-                 fr="Aucun appel manqué." if calls_only else "Aucun nouveau message.")
+                 fr="Aucun appel manqué." if calls_only else "Aucun nouveau message.",
+                 es=("No tiene llamadas perdidas.", "No hay llamadas perdidas.") if calls_only else
+                 ("No tiene mensajes nuevos.", "No hay mensajes nuevos."))
     notes = [n for n in notifications() if "email" in ACCESS or not mail_app(n[0])] \
         if "notifications" in ACCESS else []
     if notes:
@@ -3269,20 +3486,24 @@ def do_news(text, f, lang, rnd):
         more = len(notes) - len(said)
         head = P(lang, f, de="Eine Benachrichtigung: " if len(notes) == 1 else f"{len(notes)} Benachrichtigungen: ",
                  en="One notification: " if len(notes) == 1 else f"{len(notes)} notifications: ",
-                 fr="Une notification : " if len(notes) == 1 else f"{len(notes)} notifications : ")
-        tail_ = {"de": f", und {more} weitere", "en": f", and {more} more", "fr": f", et {more} autres"}[lang] if more else ""
+                 fr="Une notification : " if len(notes) == 1 else f"{len(notes)} notifications : ",
+                 es="Una notificación: " if len(notes) == 1 else f"{len(notes)} notificaciones: ")
+        tail_ = {"de": f", und {more} weitere", "en": f", and {more} more", "fr": f", et {more} autres",
+                                                                            "es": f", y {more} más"}[lang] if more else ""
         parts.append(head + ". ".join(s.rstrip(".") for s in said) + tail_ + ".")
     now = datetime.datetime.now().astimezone()
     midnight = datetime.datetime.combine(now.date() + datetime.timedelta(1), datetime.time()).astimezone()
     today = [e for e in events(now, midnight) if e.allday or e.start >= now] if "calendar" in ACCESS else []
     if not parts:
         if not today:
-            return P(lang, f, de=("Es gibt nichts Neues.", "Nix Neues."), en="Nothing new.", fr="Rien de nouveau.")
+            return P(lang, f, de=("Es gibt nichts Neues.", "Nix Neues."), en="Nothing new.", fr="Rien de nouveau.",
+                                                                                             es=("No hay nada nuevo.", "Nada nuevo."))
         parts.append(P(lang, f, de=("Sie haben nichts verpasst.", "Nix verpasst."), en="Nothing missed.",
-                       fr="Rien de manqué."))
+                       fr="Rien de manqué.", es=("No se ha perdido nada.", "No te has perdido nada.")))
     if today:
         s = say_events(today, lang, now.date())
-        parts.append(P(lang, f, de=f"Heute noch: {s}.", en=f"Still today: {s}.", fr=f"Encore aujourd'hui : {s}."))
+        parts.append(P(lang, f, de=f"Heute noch: {s}.", en=f"Still today: {s}.", fr=f"Encore aujourd'hui : {s}.",
+                                                                                 es=f"Todavía hoy: {s}."))
     if items:
         remember(rnd, "news", items, lang)
     return " ".join(parts)
@@ -3299,23 +3520,27 @@ def do_mail(text, f, lang, rnd):
         return mail_unreachable(e.args[0], f, lang)
     if not count:
         return P(lang, f, de=("Sie haben keine ungelesenen Mails.", "Keine ungelesenen Mails."), en="No unread emails.",
-                 fr="Aucun mail non lu.")
+                 fr="Aucun mail non lu.", es=("No tiene correos sin leer.", "No hay correos sin leer."))
     remember(rnd, "news", [("mail", m) for m in mails], lang)
     if READ.search(text):
         return read_mails(mails, f, lang, rnd)
     who = join_names(list(dict.fromkeys(s for s, _, _ in mails))[:3], lang)
-    more = "" if count <= len(mails) else {"de": " und weiteren", "en": " and others", "fr": " et d'autres"}[lang]
+    more = "" if count <= len(mails) else {"de": " und weiteren", "en": " and others", "fr": " et d'autres",
+                                                                                       "es": " y otros"}[lang]
     return P(lang, f, de=f"Eine ungelesene Mail von {who}." if count == 1 else f"{count} ungelesene Mails, von {who}{more}.",
              en=f"One unread email from {who}." if count == 1 else f"{count} unread emails, from {who}{more}.",
-             fr=f"Un mail non lu de {who}." if count == 1 else f"{count} mails non lus, de {who}{more}.")
+             fr=f"Un mail non lu de {who}." if count == 1 else f"{count} mails non lus, de {who}{more}.",
+             es=f"Un correo sin leer de {who}." if count == 1 else f"{count} correos sin leer, de {who}{more}.")
 
 
 def mail_unreachable(why, f, lang):
     if why == "account":
         return P(lang, f, de="Es ist kein Mail-Konto zum Empfangen eingerichtet.", en="There is no mail account to receive with.",
-                 fr="Aucun compte mail de réception n'est configuré.")
+                 fr="Aucun compte mail de réception n'est configuré.",
+                 es="No hay ninguna cuenta de correo para recibir.")
     return P(lang, f, de=("Ich komme gerade nicht an Ihren Posteingang.", "Komm grad nicht an deinen Posteingang."),
-             en="I can't reach your inbox right now.", fr="Je n'arrive pas à joindre votre boîte de réception.")
+             en="I can't reach your inbox right now.", fr="Je n'arrive pas à joindre votre boîte de réception.",
+                                                       es=("Ahora mismo no llego a su bandeja de entrada.", "Ahora mismo no llego a tu bandeja de entrada."))
 
 
 def read_mails(mails, f, lang, rnd):
@@ -3327,7 +3552,7 @@ def read_mails(mails, f, lang, rnd):
     rnd.listen = FOLLOW_LISTEN
     lines = []
     for sender, subject, uid in mails[:3]:
-        about = subject or {"de": "ohne Betreff", "en": "no subject", "fr": "sans objet"}[lang]
+        about = subject or {"de": "ohne Betreff", "en": "no subject", "fr": "sans objet", "es": "sin asunto"}[lang]
         body = texts.get(uid, "")
         body = body if not body or body.endswith((".", "!", "?", "…")) else body + "."
         lines.append(f"{sender}: {about.rstrip('.')}." + (f" {body}" if body else ""))
@@ -3335,8 +3560,8 @@ def read_mails(mails, f, lang, rnd):
 
 
 READ = re.compile(r"\b(lies\w*|vorlesen|was (schreibt|schrieb|steht|stand|will|wollte)|read|what does|lis|lisez|"
-                  r"que dit)\b", re.I)
-BACK = re.compile(r"\b(zurück\w*|back|rappel\w*)\b", re.I)
+                  r"que dit|lee\w*|lée\w*|qué (dice|pone|escribe|quiere))\b", re.I)
+BACK = re.compile(r"\b(zurück\w*|back|rappel\w*|devuélve\w*|devolver)\b", re.I)
 
 
 def follow_news(ctx, text, f, lang, rnd):
@@ -3361,11 +3586,13 @@ def follow_news(ctx, text, f, lang, rnd):
             rnd.listen = FOLLOW_ASK
             return only_n(len(calls), f, lang)
         if i is None and len(calls) > 1:
-            lst = join_names([fn for fn, _ in calls[:3]], lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+            lst = join_names([fn for fn, _ in calls[:3]], lang, {"de": " oder ", "en": " or ", "fr": " ou ",
+                                                                                               "es": " o "})
             remember(rnd, "contacts", calls[:3], lang, resume=lambda c, r: call_confirm(c, "any", f, lang, r),
                      listen=FOLLOW_ASK)
             return P(lang, f, de=(f"Wen meinen Sie: {lst}?", f"Wen meinst du: {lst}?"), en=f"Who do you mean: {lst}?",
-                     fr=f"Qui voulez-vous dire : {lst} ?")
+                     fr=f"Qui voulez-vous dire : {lst} ?",
+                     es=(f"¿A quién se refiere: {lst}?", f"¿A quién te refieres: {lst}?"))
         forget()
         return call_confirm(calls[i or 0], "any", f, lang, rnd)
     mails = [c for k, c in ctx.items if k == "mail"]
@@ -3379,7 +3606,7 @@ def follow_news(ctx, text, f, lang, rnd):
             return no_access("messages", f, lang)
         if not chats:
             return P(lang, f, de=("Da ist nichts zum Vorlesen.", "Nix zum Vorlesen."), en="Nothing to read.",
-                     fr="Rien à lire.")
+                     fr="Rien à lire.", es=("No hay nada que leer.", "Nada que leer."))
         said = words_of(text)
         picked = [c for c in chats if words_of(c[1]) & said - STOPWORDS] or chats
         lines = []
@@ -3391,7 +3618,8 @@ def follow_news(ctx, text, f, lang, rnd):
         rnd.listen = FOLLOW_LISTEN
         if not lines:
             return P(lang, f, de=("Die Nachrichten sind inzwischen gelesen.", "Schon gelesen."),
-                     en="They have been read since.", fr="Ils ont été lus entre-temps.")
+                     en="They have been read since.", fr="Ils ont été lus entre-temps.",
+                                                      es=("Ya se han leído entretanto.", "Ya están leídos."))
         return " ".join(s if s.endswith((".", "!", "?", "…")) else s + "." for s in lines)
     return None
 
@@ -3434,7 +3662,7 @@ def message_body(body, kind, lang):
     elif kind == 2:  # HTML-escaped text
         body = html.unescape(body or "")
     elif kind not in (0, 1):  # a link, a place, a file, a picture
-        return {"de": "ein Anhang", "en": "an attachment", "fr": "une pièce jointe"}[lang]
+        return {"de": "ein Anhang", "en": "an attachment", "fr": "une pièce jointe", "es": "un archivo adjunto"}[lang]
     body = re.sub(r"\s+", " ", body or "").strip()
     return body if len(body) <= 300 else body[:300].rsplit(" ", 1)[0] + " …"
 
@@ -3469,7 +3697,8 @@ def announce_messages():
         return
     lang = home_lang()
     book = contacts_by_number() if "contacts" in p["data-access"] else {}
-    unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu"}[lang]
+    unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu",
+                                                                            "es": "un número desconocido"}[lang]
     lines = []
     for _, address, alias, body, kind in new[:3]:
         c = book.get(tail(address or ""))
@@ -3479,9 +3708,10 @@ def announce_messages():
     more = len(new) - len(lines)
     head = P(lang, False, de="Neue Nachricht von " if len(new) == 1 else f"{len(new)} neue Nachrichten. ",
              en="New message from " if len(new) == 1 else f"{len(new)} new messages. ",
-             fr="Nouveau message de " if len(new) == 1 else f"{len(new)} nouveaux messages. ")
+             fr="Nouveau message de " if len(new) == 1 else f"{len(new)} nouveaux messages. ",
+             es="Mensaje nuevo de " if len(new) == 1 else f"{len(new)} mensajes nuevos. ")
     said = head + " ".join(lines) + ({"de": f" Und {more} weitere.", "en": f" And {more} more.",
-                                      "fr": f" Et {more} autres."}[lang] if more else "")
+                                      "fr": f" Et {more} autres.", "es": f" Y {more} más."}[lang] if more else "")
     record("a", said)
     if not DRY:
         speak(said, lang)  # the speech turns the music down while it speaks
@@ -3524,33 +3754,40 @@ def context():
     return LAST
 
 
-ORDINALS = [r"erste[nmrs]?|first|premi(?:er|ère)|nummer eins|number one|numéro un",
-            r"zweite[nmrs]?|second|deuxième|seconde|nummer zwei|number two|numéro deux",
-            r"dritte[nmrs]?|third|troisième|nummer drei|number three|numéro trois",
-            r"vierte[nmrs]?|fourth|quatrième|nummer vier|number four|numéro quatre",
-            r"fünfte[nmrs]?|fifth|cinquième"]
-LAST_ONE = re.compile(r"\b(letzte[nmrs]?|last( one)?|derni(er|ère))\b", re.I)
+ORDINALS = [r"erste[nmrs]?|first|premi(?:er|ère)|nummer eins|number one|numéro un|primer[oa]?|(el|la) uno|número uno",
+            r"zweite[nmrs]?|second|deuxième|seconde|nummer zwei|number two|numéro deux|segund[oa]|número dos",
+            r"dritte[nmrs]?|third|troisième|nummer drei|number three|numéro trois|tercer[oa]?|número tres",
+            r"vierte[nmrs]?|fourth|quatrième|nummer vier|number four|numéro quatre|cuart[oa]|número cuatro",
+            r"fünfte[nmrs]?|fifth|cinquième|quint[oa]"]
+LAST_ONE = re.compile(r"\b(letzte[nmrs]?|last( one)?|derni(er|ère)|últim[oa])\b", re.I)
 # another request, not a question about the last answer
 FOREIGN = re.compile(r"\b(spiel\w*|play|album|lied|song|radio|sender|podcast|playlist|joue|timer|wecker|minuteur|"
                      r"licht|lampe|taschenlampe|torch|wlan|wi-?fi|bluetooth|lautlos|lauter|leiser|helligkeit|"
-                     r"mail|e-mail|sms|nachricht|schreib\w*|write|écris|uhr ist|spät|time is it|quelle heure|akku|battery)\b", re.I)
+                     r"mail|e-mail|sms|nachricht|schreib\w*|write|écris|uhr ist|spät|time is it|quelle heure|akku|battery|"
+                     r"pon\b|ponme|reproduce|canción|emisora|temporizador|alarma|linterna|wifi|correo|mensaje|escribe|"
+                     r"qué hora|batería)\b", re.I)
 MORE = re.compile(r"\b(welche noch|was noch|sonst noch|die (anderen|restlichen|übrigen)|den rest|und weiter|weitere|"
-                  r"(the )?others|what else|any more|the rest|les autres|quoi d'autre|et encore)\b", re.I)
+                  r"(the )?others|what else|any more|the rest|les autres|quoi d'autre|et encore|(los|las) demás|"
+                  r"qué más|algo más|el resto|(los|las) otr[oa]s)\b", re.I)
 AFTER = re.compile(r"^(und )?(danach|dann)\b|\b(der|den|die) nächsten?\b(?!\s+(woche|monat|tag|termin))|what('s| is) (after|next)|"
-                   r"\band then\b|\bafter that\b|\bet après\b|\bensuite\b", re.I)
-WHERE = re.compile(r"\b(wo|wohin|ort|adresse|where|location|place|où|lieu|adresse)\b", re.I)
+                   r"\band then\b|\bafter that\b|\bet après\b|\bensuite\b|^(y )?(después|luego)\b|\by después\b|"
+                   r"\b(el|la) siguiente\b", re.I)
+WHERE = re.compile(r"\b(wo|wohin|ort|adresse|where|location|place|où|lieu|adresse|dónde|lugar|dirección)\b", re.I)
 UNTIL = re.compile(r"\b(bis wann|wie lange|endet|ende|aufhör\w*|how long|until when|when does it end|ends?|"
-                   r"jusqu'à quand|combien de temps|fin(it)?)\b", re.I)
+                   r"jusqu'à quand|combien de temps|fin(it)?|hasta cuándo|cuánto dura|termina)\b", re.I)
 ABOUT = re.compile(r"\b(worum|notiz|notizen|beschreibung|details?|einzelheiten|about|notes?|description|"
-                   r"de quoi|détails?)\b", re.I)
-WHEN = re.compile(r"\b(wann|uhrzeit|um wie viel|when|what time|quand|à quelle heure)\b", re.I)
-CALLING = re.compile(r"\b(ruf\w*|anruf\w*|call|appel\w*|wähl\w*)\b", re.I)
-PRONOUN = re.compile(r"\b(der|die|das|den|dem|er|sie|es|ihn|dort|da|it|that|this|there|il|elle|ça|celui|celle|là)\b", re.I)
+                   r"de quoi|détails?|de qué (va|trata)|notas?|descripción|detalles?)\b", re.I)
+WHEN = re.compile(r"\b(wann|uhrzeit|um wie viel|when|what time|quand|à quelle heure|cuándo|a qué hora)\b", re.I)
+CALLING = re.compile(r"\b(ruf\w*|anruf\w*|call|appel\w*|wähl\w*|llam\w*)\b", re.I)
+PRONOUN = re.compile(r"\b(der|die|das|den|dem|er|sie|es|ihn|dort|da|it|that|this|there|il|elle|ça|celui|celle|là|"
+                     r"ese|esa|eso|ahí|allí|él|ella)\b", re.I)
 CHANGE = re.compile(r"\b(lösch\w*|entfern\w*|streich\w*|absag\w*|sag\w* .*\bab|verschieb\w*|verleg\w*|delete|remove|cancel|"
-                    r"move|supprim\w*|annul\w*|déplac\w*)\b", re.I)
+                    r"move|supprim\w*|annul\w*|déplac\w*|borr\w*|bórr\w*|elimin\w*|cancel\w*|mueve|mover|muév\w*|"
+                    r"cambi\w*)\b", re.I)
 NOBODY = re.compile(r"\b(keine[nr]?|niemand\w*|none|neither|nobody|aucun\w*|personne|abbrech\w*|vergiss|egal|"
-                    r"never ?mind|laisse tomber)\b", re.I)
-STOPWORDS = {"termin", "termine", "heute", "morgen", "event", "meeting", "rendez", "vous", "danach", "noch"}
+                    r"never ?mind|laisse tomber|ninguno|ninguna|nadie|olvídalo|déjalo|da igual|cancela\w*)\b", re.I)
+STOPWORDS = {"termin", "termine", "heute", "morgen", "event", "meeting", "rendez", "vous", "danach", "noch", "cita", "citas",
+             "hoy", "manana", "reunion"}  # folded, as words_of gives them
 
 
 def ordinal(text, n):
@@ -3569,7 +3806,7 @@ def words_of(s):
 
 def only_n(n, f, lang):
     return P(lang, f, de=(f"Ich hatte nur {n} genannt.", f"Waren nur {n}."), en=f"There were only {n}.",
-             fr=f"Il n'y en avait que {n}.")
+             fr=f"Il n'y en avait que {n}.", es=(f"Solo había {n}.", f"Solo eran {n}."))
 
 
 def follow_up(ctx, text, f, lang, rnd):
@@ -3586,7 +3823,7 @@ def follow_up(ctx, text, f, lang, rnd):
     return {"contacts": follow_contacts, "numbers": follow_numbers}.get(ctx.kind, follow_events)(ctx, text, f, lang, rnd)
 
 
-NO = re.compile(r"\b(nein|nee|nö|no|non|nicht|nine|falsch|wrong|faux)\b", re.I)
+NO = re.compile(r"\b(nein|nee|nö|no|non|nicht|nine|falsch|wrong|faux|incorrecto)\b", re.I)
 
 
 def follow_contacts(ctx, text, f, lang, rnd):
@@ -3597,7 +3834,8 @@ def follow_contacts(ctx, text, f, lang, rnd):
             forget()
             rnd.listen = FOLLOW_ASK
             return P(lang, f, de=("Dann sagen Sie bitte den ganzen Namen.", "Dann sag bitte den ganzen Namen."),
-                     en="Then please say the full name.", fr="Alors dites le nom complet.")
+                     en="Then please say the full name.", fr="Alors dites le nom complet.",
+                                                          es=("Entonces dígame el nombre completo, por favor.", "Entonces dime el nombre completo."))
         if YES.search(text):
             i = 0
     if i is None:
@@ -3609,13 +3847,14 @@ def follow_contacts(ctx, text, f, lang, rnd):
     if i is None:
         if NOBODY.search(text):
             forget()
-            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.", es="Cancelado.")
         if len(text.split()) > 3:
             return None
         rnd.listen = FOLLOW_ASK
-        lst = join_names([fn for fn, _ in ctx.items], lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+        lst = join_names([fn for fn, _ in ctx.items], lang, {"de": " oder ", "en": " or ", "fr": " ou ", "es": " o "})
         return P(lang, f, de=(f"Wen meinen Sie: {lst}?", f"Wen meinst du: {lst}?"), en=f"Who do you mean: {lst}?",
-                 fr=f"Qui voulez-vous dire : {lst} ?")
+                 fr=f"Qui voulez-vous dire : {lst} ?",
+                 es=(f"¿A quién se refiere: {lst}?", f"¿A quién te refieres: {lst}?"))
     if i >= n:
         rnd.listen = FOLLOW_ASK
         return only_n(n, f, lang)
@@ -3646,7 +3885,7 @@ def say_dated(evs, lang, today):
 
 def follow_events(ctx, text, f, lang, rnd):
     today = datetime.date.today()
-    if re.match(r"\s*(und|and|et)\b", text, re.I) and len(text.split()) <= 5:
+    if re.match(r"\s*(und|and|et|y)\b", text, re.I) and len(text.split()) <= 5:
         day = parse_day(text, today)
         if day:
             return calendar_list(day, f, lang, rnd)
@@ -3657,19 +3896,21 @@ def follow_events(ctx, text, f, lang, rnd):
     if MORE.search(text):
         part = ctx.items[ctx.said:ctx.said + 4]
         if not part:
-            return P(lang, f, de=("Das waren alle.", "Das war's."), en="That was all.", fr="C'est tout.")
+            return P(lang, f, de=("Das waren alle.", "Das war's."), en="That was all.", fr="C'est tout.",
+                                                                                        es=("Eso era todo.", "Eso es todo."))
         ctx.said += len(part)
         ctx.focus = ctx.said - 1 if len(part) == 1 else None
         rnd.listen = FOLLOW_LISTEN
         s = say_dated(part, lang, today) if dated else say_events(part, lang, today)
         rest = n - ctx.said
-        s += {"de": f", und {rest} weitere", "en": f", and {rest} more", "fr": f", et {rest} autres"}[lang] if rest else ""
+        s += {"de": f", und {rest} weitere", "en": f", and {rest} more", "fr": f", et {rest} autres",
+                                                                         "es": f", y {rest} más"}[lang] if rest else ""
         return s[0].upper() + s[1:] + "."
     if AFTER.search(text):
         k = (ctx.focus if ctx.focus is not None else ctx.said - 1) + 1
         if k >= n:
             return P(lang, f, de=("Danach kommt nichts mehr.", "Danach nichts mehr."), en="Nothing after that.",
-                     fr="Rien après.")
+                     fr="Rien après.", es=("Después no hay nada más.", "Nada más después."))
         picked = [k]
         ctx.said = max(ctx.said, k + 1)
     else:
@@ -3682,9 +3923,10 @@ def follow_events(ctx, text, f, lang, rnd):
         elif not picked and short and PRONOUN.search(text):
             rnd.listen = FOLLOW_ASK
             names = join_names([e.summary for e in ctx.items[:min(ctx.said, 4)]], lang,
-                               {"de": " oder ", "en": " or ", "fr": " ou "})
+                               {"de": " oder ", "en": " or ", "fr": " ou ", "es": " o "})
             return P(lang, f, de=(f"Welchen Termin meinen Sie: {names}?", f"Welchen: {names}?"),
-                     en=f"Which one: {names}?", fr=f"Lequel : {names} ?")
+                     en=f"Which one: {names}?", fr=f"Lequel : {names} ?",
+                                                es=(f"¿Qué cita: {names}?", f"¿Cuál: {names}?"))
     if not picked:
         return None
     if picked[0] >= n:
@@ -3703,31 +3945,34 @@ def event_detail(e, text, f, lang, rnd):
     today = datetime.date.today()
     day = say_day(e.start.date(), lang, today)
     if e.allday:
-        span = {"de": "ganztägig", "en": "all day", "fr": "toute la journée"}[lang]
+        span = {"de": "ganztägig", "en": "all day", "fr": "toute la journée", "es": "todo el día"}[lang]
     else:
         span = say_clock(e.start.hour, e.start.minute, lang)
         if e.end and e.end > e.start:
             to = say_clock(e.end.hour, e.end.minute, lang)
             if e.end.date() != e.start.date():
                 to = f"{say_day(e.end.date(), lang, today)} {to}"
-            span += {"de": " bis ", "en": " to ", "fr": " à "}[lang] + to
+            span += {"de": " bis ", "en": " to ", "fr": " à ", "es": " a "}[lang] + to
     s = e.summary
     if WHERE.search(text):
         if not e.location:
             return P(lang, f, de=(f"Bei {s} ist kein Ort eingetragen.", f"Bei {s} steht kein Ort."),
-                     en=f"No place saved for {s}.", fr=f"Pas de lieu pour {s}.")
+                     en=f"No place saved for {s}.", fr=f"Pas de lieu pour {s}.",
+                                                    es=(f"{s} no tiene ningún lugar guardado.", f"{s} no tiene lugar."))
         return f"{s}: {e.location}."
     if UNTIL.search(text):
         if e.allday:
-            return P(lang, f, de=f"{s} geht den ganzen Tag.", en=f"{s} is all day.", fr=f"{s} dure toute la journée.")
+            return P(lang, f, de=f"{s} geht den ganzen Tag.", en=f"{s} is all day.", fr=f"{s} dure toute la journée.",
+                                                                                     es=f"{s} dura todo el día.")
         if not (e.end and e.end > e.start):
             return P(lang, f, de=f"Bei {s} ist kein Ende eingetragen.", en=f"No end saved for {s}.",
-                     fr=f"Pas de fin pour {s}.")
-        return P(lang, f, de=f"{s}: {day}, {span}.", en=f"{s}: {day}, {span}.", fr=f"{s} : {day}, {span}.")
+                     fr=f"Pas de fin pour {s}.", es=f"{s} no tiene hora de fin guardada.")
+        return P(lang, f, de=f"{s}: {day}, {span}.", en=f"{s}: {day}, {span}.", fr=f"{s} : {day}, {span}.",
+                                                                                es=f"{s}: {day}, {span}.")
     if ABOUT.search(text):
         if not e.note:
             return P(lang, f, de=(f"Zu {s} ist nichts notiert.", f"Zu {s} steht nichts."), en=f"No notes for {s}.",
-                     fr=f"Pas de note pour {s}.")
+                     fr=f"Pas de note pour {s}.", es=(f"{s} no tiene notas.", f"{s} no tiene notas."))
         note = e.note if len(e.note) <= 200 else e.note[:200].rsplit(" ", 1)[0] + " …"
         return f"{s}: {note}"
     where = f", {e.location}" if e.location else ""
@@ -3797,9 +4042,11 @@ def launch_app(desktop_id):
                     "--", "gio", "launch", path], check=True, timeout=15)
 
 
-OPEN_APP = re.compile(r"^\W*(bitte\s+)?(öffne\w*|starte?|open|launch|ouvre|lance|mach\s+(?P<mach>.+?)\s+auf\W*$)", re.I)
+OPEN_APP = re.compile(r"^\W*(bitte\s+)?(öffne\w*|starte?|open|launch|ouvre|lance|abre|ábreme|inicia|arranca|"
+                      r"mach\s+(?P<mach>.+?)\s+auf\W*$)", re.I)
 APP_FILLER = re.compile(r"\b(bitte|please|mal|mir|die|den|das|der|the|la|le|les|l|my|meine?n?|mon|ma|mes|apps?|"
-                        r"anwendung|application|programm|s'il te plaît|s'il vous plaît|für mich|for me)\b", re.I)
+                        r"anwendung|application|programm|s'il te plaît|s'il vous plaît|für mich|for me|por favor|el|los|"
+                        r"las|mi|mis|aplicación|programa)\b", re.I)
 
 
 def app_target(text):
@@ -3848,17 +4095,19 @@ def do_app(text, f, lang, rnd):
     info = find_app(name)
     if info is None:
         return P(lang, f, de=f"Ich finde keine App „{name}“.", en=f"I can't find an app called {name}.",
-                 fr=f"Je ne trouve pas d'application « {name} ».")
+                 fr=f"Je ne trouve pas d'application « {name} ».",
+                 es=f"No encuentro ninguna aplicación llamada {name}.")
     rnd.raw2 = info.get_id()
     launch_app(info.get_id())
     rnd.silent = True  # the app on the screen says it
     shown = info.get_display_name()
-    return P(lang, f, de=f"{shown} startet.", en=f"Opening {shown}.", fr=f"J'ouvre {shown}.")
+    return P(lang, f, de=f"{shown} startet.", en=f"Opening {shown}.", fr=f"J'ouvre {shown}.", es=f"Abriendo {shown}.")
 
 
 SNAPSHOT = ("org.gnome.Snapshot", "/org/gnome/Snapshot/window")
-PHOTO = re.compile(r"\b(mach\w*|nimm|knips\w*|schie(ß|ss)\w*|take|snap|prends|fais)\b.*\b(fotos?|photos?|pictures?|pics?)\b", re.I)
-PHOTO_DELAY = re.compile(r"\b(\d{1,2})\s*(sekunden|sek|seconds?|secs?|secondes?)\b", re.I)
+PHOTO = re.compile(r"\b(mach\w*|nimm|knips\w*|schie(ß|ss)\w*|take|snap|prends|fais|haz\w*|saca\w*|sáca\w*|toma)\b.*"
+                   r"\b(fotos?|photos?|pictures?|pics?)\b", re.I)
+PHOTO_DELAY = re.compile(r"\b(\d{1,2})\s*(sekunden|sek|seconds?|secs?|secondes?|segundos?)\b", re.I)
 CAMERA_READY = 2.5  # seconds from Snapshot's window to the shot: the camera needs them to start
 CAMERA_WAIT = 10    # seconds for the window to come
 
@@ -3902,21 +4151,24 @@ def do_photo(text, f, lang, rnd):
         take_photo(delay)
     rnd.silent = not delay  # the shutter's sound says it
     return P(lang, f, de=f"Foto in {delay} Sekunden." if delay else "Foto.", en=f"Photo in {delay} seconds." if delay else "Photo.",
-             fr=f"Photo dans {delay} secondes." if delay else "Photo.")
+             fr=f"Photo dans {delay} secondes." if delay else "Photo.",
+             es=f"Foto en {delay} segundos." if delay else "Foto.")
 
 
 NAVIGATE = re.compile(r"^\W*(bitte\s+)?(navigier\w*|bring\w* mich|führ\w* mich|fahr\w* mich|zeig\w* (mir )?(den weg|die route)|"
                       r"wie komme? ich|route|navigate|take me|directions?|get me|how do i get|guide-moi|emmène-moi|"
-                      r"itinéraire|comment aller)\b.*?\b(nach|zu[mr]?|zu der|zu dem|in die|ins|to|à|au|aux|vers|chez)\s+"
+                      r"itinéraire|comment aller|llév\w*|guía\w*|navega\w*|ruta|cómo (llego|voy)|indicaciones)\b.*?"
+                      r"\b(nach|zu[mr]?|zu der|zu dem|in die|ins|to|à|au|aux|vers|chez|a|al|hasta|hacia)\s+"
                       r"(?P<dest>.+?)\W*$", re.I)
-WHERE_AM_I = re.compile(r"\b(wo bin ich|mein(en)? standort|where am i|my location|où suis-je|ma position)\b", re.I)
+WHERE_AM_I = re.compile(r"\b(wo bin ich|mein(en)? standort|where am i|my location|où suis-je|ma position|dónde estoy|"
+                        r"mi (ubicación|posición))\b", re.I)
 
 
 def maps_request(text):
     """("dest", place) for "Navigier zum Hauptbahnhof", ("here", None) for "Wo bin ich?", else None."""
     m = NAVIGATE.match(text)
     if m:
-        return "dest", re.sub(r"^(der|die|das|dem|den|the|la|le|l')\s+", "", m["dest"], flags=re.I)
+        return "dest", re.sub(r"^(der|die|das|dem|den|the|la|le|l'|el|los|las)\s+", "", m["dest"], flags=re.I)
     return ("here", None) if WHERE_AM_I.search(text) else None
 
 
@@ -3946,11 +4198,14 @@ def do_maps(text, f, lang, rnd):
             Gio.AppInfo.launch_default_for_uri(uri, None)
     except GLib.Error:
         return P(lang, f, de="Es ist keine Karten-App installiert.", en="There is no maps app installed.",
-                 fr="Aucune application de cartes n'est installée.")
+                 fr="Aucune application de cartes n'est installée.",
+                 es="No hay ninguna aplicación de mapas instalada.")
     rnd.silent = kind == "here"
     if kind == "here":
-        return P(lang, f, de="Die Karte zeigt, wo Sie sind.", en="The map shows where you are.", fr="La carte montre où vous êtes.")
-    return P(lang, f, de=f"Ich zeige {shown} in der Karte.", en=f"Showing {shown} on the map.", fr=f"J'affiche {shown} sur la carte.")
+        return P(lang, f, de="Die Karte zeigt, wo Sie sind.", en="The map shows where you are.", fr="La carte montre où vous êtes.",
+                                                                                                 es=("El mapa muestra dónde está.", "El mapa muestra dónde estás."))
+    return P(lang, f, de=f"Ich zeige {shown} in der Karte.", en=f"Showing {shown} on the map.", fr=f"J'affiche {shown} sur la carte.",
+                                                                                                es=f"Mostrando {shown} en el mapa.")
 
 
 def emilia_mcp(tool, args, timeout=10):
@@ -3999,7 +4254,8 @@ def mcp_tool(tool, args, timeout=10):
 
 BY = re.compile(r"\s+(?:von|by|de|of)\s+", re.I)
 DIGIT = {"eins": "1", "ein": "1", "one": "1", "un": "1", "zwei": "2", "two": "2", "deux": "2", "drei": "3", "three": "3",
-         "trois": "3", "vier": "4", "four": "4", "quatre": "4", "fünf": "5", "funf": "5", "five": "5", "cinq": "5"}
+         "trois": "3", "vier": "4", "four": "4", "quatre": "4", "fünf": "5", "funf": "5", "five": "5", "cinq": "5",
+         "uno": "1", "dos": "2", "tres": "3", "cuatro": "4", "cinco": "5"}
 
 
 def compact(s):
@@ -4015,7 +4271,7 @@ def near_station(query, stations):
     return best[1] if best[0] >= 0.72 and len(q) >= 4 else None
 
 
-RADIO_WORDS = re.compile(r"\b(radio ?sender|sender|radio ?station|station|web ?radio|radio)\b", re.I)
+RADIO_WORDS = re.compile(r"\b(radio ?sender|sender|radio ?station|station|web ?radio|radio|emisora|cadena)\b", re.I)
 
 
 def station_terms(query):
@@ -4147,7 +4403,8 @@ def hold_stopped(method, seconds=12):
 
 
 # --- Emilia beyond names: genres, podcast episodes, YouTube, subscriptions, voice memos -----------------------
-NOT_GENRE = re.compile(r"\b(musik|music|musique|songs?|lieder|chansons?|sachen|zeug|bitte|please|mal)\b")
+NOT_GENRE = re.compile(r"\b(musik|music|musique|songs?|lieder|chansons?|sachen|zeug|bitte|please|mal|música|canciones|"
+                       r"cosas|por favor|algo de)\b")
 GENRE_ALIAS = {"klassik": "classical", "klassischemusik": "classical", "klassisch": "classical", "classique": "classical",
                "elektro": "electronic", "elektronisch": "electronic", "electro": "electronic", "volksmusik": "folk"}
 
@@ -4205,9 +4462,9 @@ def best_name(query, names):
 
 
 ORDINAL = [(re.compile(r"\b(vorvorletzt\w*|drittletzt\w*|drittneuest\w*|third[- ](to[- ]last|latest|newest)|"
-                       r"antépénultième)\b", re.I), 3),
+                       r"antépénultième|antepenúltim\w*)\b", re.I), 3),
            (re.compile(r"\b(vorletzt\w*|zweitletzt\w*|zweitneuest\w*|second[- ](to[- ]last|latest|newest)|"
-                       r"one before (the )?last|previous|avant[- ]derni\w*)\b", re.I), 2)]
+                       r"one before (the )?last|previous|avant[- ]derni\w*|penúltim\w*|anterior)\b", re.I), 2)]
 
 
 def episode_number(text):
@@ -4238,7 +4495,7 @@ def play_podcast(text, query):
 
 
 ON_YOUTUBE = re.compile(r"\b(bei|auf|von|über|on|from|sur|de) youtube\b|\byoutube\b|\b(das lied|den song|the song|"
-                        r"la chanson|le morceau)\b", re.I)
+                        r"la chanson|le morceau|en youtube|la canción|el tema)\b", re.I)
 
 
 def play_youtube(query):
@@ -4321,9 +4578,10 @@ def names_list(names, lang):
     names = list(names)
     more = len(names) > 4
     names = names[:4]
-    last = {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " and ")
+    last = {"de": " und ", "en": " and ", "fr": " et ", "es": " y "}.get(lang, " and ")
     text = names[0] if len(names) == 1 else ", ".join(names[:-1]) + last + names[-1]
-    return text + ({"de": " und anderen", "en": " and others", "fr": " et d'autres"}.get(lang, " and others") if more else "")
+    return text + ({"de": " und anderen", "en": " and others", "fr": " et d'autres",
+                                                               "es": " y otros"}.get(lang, " and others") if more else "")
 
 
 def subscriptions_reply(found, f, lang):
@@ -4337,17 +4595,21 @@ def subscriptions_reply(found, f, lang):
                        en=(f"One new podcast episode, from {shows}." if np_ == 1 else
                            f"{np_} new podcast episodes, from {shows}."),
                        fr=(f"Un nouvel épisode de podcast, chez {shows}." if np_ == 1 else
-                           f"{np_} nouveaux épisodes de podcast, chez {shows}.")))
+                           f"{np_} nouveaux épisodes de podcast, chez {shows}."),
+                           es=f"Un episodio nuevo de pódcast, de {shows}." if np_ == 1 else
+                           f"{np_} episodios nuevos de pódcast, de {shows}."))
     if nv:
         who = names_list(chans, lang)
         parts.append(P(lang, f, de=(f"Ein neues YouTube-Video, von {who}." if nv == 1 else
                                     f"{nv} neue YouTube-Videos, von {who}."),
                        en=(f"One new YouTube video, from {who}." if nv == 1 else f"{nv} new YouTube videos, from {who}."),
                        fr=(f"Une nouvelle vidéo YouTube, de {who}." if nv == 1 else
-                           f"{nv} nouvelles vidéos YouTube, de {who}.")))
+                           f"{nv} nouvelles vidéos YouTube, de {who}."),
+                           es=f"Un vídeo nuevo de YouTube, de {who}." if nv == 1 else f"{nv} vídeos nuevos de YouTube, de {who}."))
     return " ".join(parts) or P(lang, f, de=("Bei Ihren Abos gibt es nichts Neues.", "Bei deinen Abos gibt's nichts Neues."),
                                 en="Nothing new in your subscriptions.",
-                                fr=("Rien de nouveau dans vos abonnements.", "Rien de nouveau dans tes abonnements."))
+                                fr=("Rien de nouveau dans vos abonnements.", "Rien de nouveau dans tes abonnements."),
+                                es=("No hay nada nuevo en sus suscripciones.", "Nada nuevo en tus suscripciones."))
 
 
 class SpeakThen(str):
@@ -4369,7 +4631,7 @@ def memo_started(lang, f):
     except Exception as e:
         log({"memo": "start failed", "error": f"{type(e).__name__}: {e}"[:200]})
         speak(P(lang, f, de="Die Aufnahme ließ sich nicht starten.", en="The recording didn't start.",
-                fr="L'enregistrement n'a pas démarré."), lang)
+                fr="L'enregistrement n'a pas démarré.", es="La grabación no ha empezado."), lang)
         return
     MEMO_STATE.update(on=True, lang=lang, f=f)
     log({"memo": "recording"})
@@ -4378,9 +4640,10 @@ def memo_started(lang, f):
 def duration_words(ms, lang):
     m, sec = divmod(int(round((ms or 0) / 1000)), 60)
     unit = {"de": (("Minute", "Minuten"), ("Sekunde", "Sekunden")), "en": (("minute", "minutes"), ("second", "seconds")),
-            "fr": (("minute", "minutes"), ("seconde", "secondes"))}.get(lang, (("minute", "minutes"), ("second", "seconds")))
+            "fr": (("minute", "minutes"), ("seconde", "secondes")),
+            "es": (("minuto", "minutos"), ("segundo", "segundos"))}.get(lang, (("minute", "minutes"), ("second", "seconds")))
     parts = ([f"{m} {unit[0][m != 1]}"] if m else []) + ([f"{sec} {unit[1][sec != 1]}"] if sec or not m else [])
-    return {"de": " und ", "en": " and ", "fr": " et "}.get(lang, " and ").join(parts)
+    return {"de": " und ", "en": " and ", "fr": " et ", "es": " y "}.get(lang, " and ").join(parts)
 
 
 def memo_stop():
@@ -4405,11 +4668,12 @@ def memo_stop():
     if error:
         log({"memo": "stop failed", "error": error})
         text = P(lang, f, de="Das Memo ließ sich nicht speichern.", en="The memo couldn't be saved.",
-                 fr="Le mémo n'a pas pu être enregistré.")
+                 fr="Le mémo n'a pas pu être enregistré.", es="No se ha podido guardar la nota de voz.")
     else:
         took = duration_words((r.get("memo") or {}).get("duration_ms"), lang)
         log({"memo": "saved", "ms": (r.get("memo") or {}).get("duration_ms")})
-        text = P(lang, f, de=f"Memo gespeichert, {took}.", en=f"Memo saved, {took}.", fr=f"Mémo enregistré, {took}.")
+        text = P(lang, f, de=f"Memo gespeichert, {took}.", en=f"Memo saved, {took}.", fr=f"Mémo enregistré, {took}.",
+                                                                                      es=f"Nota de voz guardada, {took}.")
     record("a", text)
     speak(text, lang)
     return True
@@ -4421,20 +4685,25 @@ def start_memo(f, lang, rnd):
         status = mcp_tool("record_memo", {"action": "status"})
     except Exception as e:
         rnd.error = f"{type(e).__name__}: {e}"
-        return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.")
+        return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.",
+                                                                                      es="Emilia no responde.")
     if status is None:
         return P(lang, f, de="Dafür muss in Emilia die MCP-Schnittstelle an sein.",
-                 en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.")
+                 en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.",
+                                                                      es="Para eso hay que activar la interfaz MCP de Emilia.")
     stop_hint = P(lang, f, de=("Zum Beenden drücken Sie die Assistenz-Taste.", "Zum Beenden drück die Assistenz-Taste."),
                   en="Press the assistant button to stop.",
-                  fr=("Appuyez sur le bouton de l'assistant pour arrêter.", "Appuie sur le bouton de l'assistant pour arrêter."))
+                  fr=("Appuyez sur le bouton de l'assistant pour arrêter.", "Appuie sur le bouton de l'assistant pour arrêter."),
+                  es=("Para terminar, pulse el botón del asistente.", "Para terminar, pulsa el botón del asistente."))
     if status.get("recording"):
         MEMO_STATE.update(on=True, lang=lang, f=f)
         return SpeakThen(P(lang, f, de="Es läuft schon eine Aufnahme.", en="A recording is already running.",
-                           fr="Un enregistrement est déjà en cours.") + " " + stop_hint, lambda: None)
+                           fr="Un enregistrement est déjà en cours.",
+                           es="Ya hay una grabación en marcha.") + " " + stop_hint, lambda: None)
     if DRY:
         return "[MCP record_memo start]"
-    return SpeakThen(P(lang, f, de="Ich nehme auf.", en="Recording.", fr="J'enregistre.") + " " + stop_hint,
+    return SpeakThen(P(lang, f, de="Ich nehme auf.", en="Recording.", fr="J'enregistre.",
+                                                                      es="Grabando.") + " " + stop_hint,
                      lambda: memo_started(lang, f))
 
 
@@ -4442,23 +4711,27 @@ def emilia_reply(hit, arg, f, lang):
     """The spoken words for what play_genre, play_podcast or play_youtube found (not 'off', not None)."""
     kind = hit[0]
     if kind == "genre":
-        return P(lang, f, de=f"Ich spiele {hit[1]}.", en=f"Playing {hit[1]}.", fr=f"Je joue {hit[1]}.")
+        return P(lang, f, de=f"Ich spiele {hit[1]}.", en=f"Playing {hit[1]}.", fr=f"Je joue {hit[1]}.",
+                                                                               es=f"Reproduciendo {hit[1]}.")
     if kind == "station":
-        return P(lang, f, de=f"Ich spiele {hit[1]}.", en=f"Playing {hit[1]}.", fr=f"Je joue {hit[1]}.")
+        return P(lang, f, de=f"Ich spiele {hit[1]}.", en=f"Playing {hit[1]}.", fr=f"Je joue {hit[1]}.",
+                                                                               es=f"Reproduciendo {hit[1]}.")
     if kind == "youtube":
         by = hit[2]
         return P(lang, f, de=f"Ich spiele {hit[1]}" + (f" von {by}." if by else "."),
-                 en=f"Playing {hit[1]}" + (f" by {by}." if by else "."), fr=f"Je joue {hit[1]}" + (f" de {by}." if by else "."))
+                 en=f"Playing {hit[1]}" + (f" by {by}." if by else "."), fr=f"Je joue {hit[1]}" + (f" de {by}." if by else "."),
+                                                                         es=f"Reproduciendo {hit[1]}" + (f" de {by}." if by else "."))
     if kind == "short":
         return P(lang, f, de=f"{hit[1]} hat nur {hit[2]} Folgen.", en=f"{hit[1]} has only {hit[2]} episodes.",
-                 fr=f"{hit[1]} n'a que {hit[2]} épisodes.")
+                 fr=f"{hit[1]} n'a que {hit[2]} épisodes.", es=f"{hit[1]} solo tiene {hit[2]} episodios.")
     _, title, show, n = hit
     which = {"de": {1: "die neueste Folge", 2: "die vorletzte Folge", 3: "die drittletzte Folge"},
              "en": {1: "the latest episode", 2: "the second latest episode", 3: "the third latest episode"},
-             "fr": {1: "le dernier épisode", 2: "l'avant-dernier épisode", 3: "l'antépénultième épisode"}}
+             "fr": {1: "le dernier épisode", 2: "l'avant-dernier épisode", 3: "l'antépénultième épisode"},
+             "es": {1: "el último episodio", 2: "el penúltimo episodio", 3: "el antepenúltimo episodio"}}
     w = which.get(lang, which["en"])[n]
     return P(lang, f, de=f"Ich spiele {w} von {show}: {title}.", en=f"Playing {w} of {show}: {title}.",
-             fr=f"Je joue {w} de {show} : {title}.")
+             fr=f"Je joue {w} de {show} : {title}.", es=f"Reproduciendo {w} de {show}: {title}.")
 
 
 def do_music(text, f, lang, rnd):
@@ -4482,10 +4755,12 @@ def do_music(text, f, lang, rnd):
             found = new_in_subscriptions()
         except Exception as e:
             rnd.error = f"{type(e).__name__}: {e}"
-            return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.")
+            return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.",
+                                                                                          es="Emilia no responde.")
         if found is None:
             return P(lang, f, de="Dafür muss in Emilia die MCP-Schnittstelle an sein.",
-                     en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.")
+                     en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.",
+                                                                          es="Para eso hay que activar la interfaz MCP de Emilia.")
         return subscriptions_reply(found, f, lang)
     status = player()
     if tool.startswith("play_"):
@@ -4510,23 +4785,29 @@ def do_music(text, f, lang, rnd):
                     hit = directory_station(arg)
         except Exception as e:
             rnd.error = f"{type(e).__name__}: {e}"
-            return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.")
+            return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.",
+                                                                                          es="Emilia no responde.")
         if hit == "off":
             return P(lang, f, de="Dafür muss in Emilia die MCP-Schnittstelle an sein.",
-                     en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.")
+                     en="That needs Emilia's MCP interface switched on.", fr="Il faut activer l'interface MCP d'Emilia.",
+                                                                          es="Para eso hay que activar la interfaz MCP de Emilia.")
         if hit == "disabled":
             return P(lang, f, de="Dafür muss in Emilia YouTube eingeschaltet sein.",
-                     en="That needs YouTube switched on in Emilia.", fr="Il faut activer YouTube dans Emilia.")
+                     en="That needs YouTube switched on in Emilia.", fr="Il faut activer YouTube dans Emilia.",
+                                                                     es="Para eso hay que activar YouTube en Emilia.")
         if hit is None:
             if tool == "play_youtube":
                 return P(lang, f, de=f"Zu „{arg}“ habe ich bei YouTube nichts gefunden.", en=f"Nothing found for {arg} on YouTube.",
-                         fr=f"Rien trouvé pour « {arg} » sur YouTube.")
+                         fr=f"Rien trouvé pour « {arg} » sur YouTube.",
+                         es=f"No he encontrado nada para «{arg}» en YouTube.")
             if tool == "play_podcast":
                 return P(lang, f, de=f"Einen Podcast „{arg}“ hast du in Emilia nicht abonniert.",
                          en=f"You haven't subscribed to a podcast called {arg} in Emilia.",
-                         fr=f"Tu n'es pas abonné à un podcast « {arg} » dans Emilia.")
+                         fr=f"Tu n'es pas abonné à un podcast « {arg} » dans Emilia.",
+                         es=(f"No está suscrito a ningún pódcast llamado {arg} en Emilia.", f"No estás suscrito a ningún pódcast llamado {arg} en Emilia."))
             return P(lang, f, de=f"Zu „{arg}“ habe ich in Emilia nichts gefunden.", en=f"Nothing found for {arg} in Emilia.",
-                     fr=f"Rien trouvé pour « {arg} » dans Emilia.")
+                     fr=f"Rien trouvé pour « {arg} » dans Emilia.",
+                     es=f"No he encontrado nada para «{arg}» en Emilia.")
         if hit[0] in ("genre", "station", "youtube", "episode", "short"):
             rnd.silent = hit[0] != "short"
             return emilia_reply(hit, arg, f, lang)
@@ -4537,19 +4818,23 @@ def do_music(text, f, lang, rnd):
                 "en": {"artist": name, "song": name + (f" by {by}" if by else ""), "album": f"the album {name}",
                        "playlist": f"the playlist {name}", "station": name},
                 "fr": {"artist": name, "song": name + (f" de {by}" if by else ""), "album": f"l'album {name}",
-                       "playlist": f"la playlist {name}", "station": name}}
+                       "playlist": f"la playlist {name}", "station": name},
+                       "es": {"artist": name, "song": name + (f" de {by}" if by else ""), "album": f"el álbum {name}",
+                       "playlist": f"la lista {name}", "station": name}}
         w = what.get(lang, what["en"])[kind]
         rnd.silent = True
-        return P(lang, f, de=f"Ich spiele {w}.", en=f"Playing {w}.", fr=f"Je joue {w}.")
+        return P(lang, f, de=f"Ich spiele {w}.", en=f"Playing {w}.", fr=f"Je joue {w}.", es=f"Reproduciendo {w}.")
     if tool == "favorite":
         return reply_basic("other", f, lang)
     if status is None:
-        return P(lang, f, de="Gerade spielt nichts.", en="Nothing is playing.", fr="Rien en cours.")
+        return P(lang, f, de="Gerade spielt nichts.", en="Nothing is playing.", fr="Rien en cours.",
+                                                                                es="No está sonando nada.")
     if tool == "now_playing":
         md = prop_get(SESSION, *MPRIS, "Metadata")
         title, artist = md.get("xesam:title", "?"), ", ".join(md.get("xesam:artist", []) or [])
         return P(lang, f, de=f"Gerade läuft {title}" + (f" von {artist}." if artist else "."),
-                 en=f"This is {title}" + (f" by {artist}." if artist else "."), fr=f"C'est {title}" + (f" de {artist}." if artist else "."))
+                 en=f"This is {title}" + (f" by {artist}." if artist else "."), fr=f"C'est {title}" + (f" de {artist}." if artist else "."),
+                                                                                es=f"Es {title}" + (f" de {artist}." if artist else "."))
     method = {"pause": "Pause", "resume": "Play", "next": "Next", "previous": "Previous"}.get(tool)
     if tool == "pause" and emilia_playing():
         # Emilia's Pause is ignored unless she counts herself as playing; Stop always ends a station or
@@ -4565,28 +4850,32 @@ def do_music(text, f, lang, rnd):
         rnd.silent = True
         return P(lang, f, de={"pause": "Pause.", "resume": "Weiter geht's.", "next": "Nächstes.", "previous": "Zurück."}[tool],
                  en={"pause": "Paused.", "resume": "Resuming.", "next": "Next.", "previous": "Back."}[tool],
-                 fr={"pause": "Pause.", "resume": "Reprise.", "next": "Suivant.", "previous": "Précédent."}[tool])
+                 fr={"pause": "Pause.", "resume": "Reprise.", "next": "Suivant.", "previous": "Précédent."}[tool],
+                 es={"pause": "En pausa.", "resume": "Sigo.", "next": "Siguiente.", "previous": "Anterior."}[tool])
     if tool in ("shuffle_on", "shuffle_off"):
         rnd.silent = True
         prop_set(SESSION, *MPRIS, "Shuffle", GLib.Variant("b", tool == "shuffle_on"))
         return P(lang, f, de="Zufall " + ("an." if tool == "shuffle_on" else "aus."), en="Shuffle " + ("on." if tool == "shuffle_on" else "off."),
-                 fr="Aléatoire " + ("activé." if tool == "shuffle_on" else "désactivé."))
+                 fr="Aléatoire " + ("activé." if tool == "shuffle_on" else "désactivé."),
+                 es="Aleatorio " + ("activado." if tool == "shuffle_on" else "desactivado."))
     if tool in ("repeat_on", "repeat_off"):
         rnd.silent = True
         prop_set(SESSION, *MPRIS, "LoopStatus", GLib.Variant("s", "Playlist" if tool == "repeat_on" else "None"))
         return P(lang, f, de="Wiederholen " + ("an." if tool == "repeat_on" else "aus."), en="Repeat " + ("on." if tool == "repeat_on" else "off."),
-                 fr="Répétition " + ("activée." if tool == "repeat_on" else "désactivée."))
+                 fr="Répétition " + ("activée." if tool == "repeat_on" else "désactivée."),
+                 es="Repetición " + ("activada." if tool == "repeat_on" else "desactivada."))
     n = int(re.sub(r"\D", "", arg) or 0)
     if tool == "seek" and n:
         if not DRY:
             call(SESSION, *MPRIS, "Seek", GLib.Variant("(x)", (n * 1_000_000,)))
         rnd.silent = True
-        return P(lang, f, de=f"{n} Sekunden vor.", en=f"Forward {n} seconds.", fr=f"{n} secondes en avant.")
+        return P(lang, f, de=f"{n} Sekunden vor.", en=f"Forward {n} seconds.", fr=f"{n} secondes en avant.",
+                                                                               es=f"{n} segundos hacia delante.")
     if tool == "sleep" and n:
         GLib.timeout_add_seconds(n * 60, lambda: (DRY or call(SESSION, *MPRIS, "Pause"), False)[1])
         rnd.silent = True
         return P(lang, f, de=f"Musik geht in {n} Minuten aus.", en=f"Music stops in {n} minutes.",
-                 fr=f"La musique s'arrête dans {n} minutes.")
+                 fr=f"La musique s'arrête dans {n} minutes.", es=f"La música se para en {n} minutos.")
     return reply_basic("other", f, lang)
 
 
@@ -4596,12 +4885,14 @@ class Confirm:
         self.question, self.action = question, action
 
 
-YES = re.compile(r"\b(ja|jo|jap|jawohl|klar|genau|gerne?|mach|okay|ok|yes|yeah|yep|sure|oui|d'accord|vas-y)\b", re.I)
+YES = re.compile(r"\b(ja|jo|jap|jawohl|klar|genau|gerne?|mach|okay|ok|yes|yeah|yep|sure|oui|d'accord|vas-y|sí|vale|claro|"
+                 r"venga|dale|de acuerdo|adelante|hazlo)\b", re.I)
 
 
 def unlock_first(f, lang):
     return P(lang, f, de=("Bitte entsperren Sie zuerst das Telefon.", "Entsperr erst mal das Handy."),
-             en="Please unlock the phone first.", fr="Déverrouillez d'abord le téléphone.")
+             en="Please unlock the phone first.", fr="Déverrouillez d'abord le téléphone.",
+                                                  es=("Desbloquee primero el teléfono, por favor.", "Desbloquea primero el móvil."))
 
 
 SPEECH_VOICES = ("/usr/share/plinius-speech/voices", os.path.expanduser("~/.local/share/plinius-speech/voices"))
@@ -4824,7 +5115,8 @@ def start_dictation(language, headset=False, words=()):
 # speaks; the effect is measured for German.
 COMMAND_WORDS = {"de": ("Ruf", "Spiel", "Öffne", "Mach", "Stell", "Ja", "Nein", "Stopp", "Danke"),
                  "en": ("Call", "Play", "Open", "Turn", "Set", "Yes", "No", "Stop", "Thanks"),
-                 "fr": ("Appelle", "Joue", "Ouvre", "Mets", "Allume", "Éteins", "Oui", "Non", "Stop", "Merci")}
+                 "fr": ("Appelle", "Joue", "Ouvre", "Mets", "Allume", "Éteins", "Oui", "Non", "Stop", "Merci"),
+                 "es": ("Llama", "Pon", "Abre", "Activa", "Desactiva", "Enciende", "Apaga", "Sí", "No", "Para", "Gracias")}
 VOCAB_EVERY = 600    # seconds the names are kept before they are read anew (after a request, never during one)
 VOCAB_MAX = 600      # phrases, as many as plinius-dictate takes
 VOCAB_ARTISTS = 200  # Emilia's artists with the most tracks
@@ -5172,7 +5464,7 @@ class Round:
             end_round()
             lang = self.lang or home_lang()
             said = P(lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
-                     fr="Ça n'a pas marché.")
+                     fr="Ça n'a pas marché.", es="Eso no ha funcionado.")
             record("a", said)
             try:
                 speak(said, lang)
@@ -5189,10 +5481,10 @@ class Round:
         try:
             # a confirmed action runs without a word; a plain "no" needs none either, silence does
             reply = self.confirm.action() if yes else None if text else P(
-                self.lang, self.style == "formal", de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+                self.lang, self.style == "formal", de="Abgebrochen.", en="Cancelled.", fr="Annulé.", es="Cancelado.")
         except Exception as e:
             reply = P(self.lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
-                      fr="Ça n'a pas marché.")
+                      fr="Ça n'a pas marché.", es="Eso no ha funcionado.")
             log({"error": type(e).__name__})
         set_phase("idle")
         if text:
@@ -5225,7 +5517,8 @@ class Round:
         log({"result": "closed", "thanks": thanks, "t": self.rel()})
         if thanks and not DRY:
             lang = home_lang()
-            said = P(lang, self.style == "formal", de="Gern.", en="You're welcome.", fr="Avec plaisir.")
+            said = P(lang, self.style == "formal", de="Gern.", en="You're welcome.", fr="Avec plaisir.",
+                                                                                     es=("De nada.", "De nada."))
             record("a", said)
             speak(said, lang)
         end_round()
@@ -5246,7 +5539,8 @@ class Round:
             reply = follow_up(ctx, text, f, lang, self)
         except Exception as e:
             self.error = f"{type(e).__name__}: {e}"
-            reply = P(lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.")
+            reply = P(lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.",
+                                                                                     es="Eso no ha funcionado.")
         return None if reply is None else (f, lang, reply)
 
     def handle(self, text):
@@ -5344,7 +5638,8 @@ class Round:
                 reply = reply_basic("other", f, lang)
         except Exception as e:  # a broken action must never leave the button dead
             self.silent = False
-            reply = P(lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.")
+            reply = P(lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.",
+                                                                                     es="Eso no ha funcionado.")
             self.error = f"{type(e).__name__}: {e}"
         self.t["answer"] = time.monotonic()
         return self.reply(text, intent, model, f, lang, reply)

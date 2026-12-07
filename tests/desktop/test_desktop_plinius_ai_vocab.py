@@ -76,12 +76,13 @@ def test_hotwords_command_words_then_the_open_areas(ai):
     assert words[9:] == ["Anna Müller", "1LIVE", "Snapshot"]
     # Closed areas give nothing; the apps are no one's data
     assert ai.hotwords("de", {"calls"})[9:] == ["Snapshot"]
-    # English and French have their own command words; a language without any gets the names alone
+    # English, French and Spanish have their own command words; a language without any gets the names alone
     assert ai.hotwords("en", set(ALL)) == ["Call", "Play", "Open", "Turn", "Set", "Yes", "No", "Stop", "Thanks",
                                            "Anna Müller", "1LIVE", "Snapshot"]
     assert ai.hotwords("fr", set())[:10] == ["Appelle", "Joue", "Ouvre", "Mets", "Allume", "Éteins", "Oui", "Non",
                                              "Stop", "Merci"]
-    assert ai.hotwords("es", set(ALL)) == ["Anna Müller", "1LIVE", "Snapshot"]
+    assert ai.hotwords("es", set())[:3] == ["Llama", "Pon", "Abre"]
+    assert ai.hotwords("it", set(ALL)) == ["Anna Müller", "1LIVE", "Snapshot"]
 
 
 def test_hotwords_follow_the_system_language_when_automatic(ai, monkeypatch):

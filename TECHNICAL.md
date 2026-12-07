@@ -124,11 +124,11 @@ image to download yet.
 - background downloads on a metered connection (mobile data): the update check once a week, the
   vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
   unless it was just switched on
-- a voice assistant in German, English and French on the assistant button (the press set for it in Settings > Assistant Button,
+- a voice assistant in German, English, French and Spanish on the assistant button (the press set for it in Settings > Assistant Button,
   a short press at first), off by default and not in the image: speech in
   (plinius-dictate; with a language set, what Parakeet took for another language is recognized
   again in that one by NeMo Canary; Parakeet prefers the words the assistant expects: command words
-  in German, English and French and the names of contacts, stations, podcasts, artists and apps), a local language model (llama.cpp; Gemma 4 E2B by default,
+  in German, English, French and Spanish and the names of contacts, stations, podcasts, artists and apps), a local language model (llama.cpp; Gemma 4 E2B by default,
   Gemma 4 E4B, Qwen3.5 2B or 4B to choose, downloaded from Hugging Face in GNOME Settings, not packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts (also by a name
   heard differently, by sound; a name heard only roughly alike is asked about, and what is confirmed
   is learned), calls (asked which number when there are several), mail (sent from

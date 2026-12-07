@@ -54,7 +54,8 @@ def test_the_areas_are_all_open_by_default(ai):
     ("calendar", True, "de", "Kein Zugriff auf den Kalender erlaubt."),
     ("email", False, "en", "No access to email allowed."),
     ("media", True, "fr", "Accès à la musique et aux podcasts non autorisé."),
-    ("calls", False, "es", "No access to calls allowed."),  # the assistant's fallback: English
+    ("calls", False, "es", "No tengo permitido el acceso a las llamadas."),
+    ("calls", False, "it", "No access to calls allowed."),  # the assistant's fallback: English
 ])
 def test_no_access_says_where_it_is_switched_off(ai, area, f, lang, said):
     assert ai.no_access(area, f, lang) == said

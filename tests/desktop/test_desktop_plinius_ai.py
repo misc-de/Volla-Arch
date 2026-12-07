@@ -286,7 +286,7 @@ def test_tone_follows_the_last_clear_marker(ai):
     assert ai.style_of("Wie spät ist es?") == "casual"
     assert ai.P("de", True, de=("Gern.", "Klar."), en="Sure.") == "Gern."
     assert ai.P("fr", False, de=("Gern.", "Klar.")) == "Klar."  # German when a language is missing
-    assert ai.P("es", False, de="Klar.", en="Sure.", fr="Bien sûr.") == "Sure."  # English before German
+    assert ai.P("it", False, de="Klar.", en="Sure.", fr="Bien sûr.") == "Sure."  # English before German
 
 
 @pytest.mark.parametrize("hm, said", [((1, 8), "Gleich zehn nach 1."), ((1, 40), "Zwanzig vor 2."),
@@ -1133,7 +1133,7 @@ def test_stage_one_answer_takes_the_settings(ai, dialog, monkeypatch):
     assert logged[-1]["style"] == "formal" and logged[-1]["lang"] == "de"
 
 
-@pytest.mark.parametrize("syslang, home", [("de", "de"), ("en", "en"), ("fr", "fr"), ("es", "en"), ("it", "en"),
+@pytest.mark.parametrize("syslang, home", [("de", "de"), ("en", "en"), ("fr", "fr"), ("es", "es"), ("it", "en"),
                                            ("C", "en")])
 def test_home_language_is_the_systems_when_spoken(ai, monkeypatch, syslang, home):
     monkeypatch.setattr(ai, "SYSLANG", syslang)
@@ -1141,18 +1141,19 @@ def test_home_language_is_the_systems_when_spoken(ai, monkeypatch, syslang, home
 
 
 def test_a_language_set_that_the_assistant_lacks_is_passed_over(ai):
-    assert ai.apply_prefs(dict(ai.PREFS, language="es"), False, "fr") == (False, "fr")
+    assert ai.apply_prefs(dict(ai.PREFS, language="it"), False, "fr") == (False, "fr")
+    assert ai.apply_prefs(dict(ai.PREFS, language="es"), False, "fr") == (False, "es")
 
 
-@pytest.mark.parametrize("stage1, text", [("battery - casual es", "¿Cuánta batería me queda?"),
-                                          ("battery - casual es", "Batería"),  # short: the system's language
-                                          ("battery - casual de", "Batería")])
+@pytest.mark.parametrize("stage1, text", [("battery - casual it", "Quanta batteria mi resta?"),
+                                          ("battery - casual it", "Batteria"),  # short: the system's language
+                                          ("battery - casual de", "Batteria")])
 def test_another_system_language_is_answered_in_english(ai, dialog, monkeypatch, stage1, text):
     said, _rounds, logged = dialog
     spoken = []
     monkeypatch.setattr(ai, "speak", lambda t, lang, then=None: (said.append((t, then)), spoken.append(lang)))
     ai.forget()
-    monkeypatch.setattr(ai, "SYSLANG", "es")
+    monkeypatch.setattr(ai, "SYSLANG", "it")
     monkeypatch.setattr(ai, "llm", lambda *a, **k: stage1)
     monkeypatch.setattr(ai, "battery", lambda: (80, False))
     r = ai.Round()
