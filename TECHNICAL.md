@@ -128,12 +128,14 @@ image to download yet.
   a short press at first), off by default and not in the image: speech in
   (plinius-dictate; with a language set, what Parakeet took for another language is recognized
   again in that one by NeMo Canary), a local language model (llama.cpp, Gemma 4 E2B as measured; the model is not
-  packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts, calls and
-  calendar entries after a spoken yes, mail and SMS as drafts; in Emilia music by name or genre, the
-  newest or an earlier podcast episode, a song from YouTube, what is new in the subscriptions and voice
-  memos, ended with the assistant button (plinius-ai, prototype); with a Bluetooth headset it
-  listens through the headset's microphone, a long press on the headset starts it, and the
-  conversation stays in hands-free
+  packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts (also by a name
+  heard differently, by sound), calls and calendar entries after a spoken yes, mail and SMS as drafts;
+  in Emilia music by name or genre, stations (one not saved from the station directory), the newest or
+  an earlier podcast episode, a song from YouTube, what is new in the subscriptions and voice memos,
+  ended with the assistant button (plinius-ai, prototype); thanks or a goodbye end the conversation;
+  with a Bluetooth headset it listens through the headset's microphone, a long press on the headset
+  starts it, the conversation stays in hands-free, and music started in it plays on when the headset
+  goes back to music
 
 ### Open
 

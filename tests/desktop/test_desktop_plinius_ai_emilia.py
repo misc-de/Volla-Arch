@@ -564,3 +564,77 @@ def test_network_tools_get_their_time(ai, tmp_path, monkeypatch):
     assert ai.mcp_tool("search_youtube", {}, timeout=40) == {"ok": True}
     assert ai.mcp_tool("list_genres", {}) == {"ok": True}
     assert got == [40, 10]
+
+
+# --- stations not saved: from the station directory ----------------------------------------------------------
+DIRECTORY = {
+    "1live": [{"name": "WDR 1Live Diggi", "url": "https://example.org/diggi"},
+              {"name": "1LIVE", "url": "https://example.org/1live", "tags": "pop", "country": "Germany",
+               "codec": "MP3", "bitrate": 128, "favicon": ""}],
+    "bigfm": [{"name": "bigFM Deutsch Rap", "url": "https://example.org/rap"},
+              {"name": "BigFM", "url": "https://example.org/bigfm"}],
+    "radiobeispiel": [{"name": "Radio Beispiel Nord", "url": "https://example.org/nord"}],
+    "live": [{"name": "Live Radio 24", "url": "https://example.org/24"}],
+}
+
+
+@pytest.fixture
+def directory(emilia):
+    emilia.answers.update(
+        search_stations=lambda a: {"results": DIRECTORY.get(a["query"], [])},
+        list_stations={"stations": []}, search_library={}, list_playlists={"playlists": []},
+        list_genres={"genres": []}, add_station=lambda a: {"id": 7, "name": a.get("name"), "url": a["url"]})
+    return emilia
+
+
+@pytest.mark.parametrize("query, terms", [
+    ("eins live", ["1live", "1 live"]),
+    ("Big F M", ["bigfm", "Big F M"]),
+    ("Radiosender Big FM", ["bigfm", "Big FM", "radiosenderbigfm", "Radiosender Big FM"]),
+    ("Radio", ["radio"]),
+    ("FM", []),
+])
+def test_how_a_spoken_station_may_be_written(ai, query, terms):
+    assert ai.station_terms(query) == terms
+
+
+def test_a_station_spelled_the_same_is_saved_and_played(ai, directory):
+    assert ai.directory_station("eins live") == ("station", "1LIVE", "")
+    added = [a for t, a, _ in directory.calls if t == "add_station"]
+    assert added == [{"url": "https://example.org/1live", "name": "1LIVE", "tags": "pop", "country": "Germany",
+                      "codec": "MP3", "bitrate": 128}]
+    assert directory.calls[-1][:2] == ("play_station", {"station_id": 7})
+    assert directory.calls[0] == ("search_stations", {"query": "1live", "limit": 50}, 30)
+
+
+def test_the_same_spelling_beats_a_more_voted_programme(ai, directory):
+    assert ai.directory_station("Big F M") == ("station", "BigFM", "")
+
+
+def test_failing_that_the_most_voted_starting_so(ai, directory):
+    assert ai.directory_station("Radio Beispiel") == ("station", "Radio Beispiel Nord", "")
+
+
+def test_short_names_need_the_same_spelling(ai, directory):
+    assert ai.directory_station("Live Radio") is None  # "live" too short for "Live Radio 24"
+    assert "add_station" not in directory.tools()
+
+
+def test_the_directory_with_emilia_off(ai, emilia):
+    emilia.off = True
+    assert ai.directory_station("eins live") == "off"
+
+
+@pytest.mark.parametrize("out, text", [
+    ("play_station | eins live", "Spiel den Radiosender eins live"),
+    ("play_any | eins live", "Mach den Sender eins live an"),     # "Sender" said: a station after all
+    ("play_any | Big F M", "Spiel Big F M"),                      # "FM": a station
+])
+def test_music_falls_back_to_the_directory(ai, directory, music, out, text):
+    reply, rnd = music(out, text)
+    assert "search_stations" in directory.tools() and "play_station" in directory.tools() and rnd.silent
+
+
+def test_a_plain_name_does_not_ask_the_directory(ai, directory, music):
+    reply, rnd = music("play_any | Unbekannt", "Spiel Unbekannt")
+    assert "search_stations" not in directory.tools() and reply == "Zu „Unbekannt“ habe ich in Emilia nichts gefunden."

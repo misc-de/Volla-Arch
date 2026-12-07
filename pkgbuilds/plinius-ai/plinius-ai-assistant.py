@@ -177,6 +177,7 @@ S2 = {
              "YouTube; play_genre for a kind of music (Reggae, Rap, Hip-Hop, Jazz, Klassik); the argument of play_podcast is the "
              "show's name only. subscriptions: new episodes or videos of what the user subscribed to; memo: start recording a voice memo.\n"
              "Examples:\nSpiel was von Nena -> play_any | Nena\nPlay Thriller -> play_any | Thriller\nMach Radio Bremen an -> play_station | Radio Bremen\n"
+             "Spiel den Radiosender eins live -> play_station | eins live\nMach Big FM an -> play_station | Big FM\n"
              "Spiel meine Playlist Sport -> play_playlist | Sport\nSpiel das Album Mensch -> play_album | Mensch\nPause -> pause | -\nNächstes Lied -> next | -\n"
              "Spiel bitte Reggae-Musik -> play_genre | Reggae\nSpiel Hip-Hop -> play_genre | Hip-Hop\n"
              "Spiel das Lied Wonderwall bei YouTube -> play_youtube | Wonderwall\n"
@@ -263,6 +264,19 @@ FORMAL = re.compile(r"(?<!^)\b(Sie|Ihnen|Ihr|Ihre[nmrs]?)\b|\bvous\b|\bvotre\b|\
 CASUAL = re.compile(r"\b(du|dich|dir|dein\w*|tu|toi|te|ton|ta|tes)\b", re.I)
 LAST_STYLE = "casual"
 SHORT_PLAYER = re.compile(r"^(weiter|pause|stopp?|nächst\w*|zurück|skip|next|resume|continue|suivant|reprends)\b", re.I)
+# The conversation is over: a reply made only of thanks or goodbye words ends it (thanks get a short "gladly"),
+# never "can't do that yet" followed by another open microphone. "Stopp", "Halt" and "Ende" only while nothing
+# plays: then they mean the music. "Okay", "gut" and the like only when the last answer left nothing to ask
+# about: then they may answer it.
+THANKS = {"danke", "dankeschön", "dank", "thanks", "thank", "merci"}
+CLOSING = THANKS | {"tschüss", "tschüs", "tschau", "ciao", "bye", "goodbye", "passt", "nichts", "nothing", "rien",
+                    "tout", "revoir", "ende", "stopp", "stop", "schluss", "fertig", "halt", "war's", "wars", "war",
+                    "that's", "thats", "all"} | {"ok", "okay", "gut", "super", "prima", "klar", "alright"}
+CLOSING_SOFT = {"ok", "okay", "gut", "super", "prima", "klar", "alright"}
+CLOSING_TOO = {"ja", "jo", "das", "dir", "ihnen", "sehr", "schön", "vielen", "you", "very", "much", "it", "mehr",
+               "schon", "no", "nein", "au", "c'est", "so", "beaucoup", "is", "then", "alles", "yeah", "ah", "oh", "na",
+               "nee"}
+MUSIC_STOP = {"stopp", "stop", "halt", "ende", "schluss"}
 
 
 def style_of(text):
@@ -975,8 +989,88 @@ def find_contacts(name):
         if hits:
             name = attempt
             break
+    if not hits:
+        return name, near_contacts(name)
     best = max((h[0] for h in hits.values()), default=0)
     return name, [(fn, fields) for score, fn, fields in hits.values() if score == best]
+
+
+def cologne(word):
+    """Kölner Phonetik of one word: names that sound alike in German get the same digits ('Schmidt', 'Schmitt'
+    → '862'; 'Meier', 'Mayer' → '67')."""
+    w = re.sub(r"[^a-z]", "", fold(word))
+    out = []
+    for i, c in enumerate(w):
+        prev, nxt = w[i - 1] if i else "", w[i + 1] if i + 1 < len(w) else ""
+        if c in "aeijouy":
+            d = "0"
+        elif c == "h":
+            continue
+        elif c == "b" or (c == "p" and nxt != "h"):
+            d = "1"
+        elif c in "dt":
+            d = "8" if nxt in ("c", "s", "z") and nxt else "2"
+        elif c in "fvw" or c == "p":
+            d = "3"
+        elif c in "gkq":
+            d = "4"
+        elif c == "c":
+            if i == 0:
+                d = "4" if nxt and nxt in "ahkloqrux" else "8"
+            else:
+                d = "4" if nxt and nxt in "ahkoqux" and prev not in ("s", "z") else "8"
+        elif c == "x":
+            d = "8" if prev and prev in "ckq" else "48"
+        elif c == "l":
+            d = "5"
+        elif c in "mn":
+            d = "6"
+        elif c == "r":
+            d = "7"
+        else:  # s, z
+            d = "8"
+        out.append(d)
+    code = re.sub(r"(\d)\1+", r"\1", "".join(out))
+    return code[:1] + code[1:].replace("0", "")
+
+
+def word_likeness(said, name):
+    """0 to 1: how far a spoken word is the word of a name, by spelling or (from three letters) by sound."""
+    a, b = fold(said), fold(name)
+    if a == b:
+        return 1.0
+    if len(a) >= 3 and len(b) >= 3 and cologne(a) == cologne(b):
+        return 0.9
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+NEAR_CONTACT = 0.8  # each spoken word must be at least this like a word of the name
+
+
+def near_contacts(name):
+    """The contacts whose name sounds or is written almost like the spoken one ("Catrin Meyer" for
+    "Katrin Maier"): every spoken word like one word of the name or nickname; the likest ones only."""
+    said = re.findall(r"\w+", name)
+    if not said:
+        return []
+    found = {}
+    for src in REG.list_enabled(EDataServer.SOURCE_EXTENSION_ADDRESS_BOOK):
+        try:
+            ok, contacts = client_for(src, "book").get_contacts_sync('(contains "x-evolution-any-field" "")', None)
+        except GLib.Error:
+            continue
+        for c in contacts or []:
+            fields = vcard_fields(c)
+            fn = next((v for n, _, v in fields if n == "FN"), "")
+            words = re.findall(r"\w+", fn + " " + next((v for n, _, v in fields if n == "NICKNAME"), ""))
+            if not fn or not words:
+                continue
+            score = min(max(word_likeness(w, n) for n in words) for w in said)
+            key = fold(fn)
+            if score >= NEAR_CONTACT and (key not in found or len(fields) > len(found[key][2])):
+                found[key] = (score, fn, fields)
+    best = max((h[0] for h in found.values()), default=0)
+    return [(fn, fields) for score, fn, fields in found.values() if score >= best - 0.05]
 
 
 def phones(fields):
@@ -1915,6 +2009,48 @@ def near_station(query, stations):
     return best[1] if best[0] >= 0.72 and len(q) >= 4 else None
 
 
+RADIO_WORDS = re.compile(r"\b(radio ?sender|sender|radio ?station|station|web ?radio|radio)\b", re.I)
+
+
+def station_terms(query):
+    """How a spoken station name may be written in the station directory, likeliest first: 'eins live' → '1live',
+    'Big F M' → 'bigfm', and with spaces ('1 live', 'radio bremen'); 'Radio' or 'Sender' around it dropped too."""
+    spoken = " ".join(DIGIT.get(fold(w), w) for w in query.split())
+    out = []
+    for v in (RADIO_WORDS.sub(" ", spoken), spoken):
+        for term in (compact(v), " ".join(v.split())):
+            if len(compact(term)) >= 3 and term.lower() not in (o.lower() for o in out):  # the directory ignores case
+                out.append(term)
+    return out
+
+
+def directory_station(query):
+    """A station that is not saved: looked up in Emilia's station directory (Radio Browser, most voted first). A
+    hit spelled the same wins ('BigFM' over the more voted 'bigFM Deutsch Rap'), failing that the most voted one
+    starting so (from five letters); it is saved in Emilia and played. ('station', name, '') or None; 'off' when
+    her MCP is off."""
+    start = None
+    for term in station_terms(query):
+        res = mcp_tool("search_stations", {"query": term, "limit": 50}, timeout=30)
+        if res is None:
+            return "off"
+        q = compact(term)
+        hits = [h for h in res.get("results", []) if h.get("url")]
+        same = [h for h in hits if compact(h.get("name") or "") == q]
+        if same:
+            return play_found_station(same[0])
+        if start is None and len(q) >= 5:
+            start = next((h for h in hits if compact(h.get("name") or "").startswith(q)), None)
+    return play_found_station(start) if start else None
+
+
+def play_found_station(hit):
+    saved = mcp_tool("add_station", {k: hit[k] for k in ("url", "name", "favicon", "tags", "country", "codec",
+                                                          "bitrate") if hit.get(k) not in (None, "")})
+    mcp_tool("play_station", {"station_id": saved["id"]})
+    return "station", hit["name"], ""
+
+
 def play_by_name(kind, query):
     """Find the query in Emilia and play the best hit: ('artist'|'song'|'album'|'playlist'|'station', name, by),
     None when nothing matches, 'off' when her MCP is off. kind: any, album, playlist, station, podcast."""
@@ -2361,6 +2497,9 @@ def do_music(text, f, lang, rnd):
                 hit = play_by_name(tool[5:], arg)
                 if hit is None and tool == "play_any":  # "Spiel Rap": a genre after all
                     hit = play_genre(arg)
+                if hit is None and (tool == "play_station" or RADIO_WORDS.search(text) or
+                                    re.search(r"\bf ?m\b", arg, re.I)):  # a station not saved yet
+                    hit = directory_station(arg)
         except Exception as e:
             rnd.error = f"{type(e).__name__}: {e}"
             return P(lang, f, de="Emilia antwortet nicht.", en="Emilia isn't answering.", fr="Emilia ne répond pas.")
@@ -2696,6 +2835,7 @@ def hold_headset():
     if HEADSET["release"]:
         GLib.source_remove(HEADSET["release"])
         HEADSET["release"] = 0
+    stop_keep_playing()  # the new conversation decides about the music
     if HEADSET["hold"] is not None or DRY:
         return
     try:
@@ -2719,9 +2859,46 @@ def release_when_quiet():
     HEADSET["release"] = 0
     hold, HEADSET["hold"] = HEADSET["hold"], None
     HEADSET["on"] = False
+    playing = player() == "Playing"
     if hold is not None:
         hold.send_signal(signal.SIGTERM)
+    if playing:
+        keep_playing()
     return False
+
+
+RESUME = {"source": 0}  # the watch of keep_playing(); a new conversation ends it
+RESUME_FOR = 4  # seconds after the headset went back to music
+
+
+def keep_playing():
+    """The headset going back from hands-free to music drops its output for a moment, and Phosh pauses music
+    that loses its headphones (so it does not go on from the loudspeaker); Emilia may pause herself too. Music
+    that played when the headset was let go plays on: paused within RESUME_FOR seconds, it gets Play once."""
+    end = time.monotonic() + RESUME_FOR
+
+    def check():
+        if time.monotonic() >= end:
+            RESUME["source"] = 0
+            return False
+        try:
+            if player() != "Paused":
+                return True
+            call(SESSION, *MPRIS, "Play")
+        except GLib.Error:
+            return True
+        log({"headset": "music resumed"})
+        RESUME["source"] = 0
+        return False
+
+    stop_keep_playing()
+    RESUME["source"] = GLib.timeout_add(250, check)
+
+
+def stop_keep_playing():
+    if RESUME["source"]:
+        GLib.source_remove(RESUME["source"])
+        RESUME["source"] = 0
 
 
 def tone():
@@ -2918,6 +3095,30 @@ class Round:
         end_round()
         return False
 
+    def closing(self, text):
+        """Thanks or a goodbye (or, after an answer, a stray sound heard as a letter or two): the conversation
+        ends here. Only thanks are answered, briefly, and the microphone stays closed."""
+        words = re.sub(r"[^\w' ]", " ", text.lower().replace("’", "'")).split()
+        said = set(words)
+        bye = bool(said) and said <= CLOSING | CLOSING_TOO and bool(CLOSING & said) and not (
+            said & MUSIC_STOP and player() == "Playing") and not (CLOSING & said <= CLOSING_SOFT and context())
+        thanks = bool(THANKS & said)
+        stray = self.kind == "follow" and len(re.sub(r"\W", "", text)) <= 2
+        if not (bye or stray):
+            return False
+        record("u", text)
+        self.t["answer"] = time.monotonic()
+        thanks = thanks and bye
+        set_phase("idle")
+        log({"result": "closed", "thanks": thanks, "t": self.rel()})
+        if thanks and not DRY:
+            lang = SYSLANG if SYSLANG in ("de", "en", "fr") else "de"
+            said = P(lang, self.style == "formal", de="Gern.", en="You're welcome.", fr="Avec plaisir.")
+            record("a", said)
+            speak(said, lang)
+        end_round()
+        return True
+
     def follow(self, text, is_locked):
         """(f, lang, reply) when the text asks about the last answer, else None."""
         if is_locked:
@@ -2936,6 +3137,8 @@ class Round:
     def handle(self, text):
         global CURRENT
         self.prefs = prefs()
+        if self.closing(text):
+            return False
         is_locked = locked()
         if is_locked and not self.prefs["lock-screen"]:
             forget()

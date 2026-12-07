@@ -1849,6 +1849,7 @@ def test_hold_that_cannot_start(ai, dialog, subs):
 def test_headset_goes_back_to_music_once_the_answer_is_spoken(ai, dialog, subs, monkeypatch):
     _said, _rounds, _logged = dialog
     glib = ai.GLib
+    monkeypatch.setattr(ai, "player", lambda: "Stopped")
     ai.HEADSET["on"] = True
     ai.hold_headset()
     (hold,) = subs
@@ -2121,3 +2122,238 @@ def test_a_failing_step_is_said_and_kept(ai, dialog, turns):
 def test_a_timer_going_off_is_kept(ai, dialog, turns):
     ai.timer_done([0, 0.0, 8, "de"])
     assert turns == [("a", "Die 8 Minuten sind um.")]
+
+
+# --- music the switch back from hands-free paused plays on ----------------------------------------------------
+@pytest.fixture
+def music(ai, dialog, subs, monkeypatch):
+    """A held headset, Emilia's state as the test sets it, and the MPRIS calls made."""
+    state, calls = ["Playing"], []
+    monkeypatch.setattr(ai, "player", lambda: state[0])
+    monkeypatch.setattr(ai, "call", lambda bus, *a: calls.append(a[-1]))
+    monkeypatch.setattr(ai, "SPEAKING", None)
+    ai.HEADSET["on"] = True
+    ai.hold_headset()
+    ai.end_round()
+    (release,) = ai.GLib.of_kind("timeout")
+    return state, calls, release
+
+
+def test_music_paused_by_the_switch_back_plays_on(ai, dialog, music):
+    _said, _rounds, logged = dialog
+    state, calls, release = music
+    glib = ai.GLib
+    assert glib.fire(release) is False
+    (watch,) = glib.of_kind("timeout")
+    assert glib.sources[watch][1] == 250 and ai.RESUME["source"] == watch
+    assert glib.fire(watch) is True and calls == []  # still playing: the switch has not come yet
+    state[0] = "Paused"  # Phosh saw its headphones go
+    assert glib.fire(watch) is False
+    assert calls == ["Play"] and logged[-1] == {"headset": "music resumed"} and ai.RESUME["source"] == 0
+
+
+def test_music_not_playing_at_the_release_stays_as_it_is(ai, dialog, music):
+    state, calls, release = music
+    state[0] = "Paused"  # the user paused it in the conversation
+    assert ai.GLib.fire(release) is False
+    assert ai.GLib.of_kind("timeout") == [] and calls == []
+
+
+def test_the_watch_ends_after_a_while(ai, dialog, music, monkeypatch):
+    state, calls, release = music
+    clock = [100.0]
+    monkeypatch.setattr(ai.time, "monotonic", lambda: clock[0])
+    ai.GLib.fire(release)
+    (watch,) = ai.GLib.of_kind("timeout")
+    clock[0] += ai.RESUME_FOR
+    state[0] = "Paused"  # paused much later: the user's own doing
+    assert ai.GLib.fire(watch) is False and calls == [] and ai.RESUME["source"] == 0
+
+
+def test_the_watch_survives_a_failing_player(ai, dialog, music, monkeypatch):
+    state, calls, release = music
+    ai.GLib.fire(release)
+    (watch,) = ai.GLib.of_kind("timeout")
+
+    def gone(*a):
+        raise ai.GLib.Error("gone")
+
+    state[0] = "Paused"
+    monkeypatch.setattr(ai, "call", gone)
+    assert ai.GLib.fire(watch) is True  # tries again on the next look
+
+
+def test_a_new_conversation_ends_the_watch(ai, dialog, music):
+    state, calls, release = music
+    ai.GLib.fire(release)
+    (watch,) = ai.GLib.of_kind("timeout")
+    ai.hold_headset()  # the button again: the new conversation decides about the music
+    assert watch in ai.GLib.removed and ai.RESUME["source"] == 0
+
+
+# --- thanks and goodbye end the conversation ------------------------------------------------------------------
+@pytest.fixture
+def closing(ai, dialog, monkeypatch):
+    said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "player", lambda: "Stopped")
+    ended = []
+    real_end = ai.end_round
+    monkeypatch.setattr(ai, "end_round", lambda: ended.append(1) or real_end())
+
+    def hear(text, kind="follow"):
+        r = ai.Round(kind)
+        r.style = None
+        ai.CURRENT = r
+        return r.handle(text)
+    return hear, said, logged, ended
+
+
+@pytest.mark.parametrize("text", ["Danke.", "Danke schön!", "Okay, danke.", "Vielen Dank", "Yeah, danke.",
+                                  "Thank you", "Merci beaucoup"])
+def test_thanks_end_the_conversation_with_a_short_answer(ai, closing, text):
+    hear, said, logged, ended = closing
+    assert hear(text) is False
+    (reply, then), = said
+    assert reply in ("Gern.", "You're welcome.", "Avec plaisir.") and then is None  # the microphone stays closed
+    assert logged[-1]["result"] == "closed" and logged[-1]["thanks"] and ended == [1] and ai.CURRENT is None
+
+
+@pytest.mark.parametrize("text", ["Das war's.", "Tschüss", "Nichts mehr", "Stopp.", "Ende", "Nein, nichts",
+                                  "That's all", "C'est tout", "Passt schon", "S", "Hm"])
+def test_goodbye_or_a_stray_sound_ends_it_quietly(ai, closing, text):
+    hear, said, logged, ended = closing
+    assert hear(text) is False
+    assert said == [] and logged[-1]["result"] == "closed" and not logged[-1]["thanks"] and ended == [1]
+
+
+def test_a_stray_letter_after_the_button_is_no_goodbye(ai, closing, monkeypatch):
+    hear, said, logged, ended = closing
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "other - casual de")
+    hear("S", kind="command")
+    assert logged[-1]["intent"] == "other"
+
+
+@pytest.mark.parametrize("text", ["Danke, spiel noch Hip Hop", "Spiel Danke Schoen", "Ende der Woche Termine"])
+def test_a_request_with_such_a_word_is_carried_out(ai, closing, monkeypatch, text):
+    hear, said, logged, ended = closing
+    asked = []
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: asked.append(a[1]) or "other - casual de")
+    hear(text)
+    assert asked == [text] and logged[-1]["intent"] == "other"
+
+
+def test_stop_while_music_plays_means_the_music(ai, closing, monkeypatch):
+    hear, said, logged, ended = closing
+    monkeypatch.setattr(ai, "player", lambda: "Playing")
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "other - casual de")
+    monkeypatch.setattr(ai, "do_music", lambda text, f, lang, rnd: "Pause.")
+    hear("Stopp")
+    assert logged[-1]["intent"] == "music"
+
+
+def test_okay_may_answer_an_open_question(ai, closing, monkeypatch):
+    hear, said, logged, ended = closing
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())  # an answer that can be asked about
+    monkeypatch.setattr(ai, "follow_up", lambda ctx, text, f, lang, rnd: "Weiter.")
+    hear("Okay")
+    assert logged[-1]["intent"] == "followup"
+
+
+def test_okay_after_a_plain_answer_ends_it(ai, closing, monkeypatch):
+    hear, said, logged, ended = closing
+    monkeypatch.setattr(ai, "context", lambda: None)
+    hear("Okay")
+    assert said == [] and logged[-1]["result"] == "closed"
+
+
+def test_dry_runs_say_no_thanks(ai, closing, monkeypatch):
+    hear, said, logged, ended = closing
+    monkeypatch.setattr(ai, "DRY", True)
+    hear("Danke")
+    assert said == [] and logged[-1]["thanks"]
+
+
+# --- contacts found by sound, not only by spelling ------------------------------------------------------------
+class Card:
+    def __init__(self, fn, nick=""):
+        self.vcard = f"BEGIN:VCARD\nFN:{fn}\n" + (f"NICKNAME:{nick}\n" if nick else "") + \
+            "TEL;TYPE=CELL:+49 170 0000000\nEND:VCARD"
+
+    def to_string(self):
+        return self.vcard
+
+
+@pytest.fixture
+def book(ai, monkeypatch):
+    """Two address books (one broken) and the queries sent to them."""
+    cards = [Card("Katrin Maier"), Card("Katarina Schmitt", "Kati"), Card("Daniel Müller"), Card(""),
+             Card("Hans Meyer-Lüdenscheid")]
+    queries = []
+
+    class Client:
+        def get_contacts_sync(self, sexp, cancellable):
+            queries.append(sexp)
+            q = re.search(r'contains "full_name" "([^"]*)"', sexp)
+            if q:
+                return True, [c for c in cards if q.group(1).lower() in c.vcard.lower()]
+            assert sexp == '(contains "x-evolution-any-field" "")'
+            return True, cards
+
+    class Broken:
+        def get_contacts_sync(self, *a):
+            raise GLib.Error("gone")
+
+    sources = [Stub(), Stub()]
+    monkeypatch.setattr(ai, "REG", types.SimpleNamespace(list_enabled=lambda ext: sources))
+    monkeypatch.setattr(ai, "client_for", lambda src, kind: Client() if src is sources[0] else Broken())
+    return queries
+
+
+@pytest.mark.parametrize("a, b", [("Schmidt", "Schmitt"), ("Meier", "Mayer"), ("Müller", "Mueller"),
+                                  ("Katrin", "Catrin"), ("Phillip", "Filip"), ("Axel", "Achsel"),
+                                  ("Dietz", "Dits"), ("Carl", "Karl"), ("Kaiser", "Keyser")])
+def test_names_that_sound_alike_share_their_code(ai, a, b):
+    assert ai.cologne(a) == ai.cologne(b) != ""
+
+
+@pytest.mark.parametrize("word, code", [("Wikipedia", "3412"), ("Müller-Lüdenscheidt", "65752682"),
+                                        ("Breschnew", "17863"), ("Xaver", "4837"), ("Scholz", "858"),
+                                        ("Cindy", "862")])
+def test_cologne_phonetics_as_published(ai, word, code):
+    assert ai.cologne(word) == code
+
+
+def test_word_likeness(ai):
+    assert ai.word_likeness("Maier", "maier") == 1.0
+    assert ai.word_likeness("Mayer", "Maier") == 0.9
+    assert ai.word_likeness("Al", "El") < 0.8  # too short to be judged by sound
+    assert ai.word_likeness("Maier", "Schmitt") < 0.5
+
+
+def test_a_name_heard_differently_finds_the_contact(ai, book):
+    name, found = ai.find_contacts("Catrin Mayer")
+    assert name == "Catrin Mayer" and [fn for fn, _ in found] == ["Katrin Maier"]
+    assert book[-1] == '(contains "x-evolution-any-field" "")'
+
+
+def test_spelled_alike_comes_first(ai, book):
+    name, found = ai.find_contacts("Katrin")
+    assert [fn for fn, _ in found] == ["Katrin Maier"] and "x-evolution-any-field" not in " ".join(book)
+
+
+def test_a_nickname_heard_differently(ai, book):
+    assert [fn for fn, _ in ai.near_contacts("Kathi Schmidt")] == ["Katarina Schmitt"]
+
+
+def test_every_spoken_word_must_match(ai, book):
+    assert ai.near_contacts("Katrin Schulze") == []
+    assert ai.near_contacts("?!") == []
+
+
+def test_only_the_likest_are_offered(ai, book):
+    assert sorted(fn for fn, _ in ai.near_contacts("Catrin")) == ["Katarina Schmitt", "Katrin Maier"]
+    assert [fn for fn, _ in ai.near_contacts("Katarina")] == ["Katarina Schmitt"]
+
+
+def test_a_title_alone_names_nobody(ai, book):
+    assert ai.find_contacts("Herr ?") == ("", []) and book == []
