@@ -1,0 +1,27 @@
+[Desktop Entry]
+Name=Assistant
+Name[de]=Assistent
+Name[es]=Asistente
+Name[fr]=Assistant
+Name[it]=Assistente
+Name[nl]=Assistent
+Name[pl]=Asystent
+Name[pt]=Assistente
+Name[ru]=Ассистент
+Comment=Your conversations with the voice assistant
+Comment[de]=Deine Gespräche mit dem Sprachassistenten
+Comment[es]=Tus conversaciones con el asistente de voz
+Comment[fr]=Vos conversations avec l’assistant vocal
+Comment[it]=Le tue conversazioni con l’assistente vocale
+Comment[nl]=Je gesprekken met de spraakassistent
+Comment[pl]=Twoje rozmowy z asystentem głosowym
+Comment[pt]=As suas conversas com o assistente de voz
+Comment[ru]=Ваши разговоры с голосовым ассистентом
+Exec=plinius-ai-conversations
+Icon=org.plinius.Assistant
+Terminal=false
+Type=Application
+Categories=Utility;GTK;
+Keywords=Voice;Chat;Conversation;AI;Speech;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;

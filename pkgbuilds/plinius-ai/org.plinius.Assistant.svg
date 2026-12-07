@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3584e4"/>
+      <stop offset="1" stop-color="#1a5fb4"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="12" width="112" height="108" rx="24" fill="#13427f"/>
+  <rect x="8" y="8" width="112" height="106" rx="24" fill="url(#bg)"/>
+  <!-- The assistant's answer on the left, what was said on the right, as in the app -->
+  <path d="M30 26h46a10 10 0 0 1 10 10v14a10 10 0 0 1-10 10H40l-12 9v-9.6A10 10 0 0 1 20 50V36a10 10 0 0 1 10-10z" fill="#fff"/>
+  <path d="M60 66h38a10 10 0 0 1 10 10v10a10 10 0 0 1-10 10h-2v8l-11-8H60a10 10 0 0 1-10-10V76a10 10 0 0 1 10-10z" fill="#99c1f1"/>
+  <!-- The light at the camera while it listens -->
+  <g fill="#1a5fb4">
+    <rect x="34" y="40" width="5" height="6" rx="2.5"/>
+    <rect x="43" y="35" width="5" height="16" rx="2.5"/>
+    <rect x="52" y="38" width="5" height="10" rx="2.5"/>
+    <rect x="61" y="33" width="5" height="20" rx="2.5"/>
+    <rect x="70" y="39" width="5" height="8" rx="2.5"/>
+  </g>
+</svg>

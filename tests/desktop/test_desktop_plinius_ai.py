@@ -24,6 +24,7 @@ EVOLUTION = ("EDataServer", "EBook", "EBookContacts", "ECal", "ICalGLib")
 
 def load(monkeypatch, tmp_path, state=True):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))  # the history never in the real home
     if state:
         monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     else:
@@ -988,6 +989,9 @@ class FakeSettings:
     def get_string(self, key):
         return self.values[key]
 
+    def get_uint(self, key):
+        return self.values[key]
+
 
 class FakeSource:
     def __init__(self, has):
@@ -1001,11 +1005,13 @@ class FakeSource:
 def test_prefs_without_the_schema_are_the_defaults(ai, monkeypatch, source):
     monkeypatch.setattr(ai, "Gio", Proxy(Gio, SettingsSchemaSource=Proxy(Gio.SettingsSchemaSource,
                                                                          get_default=lambda: source)))
-    assert ai.prefs() == {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True}
+    assert ai.prefs() == {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True,
+                          "history-days": 30}
 
 
 def test_prefs_from_settings(ai, monkeypatch):
-    FakeSettings.values = {"follow-up-listening": False, "address": "formal", "language": "fr", "lock-screen": False}
+    FakeSettings.values = {"follow-up-listening": False, "address": "formal", "language": "fr", "lock-screen": False,
+                           "history-days": 7}
     monkeypatch.setattr(ai, "Gio", Proxy(Gio, Settings=FakeSettings, SettingsSchemaSource=Proxy(
         Gio.SettingsSchemaSource, get_default=lambda: FakeSource(True))))
     assert ai.prefs() == FakeSettings.values
@@ -1077,7 +1083,10 @@ def test_schema_matches_the_assistant():
     import xml.etree.ElementTree as ET
     root = ET.parse(DIR / "org.plinius.ai.gschema.xml").getroot()
     keys = {k.get("name"): k.findtext("default") for k in root.iter("key")}
-    assert keys == {"follow-up-listening": "true", "address": "'auto'", "language": "'auto'", "lock-screen": "true"}
+    assert keys == {"follow-up-listening": "true", "address": "'auto'", "language": "'auto'", "lock-screen": "true",
+                    "history-days": "30"}
+    days = next(k for k in root.iter("key") if k.get("name") == "history-days")
+    assert days.get("type") == "u" and days.find("range").attrib == {"min": "0", "max": "365"}
     assert 'install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"' in (DIR / "PKGBUILD").read_text()
 
 
@@ -1103,7 +1112,7 @@ class Session:
         self.unsubs.append(sub)
 
     def states(self):
-        return [p.unpack()[1]["State"] for *_, p in self.emitted]
+        return [p.unpack()[1]["State"] for *_, name, p in self.emitted if name == "PropertiesChanged"]
 
 
 @pytest.fixture
@@ -1910,3 +1919,157 @@ def test_headset_long_press_off_when_idle(ai, dialog):
     _said, rounds, _logged = dialog
     voice_recognition(ai, False)
     assert rounds == [] and ai.CURRENT is None
+
+
+# --- the conversation history: the Assistant app (plinius-ai-conversations) shows it -------------------------
+def history(ai):
+    with sqlite3.connect(ai.HISTORY) as db:
+        return db.execute("SELECT conversation, kind, text FROM turns ORDER BY id").fetchall()
+
+
+@pytest.fixture
+def clock(ai, monkeypatch):
+    now = [1_800_000_000.0]
+    monkeypatch.setattr(ai, "time", types.SimpleNamespace(time=lambda: now[0], monotonic=lambda: now[0]))
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
+    return now
+
+
+def test_history_lives_in_the_data_directory(ai, tmp_path):
+    assert ai.HISTORY == str(tmp_path / "data" / "plinius-ai" / "conversations.sqlite")
+
+
+def test_history_without_xdg_data_home(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    ai = load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
+    assert ai.HISTORY == str(tmp_path / "home" / ".local" / "share" / "plinius-ai" / "conversations.sqlite")
+
+
+def test_turns_close_together_are_one_conversation(ai, clock):
+    ai.record("u", "Ey, Timer acht Minuten.")
+    clock[0] += 5
+    ai.record("d", "Okay, 8 Minuten.")
+    clock[0] += ai.GAP - 1
+    ai.record("u", "Wie lang noch?")
+    first = int(1_800_000_000.0 * 1000)
+    assert history(ai) == [(first, "u", "Ey, Timer acht Minuten."), (first, "d", "Okay, 8 Minuten."),
+                           (first, "u", "Wie lang noch?")]
+    clock[0] += ai.GAP
+    ai.record("u", "Wie spät ist es?")
+    assert history(ai)[-1] == (int(clock[0] * 1000), "u", "Wie spät ist es?")
+
+
+def test_a_new_conversation_drops_those_older_than_history_days(ai, clock, monkeypatch):
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"history-days": 2}))
+    ai.record("u", "alt")
+    clock[0] += 86400
+    ai.record("u", "gestern")
+    clock[0] += 86400 + 1
+    ai.record("u", "heute")
+    assert [t for _c, _k, t in history(ai)] == ["gestern", "heute"]
+
+
+def test_a_deleted_conversation_starts_anew(ai, clock):
+    ai.record("u", "eins")
+    with sqlite3.connect(ai.HISTORY) as db:  # as the app deletes it
+        db.execute("DELETE FROM turns")
+    clock[0] += 3
+    ai.record("a", "zwei")
+    assert history(ai) == [(int(clock[0] * 1000), "a", "zwei")]
+
+
+def test_history_days_zero_keeps_nothing(ai, clock, monkeypatch):
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"history-days": 0}))
+    ai.record("u", "Wie spät ist es?")
+    assert not os.path.exists(ai.HISTORY)
+
+
+def test_dry_runs_keep_nothing(ai, clock, monkeypatch):
+    monkeypatch.setattr(ai, "DRY", True)
+    ai.record("u", "Wie spät ist es?")
+    assert not os.path.exists(ai.HISTORY)
+
+
+def test_a_broken_history_costs_only_a_log_line(ai, clock, monkeypatch, tmp_path):
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+    monkeypatch.setattr(ai, "HISTORY", str(tmp_path))  # a directory: sqlite cannot open it
+    ai.record("u", "Wie spät ist es?")
+    assert logged == [{"history": "OperationalError"}]
+
+
+def test_each_turn_goes_out_on_the_bus(ai, bus, clock):
+    session, *_ = bus
+    ai.record("a", "Noch fünf Minuten.")
+    dest, path, iface, name, params = session.emitted[-1]
+    assert (dest, path, iface, name) == (None, "/org/plinius/Assistant1", "org.plinius.Assistant1", "Turn")
+    assert params.get_type_string() == "(xssd)"
+    assert params.unpack() == (int(clock[0] * 1000), "a", "Noch fünf Minuten.", clock[0])
+    (_p, iface_info, *_), = session.registered
+    assert [s.name for s in iface_info.signals] == ["Level", "Turn"]
+
+
+@pytest.fixture
+def turns(ai, monkeypatch):
+    got = []
+    monkeypatch.setattr(ai, "record", lambda kind, text="": got.append((kind, text)))
+    return got
+
+
+def test_an_answer_is_heard_and_said(ai, dialog, turns):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    r = ai.CURRENT = ai.Round()
+    r.handle("Wo ist der erste?")
+    assert turns == [("u", "Wo ist der erste?"), ("a", "Zahnarzt: Praxis Dr. Beispiel, Hauptstraße 1.")]
+
+
+def test_what_the_open_microphone_ignores_is_not_kept(ai, dialog, turns):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    r = ai.CURRENT = ai.Round("follow")
+    r.handle("Mach das Licht aus")
+    assert turns == []
+
+
+def test_locked_out_is_kept_too(ai, dialog, turns, monkeypatch):
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"lock-screen": False}))
+    monkeypatch.setattr(ai, "SYSLANG", "de")
+    r = ai.CURRENT = ai.Round()
+    r.handle("Wie spät ist es?")
+    assert turns == [("u", "Wie spät ist es?"), ("a", "Entsperr erst mal das Handy.")]
+
+
+def test_a_silent_command_is_a_mark_a_question_is_said(ai, dialog, turns):
+    r = ai.CURRENT = ai.Round()
+    r.silent = True
+    r.reply("Timer acht Minuten", "timer", "timer", False, "de", "Okay, 8 Minuten.")
+    r = ai.CURRENT = ai.Round()
+    r.reply("WLAN aus", "setting", "setting", False, "de", ai.Confirm("WLAN echt aus?", lambda: None))
+    assert turns == [("d", "Okay, 8 Minuten."), ("a", "WLAN echt aus?")]
+
+
+@pytest.mark.parametrize("text, result, kept", [
+    ("Ja.", None, [("u", "Ja."), ("d", "")]),
+    ("Ja.", "Das hat nicht geklappt.", [("u", "Ja."), ("a", "Das hat nicht geklappt.")]),
+    ("Nee, lass mal.", None, [("u", "Nee, lass mal."), ("c", "")]),
+    ("", None, [("a", "Abgebrochen.")]),
+])
+def test_the_answer_to_a_question(ai, dialog, turns, text, result, kept):
+    r = ai.Round("confirm")
+    r.confirm = ai.Confirm("WLAN echt aus?", lambda: result)  # the fixture's rounds keep no arguments
+    r.lang, r.style = "de", "casual"
+    r.finish_confirm(text)
+    assert turns == kept
+
+
+def test_a_failing_step_is_said_and_kept(ai, dialog, turns):
+    r = ai.CURRENT = ai.Round()
+    r.lang, r.style = "de", "casual"
+    assert r.run(lambda text: 1 / 0, "Wie spät ist es") is False
+    assert turns == [("a", "Das hat nicht geklappt.")]
+
+
+def test_a_timer_going_off_is_kept(ai, dialog, turns):
+    ai.timer_done([0, 0.0, 8, "de"])
+    assert turns == [("a", "Die 8 Minuten sind um.")]

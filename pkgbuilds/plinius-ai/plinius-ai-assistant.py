@@ -13,6 +13,12 @@ Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer t
 last answer named; that context stays in memory only, for two minutes, and is dropped when the phone locks.
 What it does now is on the session bus (org.plinius.Assistant1, property State: idle, listening, working):
 Phosh lights the notch from it, a wobbling rim while it listens and pulsing waves while it works.
+Every turn (what was heard, what it said, a command carried out without a word) goes into the conversation
+history ~/.local/share/plinius-ai/conversations.sqlite and out as the signal Turn: the Assistant app
+(plinius-ai-conversations) shows the conversations, the current one live. A turn more than ten minutes after
+the last starts a new conversation; conversations older than history-days (org.plinius.ai) are dropped, 0
+keeps none. Unlike the log, the history holds what was said, personal data included: it stays in the user's
+home and nowhere else.
 Pressed again while the assistant listens, the button ends the request (a question it asked counts as no);
 three seconds without a word after the button end it too. While the assistant thinks or speaks the button
 interrupts: what it says stops, what it heard or was working on is dropped, a question it asked counts as no,
@@ -24,7 +30,7 @@ signal org.plinius.HandsFree1.VoiceRecognition) starts a request as the button d
 The whole conversation then stays in hands-free (a recording to nowhere holds the voice link), the windows for
 words start once the link stands, and two short notes in the headset say so.
 """
-import collections, datetime, difflib, glob, http.client, json, math, os, re, signal, socket, sqlite3, struct, subprocess, sys
+import collections, contextlib, datetime, difflib, glob, http.client, json, math, os, re, signal, socket, sqlite3, struct, subprocess, sys
 import threading, time
 import unicodedata, urllib.parse, urllib.request, uuid
 import gi
@@ -39,6 +45,9 @@ from gi.repository import Gio, GLib, EDataServer, EBook, EBookContacts, ECal, IC
 LLM = "http://127.0.0.1:8099/v1/chat/completions"
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "plinius-ai")
 LOG = os.path.join(STATE, "assistant.log")
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "plinius-ai")
+HISTORY = os.path.join(DATA, "conversations.sqlite")
+GAP = 600  # seconds after the last turn a new conversation starts (plinius-ai-conversations uses the same)
 APP_ID = "org.plinius.AI"
 SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
 KEY_ASSISTANT = 0x247
@@ -261,7 +270,7 @@ def gset(schema, key, value=None):
 
 
 AI_SCHEMA = "org.plinius.ai"
-PREFS = {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True}
+PREFS = {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True, "history-days": 30}
 
 
 def prefs():
@@ -271,7 +280,8 @@ def prefs():
         return dict(PREFS)
     s = Gio.Settings.new(AI_SCHEMA)
     return {"follow-up-listening": s.get_boolean("follow-up-listening"), "address": s.get_string("address"),
-            "language": s.get_string("language"), "lock-screen": s.get_boolean("lock-screen")}
+            "language": s.get_string("language"), "lock-screen": s.get_boolean("lock-screen"),
+            "history-days": s.get_uint("history-days")}
 
 
 def apply_prefs(p, f, lang):
@@ -463,8 +473,10 @@ def timer_done(entry):
         TIMERS.remove(entry)
     m, lang = entry[2], entry[3]
     feedback("alarm-clock-elapsed")
-    speak(P(lang, False, de=f"Die {m} Minuten sind um.", en=f"Your {m} minutes are up.",
-            fr=f"Les {m} minutes sont écoulées."), lang)
+    said = P(lang, False, de=f"Die {m} Minuten sind um.", en=f"Your {m} minutes are up.",
+             fr=f"Les {m} minutes sont écoulées.")
+    record("a", said)
+    speak(said, lang)
     return False
 
 
@@ -1932,6 +1944,8 @@ ASSISTANT_PATH = "/org/plinius/Assistant1"
 ASSISTANT_XML = """<node><interface name='org.plinius.Assistant1'>
   <property name='State' type='s' access='read'/>
   <signal name='Level'><arg name='level' type='d'/></signal>
+  <signal name='Turn'><arg name='conversation' type='x'/><arg name='kind' type='s'/><arg name='text' type='s'/>
+    <arg name='at' type='d'/></signal>
 </interface></node>"""
 PHASE = "idle"
 EXPORTED = False
@@ -1952,6 +1966,47 @@ def send_level(level):
     """The microphone's loudness (0 … 1) while listening: Phosh's beam moves with the voice."""
     if EXPORTED:
         SESSION.emit_signal(None, ASSISTANT_PATH, ASSISTANT_NAME, "Level", GLib.Variant("(d)", (level,)))
+
+
+def history_db(path=None):
+    """The conversation history: one row per turn. kind u (heard), a (said), d (done without a word; no text:
+    a question asked back was answered yes), c (a question asked back was answered no)."""
+    path = path or HISTORY
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    db = sqlite3.connect(path, timeout=5)
+    db.execute("PRAGMA journal_mode=WAL")  # the app reads while the assistant writes
+    db.execute("CREATE TABLE IF NOT EXISTS turns (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL, "
+               "at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)")
+    db.execute("CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation)")
+    return db
+
+
+def record(kind, text=""):
+    """One turn into the history and out as the signal Turn. The conversation is the last one if its last turn
+    is less than GAP seconds ago (the app may have deleted it meanwhile: then it starts anew), else a new one,
+    named by its start in milliseconds; a new one drops the conversations older than history-days first."""
+    if DRY:
+        return
+    days = prefs()["history-days"]
+    if days <= 0:
+        return
+    now = time.time()
+    try:
+        with contextlib.closing(history_db()) as db, db:
+            last = db.execute("SELECT conversation, at FROM turns ORDER BY id DESC LIMIT 1").fetchone()
+            if last and now - last[1] < GAP:
+                conv = last[0]
+            else:
+                conv = int(now * 1000)
+                db.execute("DELETE FROM turns WHERE conversation IN (SELECT conversation FROM turns "
+                           "GROUP BY conversation HAVING MAX(at) < ?)", (now - days * 86400,))
+            db.execute("INSERT INTO turns (conversation, at, kind, text) VALUES (?, ?, ?, ?)", (conv, now, kind, text))
+    except (sqlite3.Error, OSError) as e:
+        log({"history": type(e).__name__})  # a full disk must not cost the answer
+        return
+    if EXPORTED:
+        SESSION.emit_signal(None, ASSISTANT_PATH, ASSISTANT_NAME, "Turn",
+                            GLib.Variant("(xssd)", (conv, kind, text, now)))
 
 
 def on_get_property(conn, sender, path, iface, name):
@@ -2195,9 +2250,11 @@ class Round:
             set_phase("idle")
             end_round()
             lang = self.lang or (SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
+            said = P(lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
+                     fr="Ça n'a pas marché.")
+            record("a", said)
             try:
-                speak(P(lang, self.style == "formal", de="Das hat nicht geklappt.", en="That didn't work.",
-                        fr="Ça n'a pas marché."), lang)
+                speak(said, lang)
             except GLib.Error:
                 pass  # no voice either: the light going out says it
             return False
@@ -2214,8 +2271,13 @@ class Round:
                       fr="Ça n'a pas marché.")
             log({"error": type(e).__name__})
         set_phase("idle")
+        if text:
+            record("u", text)
         if reply:
+            record("a", reply)
             speak(reply, self.lang)
+        elif text:
+            record("d" if yes else "c")
         log({"confirm": yes, "t": self.rel()})
         end_round()
         return False
@@ -2243,14 +2305,16 @@ class Round:
             forget()
             f, lang = apply_prefs(self.prefs, style_of(text) == "formal", SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
             self.t["answer"] = time.monotonic()
+            record("u", text)
             return self.reply(text, "locked", "-", f, lang, unlock_first(f, lang))
         fu = self.follow(text, is_locked)
         if fu is None and self.kind == "follow":
-            # the open microphone heard something else (a TV, a talk nearby): never act on it
+            # the open microphone heard something else (a TV, a talk nearby): never act on it, nor keep it
             log({"result": "not a follow-up", "t": self.rel()})
             set_phase("idle")
             end_round()
             return False
+        record("u", text)
         if fu is not None:
             model, intent, (f, lang, reply) = "-", "followup", fu
             self.t["answer"] = time.monotonic()
@@ -2310,6 +2374,8 @@ class Round:
             entry.update(text=text, reply=reply if isinstance(reply, str) else reply.question)
         if getattr(self, "error", None):
             entry["error"] = self.error if not personal else self.error.split(":")[0]
+        record("a" if isinstance(reply, Confirm) or not self.silent else "d",
+               reply.question if isinstance(reply, Confirm) else reply)
         if isinstance(reply, Confirm):
             entry["asks"] = True
             log(entry)

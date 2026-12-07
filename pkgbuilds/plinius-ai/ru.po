@@ -1,0 +1,124 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-ai-conversations 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-07 05:14+0100\n"
+"PO-Revision-Date: 2026-12-07 05:14+0100\n"
+"Last-Translator: plinius-ai\n"
+"Language-Team: none\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: plinius-ai-conversations.py:95 plinius-ai-conversations.py:239
+#: plinius-ai-conversations.py:341
+msgid "Conversation"
+msgstr "Разговор"
+
+#: plinius-ai-conversations.py:108
+#, python-brace-format
+msgid "Today, {time}"
+msgstr "Сегодня, {time}"
+
+#: plinius-ai-conversations.py:110
+#, python-brace-format
+msgid "Yesterday, {time}"
+msgstr "Вчера, {time}"
+
+#: plinius-ai-conversations.py:110
+msgid "Yesterday"
+msgstr "Вчера"
+
+#: plinius-ai-conversations.py:119
+msgid "Cancelled"
+msgstr "Отменено"
+
+#: plinius-ai-conversations.py:120
+msgid "Done"
+msgstr "Готово"
+
+#: plinius-ai-conversations.py:162 plinius-ai-conversations.py:221
+msgid "Assistant"
+msgstr "Ассистент"
+
+#: plinius-ai-conversations.py:198 plinius-ai-conversations.py:212
+msgid "Open Settings"
+msgstr "Открыть Параметры"
+
+#: plinius-ai-conversations.py:199
+msgid "Delete All Conversations"
+msgstr "Удалить все разговоры"
+
+#: plinius-ai-conversations.py:201
+msgid "Main Menu"
+msgstr "Главное меню"
+
+#: plinius-ai-conversations.py:226
+msgid "Delete Conversation"
+msgstr "Удалить разговор"
+
+#: plinius-ai-conversations.py:262 plinius-ai-conversations.py:340
+msgid "New Conversation"
+msgstr "Новый разговор"
+
+#: plinius-ai-conversations.py:266
+msgid "Now"
+msgstr "Сейчас"
+
+#: plinius-ai-conversations.py:283
+msgid "The Assistant Is Off"
+msgstr "Ассистент выключен"
+
+#: plinius-ai-conversations.py:284
+msgid "Switch it on in Settings under AI, then press the assistant button and speak."
+msgstr "Включите его в Параметрах в разделе ИИ, затем нажмите кнопку ассистента и говорите."
+
+#: plinius-ai-conversations.py:288
+msgid "Conversations Are Not Kept"
+msgstr "Разговоры не сохраняются"
+
+#: plinius-ai-conversations.py:289
+msgid "Set how long they are kept in Settings under AI."
+msgstr "Срок хранения задаётся в Параметрах в разделе ИИ."
+
+#: plinius-ai-conversations.py:292
+msgid "No Conversations Yet"
+msgstr "Разговоров пока нет"
+
+#: plinius-ai-conversations.py:293
+msgid "Press the assistant button and speak. What you say and what the assistant answers appears here."
+msgstr "Нажмите кнопку ассистента и говорите. Здесь появится то, что вы сказали, и ответы ассистента."
+
+#: plinius-ai-conversations.py:360
+msgid "Listening…"
+msgstr "Слушаю…"
+
+#: plinius-ai-conversations.py:360
+msgid "Thinking…"
+msgstr "Думаю…"
+
+#: plinius-ai-conversations.py:409
+msgid "Delete Conversation?"
+msgstr "Удалить разговор?"
+
+#: plinius-ai-conversations.py:409
+msgid "It is removed from this phone."
+msgstr "Он будет удалён с этого телефона."
+
+#: plinius-ai-conversations.py:414
+msgid "Delete All Conversations?"
+msgstr "Удалить все разговоры?"
+
+#: plinius-ai-conversations.py:415
+msgid "All conversations with the assistant are removed from this phone."
+msgstr "Все разговоры с ассистентом будут удалены с этого телефона."
+
+#: plinius-ai-conversations.py:419
+msgid "Cancel"
+msgstr "Отмена"
+
+#: plinius-ai-conversations.py:420
+msgid "Delete"
+msgstr "Удалить"

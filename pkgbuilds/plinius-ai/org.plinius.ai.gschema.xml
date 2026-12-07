@@ -35,5 +35,11 @@
       <summary>On the lock screen</summary>
       <description>The assistant also answers while the phone is locked, then only with what holds no personal data (time, timer, torch, music).</description>
     </key>
+    <key name="history-days" type="u">
+      <range min="0" max="365"/>
+      <default>30</default>
+      <summary>Keep conversations for days</summary>
+      <description>What was said and answered stays this many days in ~/.local/share/plinius-ai/conversations.sqlite, shown by the Assistant app; 0 keeps nothing.</description>
+    </key>
   </schema>
 </schemalist>

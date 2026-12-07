@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=10
+pkgrel=11
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -11,7 +11,9 @@ license=(MIT)
 #   switch it on in GNOME Settings > AI (systemctl --user enable --now plinius-ai-assistant.service)
 # How it talks (follow-up listening, form of address, language, lock screen): org.plinius.ai, set there.
 # Its state (idle, listening, working) and the microphone's loudness on the session bus as
-# org.plinius.Assistant1: Phosh lights the notch. Answers are only spoken, never shown.
+# org.plinius.Assistant1: Phosh lights the notch. Answers are spoken; the Assistant app
+# (plinius-ai-conversations) shows the conversations as speech bubbles, the current one live, from the
+# history the assistant keeps in ~/.local/share/plinius-ai/conversations.sqlite (history-days, 0 keeps none).
 # The button always interrupts it (speech, thinking, a question asked: counts as no) and it listens
 # anew; held longer it only stops. Music it interrupts stays down until the new request is done.
 # Speech in from plinius-dictate (Dictate1; with a language set, what it took for another language is
@@ -20,28 +22,60 @@ license=(MIT)
 # With a Bluetooth headset as the input it listens through the headset's microphone (plinius-dictate 0.4,
 # audio-hal-bridge's hal_headset_input), the conversation stays in hands-free (pw-record holds the link),
 # two notes (pw-play) say when to speak; the headset's long press starts it (pipewire-audio-plinius 0004).
-depends=(python python-gobject glib2 llama.cpp 'plinius-dictate>=0.4' plinius-dictate-models plinius-dictate-canary plinius-speech
+depends=(python python-gobject glib2 gtk4 libadwaita llama.cpp 'plinius-dictate>=0.4' plinius-dictate-models plinius-dictate-canary plinius-speech
 	evolution-data-server libical libsecret pipewire wireplumber networkmanager systemd)
+makedepends=(gettext)
 optdepends=('emilia: playing music, radio and podcasts by name (MCP interface switched on in Emilia)'
 	'playerctl: pause, resume and skip for any player'
 	'feedbackd: a click when the assistant listens'
 	'phosh-plinius>=0.59.0-56: light at the notch while it listens and thinks'
 	'pipewire-audio-plinius>=1:1.6.12-5: a long press on a Bluetooth headset starts it')
+_langs=(de es fr it nl pl pt ru)
 source=(plinius-ai-assistant.py
 	plinius-ai-assistant.service
 	plinius-ai-llm.service
 	50-plinius-ai-memlock.conf
 	org.plinius.ai.gschema.xml
-	LICENSE)
-sha256sums=('6efbd2c52e0bfbdd0648c3d4852802df90d62945fb2fdfe96672f09a968d2f3c'
+	plinius-ai-conversations.py
+	org.plinius.Assistant.desktop
+	org.plinius.Assistant.svg
+	org.plinius.Assistant-symbolic.svg
+	LICENSE
+	"${_langs[@]/%/.po}")
+sha256sums=('20685a1b67f9baf92116d138f945c5f324ad95826b2523600eeb80f6f92931cc'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'c0e932ff5a38a5e99df597b224763f9ee4be7130ffef1cb9ec4cb0f5db4ea414'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'
-	'e70b01db5cfbde50927fa7ae506a15d9571367b91f17e9bac917251ab8ea9e23'
-	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+	'78100b8005090a3f48af59384a5269a4d4c9718d06b09e0f229550a615b57cb3'
+	'2258ba7e5c59c6a59b68f4884c160ca176ff88d4bad9bd7559d7d662d817a0f7'
+	'cc57e65a9271be3bc87b4e0867aad7c67c59a20d1d791fcde64dd86a49293f49'
+	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'
+	'452abda2b8eab4af3d0221b87c3b275cd005f59461a9dd35da9b2d1d7fedc015'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
+	'596bc167247313c372dd31ae2e391e4cc81581dfaa6c85c12e88a4ac9bcaeec3'
+	'5568d345951d4ca0441dbcc880456324eaedf74bce952d18d90416ac550525b9'
+	'9c7a9a3984e7a2ed85f5155fb726e715cfdd8254f327f2bd7d38a62150952944'
+	'38551a92ae2c9535bde907682d8671361db3bb617f10f305b207e4491901b5b5'
+	'80fb3a697d92558d0af37d2a821bdf134dac6c51da3004d2fdf1a1e83c16f1ba'
+	'1ae7a94cc6f43554e49b53b41f399dde03baa3354f6751af86ca4cef6f8c35c4'
+	'c8e525bab5082327164f3eeffae77df0afdf0e274c50ffe679b485632d3b8ec2'
+	'7b1da3b941e0e56b821e82bee16de701da64bfb9c24cedc8c58c47e76a8360ba')
+
+build() {
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+}
 
 package() {
 	install -Dm755 plinius-ai-assistant.py "$pkgdir/usr/lib/plinius-ai/plinius-ai-assistant"
+	install -Dm755 plinius-ai-conversations.py "$pkgdir/usr/bin/plinius-ai-conversations"
+	install -Dm644 org.plinius.Assistant.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 org.plinius.Assistant.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+	install -Dm644 org.plinius.Assistant-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-ai-conversations.mo"
+	done
 	install -Dm644 plinius-ai-assistant.service plinius-ai-llm.service -t "$pkgdir/usr/lib/systemd/user"
 	install -Dm644 50-plinius-ai-memlock.conf -t "$pkgdir/usr/lib/systemd/system/user@.service.d"
 	install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
