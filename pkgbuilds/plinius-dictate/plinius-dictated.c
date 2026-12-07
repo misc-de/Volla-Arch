@@ -14,6 +14,12 @@
  * whose words are plainly another language is then recognized again with NeMo Canary, which is
  * told the language (de, en, es or fr), if that model is installed (plinius-dictate-canary).
  *
+ * The voice assistant also passes the words it expects, StartWith({"hotwords": [...]}): the names
+ * of the user's contacts, stations and apps, its command words. The service splits each into the
+ * model's tokens (the BPE merges of Parakeet's tokenizer, merges.txt of plinius-dictate-models)
+ * and Parakeet's beam search prefers them a little ("Jürgen", not "irgendein"). Measured on the
+ * phone with 20 spoken requests: 11 right instead of 4, sentences without such a word unchanged.
+ *
  * The voice assistant, while a Bluetooth headset or car kit is the input, starts with
  * StartWith({"microphone": "headset"}): the service records from the headset's microphone
  * (audio-hal-bridge's source hal_headset_input), which puts the headset into hands-free. That
@@ -54,6 +60,14 @@
 #define MODEL_DIR DATA_DIR "/parakeet-tdt-0.6b-v3-int8"
 #define VAD_MODEL DATA_DIR "/silero_vad_v5.onnx"
 #define CANARY_DIR DATA_DIR "/canary-180m-flash-int8"
+/* Parakeet's BPE merges ("▁ s"), by rank; without them hotwords are ignored */
+#define MERGES MODEL_DIR "/merges.txt"
+#define TOKENS MODEL_DIR "/tokens.txt"
+/* The bonus of every token of a hotword. Measured on the phone: 2 gets names right; from 3 on
+ * listed words appear where none were said ("Spiel 1LIVE" as "Spiel Einstellungen") */
+#define HOTWORDS_SCORE 2.0f
+/* At most this many phrases: 154 cost no measurable time, a contact list may hold thousands */
+#define MAX_HOTWORDS 600
 
 #define SAMPLE_RATE 16000
 /* The phone's microphone: the source audio-hal-bridge makes of the HAL's input */
@@ -81,7 +95,8 @@ static const char introspection_xml[] =
   "  <interface name='" IFACE "'>"
   "    <method name='Start'/>"
   /* options: language (s), the language the caller expects to hear;
-   * microphone (s), "headset" for a Bluetooth headset's (else the phone's) */
+   * microphone (s), "headset" for a Bluetooth headset's (else the phone's);
+   * hotwords (as), words and names to prefer ("Anna Müller", "1LIVE") */
   "    <method name='StartWith'><arg name='options' type='a{sv}' direction='in'/></method>"
   "    <method name='Stop'/>"
   "    <property name='State' type='s' access='read'/>"
@@ -103,6 +118,7 @@ typedef struct {
   /* Session of the current caller; NULL when idle */
   char *client;                     /* unique bus name of the caller */
   char *language;                   /* the language it expects (StartWith), NULL if none */
+  char *hotwords;                   /* its hotwords as tokens ("▁An na ▁M ül ler/▁Dan ke"), or NULL */
   guint client_watch;
   gboolean connecting;              /* recording from the headset, its voice link not there yet */
   guint headset_wait;               /* HEADSET_WAIT_S for the link */
@@ -116,6 +132,11 @@ typedef struct {
   guint silence_check;
 
   const SherpaOnnxVoiceActivityDetector *vad;
+
+  /* Parakeet's tokenizer, read with the first hotwords (main thread) */
+  GHashTable *merges;               /* "a b" -> rank + 1 */
+  GHashTable *vocab;                /* the model's tokens */
+  gboolean bpe_read;
 
   /* Recognition runs in one worker thread; only that thread touches the recognizer */
   GThreadPool *worker;
@@ -142,6 +163,7 @@ typedef struct {
   float *samples;                   /* NULL: only load the model */
   gint32 n;
   char *language;                   /* the caller's language, NULL if none */
+  char *hotwords;                   /* the caller's hotwords as tokens, NULL if none */
 } Job;
 
 typedef struct {
@@ -355,6 +377,125 @@ canary_present (void)
   return g_file_test (CANARY_DIR "/encoder.int8.onnx", G_FILE_TEST_EXISTS);
 }
 
+/* ---- hotwords: words split into Parakeet's tokens (main thread) ------------------------ */
+
+/* merges.txt and tokens.txt into the tables; FALSE if either is missing */
+static gboolean
+read_bpe (Dictate *d)
+{
+  g_autofree char *merges = NULL, *tokens = NULL;
+  g_auto (GStrv) lines = NULL;
+  int rank = 0;
+
+  if (d->bpe_read)
+    return d->merges != NULL;
+  d->bpe_read = TRUE;
+  if (!g_file_get_contents (MERGES, &merges, NULL, NULL) ||
+      !g_file_get_contents (TOKENS, &tokens, NULL, NULL)) {
+    g_message ("No tokenizer (" MERGES "): hotwords are not used");
+    return FALSE;
+  }
+  d->merges = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  d->vocab = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  lines = g_strsplit (merges, "\n", -1);
+  for (char **l = lines; *l; l++)
+    if (**l != '\0')
+      g_hash_table_insert (d->merges, g_strdup (*l), GINT_TO_POINTER (++rank));
+  g_strfreev (lines);
+  /* "token id" per line */
+  lines = g_strsplit (tokens, "\n", -1);
+  for (char **l = lines; *l; l++) {
+    char *space = strrchr (*l, ' ');
+
+    if (space != NULL && space != *l)
+      g_hash_table_add (d->vocab, g_strndup (*l, space - *l));
+  }
+  return TRUE;
+}
+
+/* One word as Parakeet's tokenizer splits it: "▁" and its letters, then the merge of the lowest
+ * rank again and again ("Danke": ▁ D a n k e -> ... -> ▁Dan ke) */
+static GPtrArray *
+bpe_word (Dictate *d, const char *word)
+{
+  GPtrArray *parts = g_ptr_array_new_with_free_func (g_free);
+
+  g_ptr_array_add (parts, g_strdup ("\u2581"));
+  for (const char *p = word; *p; p = g_utf8_next_char (p))
+    g_ptr_array_add (parts, g_strndup (p, g_utf8_next_char (p) - p));
+
+  for (;;) {
+    gint best = G_MAXINT;
+    guint at = 0;
+
+    for (guint i = 0; i + 1 < parts->len; i++) {
+      g_autofree char *pair = g_strconcat (parts->pdata[i], " ", parts->pdata[i + 1], NULL);
+      gint rank = GPOINTER_TO_INT (g_hash_table_lookup (d->merges, pair));
+
+      if (rank > 0 && rank < best) {
+        best = rank;
+        at = i;
+      }
+    }
+    if (best == G_MAXINT)
+      return parts;
+    {
+      char *merged = g_strconcat (parts->pdata[at], parts->pdata[at + 1], NULL);
+
+      g_free (parts->pdata[at]);
+      parts->pdata[at] = merged;
+      g_ptr_array_remove_index (parts, at + 1);
+    }
+  }
+}
+
+/*
+ * The caller's phrases as sherpa-onnx takes them already split: tokens separated by spaces,
+ * phrases by "/". A phrase with a token the model lacks (a letter of another script) is left
+ * out; so are "/" and ":", which would end a phrase or start a score. NULL if nothing is left.
+ */
+static char *
+tokenize_hotwords (Dictate *d, const char *const *phrases)
+{
+  g_autoptr (GString) out = g_string_new (NULL);
+  guint n = 0;
+
+  if (phrases == NULL || phrases[0] == NULL || !read_bpe (d))
+    return NULL;
+  for (const char *const *ph = phrases; *ph && n < MAX_HOTWORDS; ph++) {
+    g_autofree char *norm = g_utf8_normalize (*ph, -1, G_NORMALIZE_NFKC);
+    g_auto (GStrv) words = NULL;
+    g_autoptr (GString) one = g_string_new (NULL);
+    gboolean ok = TRUE;
+
+    if (norm == NULL)
+      continue;
+    g_strdelimit (norm, "/:\t\n\r", ' ');
+    words = g_strsplit (norm, " ", -1);
+    for (char **w = words; *w && ok; w++) {
+      g_autoptr (GPtrArray) pieces = NULL;
+
+      if (**w == '\0')
+        continue;
+      pieces = bpe_word (d, *w);
+      for (guint i = 0; i < pieces->len && ok; i++) {
+        ok = g_hash_table_contains (d->vocab, pieces->pdata[i]);
+        if (one->len > 0)
+          g_string_append_c (one, ' ');
+        g_string_append (one, pieces->pdata[i]);
+      }
+    }
+    if (!ok || one->len == 0)
+      continue;
+    if (out->len > 0)
+      g_string_append_c (out, '/');
+    g_string_append (out, one->str);
+    n++;
+  }
+  g_debug ("%u hotwords", n);
+  return n > 0 ? g_strdup (out->str) : NULL;
+}
+
 /* ---- recognition (worker thread) ---------------------------------------------------- */
 
 static const SherpaOnnxOfflineRecognizer *
@@ -375,7 +516,11 @@ load_recognizer (void)
   /* Four threads: measured on the four big cores, 0.3 s per sentence */
   config.model_config.num_threads = 4;
   config.model_config.provider = "cpu";
-  config.decoding_method = "greedy_search";
+  /* Beam search, for hotwords; also without them, one model in memory for every caller.
+   * Measured on the phone: 0.25 to 0.45 s for a request instead of 0.15 to 0.2 s */
+  config.decoding_method = "modified_beam_search";
+  config.max_active_paths = 4;
+  config.hotwords_score = HOTWORDS_SCORE;
 
   rec = SherpaOnnxCreateOfflineRecognizer (&config);
   if (rec == NULL)
@@ -414,10 +559,12 @@ load_canary (const char *language)
   return rec;
 }
 
+/* hotwords: as tokenize_hotwords() makes them, NULL for none (and for Canary, which takes none) */
 static char *
-decode (const SherpaOnnxOfflineRecognizer *rec, const float *samples, gint32 n)
+decode (const SherpaOnnxOfflineRecognizer *rec, const float *samples, gint32 n, const char *hotwords)
 {
-  const SherpaOnnxOfflineStream *stream = SherpaOnnxCreateOfflineStream (rec);
+  const SherpaOnnxOfflineStream *stream = hotwords ? SherpaOnnxCreateOfflineStreamWithHotwords (rec, hotwords)
+                                                   : SherpaOnnxCreateOfflineStream (rec);
   const SherpaOnnxOfflineRecognizerResult *res;
   char *text = NULL;
 
@@ -454,7 +601,7 @@ recognize_again (Dictate *d, const char *language, const float *samples, gint32 
   }
 
   start = g_get_monotonic_time ();
-  text = decode (d->canary, samples, n);
+  text = decode (d->canary, samples, n, NULL);
   g_message ("Heard as another language than %s, recognized again in %.2f s", language,
              (g_get_monotonic_time () - start) / 1e6);
   return text ? tidy_text (text) : NULL;
@@ -504,7 +651,7 @@ run_job (gpointer data, gpointer user_data)
   if (d->recognizer != NULL && job->samples != NULL) {
     gint64 start = g_get_monotonic_time ();
 
-    r->text = decode (d->recognizer, job->samples, job->n);
+    r->text = decode (d->recognizer, job->samples, job->n, job->hotwords);
     g_debug ("Utterance of %.1f s recognized in %.2f s", (double) job->n / SAMPLE_RATE,
              (g_get_monotonic_time () - start) / 1e6);
     /* Taken for another language than the caller expects: Canary, told the language */
@@ -521,6 +668,7 @@ run_job (gpointer data, gpointer user_data)
 
   g_free (job->samples);
   g_free (job->language);
+  g_free (job->hotwords);
   g_free (job);
   g_idle_add (on_job_done, r);
 }
@@ -536,6 +684,7 @@ queue_job (Dictate *d, const float *samples, gint32 n)
     job->samples = g_memdup2 (samples, n * sizeof (float));
     job->n = n;
     job->language = g_strdup (d->language);
+    job->hotwords = g_strdup (d->hotwords);
     d->utterances++;
   }
   d->pending++;
@@ -833,9 +982,11 @@ models_present (void)
          g_file_test (VAD_MODEL, G_FILE_TEST_EXISTS);
 }
 
-/* Start(), or StartWith() with the language the caller expects (NULL: none) and the microphone */
+/* Start(), or StartWith() with the language the caller expects (NULL: none), the microphone and
+ * the words to prefer (NULL: none) */
 static void
-handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboolean headset)
+handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboolean headset,
+              const char *const *hotwords)
 {
   const char *sender = g_dbus_method_invocation_get_sender (inv);
   g_autoptr (GError) err = NULL;
@@ -863,6 +1014,8 @@ handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboo
   d->client = g_strdup (sender);
   g_free (d->language);
   d->language = canary_language (language) ? g_strdup (language) : NULL;
+  g_free (d->hotwords);
+  d->hotwords = tokenize_hotwords (d, hotwords);
   d->client_watch = g_bus_watch_name_on_connection (d->bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE,
                                                     NULL, on_client_vanished, d, NULL);
   if (!start_recording (d, headset, &err)) {
@@ -891,14 +1044,16 @@ handle_method (GDBusConnection *bus, const char *sender, const char *path, const
   Dictate *d = data;
 
   if (g_strcmp0 (method, "Start") == 0) {
-    handle_start (d, inv, NULL, FALSE);
+    handle_start (d, inv, NULL, FALSE, NULL);
   } else if (g_strcmp0 (method, "StartWith") == 0) {
     g_autoptr (GVariant) options = g_variant_get_child_value (params, 0);
+    g_autoptr (GVariant) words = g_variant_lookup_value (options, "hotwords", G_VARIANT_TYPE_STRING_ARRAY);
+    g_autofree const char **hotwords = words ? g_variant_get_strv (words, NULL) : NULL;
     const char *language = NULL, *microphone = NULL;
 
     g_variant_lookup (options, "language", "&s", &language);
     g_variant_lookup (options, "microphone", "&s", &microphone);
-    handle_start (d, inv, language, g_strcmp0 (microphone, "headset") == 0);
+    handle_start (d, inv, language, g_strcmp0 (microphone, "headset") == 0, hotwords);
   } else if (g_strcmp0 (method, "Stop") == 0) {
     /* Only the caller of Start() may stop its session */
     if (d->client != NULL && g_strcmp0 (sender, d->client) == 0)
@@ -969,7 +1124,9 @@ create_vad (void)
   /* A pause of 0.5 s ends an utterance: short enough that text appears while one
    * speaks on, long enough not to split sentences at commas */
   config.silero_vad.min_silence_duration = 0.5f;
-  config.silero_vad.min_speech_duration = 0.25f;
+  /* 0.1 s, not 0.25: measured on the phone, a short answer ("Ja", "Stopp") was dropped entirely
+   * with 0.25; with 0.1 every one of 20 requests came through and no noise in between */
+  config.silero_vad.min_speech_duration = 0.1f;
   config.silero_vad.window_size = VAD_WINDOW;
   /* The model is trained on utterances of up to about 20 s */
   config.silero_vad.max_speech_duration = 20.0f;

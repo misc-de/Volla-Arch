@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-dictate
-pkgver=0.4
+pkgver=0.5
 pkgrel=1
 pkgdesc="Speech to text for the on-screen keyboard: session service on sherpa-onnx, on the phone only"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview

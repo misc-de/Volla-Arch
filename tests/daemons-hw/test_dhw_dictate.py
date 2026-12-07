@@ -1,8 +1,9 @@
 # plinius-dictated: the microphone level for the key (RMS in dBFS onto 0..1), cutting the raw
 # float stream from pw-record into VAD windows (also samples split between two reads), the
 # utterance queue to the recognizer and its results, what Stop finishes, and an utterance taken
-# for another language than the caller's, recognized again with Canary. sherpa-onnx is replaced
-# by fakes/sherpa-onnx/c-api/c-api.h, D-Bus signals are printed.
+# for another language than the caller's, recognized again with Canary, and hotwords: the caller's
+# words split into the model's tokens and given to the recognizer. sherpa-onnx is replaced by
+# fakes/sherpa-onnx/c-api/c-api.h, D-Bus signals are printed.
 
 import functools
 import os
@@ -69,7 +70,23 @@ int main(int argc, char **argv)
 	float counter = 0;
 	for (int i = 1; i < argc; i++) {
 		g_auto(GStrv) a = g_strsplit(argv[i], ":", -1);
-		if (!strcmp(a[0], "level")) {
+		if (g_str_has_prefix(argv[i], "hotwords:")) {
+			/* hotwords:<phrase>|<phrase>...: split as StartWith() does, for the next utterances */
+			g_auto(GStrv) ph = g_strsplit(argv[i] + strlen("hotwords:"), "|", -1);
+			g_free(d.hotwords);
+			d.hotwords = tokenize_hotwords(&d, (const char *const *)ph);
+			printf("hotwords=[%s]\n", d.hotwords ? d.hotwords : "(none)");
+		} else if (!strcmp(a[0], "many")) {
+			/* many:<n>: n phrases "Danke" */
+			GPtrArray *ph = g_ptr_array_new();
+			for (int k = 0; k < atoi(a[1]); k++)
+				g_ptr_array_add(ph, "Danke");
+			g_ptr_array_add(ph, NULL);
+			g_autofree char *t = tokenize_hotwords(&d, (const char *const *)ph->pdata);
+			g_auto(GStrv) parts = t ? g_strsplit(t, "/", -1) : NULL;
+			printf("phrases=%u\n", parts ? g_strv_length(parts) : 0);
+			g_ptr_array_free(ph, TRUE);
+		} else if (!strcmp(a[0], "level")) {
 			/* level:<amplitude>:<samples>:<time ms> */
 			gsize n = atoi(a[2]);
 			float *s = g_new(float, n);
@@ -88,6 +105,8 @@ int main(int argc, char **argv)
 			printf("window=%zu accepted=%ld last-first=%.0f\n", d.n_window, fake_vad_accepted, fake_vad_last[0]);
 		} else if (!strcmp(a[0], "speech")) {
 			fake_vad_speech = atoi(a[1]);
+		} else if (!strcmp(a[0], "vad")) {
+			printf("min-speech=%.2f\n", fake_vad_min_speech);
 		} else if (!strcmp(a[0], "pipe")) {
 			/* pipe:<floats>:<bytes per read>: the stream as pw-record writes it */
 			int n = atoi(a[1]), chunk = atoi(a[2]), p[2];
@@ -144,6 +163,9 @@ int main(int argc, char **argv)
 			       d.client ? d.client : "(none)", d.activity ? d.activity : "");
 			printf("canary: loads=%d freed=%d language=%s\n", fake_canary_loads, fake_canary_freed,
 			       d.canary_language ? d.canary_language : "-");
+			printf("recognizer: method=%s paths=%d score=%.1f hotword-streams=%d last=[%s]\n",
+			       fake_decoding_method, fake_max_active_paths, fake_hotwords_score, fake_hotword_streams,
+			       fake_stream_hotwords);
 		} else if (!strcmp(a[0], "stop")) {
 			stop_session(&d);
 			printf("stopped: window=%zu accepted=%ld flushed=%d reset=%d client=%s state=%s\n", d.n_window,
@@ -190,12 +212,29 @@ def dictate_built(tmp_path_factory):
     return d, exe
 
 
+# A tokenizer of a few merges, by rank: "Danke" becomes ▁Dan ke (an before ▁D, ▁D before ▁Dan),
+# "Anna" ▁A n na (na before ▁A; no merge joins n and na)
+MERGES = "a n\n▁ D\n▁D an\nk e\nn a\n▁ A\n"
+TOKENS = "<unk> 0\n▁ 1\n▁Dan 2\nke 3\n▁A 4\nn 5\nna 6\nk 7\n<blk> 8\n"
+
+
+def write_tokenizer(data, merges=True):
+    model = data / "parakeet-tdt-0.6b-v3-int8"
+    model.mkdir(parents=True, exist_ok=True)
+    (model / "tokens.txt").write_text(TOKENS)
+    if merges:
+        (model / "merges.txt").write_text(MERGES)
+    else:
+        (model / "merges.txt").unlink(missing_ok=True)
+
+
 @pytest.fixture
 def dictate(dictate_built):
     d, exe = dictate_built
     canary = d / "data/canary-180m-flash-int8/encoder.int8.onnx"
     canary.parent.mkdir(parents=True, exist_ok=True)
     canary.write_text("")
+    write_tokenizer(d / "data")
     return functools.partial(run, exe)
 
 
@@ -352,7 +391,7 @@ def test_canary_loaded_once_and_again_for_another_language(dictate):
                   "wait").stdout
     assert texts(out) == ["'de with 11 samples?',)", "'de with 11 samples?',)", "'fr with 11 samples?',)"]
     # Kept for the same language, replaced for another
-    assert out.splitlines()[-1] == "canary: loads=2 freed=1 language=fr"
+    assert "canary: loads=2 freed=1 language=fr" in out.splitlines()
 
 
 def test_no_second_try_without_a_language(dictate):
@@ -383,6 +422,64 @@ def test_canary_that_hears_nothing_keeps_parakeets_text(dictate):
     out = dictate("language:de", "canary-text: ", "segment:11:1", "drain", "wait").stdout
     assert texts(out) == ["'Yeah.',)"]
     assert "canary: loads=1" in out
+
+
+@pytest.mark.parametrize("phrases,tokens", [
+    # Merges by rank, not left to right: ▁ D a n k e -> ▁ D an k e -> ▁D an k e -> ▁Dan k e -> ▁Dan ke
+    ("Danke", "▁Dan ke"),
+    ("Anna", "▁A n na"),
+    # Several words make one phrase, several phrases are separated by "/"
+    ("Anna Danke|Danke", "▁A n na ▁Dan ke/▁Dan ke"),
+    # "/" and ":" would end a phrase or start a score: spaces; spaces and tabs between words count once
+    ("Anna/Danke", "▁A n na ▁Dan ke"),
+    ("  Anna:\tDanke ", "▁A n na ▁Dan ke"),
+    # As the tokenizer normalizes (NFKC): a full-width letter is the plain one
+    ("\uff24anke", "▁Dan ke"),
+    # A token the model lacks drops the phrase, not the others
+    ("Danko|Anna", "▁A n na"),
+    ("日本", "(none)"),
+    # Bytes that are no UTF-8 (the bus never sends such, the check stays): that phrase is left out
+    ("\udcffx|Anna", "▁A n na"),
+    # Nothing left, nothing given
+    ("|   |", "(none)"),
+    ("", "(none)"),
+])
+def test_hotwords_split_into_tokens(dictate, phrases, tokens):
+    assert kv(dictate(f"hotwords:{phrases}").stdout)["hotwords"] == f"[{tokens}]"
+
+
+def test_hotwords_at_most_600(dictate):
+    assert kv(dictate("many:605").stdout)["phrases"] == "600"
+    assert kv(dictate("many:3").stdout)["phrases"] == "3"
+
+
+def test_hotwords_without_a_tokenizer(dictate_built):
+    d, exe = dictate_built
+    write_tokenizer(d / "data", merges=False)
+    try:
+        r = run(exe, "hotwords:Danke", "hotwords:Anna")
+    finally:
+        write_tokenizer(d / "data")
+    # Ignored (an older plinius-dictate-models); looked for once
+    assert [x for x in r.stdout.splitlines() if x.startswith("hotwords=")] == ["hotwords=[(none)]"] * 2
+    assert r.stderr.count("No tokenizer (") == 1
+
+
+def test_hotwords_go_with_the_utterances(dictate):
+    out = dictate("language:de", "hotwords:Danke|Anna", "segment:13:1", "segment:11:1", "drain", "hotwords:",
+                  "segment:13:1", "drain", "wait").stdout
+    last = out.splitlines()[-1]
+    # Beam search, also for utterances without hotwords (one model for every caller)
+    assert last.startswith("recognizer: method=modified_beam_search paths=4 score=2.0 ")
+    # The two utterances queued with them went with them; the one after "hotwords:" (none) without;
+    # Canary's second try ("Yeah.") never gets any
+    assert last.endswith(" hotword-streams=2 last=[▁Dan ke/▁A n na]")
+    assert texts(out) == ["'Ruf Mama an.',)", "'de with 11 samples?',)", "'Ruf Mama an.',)"]
+
+
+def test_short_words_are_speech(dictate):
+    # A short answer ("Ja", "Stopp") is speech from 0.1 s on: with 0.25 the VAD dropped it
+    assert kv(dictate("vad").stdout)["min-speech"] == "0.10"
 
 
 @pytest.mark.parametrize("state,activity", [
@@ -573,6 +670,9 @@ static void command(const char *a)
 		sg_vanish(w[1]);
 	} else if (!strcmp(w[0], "state")) {
 		print_state();
+	} else if (!strcmp(w[0], "fake")) {
+		printf("fake method=%s hotword-streams=%d hotwords=[%s]\n", fake_decoding_method, fake_hotword_streams,
+		       D->hotwords ? D->hotwords : "(none)");
 	} else if (!strcmp(w[0], "recognizer-fails")) {
 		recognizer_fails = 1;
 	} else if (!strcmp(w[0], "vad-fails")) {
@@ -722,6 +822,7 @@ def service(service_built):
     (d / "data/silero_vad_v5.onnx").write_text("")
     (d / "data/canary-180m-flash-int8").mkdir(parents=True)
     (d / "data/canary-180m-flash-int8/encoder.int8.onnx").write_text("")
+    write_tokenizer(d / "data")
     (d / "config/glib-2.0/settings").mkdir(parents=True)
     (d / "pw.log").write_text("")
 
@@ -810,6 +911,27 @@ def test_service_start_with_a_language(service, options, language, text):
     assert "reply StartWith ok ()" in r.stdout, r.stdout
     assert states(r.stdout)[1]["language"] == language
     assert signals(r.stdout, "Text") == [text]
+
+
+def test_service_start_with_hotwords(service):
+    d, binary = service
+    r = binary("start", "segment:8000", "StartWith:{'hotwords': <['Anna', 'Danke']>}|:1.42", "wait-read:600",
+               "wait-jobs", "fake", "Stop::1.42", "wait-jobs", "segment:4000", "Start::1.42", "wait-read:1200",
+               "wait-jobs", "fake", samples=600)
+    assert "reply StartWith ok ()" in r.stdout, r.stdout
+    first, second = [line for line in r.stdout.splitlines() if line.startswith("fake ")]
+    assert first == "fake method=modified_beam_search hotword-streams=1 hotwords=[▁A n na/▁Dan ke]"
+    # Start() forgets them
+    assert second == "fake method=modified_beam_search hotword-streams=1 hotwords=[(none)]"
+    assert signals(r.stdout, "Text") == ["('heard 8000 samples',)", "('heard 4000 samples',)"]
+
+
+@pytest.mark.parametrize("options", ["{'hotwords': <'Anna'>}", "{'hotwords': <@as []>}"])
+def test_service_hotwords_of_the_wrong_type_or_none(service, options):
+    d, binary = service
+    r = binary("start", f"StartWith:{options}|:1.42", "fake", "Stop::1.42")
+    assert "reply StartWith ok ()" in r.stdout, r.stdout
+    assert "hotwords=[(none)]" in r.stdout
 
 
 def test_service_start_forgets_the_language(service):
