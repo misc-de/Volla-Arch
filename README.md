@@ -189,6 +189,7 @@ for everyone. Here is what that means today.
 - Wi-Fi, NFC, GPS, sensors
 - Speaker, headphones, Bluetooth headsets, car kits
 - Encryption, DNS filter, updates with a way back
+- FM radio
 
 </td>
 <td valign="top">
