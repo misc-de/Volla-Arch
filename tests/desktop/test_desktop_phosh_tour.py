@@ -144,11 +144,13 @@ def test_image_takes_the_tour_from_us(tmp_path):
             'printf "%s\\n" "${packages[@]}"\n')
     (tmp_path / "plinius-apps").mkdir()
     (tmp_path / "plinius-apps" / "recommended.list").write_text(
-        "# First start\nphosh-tour\nsnapshot\ngnome-clocks\n# Not preinstalled\nfoo\n")
+        "# First start\nphosh-tour\nsnapshot\ngnome-clocks\ngnome-weather\n# Not preinstalled\nfoo\n")
     out = subprocess.run(["bash", "-c", part], capture_output=True, text=True, check=True,
                          env={"PATH": "/usr/bin:/bin", "PKGBUILDS": str(tmp_path)}).stdout.split()
     assert "phosh-tour-plinius" in out and "phosh-tour" not in out
-    assert "gnome-clocks" in out and "foo" not in out
+    # Clocks as ours too (alarms from suspend); an app we do not build comes from ALARM
+    assert "gnome-clocks-plinius" in out and "gnome-clocks" not in out
+    assert "gnome-weather" in out and "foo" not in out
 
 
 def test_languages_are_the_projects_ones():
