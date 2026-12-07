@@ -7,12 +7,20 @@
  *   (plinius-ai-llm.service, PartOf= the assistant) goes with it. Whether it is on is the link
  *   "systemctl enable" makes, checked without a process. Without a model the switch only turns
  *   off.
+ * - Wake Word: "Hey Plinius" starts the assistant (org.plinius.wakeword enabled, plinius-wakeword);
+ *   the row is there only with that package, and usable only while the assistant is on.
  * - Language Model: the file ~/.local/share/plinius-ai/models/assistant.gguf (a link to the chosen
  *   one), its name and the memory the assistant keeps while it is on: the model is locked in RAM,
  *   and about 2.7 GB more stay with it (its context, speech recognition, the voice).
  * - Conversation: the settings org.plinius.ai, which the assistant reads at every press of the
  *   button: waiting for follow-up questions, the form of address, the language of the answers,
- *   and whether it answers on the lock screen.
+ *   reading out new SMS as they come (off, only with a headset, always; only with access to
+ *   messages) and whether it answers on the lock screen.
+ * - Access to Your Data: one switch per area of data-access (org.plinius.ai): contacts, calls,
+ *   messages, email, calendar, notifications, music and podcasts, files and photos. The assistant reads the list
+ *   at every press; an area switched off is neither read nor used, and asked about it says so.
+ * - Online Sources: services on the internet the assistant may ask (online-sources, empty by
+ *   default): the weather from Open-Meteo, with the place named or the phone's location rounded.
  *
  * The panel is only listed when plinius-ai is installed (its schema).
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
@@ -30,8 +38,10 @@
 
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
+#define N_(String) (String)
 
 #define AI_SCHEMA "org.plinius.ai"
+#define WAKE_SCHEMA "org.plinius.wakeword"
 #define UNIT "plinius-ai-assistant.service"
 /* What the model needs besides its file while the assistant is on: context and buffers of the
  * language model, speech recognition, one voice (measured, docs/PLAN-KI.md) */
@@ -40,18 +50,53 @@
 /* The settings' nicks in the order of the rows */
 static const char *const address_nicks[] = { "auto", "formal", "informal" };
 static const char *const language_nicks[] = { "auto", "de", "en", "fr" };
+static const char *const read_nicks[] = { "off", "headset", "always" };
+
+/* The areas of data-access in the order of their rows; the nicks as plinius-ai knows them */
+typedef struct {
+    const char *nick;
+    const char *icon;
+    const char *title;    /* translated when shown */
+    const char *subtitle; /* translated when shown */
+} Area;
+
+static const Area areas[] = {
+    { "contacts", "x-office-address-book-symbolic", N_("Contacts"),
+      N_("Numbers, addresses and birthdays; names for calls and messages") },
+    { "calls", "call-start-symbolic", N_("Calls"), N_("Calling, missed calls") },
+    { "messages", "chat-message-new-symbolic", N_("Messages"), N_("Unread SMS, reading them out, sending SMS") },
+    { "email", "mail-unread-symbolic", N_("Email"), N_("Reading and sending emails, notifications of mail apps") },
+    { "calendar", "x-office-calendar-symbolic", N_("Calendar"), N_("Reading, adding, moving and deleting appointments") },
+    { "notifications", "preferences-system-notifications-symbolic", N_("Notifications"),
+      N_("What other apps report, for “Anything new?”") },
+    { "media", "audio-x-generic-symbolic", N_("Music and Podcasts"),
+      N_("Library, stations, podcasts, YouTube and voice memos in Emilia; pausing and skipping always work") },
+    { "files", "folder-pictures-symbolic", N_("Files and Photos"),
+      N_("Finding files and showing photos in your folders") },
+};
+
+/* The services of online-sources in the order of their rows, off by default */
+static const Area sources[] = {
+    { "weather", "weather-few-clouds-symbolic", N_("Weather"),
+      N_("Open-Meteo, with the place you name or the phone's location rounded to about a kilometer") },
+};
 
 struct _CcAiPanel {
     CcPanel parent_instance;
 
     AdwSwitchRow *assistant_row;
+    AdwSwitchRow *wake_row; /* NULL without plinius-wakeword */
     AdwActionRow *model_row;
     AdwSwitchRow *follow_row;
     AdwComboRow *address_row;
     AdwComboRow *language_row;
+    AdwComboRow *read_row;
     AdwSwitchRow *lock_row;
+    AdwSwitchRow *area_rows[G_N_ELEMENTS (areas)];
+    AdwSwitchRow *source_rows[G_N_ELEMENTS (sources)];
 
     GSettings *settings;
+    GSettings *wake_settings;
     gboolean syncing; /* the rows are set from the system, not by the user */
 };
 
@@ -114,6 +159,10 @@ sync_panel (CcAiPanel *self)
     g_autofree char *name = NULL;
     g_autofree char *address = g_settings_get_string (self->settings, "address");
     g_autofree char *language = g_settings_get_string (self->settings, "language");
+    g_auto(GStrv) access = g_settings_get_strv (self->settings, "data-access");
+    g_autofree char *read = g_settings_get_string (self->settings, "read-messages");
+    g_auto(GStrv) online = g_settings_get_strv (self->settings, "online-sources");
+    gboolean messages = g_strv_contains ((const char *const *) access, "messages");
     goffset size = 0;
     gboolean has_model = model_info (&name, &size);
 
@@ -128,6 +177,8 @@ sync_panel (CcAiPanel *self)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Press the assistant button and speak"));
     else
         adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Off: the button does what is set for it"));
+    if (self->wake_row)
+        gtk_widget_set_sensitive (GTK_WIDGET (self->wake_row), enabled);
 
     if (has_model) {
         g_autofree char *amount = g_format_size ((guint64) (size + EXTRA_BYTES));
@@ -145,6 +196,17 @@ sync_panel (CcAiPanel *self)
     adw_combo_row_set_selected (self->address_row, index_of (address_nicks, G_N_ELEMENTS (address_nicks), address));
     adw_combo_row_set_selected (self->language_row,
                                 index_of (language_nicks, G_N_ELEMENTS (language_nicks), language));
+    for (guint i = 0; i < G_N_ELEMENTS (areas); i++)
+        adw_switch_row_set_active (self->area_rows[i], g_strv_contains ((const char *const *) access, areas[i].nick));
+    for (guint i = 0; i < G_N_ELEMENTS (sources); i++)
+        adw_switch_row_set_active (self->source_rows[i],
+                                   g_strv_contains ((const char *const *) online, sources[i].nick));
+
+    /* New SMS are read out only with access to the messages */
+    adw_combo_row_set_selected (self->read_row, index_of (read_nicks, G_N_ELEMENTS (read_nicks), read));
+    gtk_widget_set_sensitive (GTK_WIDGET (self->read_row), messages);
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->read_row),
+                                 messages ? P_("New SMS as they arrive, not during calls") : P_("Needs access to messages"));
 
     self->syncing = FALSE;
 }
@@ -205,6 +267,49 @@ on_language_selected (CcAiPanel *self)
         g_settings_set_string (self->settings, "language", language_nicks[i]);
 }
 
+/* The areas switched on, in the order of the rows */
+static void
+on_area_changed (CcAiPanel *self)
+{
+    g_autoptr(GStrvBuilder) builder = g_strv_builder_new ();
+    g_auto(GStrv) access = NULL;
+
+    if (self->syncing)
+        return;
+
+    for (guint i = 0; i < G_N_ELEMENTS (areas); i++)
+        if (adw_switch_row_get_active (self->area_rows[i]))
+            g_strv_builder_add (builder, areas[i].nick);
+    access = g_strv_builder_end (builder);
+    g_settings_set_strv (self->settings, "data-access", (const char *const *) access);
+}
+
+/* The online sources switched on, in the order of the rows */
+static void
+on_source_changed (CcAiPanel *self)
+{
+    g_autoptr(GStrvBuilder) builder = g_strv_builder_new ();
+    g_auto(GStrv) online = NULL;
+
+    if (self->syncing)
+        return;
+
+    for (guint i = 0; i < G_N_ELEMENTS (sources); i++)
+        if (adw_switch_row_get_active (self->source_rows[i]))
+            g_strv_builder_add (builder, sources[i].nick);
+    online = g_strv_builder_end (builder);
+    g_settings_set_strv (self->settings, "online-sources", (const char *const *) online);
+}
+
+static void
+on_read_selected (CcAiPanel *self)
+{
+    guint i = adw_combo_row_get_selected (self->read_row);
+
+    if (!self->syncing && i < G_N_ELEMENTS (read_nicks))
+        g_settings_set_string (self->settings, "read-messages", read_nicks[i]);
+}
+
 static AdwComboRow *
 combo_row (const char *title, const char *const *labels)
 {
@@ -232,6 +337,7 @@ cc_ai_panel_dispose (GObject *object)
     CcAiPanel *self = CC_AI_PANEL (object);
 
     g_clear_object (&self->settings);
+    g_clear_object (&self->wake_settings);
 
     G_OBJECT_CLASS (cc_ai_panel_parent_class)->dispose (object);
 }
@@ -249,9 +355,12 @@ cc_ai_panel_init (CcAiPanel *self)
     GtkWidget *page = adw_preferences_page_new ();
     GtkWidget *assistant_group = adw_preferences_group_new ();
     GtkWidget *talk_group = adw_preferences_group_new ();
+    GtkWidget *data_group = adw_preferences_group_new ();
+    GtkWidget *online_group = adw_preferences_group_new ();
     const char *address_labels[] = { P_("Automatic"), P_("Formal"), P_("Informal"), NULL };
     /* Each language in its own words, as language choosers show them */
     const char *language_labels[] = { P_("Automatic"), "Deutsch", "English", "Français", NULL };
+    const char *read_labels[] = { P_("Off"), P_("Only with a Headset"), P_("Always"), NULL };
 
     adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), P_("AI"));
     adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
@@ -262,10 +371,24 @@ cc_ai_panel_init (CcAiPanel *self)
 
     /* The assistant and its model */
     adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (assistant_group),
-                                           P_("Everything stays on the phone. What you say and the answers are not saved."));
+                                           P_("Speech and answers are worked out on the phone. Conversations stay in the Assistant app; only the online sources switched on below use the internet."));
     self->assistant_row = switch_row (P_("Voice Assistant"), NULL);
     g_signal_connect_swapped (self->assistant_row, "notify::active", G_CALLBACK (on_assistant_changed), self);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (assistant_group), GTK_WIDGET (self->assistant_row));
+
+    {
+        GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+        g_autoptr(GSettingsSchema) wake = source ? g_settings_schema_source_lookup (source, WAKE_SCHEMA, TRUE) : NULL;
+
+        if (wake) {
+            self->wake_settings = g_settings_new (WAKE_SCHEMA);
+            /* TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is */
+            self->wake_row = switch_row (P_("Wake Word"),
+                                         P_("Say “Hey Plinius”. The microphone then listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"));
+            g_settings_bind (self->wake_settings, "enabled", self->wake_row, "active", G_SETTINGS_BIND_DEFAULT);
+            adw_preferences_group_add (ADW_PREFERENCES_GROUP (assistant_group), GTK_WIDGET (self->wake_row));
+        }
+    }
 
     self->model_row = ADW_ACTION_ROW (adw_action_row_new ());
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->model_row), P_("Language Model"));
@@ -288,17 +411,50 @@ cc_ai_panel_init (CcAiPanel *self)
     adw_action_row_set_subtitle (ADW_ACTION_ROW (self->language_row), P_("Automatic answers in the language you speak"));
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (talk_group), GTK_WIDGET (self->language_row));
 
+    self->read_row = combo_row (P_("Read Out New Messages"), read_labels);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (talk_group), GTK_WIDGET (self->read_row));
+
     self->lock_row = switch_row (P_("On the Lock Screen"),
                                  P_("Time, timer, torch and music also while the phone is locked; contacts, calls and appointments only after unlocking"));
     g_settings_bind (self->settings, "lock-screen", self->lock_row, "active", G_SETTINGS_BIND_DEFAULT);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (talk_group), GTK_WIDGET (self->lock_row));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (talk_group));
 
+    /* What it may read and use: read by the assistant at every press */
+    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (data_group), P_("Access to Your Data"));
+    adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (data_group),
+                                           P_("The assistant only reads and uses what is switched on here."));
+    for (guint i = 0; i < G_N_ELEMENTS (areas); i++) {
+        self->area_rows[i] = switch_row (P_(areas[i].title), P_(areas[i].subtitle));
+        adw_action_row_add_prefix (ADW_ACTION_ROW (self->area_rows[i]), gtk_image_new_from_icon_name (areas[i].icon));
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (data_group), GTK_WIDGET (self->area_rows[i]));
+    }
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (data_group));
+
+    /* What may leave the phone: nothing unless switched on here */
+    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (online_group), P_("Online Sources"));
+    adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (online_group),
+                                           P_("Off unless switched on here: a source switched on sends its question to a service on the internet."));
+    for (guint i = 0; i < G_N_ELEMENTS (sources); i++) {
+        self->source_rows[i] = switch_row (P_(sources[i].title), P_(sources[i].subtitle));
+        adw_action_row_add_prefix (ADW_ACTION_ROW (self->source_rows[i]), gtk_image_new_from_icon_name (sources[i].icon));
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (online_group), GTK_WIDGET (self->source_rows[i]));
+    }
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (online_group));
+
     sync_panel (self);
     g_signal_connect_swapped (self->address_row, "notify::selected", G_CALLBACK (on_address_selected), self);
     g_signal_connect_swapped (self->language_row, "notify::selected", G_CALLBACK (on_language_selected), self);
+    g_signal_connect_swapped (self->read_row, "notify::selected", G_CALLBACK (on_read_selected), self);
     g_signal_connect_object (self->settings, "changed::address", G_CALLBACK (sync_panel), self, G_CONNECT_SWAPPED);
     g_signal_connect_object (self->settings, "changed::language", G_CALLBACK (sync_panel), self, G_CONNECT_SWAPPED);
+    for (guint i = 0; i < G_N_ELEMENTS (areas); i++)
+        g_signal_connect_swapped (self->area_rows[i], "notify::active", G_CALLBACK (on_area_changed), self);
+    g_signal_connect_object (self->settings, "changed::data-access", G_CALLBACK (sync_panel), self, G_CONNECT_SWAPPED);
+    g_signal_connect_object (self->settings, "changed::read-messages", G_CALLBACK (sync_panel), self, G_CONNECT_SWAPPED);
+    for (guint i = 0; i < G_N_ELEMENTS (sources); i++)
+        g_signal_connect_swapped (self->source_rows[i], "notify::active", G_CALLBACK (on_source_changed), self);
+    g_signal_connect_object (self->settings, "changed::online-sources", G_CALLBACK (sync_panel), self, G_CONNECT_SWAPPED);
 }
 
 /* Only with plinius-ai (its schema) */

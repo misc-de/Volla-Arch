@@ -129,13 +129,25 @@ image to download yet.
   (plinius-dictate; with a language set, what Parakeet took for another language is recognized
   again in that one by NeMo Canary), a local language model (llama.cpp, Gemma 4 E2B as measured; the model is not
   packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts (also by a name
-  heard differently, by sound), calls and calendar entries after a spoken yes, mail and SMS as drafts;
+  heard differently, by sound), calls (asked which number when there are several), mail (sent from
+  the online account, a copy in its Sent folder), SMS (through Chatty) and calendar entries (new,
+  moved, deleted) after a spoken yes; an emergency call after a yes, also when locked; an incoming
+  call answered, declined or silenced by voice; new mail and SMS read aloud, new SMS also as they
+  come with a headset; apps opened by name, routes and places in the maps, a photo with the camera,
+  mobile data, screen time and battery use per app; alarms set, listed, snoozed and stopped (GNOME
+  Clocks, ringing from suspend too); the weather from Open-Meteo once switched on as an online
+  source; a word or sentence translated by the local model and spoken with that language's voice;
+  files and photos found in the own folders and opened; "Hey Plinius" starts it as the button does,
+  if switched on, and listens only while the phone is awake anyway (screen on, charging, a car kit
+  connected; sherpa-onnx keyword spotting, plinius-wakeword);
   in Emilia music by name or genre, stations (one not saved from the station directory), the newest or
   an earlier podcast episode, a song from YouTube, what is new in the subscriptions and voice memos,
   ended with the assistant button (plinius-ai, prototype); thanks or a goodbye end the conversation;
+  which data it may use (contacts, calls, messages, email, calendar, notifications, music, files) is
+  switched per area in Settings > AI, an area switched off is neither read nor used;
   with a Bluetooth headset it listens through the headset's microphone, a long press on the headset
   starts it, the conversation stays in hands-free, and music started in it plays on when the headset
-  goes back to music
+  goes back to music (on the headset, not for a moment on the loudspeaker)
 
 ### Open
 
@@ -349,6 +361,7 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | `stevia-plinius` | [Phosh/stevia](https://gitlab.gnome.org/World/Phosh/stevia) | GPL-3.0-or-later | patches: glass look of the password prompt at startup, glass or original look as a setting, microphone key for speech to text, word completion from frequency lists in every text field, symbol rows at full width, keys keep their height with a virtual output, starts along with Phosh |
 | `gnome-control-center-plinius` | [GNOME/gnome-control-center](https://gitlab.gnome.org/GNOME/gnome-control-center), PKGBUILD based on Arch's | GPL-2.0-or-later | patches and own panels: phone display and notch, users with pattern, fingerprint and face unlock, encryption, Device Security, charging, eSIM, hotspot, NFC, VPN editors and dialogs as pages, accent color, Hardware page, beaconDB contribution, speech to text, Streaming, USB and Desktop over VNC panels, Memory and Swap, networks and password login allowed for SSH, scrambled PIN keypad, Password Store, forwarding between networks, always-on display, look of the on-screen keyboard, no automatic focus into text fields, panels that open without waiting, battery use per app, DNS Filter, Web Apps, Access Control |
 | `snapshot-plinius` | [GNOME/snapshot](https://gitlab.gnome.org/GNOME/snapshot) | GPL-3.0-or-later | patches: the thumbnail opens the default app for pictures and videos, flash button, keep the camera used last, real photos with noise reduction, exposure and scene settings through camera-hal-bridge, top bar below the front camera |
+| `gnome-clocks-plinius` | [GNOME/gnome-clocks](https://gitlab.gnome.org/GNOME/gnome-clocks), PKGBUILD based on Arch's | GPL-2.0-or-later, MIT (plinius-alarm-wake) | patches: alarms ring with the window hidden (started in the background while an alarm is set), alarms another program sets are taken over, a ringing alarm turns the screen on; plinius-alarm-wake tells plinius-suspend when to wake the phone for an alarm |
 | `gnome-user-share-plinius` | [GNOME/gnome-user-share](https://gitlab.gnome.org/GNOME/gnome-user-share), PKGBUILD based on Arch's | GPL-2.0-or-later | patch: the WebDAV server of File Sharing (Settings > Remote Access, its quick setting) takes requests only from local addresses (private IPv4, IPv6 link-local and unique local), never from the internet |
 | `xdg-desktop-portal-plinius` | [flatpak/xdg-desktop-portal](https://github.com/flatpak/xdg-desktop-portal), PKGBUILD based on Arch's | LGPL-2.1-or-later | Arch's patch, own patch: an app started by D-Bus activation (Fractal) is known by its app id, so its permissions are its own |
 | `xdg-desktop-portal-wlr-plinius` | [emersion/xdg-desktop-portal-wlr](https://github.com/emersion/xdg-desktop-portal-wlr) | MIT | patches: screencasts with shm buffers without a render node; own chooser: a window to pick the screen, Cancel, ends itself after a minute |
@@ -431,6 +444,7 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | Face detection YuNet, face recognition SFace (converted from ONNX to TFLite by `tools/face-models.sh`) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo) | YuNet MIT, SFace Apache-2.0 | `plinius-face` |
 | Speech recognition NeMo Parakeet TDT 0.6B v3 (int8) and Silero VAD v5, as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [Silero VAD](https://github.com/snakers4/silero-vad) | Parakeet CC-BY-4.0, Silero VAD MIT | `plinius-dictate-models` |
 | Speech recognition in a set language: NeMo Canary 180M Flash (int8), as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/canary-180m-flash) | CC-BY-4.0 | `plinius-dictate-canary` |
+| Keyword spotting for the wake word: streaming zipformer trained on GigaSpeech (3.3M, int8), by the sherpa-onnx project | [sherpa-onnx KWS models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) | Apache-2.0 | `plinius-wakeword` |
 | Pocket TTS models without voice cloning and their voices (from VCTK, Alba MacKenna, voice donations, Common Voice, CML-TTS and Kyutai's own recordings; juergen and rafael without a stated source; none limited to non-commercial use) | [Kyutai](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) | weights CC-BY-4.0; voices CC-BY-4.0 or CC0-1.0, juergen and rafael unstated | `plinius-speech-pocket-*` |
 | Phonon 40m models and voices, not packaged: GNOME Settings downloads them into the user's folder after saying they are for personal use only | [Gradium](https://huggingface.co/gradium), from public mirrors of its models | weights CC-BY-NC-4.0, voices Apache-2.0 | none |
 | Word lists by frequency (OpenSubtitles 2018) for the keyboard's word completion, cased and filtered with Arch's hunspell dictionaries by `make-words.py` | [FrequencyWords](https://github.com/hermitdave/FrequencyWords), Hermit Dave | CC-BY-SA-4.0 | `plinius-words` |

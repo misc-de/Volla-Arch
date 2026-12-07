@@ -6,7 +6,10 @@ The language model answers on 127.0.0.1:8099 (plinius-ai-llm.service: llama-serv
 
 Assistant button -> org.plinius.Dictate1 -> stage 1 (category, Gemma 4 E2B with a grammar) -> service rules ->
 stage 2 (details with a grammar per category) -> action -> reply from templates -> org.plinius.Speech1.
-Calls, calendar entries and switching Wi-Fi off ask back ("ja"/"nein") before they act.
+Calls, mail, SMS, calendar entries (new, moved, deleted: of a series only the one) and switching Wi-Fi off ask
+back ("ja"/"nein") before they act. "Notruf", "Ruf die Polizei" or "Wähl 112" ask "Notruf 1 1 2 wählen?" and dial
+it through Calls (org.gnome.Calls.EmergencyCalls) after "ja": also on the locked phone, whatever the settings
+allow there, the number by the country the phone is in.
 "Gibt's was Neues?" names the missed calls (Calls), the unread messages (Chatty), the other notifications
 (Phosh's list, phosh-plinius 0143) and what is left of today; "Ruf zurück" and "Lies sie vor" refer to it.
 Emilia (her MCP) plays by name, by genre ("Spiel Reggae": the library's tracks of it shuffled, else a saved
@@ -14,7 +17,12 @@ station tagged with it), the newest or an earlier episode of a subscribed podcas
 the first YouTube hit for a song, tells what is new in the subscriptions (episodes not started, videos not
 played, from the last week) and records a voice memo: announced first, then recorded until the assistant
 button (any press set for the assistant, or a long press at "Nothing") ends and saves it.
-Mail and SMS stay drafts. Personal data never reaches the log: for contact, call, calendar, mail and SMS
+Which data it may use is set in GNOME Settings > AI > Access to Your Data (data-access in org.plinius.ai): contacts,
+calls, messages, email, calendar, notifications, music (Emilia) and files and photos. A request into an area switched off there
+reads nothing of it and says so; "Gibt's was Neues?" names only what is open.
+Mail and SMS are written by the model, read out and sent after "ja": mail through the online account's server
+(GNOME Online Accounts: SMTP, then a copy into the IMAP Sent folder), SMS through Chatty (chatty-plinius 0003).
+Personal data never reaches the log: for contact, call, calendar, mail and SMS
 rounds only the category and timings are logged.
 Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer to the events or contacts the
 last answer named; that context stays in memory only, for two minutes, and is dropped when the phone locks.
@@ -42,7 +50,8 @@ signal org.plinius.HandsFree1.VoiceRecognition) starts a request as the button d
 The whole conversation then stays in hands-free (a recording to nowhere holds the voice link), the windows for
 words start once the link stands, and two short notes in the headset say so.
 """
-import collections, contextlib, datetime, difflib, glob, html, http.client, json, math, os, re, signal, socket, sqlite3, struct, subprocess, sys
+import collections, contextlib, datetime, difflib, email.message, email.policy, email.utils, glob, html, http.client, imaplib
+import json, math, os, re, signal, smtplib, socket, sqlite3, ssl, struct, subprocess, sys
 import threading, time
 import unicodedata, urllib.parse, urllib.request, uuid
 import gi
@@ -64,8 +73,8 @@ APP_ID = "org.plinius.AI"
 SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
 QUIET = 3  # seconds without a word after the button (or after a sound that held none): the request ends
 DRY = False
-PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news"}
-LOCKED_OK = {"time", "date", "battery", "timer", "question", "other"}
+PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news", "maps", "emergency", "files"}
+LOCKED_OK = {"time", "date", "battery", "timer", "alarm", "weather", "translate", "question", "other"}
 LOCKED_SETTINGS = {"torch", "silent", "volume", "brightness"}
 LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep", "memo"}
 
@@ -131,7 +140,7 @@ G2 = {
                 'value ::= "on" | "off" | "up" | "down" | [0-9] | [1-9] [0-9] | "100" | [0-2] [0-9] ":" [0-5] [0-9]\n'),
     "contact": f'root ::= field " " name\nfield ::= "phone" | "email" | "address" | "birthday" | "all" | "other"\nname ::= {TXT}\n',
     "call": f'root ::= kind " " target\nkind ::= "mobile" | "home" | "work" | "any"\ntarget ::= {TXT}\n',
-    "email": f'root ::= to " | " body\nto ::= {TXT}\nbody ::= [^\\n]{{1,200}}\n',
+    "email": f'root ::= to " | " subject " | " body\nto ::= {TXT}\nsubject ::= {TXT}\nbody ::= [^\\n]{{1,300}}\n',
     "message": f'root ::= to " | " body\nto ::= {TXT}\nbody ::= [^\\n]{{1,200}}\n',
     "calendar": (f'root ::= action " | " when " | " title\naction ::= "list" | "next" | "add" | "move" | "delete"\n'
                  f'when ::= "-" | {TXT}\ntitle ::= "-" | {TXT}\n'),
@@ -162,9 +171,11 @@ S2 = {
             "zu Hause/Festnetz/home/maison -> home.\n"
             "Ruf Anna auf dem Handy an -> mobile Anna\nRuf Tom an -> any Tom\nCall Sue at work -> work Sue\n"
             "Appelle Luc -> any Luc\nWähl null eins zwei drei vier -> any 01234",
-    "email": "Recipient and the text of the email in the user's language and style, written as the user would "
-             "send it. Output: recipient | text.\nExamples:\nSchreib Tom eine Mail, dass das Treffen ausfällt -> "
-             "Tom | Hallo Tom, das Treffen fällt aus. Viele Grüße",
+    "email": "Recipient, a short subject and the text of the email in the user's language and style, written as the "
+             "user would send it. Output: recipient | subject | text.\nExamples:\nSchreib Tom eine Mail, dass das Treffen "
+             "ausfällt -> Tom | Treffen fällt aus | Hallo Tom, das Treffen fällt aus. Viele Grüße\n"
+             "Mail an Frau Weber: ich bin morgen krank -> Frau Weber | Krankmeldung | Sehr geehrte Frau Weber, ich bin "
+             "morgen leider krank. Mit freundlichen Grüßen",
     "message": "Recipient and the text of the SMS, short, as the user would send it. Output: recipient | text.\n"
                "Examples:\nSchick Anna eine SMS: bin unterwegs -> Anna | Bin unterwegs.\n"
                "Schreib Paul, dass ich später komme -> Paul | Ich komme später.",
@@ -189,7 +200,7 @@ S2 = {
 
 QFORM = re.compile(r"^(wie|was|wann|welche[rsn]?|wo|wer|warum|ist|sind|hab|habe|hast|hat|bin|gibt|how|what|when|which|who|where|is|are|do|does|did|have|has|"
                    r"combien|quel|quelle|qui|où|est-ce|pourquoi)\b", re.I)
-ALARM = re.compile(r"weck|wake|alarm|réveil", re.I)
+ALARM = re.compile(r"\b(weck\w*|aufweck\w*|wake\b|alarm\w*|réveil\w*|schlummer\w*|snooze)", re.I)  # not "awake"
 SLEEP = re.compile(r"schlaf|sleep|sommeil", re.I)
 DURATION = re.compile(r"minute|stunde|sekunde|hour|second|heure|\bmin\b", re.I)
 ACTIONS = {"setting", "timer", "call", "email", "message"}
@@ -222,6 +233,16 @@ def rules(text, intent):
         return "setting"
     if TILE.search(text) and intent in ("other", "music", "message", "email") and not QFORM.search(text):
         return "setting"
+    if intent not in ("timer", "call", "email", "message") and not TILE.search(text) and find_app(app_target(text)):
+        return "app"  # "Öffne die Kamera", "Starte Firefox", an Android app too: launched, not asked about
+    if PHOTO.search(text) and not QFORM.search(text) and intent not in ("email", "message"):
+        return "photo"  # "Mach ein Foto", "Mach in 5 Sekunden ein Foto": Snapshot opens and takes it
+    if maps_request(text) and intent not in ("call", "email", "message", "music"):
+        return "maps"  # "Navigier zum Bahnhof", "Wo bin ich?": the maps app, not the model's guess
+    if stats_kind(text) and not SENDING.search(text):
+        return "stats"  # mobile data, screen time, battery per app: the phone's own figures, not the model's
+    if MAIL_WORD.search(text) and MAIL_NEWS.search(text) and not SENDING.search(text):
+        return "news"  # "Hab ich neue Mails?", "Lies meine Mails vor": the inbox, not writing one
     if NEWS.search(text) and intent not in ("music", "setting", "timer", "email", "contact") \
             and not SENDING.search(text) and not re.match(r"\s*(ruf|call|appelle)", text, re.I):
         return "news"  # no category of the model: rules alone, like the date
@@ -229,10 +250,18 @@ def rules(text, intent):
         return "music"
     if DATE_Q.search(text) and intent in ("time", "question", "other"):
         return "date"  # the model mixes up date and time, and must never make a weekday up
-    if re.search(r"timer|wecker|minuteur|countdown", text, re.I) and (CANCEL.search(text) or REMAIN.search(text)):
+    if TRANSLATE.search(text) and intent not in ("call", "email", "message"):
+        return "translate"  # the local model translates; the translation is spoken in its own language
+    if (FIND_FILE.search(text) or SHOW_PHOTOS.search(text)) and intent not in ("call", "email", "message", "music"):
+        return "files"  # by name in the own folders, or the photos of a day
+    if WEATHER.search(text) and intent not in ("music", "call", "email", "message", "calendar", "setting") \
+            and not SENDING.search(text):
+        return "weather"  # the forecast from Open-Meteo, never the model's guess
+    if ALARM.search(text) and not re.search(r"timer|minuteur|countdown", text, re.I) and \
+            intent not in ("music", "call", "email", "message", "calendar"):
+        return "alarm"  # Clocks' alarms: set, named, switched off, deleted, stopped and snoozed while ringing
+    if re.search(r"timer|minuteur|countdown", text, re.I) and (CANCEL.search(text) or REMAIN.search(text)):
         return "timer"
-    if ALARM.search(text) and intent in ("timer", "setting", "other", "question") and not QFORM.search(text):
-        return "setting"
     if intent == "timer" and SLEEP.search(text):
         return "music"
     if intent == "timer" and not DURATION.search(text) and not re.search(r"halbe|viertel|half|quart", text, re.I):
@@ -320,7 +349,27 @@ def gset(schema, key, value=None):
 
 
 AI_SCHEMA = "org.plinius.ai"
-PREFS = {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True, "history-days": 30}
+# GNOME Settings > AI > Access to Your Data (data-access): the areas whose data the assistant may read and in which
+# it may act. A request into an area switched off reads nothing of it and says where it is switched off.
+AREAS = ("contacts", "calls", "messages", "email", "calendar", "notifications", "media", "files")
+SOURCES = ("weather",)  # GNOME Settings > AI > Online Sources (online-sources): services on the internet, off by default
+PREFS = {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True, "history-days": 30,
+         "data-access": list(AREAS), "online-sources": []}
+ACCESS = set(AREAS)  # the areas of this request, from data-access at every press
+ONLINE = set()  # the online sources of this request, from online-sources at every press
+INTENT_AREA = {"contact": "contacts", "call": "calls", "email": "email", "message": "messages", "calendar": "calendar",
+               "files": "files"}
+CONTEXT_AREA = {"events": "calendar", "contacts": "contacts", "numbers": "contacts",
+                "files": "files"}  # what a follow-up refers to
+AREA_NAMES = {"de": {"contacts": "Kontakte", "calls": "Anrufe", "messages": "Nachrichten", "email": "E-Mails",
+                     "calendar": "den Kalender", "notifications": "Benachrichtigungen", "media": "Musik und Podcasts",
+                     "files": "Dateien und Fotos"},
+              "en": {"contacts": "contacts", "calls": "calls", "messages": "messages", "email": "email",
+                     "calendar": "the calendar", "notifications": "notifications", "media": "music and podcasts",
+                     "files": "files and photos"},
+              "fr": {"contacts": "aux contacts", "calls": "aux appels", "messages": "aux messages", "email": "aux e-mails",
+                     "calendar": "au calendrier", "notifications": "aux notifications",
+                     "media": "à la musique et aux podcasts", "files": "aux fichiers et aux photos"}}
 
 
 def prefs():
@@ -331,7 +380,16 @@ def prefs():
     s = Gio.Settings.new(AI_SCHEMA)
     return {"follow-up-listening": s.get_boolean("follow-up-listening"), "address": s.get_string("address"),
             "language": s.get_string("language"), "lock-screen": s.get_boolean("lock-screen"),
-            "history-days": s.get_uint("history-days")}
+            "history-days": s.get_uint("history-days"),
+            "data-access": [a for a in s.get_strv("data-access") if a in AREAS],
+            "online-sources": [o for o in s.get_strv("online-sources") if o in SOURCES]}
+
+
+def no_access(area, f, lang):
+    """The reply to a request into an area switched off in GNOME Settings > AI."""
+    what = AREA_NAMES.get(lang, AREA_NAMES["de"])[area]
+    return P(lang, f, de=f"Kein Zugriff auf {what} erlaubt.", en=f"No access to {what} allowed.",
+             fr=f"Accès {what} non autorisé.")
 
 
 def apply_prefs(p, f, lang):
@@ -528,6 +586,789 @@ def timer_done(entry):
     record("a", said)
     speak(said, lang)
     return False
+
+
+# --- alarms: GNOME Clocks' (org.gnome.clocks alarms), rung from suspend through gnome-clocks-plinius ----------
+# gnome-clocks-plinius takes over what is written here while Clocks runs (its patch 0002); its plinius-alarm-wake
+# starts Clocks hidden while an alarm is set and tells plinius-suspend when to wake the phone. An alarm is on while
+# it has a ring time; a one-time alarm rings once at it, one with days on the next of these days.
+CLOCKS_SCHEMA = "org.gnome.clocks"
+ALARM_WAKE = "/usr/lib/plinius-alarm-wake"  # gnome-clocks-plinius: without it an alarm would not wake the phone
+ALARM_OFF = re.compile(r"\b(aus|ausschalt\w*|ausmach\w*|abstell\w*|abschalt\w*|stell\w*\b.*\bab|deaktivier\w*|stopp\w*|"
+                       r"off|turn off|disable|stop|désactiv\w*|arrête\w*|éteins)\b", re.I)
+ALARM_DELETE = re.compile(r"\b(lösch\w*|entfern\w*|delete|remove|supprim\w*|efface\w*)\b", re.I)
+ALARM_SNOOZE = re.compile(r"\b(schlummer\w*|snooze|später|noch (ein paar|fünf|zehn|\d+) minuten|plus tard|répétition)\b", re.I)
+ALARM_ALL = re.compile(r"\b(alle|all|tous|toutes)\b", re.I)
+ALARM_IN = re.compile(r"\b(?:in|dans)\s+(?:(\w+)\s+)?(halbe[nr]? stunde|half an hour|demi-heure|minuten?|stunden?|minutes?|hours?|heures?)\b",
+                      re.I)
+EVERY = re.compile(r"\b(jede[nrs]?|every|chaque|tous les|toutes les)\b", re.I)
+DAILY = re.compile(r"\b(täglich|jeden tag|every ?day|daily|tous les jours|chaque jour)\b", re.I)
+WORKDAYS = re.compile(r"\b(werktags|wochentags|unter der woche|(on )?weekdays|en semaine)\b", re.I)
+WEEKENDS = re.compile(r"\b(am wochenende|wochenends|(at|on) (the )?weekends?|le week-end)\b", re.I)
+PLURAL_DAY = re.compile(r"\b(montags|dienstags|mittwochs|donnerstags|freitags|samstags|sonntags)\b", re.I)
+ALARM_NAME = {"de": "Wecker", "en": "Alarm", "fr": "Réveil"}
+
+
+def clock_now():
+    return datetime.datetime.now().astimezone()
+
+
+def clocks_ready():
+    """GNOME Clocks with its alarms, as gnome-clocks-plinius: the one that rings from suspend."""
+    source = Gio.SettingsSchemaSource.get_default()
+    return source is not None and source.lookup(CLOCKS_SCHEMA, True) is not None and os.path.exists(ALARM_WAKE)
+
+
+def read_alarms():
+    """Clocks' alarms as dicts of key -> GLib.Variant, so that what is written back keeps every key and type."""
+    v = Gio.Settings.new(CLOCKS_SCHEMA).get_value("alarms")
+    out = []
+    for i in range(v.n_children()):
+        item = v.get_child_value(i)
+        entries = (item.get_child_value(k) for k in range(item.n_children()))
+        out.append({e.get_child_value(0).get_string(): e.get_child_value(1).get_variant() for e in entries})
+    return out
+
+
+def write_alarms(alarms):
+    gset(CLOCKS_SCHEMA, "alarms", GLib.Variant("aa{sv}", alarms))
+
+
+def alarm_ring(a):
+    """When the alarm rings next (aware datetime), None while it is off."""
+    v = a.get("ring_time")
+    try:
+        return datetime.datetime.fromisoformat(v.get_string()).astimezone() if v is not None else None
+    except ValueError:
+        return None
+
+
+def alarm_ringing(a, now):
+    ring = alarm_ring(a)
+    minutes = a["ring_minutes"].get_int32() if "ring_minutes" in a else 5
+    return ring is not None and ring <= now <= ring + datetime.timedelta(minutes=minutes or 5)
+
+
+def alarm_days(text):
+    """The days an alarm repeats on (ISO, Monday 1), [] for one that rings once."""
+    if DAILY.search(text):
+        return list(range(1, 8))
+    if WORKDAYS.search(text):
+        return [1, 2, 3, 4, 5]
+    if WEEKENDS.search(text):
+        return [6, 7]
+    if EVERY.search(text) or PLURAL_DAY.search(text):
+        return [i + 1 for i, rx in enumerate(WEEKDAYS) if re.search(rx, text, re.I)]
+    return []
+
+
+def next_ring(hour, minute, days, now):
+    """The next ring time as Clocks works it out: today or the next day, or the next of the days."""
+    dt = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if not days:
+        return dt if dt > now else dt + datetime.timedelta(days=1)
+    while dt <= now or dt.isoweekday() not in days:
+        dt += datetime.timedelta(days=1)
+    return dt
+
+
+def alarm_clock(text):
+    """(hour, minute) of a wake-up time: a bare 1 to 6 is in the morning, not as for appointments."""
+    t = re.sub(r"\b(auf|für|for|pour)\s+(?=\d|halb|viertel|[a-zäöü]+ uhr)", "um ", text, flags=re.I)
+    return parse_clock(t + " früh")
+
+
+def alarm_in(text, now):
+    """The ring time of "in zwanzig Minuten" / "in einer Stunde" on the next full minute, or None."""
+    m = ALARM_IN.search(text)
+    if not m:
+        return None
+    unit = m.group(2).lower()
+    if re.match(r"halbe|half|demi", unit):
+        minutes = 30
+    else:
+        n = num(m.group(1)) if m.group(1) else None
+        if n is None and (m.group(1) or "").lower() in ("einer", "einem", "an", "a", "one", "une", "un"):
+            n = 1
+        if n is None:
+            return None
+        minutes = n * 60 if re.match(r"stunde|hour|heure", unit) else n
+    at = now + datetime.timedelta(minutes=minutes)
+    return at.replace(second=0, microsecond=0) + (datetime.timedelta(minutes=1) if at.second or at.microsecond else
+                                                  datetime.timedelta())
+
+
+def say_days(days, lang):
+    if days == list(range(1, 8)):
+        return {"de": "täglich", "en": "every day", "fr": "tous les jours"}[lang]
+    if days == [1, 2, 3, 4, 5]:
+        return {"de": "werktags", "en": "on weekdays", "fr": "en semaine"}[lang]
+    names = [DAYS[lang][d - 1] for d in days]
+    if lang == "de":
+        return join_names([n.lower() + "s" for n in names], lang)
+    if lang == "fr":
+        return "le " + join_names(names, lang)
+    return "on " + join_names([n + "s" for n in names], lang)
+
+
+def say_alarm(a, lang, today):
+    ring = alarm_ring(a)
+    return f"{say_day(ring.date(), lang, today)} {'um ' if lang == 'de' else 'at ' if lang == 'en' else 'à '}" \
+           f"{say_clock(ring.hour, ring.minute, lang)}"
+
+
+def new_alarm(hour, minute, days, ring, lang, sound):
+    a = {"name": GLib.Variant("s", ALARM_NAME.get(lang, "Wecker")), "id": GLib.Variant("s", Gio.dbus_generate_guid()),
+         "hour": GLib.Variant("i", hour), "minute": GLib.Variant("i", minute), "days": GLib.Variant("ai", days),
+         "ring_time": GLib.Variant("s", ring.isoformat(timespec="seconds")),
+         "snooze_minutes": GLib.Variant("i", 10), "ring_minutes": GLib.Variant("i", 5)}
+    if sound is not None:
+        a["sound_uri"] = sound  # the sound of the alarms set in Clocks
+    return a
+
+
+def do_alarm(text, f, lang, rnd):
+    if not clocks_ready():
+        return P(lang, f, de=("Für Wecker installieren Sie bitte die App Uhr aus Software.",
+                              "Für Wecker brauchst du die App Uhr aus Software."),
+                 en="For alarms, please install the Clocks app from Software.",
+                 fr="Pour les réveils, installez l'application Horloges depuis Logithèque.")
+    now = clock_now()
+    today = now.date()
+    alarms = read_alarms()
+    ringing = [a for a in alarms if alarm_ringing(a, now)]
+    if ringing and ALARM_SNOOZE.search(text):
+        for a in ringing:
+            snooze = a["snooze_minutes"].get_int32() if "snooze_minutes" in a else 10
+            a["ring_time"] = GLib.Variant("s", (now + datetime.timedelta(minutes=snooze or 10))
+                                          .replace(microsecond=0).isoformat())
+        write_alarms(alarms)
+        rnd.silent = True
+        return P(lang, f, de=("Ich wecke Sie gleich noch einmal.", "Okay, gleich nochmal."), en="Snoozed.", fr="Je vous réveille plus tard.")
+    if ALARM_SNOOZE.search(text) and not ringing and not alarm_clock(text) and not alarm_in(text, now):
+        return P(lang, f, de="Gerade klingelt kein Wecker.", en="No alarm is ringing.", fr="Aucun réveil ne sonne.")
+    if ringing and (ALARM_OFF.search(text) or ALARM_DELETE.search(text)) and not alarm_clock(text):
+        for a in ringing:  # as Clocks' stop: a one-time alarm goes off, one with days moves on to the next day
+            days = list(a["days"].unpack()) if "days" in a else []
+            if days:
+                a["ring_time"] = GLib.Variant("s", next_ring(a["hour"].get_int32(), a["minute"].get_int32(), days, now)
+                                              .isoformat(timespec="seconds"))
+            else:
+                a.pop("ring_time", None)
+        write_alarms(alarms)
+        rnd.silent = True
+        return P(lang, f, de="Wecker aus.", en="Alarm off.", fr="Réveil arrêté.")
+    if ALARM_OFF.search(text) or ALARM_DELETE.search(text):
+        return alarm_change(text, alarms, "delete" if ALARM_DELETE.search(text) else "off", f, lang, rnd, now)
+    clock = alarm_clock(text)
+    at = alarm_in(text, now)
+    asks = QFORM.search(text) or re.match(r"\s*(quel\w*|est-ce|y a|ai-je|combien)\b", text, re.I)
+    if asks and not at and not (clock and re.search(r"\b(stell|setz|mach|weck|set|wake|mets|réveille)", text, re.I)):
+        return list_alarms(alarms, f, lang, now)
+    days = alarm_days(text)
+    if at is not None:
+        hour, minute, days, ring = at.hour, at.minute, [], at
+    elif clock is not None:
+        hour, minute = clock
+        day = parse_day(text, today)
+        if day and not days:
+            ring = datetime.datetime(day[0].year, day[0].month, day[0].day, hour, minute).astimezone()
+            if ring <= now:
+                return P(lang, f, de=f"{say_day(day[0], 'de', today).capitalize()} um {say_clock(hour, minute, 'de')} ist schon vorbei.",
+                         en=f"{say_clock(hour, minute, 'en')} {say_day(day[0], 'en', today)} has passed already.",
+                         fr=f"{say_clock(hour, minute, 'fr')} {say_day(day[0], 'fr', today)}, c'est déjà passé.")
+        else:
+            ring = next_ring(hour, minute, days, now)
+    else:
+        return P(lang, f, de=("Für wann soll ich den Wecker stellen?", "Wann soll der Wecker klingeln?"),
+                 en="When should the alarm ring?", fr="Pour quelle heure ?") if not alarms or not asks \
+            else list_alarms(alarms, f, lang, now)
+    same = [a for a in alarms if a["hour"].get_int32() == hour and a["minute"].get_int32() == minute
+            and sorted(a["days"].unpack() if "days" in a else []) == days]
+    if same and at is None and not parse_day(text, today):
+        a = same[0]
+        if alarm_ring(a) is None:
+            a["ring_time"] = GLib.Variant("s", ring.isoformat(timespec="seconds"))
+            write_alarms(alarms)
+        target = a
+    else:
+        sounds = [a["sound_uri"] for a in alarms if "sound_uri" in a]
+        target = new_alarm(hour, minute, days, ring, lang, sounds[-1] if sounds else None)
+        write_alarms(alarms + [target])
+    rnd.silent = True
+    when = say_alarm(target, lang, today)
+    if days:
+        rep = say_days(days, lang)
+        return P(lang, f, de=(f"Der Wecker klingelt {rep} um {say_clock(hour, minute, 'de')}, zuerst {when}.",
+                              f"Wecker {rep} um {say_clock(hour, minute, 'de')}, zuerst {when}."),
+                 en=f"The alarm rings {rep} at {say_clock(hour, minute, 'en')}, first {when}.",
+                 fr=f"Le réveil sonne {rep} à {say_clock(hour, minute, 'fr')}, d'abord {when}.")
+    return P(lang, f, de=(f"Der Wecker klingelt {when}.", f"Wecker {when} ist gestellt."),
+             en=f"The alarm rings {when}.", fr=f"Le réveil sonnera {when}.")
+
+
+def list_alarms(alarms, f, lang, now):
+    today = now.date()
+    on = sorted((a for a in alarms if alarm_ring(a) is not None), key=alarm_ring)
+    if not on:
+        return P(lang, f, de="Es ist kein Wecker gestellt.", en="No alarm is set.", fr="Aucun réveil n'est réglé.")
+    parts = join_names([say_alarm(a, lang, today) for a in on[:4]], lang)
+    if len(on) == 1:
+        return P(lang, f, de=f"Der Wecker klingelt {parts}.", en=f"The alarm rings {parts}.", fr=f"Le réveil sonnera {parts}.")
+    return P(lang, f, de=f"{len(on)} Wecker sind gestellt: {parts}.", en=f"{len(on)} alarms are set: {parts}.",
+             fr=f"{len(on)} réveils sont réglés : {parts}.")
+
+
+def alarm_change(text, alarms, action, f, lang, rnd, now):
+    """Switch off or delete the alarm(s) the text names, after a yes."""
+    today = now.date()
+    pool = [a for a in alarms if action == "delete" or alarm_ring(a) is not None]
+    clock = alarm_clock(text)
+    day = parse_day(text, today)
+    if clock:
+        pool = [a for a in pool if (a["hour"].get_int32(), a["minute"].get_int32()) == clock]
+    if day and pool:
+        pool = [a for a in pool if alarm_ring(a) is not None and alarm_ring(a).date() == day[0]] or \
+            [a for a in pool if alarm_ring(a) is None]
+    if not pool:
+        return P(lang, f, de="Da ist kein Wecker gestellt." if clock or day else "Es ist kein Wecker gestellt.",
+                 en="There is no such alarm." if clock or day else "No alarm is set.",
+                 fr="Il n'y a pas ce réveil." if clock or day else "Aucun réveil n'est réglé.")
+    if len(pool) > 1 and not ALARM_ALL.search(text):
+        names = [say_clock(a["hour"].get_int32(), a["minute"].get_int32(), lang) for a in pool[:4]]
+        lst = join_names(names, lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+        if locked():  # a follow-up is not kept on the lock screen: the time has to come with the request
+            return P(lang, f, de=(f"Es sind {len(pool)} Wecker gestellt: {lst}. Sagen Sie bitte die Uhrzeit dazu.",
+                                  f"Da sind {len(pool)} Wecker: {lst}. Sag die Uhrzeit dazu."),
+                     en=f"There are {len(pool)} alarms: {lst}. Please say which time.",
+                     fr=f"Il y a {len(pool)} réveils : {lst}. Dites l'heure, s'il vous plaît.")
+        remember(rnd, "alarms", pool[:4], lang, listen=FOLLOW_ASK,
+                 resume=lambda a, r: alarm_confirm([a], action, f, lang, r))
+        return P(lang, f, de=(f"Welchen Wecker: {lst}?", f"Welchen: {lst}?"), en=f"Which alarm: {lst}?",
+                 fr=f"Quel réveil : {lst} ?")
+    return alarm_confirm(pool, action, f, lang, rnd)
+
+
+def alarm_confirm(pool, action, f, lang, rnd):
+    today = clock_now().date()
+    ids = {a["id"].get_string() for a in pool if "id" in a}
+    if len(pool) == 1:
+        a = pool[0]
+        what = say_alarm(a, lang, today) if alarm_ring(a) is not None else \
+            ("um " if lang == "de" else "at " if lang == "en" else "à ") + \
+            say_clock(a["hour"].get_int32(), a["minute"].get_int32(), lang)
+        q = P(lang, f, de=f"Den Wecker {what} {'löschen' if action == 'delete' else 'ausschalten'}?",
+              en=f"{'Delete' if action == 'delete' else 'Switch off'} the alarm {what}?",
+              fr=f"{'Supprimer' if action == 'delete' else 'Désactiver'} le réveil {what} ?")
+    else:
+        q = P(lang, f, de=f"Alle {len(pool)} Wecker {'löschen' if action == 'delete' else 'ausschalten'}?",
+              en=f"{'Delete' if action == 'delete' else 'Switch off'} all {len(pool)} alarms?",
+              fr=f"{'Supprimer' if action == 'delete' else 'Désactiver'} les {len(pool)} réveils ?")
+
+    def go():
+        alarms = read_alarms()  # as they are now: Clocks may have moved a ring time meanwhile
+        if action == "delete":
+            alarms = [a for a in alarms if a.get("id") is None or a["id"].get_string() not in ids]
+        else:
+            for a in alarms:
+                if "id" in a and a["id"].get_string() in ids:
+                    a.pop("ring_time", None)
+        write_alarms(alarms)
+        return P(lang, f, de="Erledigt.", en="Done.", fr="C'est fait.")
+    return Confirm(q, go)
+
+
+def follow_alarms(ctx, text, f, lang, rnd):
+    """The answer to "Welchen Wecker?": by count or by its time."""
+    n = len(ctx.items)
+    i = ordinal(text, n)
+    if i is None:
+        clock = alarm_clock(text)
+        hits = [k for k, a in enumerate(ctx.items) if clock and (a["hour"].get_int32(), a["minute"].get_int32()) == clock]
+        i = hits[0] if len(hits) == 1 else None
+    if i is None:
+        if NOBODY.search(text):
+            forget()
+            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+        if len(text.split()) > 4:
+            return None
+        rnd.listen = FOLLOW_ASK
+        lst = join_names([say_clock(a["hour"].get_int32(), a["minute"].get_int32(), lang) for a in ctx.items], lang,
+                         {"de": " oder ", "en": " or ", "fr": " ou "})
+        return P(lang, f, de=(f"Welchen Wecker: {lst}?", f"Welchen: {lst}?"), en=f"Which alarm: {lst}?",
+                 fr=f"Quel réveil : {lst} ?")
+    if i >= n:
+        rnd.listen = FOLLOW_ASK
+        return only_n(n, f, lang)
+    forget()
+    return ctx.resume(ctx.items[i], rnd)
+
+
+# --- the weather: Open-Meteo, only when switched on in GNOME Settings > AI > Online Sources -----------------------
+# Nothing leaves the phone otherwise. Asked with the place named (Open-Meteo's geocoding) or with the phone's location
+# from GeoClue rounded to two decimal places (about a kilometer); no key, no account.
+WEATHER = re.compile(r"\b(wetter\w*|regnet|regen\w*|schnee\w*|schneit|gewitter\w*|sonnig|wie (warm|kalt|heiß)|temperatur\w*|"
+                     r"grad (draußen|heute|morgen)|regenschirm|weather|forecast|rain\w*|snow\w*|sunny|how (warm|cold|hot)|"
+                     r"temperature|umbrella|météo|pleu\w*|pluie|neige\w*|orage\w*|température|parapluie|"
+                     r"fait-il (chaud|froid|beau))\b", re.I)
+FORECAST = "https://api.open-meteo.com/v1/forecast"
+GEOCODING = "https://geocoding-api.open-meteo.com/v1/search"
+GEOCLUE = "org.freedesktop.GeoClue2"
+WEATHER_DAYS = 7
+PLACE = re.compile(r"\b(?:in|für|bei|at|for|near|à|au|en|pour)\s+((?:[\w'\-]+\s?){1,3})", re.I)
+NOT_PLACE = re.compile(r"^(der|die|das|den|dem|einer?|the|a|la|le|les|l'|une?|nächste\w*|next|\d)", re.I)
+PLACE_END = re.compile(r"\s+(heute|morgen|übermorgen|am|um|diese|nächste|today|tomorrow|this|next|on|aujourd'hui|demain|"
+                       r"cette|ce|le|la|samstag|sonntag|montag|dienstag|mittwoch|donnerstag|freitag|weekend|"
+                       r"wochenende)\b.*$", re.I)
+# WMO weather codes, as Open-Meteo gives them
+SKY = [((0,), ("klar", "clear", "dégagé")), ((1, 2), ("heiter", "partly cloudy", "peu nuageux")),
+       ((3,), ("bewölkt", "cloudy", "couvert")), ((45, 48), ("Nebel", "fog", "brouillard")),
+       ((51, 53, 55, 56, 57), ("Nieselregen", "drizzle", "bruine")), ((61, 63, 65, 66, 67), ("Regen", "rain", "pluie")),
+       ((71, 73, 75, 77), ("Schnee", "snow", "neige")), ((80, 81, 82), ("Regenschauer", "showers", "averses")),
+       ((85, 86), ("Schneeschauer", "snow showers", "averses de neige")), ((95, 96, 99), ("Gewitter", "thunderstorms", "orages"))]
+
+
+class Unreachable(Exception):
+    pass
+
+
+def sky(code, lang):
+    i = {"de": 0, "en": 1, "fr": 2}.get(lang, 0)
+    return next((words[i] for codes, words in SKY if code in codes), ("wechselhaft", "changeable", "variable")[i])
+
+
+def http_json(url, params):
+    req = urllib.request.Request(f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "plinius-ai"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return json.load(r)
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        raise Unreachable(str(e)) from e
+
+
+def weather_place(text):
+    """The place the text names ("Wetter in Bad Homburg morgen" -> "Bad Homburg"), or None."""
+    m = PLACE.search(text)
+    if not m:
+        return None
+    place = PLACE_END.sub("", m.group(1).strip()).strip(" ?.!,")
+    return None if not place or NOT_PLACE.match(place) else place
+
+
+def geocode(place, lang):
+    res = http_json(GEOCODING, {"name": place, "count": 1, "language": lang, "format": "json"}).get("results") or []
+    return (res[0]["latitude"], res[0]["longitude"], res[0].get("name") or place) if res else None
+
+
+def here(timeout=10):
+    """The phone's location from GeoClue, rounded to two decimal places; None when it does not come in time (the
+    first time Phosh asks whether the assistant may know it)."""
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+    client = call(bus, GEOCLUE, "/org/freedesktop/GeoClue2/Manager", GEOCLUE + ".Manager", "GetClient")[0]
+    prop_set(bus, GEOCLUE, client, GEOCLUE + ".Client", "DesktopId", GLib.Variant("s", "org.plinius.Assistant"))
+    prop_set(bus, GEOCLUE, client, GEOCLUE + ".Client", "RequestedAccuracyLevel", GLib.Variant("u", 4))  # city
+    call(bus, GEOCLUE, client, GEOCLUE + ".Client", "Start")
+    try:
+        end = time.monotonic() + timeout
+        while True:
+            loc = prop_get(bus, GEOCLUE, client, GEOCLUE + ".Client", "Location")
+            if loc and loc != "/":
+                lat = prop_get(bus, GEOCLUE, loc, GEOCLUE + ".Location", "Latitude")
+                lon = prop_get(bus, GEOCLUE, loc, GEOCLUE + ".Location", "Longitude")
+                return round(lat, 2), round(lon, 2)
+            if time.monotonic() >= end:
+                return None
+            time.sleep(0.25)
+    finally:
+        with contextlib.suppress(GLib.Error):
+            call(bus, GEOCLUE, client, GEOCLUE + ".Client", "Stop")
+
+
+def degrees(t, lang):
+    n = round(t)
+    return {"de": f"{n} Grad", "en": f"{n} degrees", "fr": f"{n} degrés"}.get(lang, f"{n} Grad")
+
+
+def do_weather(text, f, lang, rnd):
+    if "weather" not in ONLINE:
+        return P(lang, f, de=("Das Wetter ist aus. Sie schalten es unter Einstellungen, KI, Online-Quellen ein.",
+                              "Das Wetter ist aus. Du schaltest es unter Einstellungen, KI, Online-Quellen ein."),
+                 en="The weather is off. Switch it on in Settings, AI, Online Sources.",
+                 fr="La météo est désactivée. Activez-la dans Paramètres, IA, Sources en ligne.")
+    today = clock_now().date()
+    day = parse_day(text, today)
+    offset = (day[0] - today).days if day else 0
+    if not 0 <= offset < WEATHER_DAYS:
+        return P(lang, f, de="So weit reicht die Vorhersage nicht.", en="The forecast doesn't reach that far.",
+                 fr="Les prévisions ne vont pas si loin.")
+    place = weather_place(text)
+    try:
+        if place:
+            found = geocode(place, lang)
+            if found is None:
+                return P(lang, f, de=f"Den Ort {place} finde ich nicht.", en=f"I can't find {place}.",
+                         fr=f"Je ne trouve pas {place}.")
+            lat, lon, name = found
+        else:
+            pos = here()
+            if pos is None:
+                return P(lang, f, de=("Ich weiß gerade nicht, wo Sie sind. Nennen Sie bitte den Ort dazu.",
+                                      "Ich weiß gerade nicht, wo du bist. Sag den Ort dazu."),
+                         en="I don't know where you are right now. Please name the place.",
+                         fr="Je ne sais pas où vous êtes. Dites-moi le lieu, s'il vous plaît.")
+            (lat, lon), name = pos, None
+        w = http_json(FORECAST, {"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": WEATHER_DAYS,
+                                 "current": "temperature_2m,weather_code",
+                                 "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"})
+    except Unreachable as e:
+        log({"weather": str(e)})
+        return P(lang, f, de="Der Wetterdienst ist gerade nicht erreichbar.", en="The weather service can't be reached.",
+                 fr="Le service météo est injoignable.")
+    d = w["daily"]
+    hi, lo, code = d["temperature_2m_max"][offset], d["temperature_2m_min"][offset], d["weather_code"][offset]
+    rain = (d.get("precipitation_probability_max") or [None] * WEATHER_DAYS)[offset]
+    when = say_day(today + datetime.timedelta(offset), lang, today)
+    where = f" {'in' if lang != 'fr' else 'à'} {name}" if name else ""
+    head = when[0].upper() + when[1:] + where
+    rain_part = "" if rain is None or rain < 20 else {
+        "de": f", Regen zu {rain} Prozent", "en": f", {rain} percent chance of rain", "fr": f", pluie à {rain} pour cent"}[lang]
+    if offset == 0 and w.get("current"):
+        now = w["current"]
+        return P(lang, f, de=f"{head}: jetzt {degrees(now['temperature_2m'], 'de')}, {sky(now['weather_code'], 'de')}, "
+                             f"höchstens {degrees(hi, 'de')}{rain_part}.",
+                 en=f"{head}: now {degrees(now['temperature_2m'], 'en')}, {sky(now['weather_code'], 'en')}, "
+                    f"up to {degrees(hi, 'en')}{rain_part}.",
+                 fr=f"{head} : actuellement {degrees(now['temperature_2m'], 'fr')}, {sky(now['weather_code'], 'fr')}, "
+                    f"jusqu'à {degrees(hi, 'fr')}{rain_part}.")
+    return P(lang, f, de=f"{head}: {sky(code, 'de')}, {round(lo)} bis {degrees(hi, 'de')}{rain_part}.",
+             en=f"{head}: {sky(code, 'en')}, {round(lo)} to {degrees(hi, 'en')}{rain_part}.",
+             fr=f"{head} : {sky(code, 'fr')}, de {round(lo)} à {degrees(hi, 'fr')}{rain_part}.")
+
+
+# --- translating: the local language model, the translation spoken with the voice of its language ----------------
+TRANSLATE = re.compile(r"\b(übersetz\w*|was heißt|wie sagt man|was bedeutet|translate|how do you say|what does \w+ mean|"
+                       r"traduis\w*|tradu\w*|comment dit-on|que veut dire)\b", re.I)
+LANG_SAID = {"de": r"deutsch\w*|german|allemand", "en": r"englisch\w*|english|anglais", "fr": r"französisch\w*|french|français",
+             "es": r"spanisch\w*|spanish|espagnol", "it": r"italienisch\w*|italian|italien", "nl": r"niederländisch\w*|"
+             r"holländisch\w*|dutch|néerlandais", "pl": r"polnisch\w*|polish|polonais", "pt": r"portugiesisch\w*|portuguese|"
+             r"portugais", "ru": r"russisch\w*|russian|russe"}
+LANG_NAMES = {"de": {"de": "Deutsch", "en": "Englisch", "fr": "Französisch", "es": "Spanisch", "it": "Italienisch",
+                     "nl": "Niederländisch", "pl": "Polnisch", "pt": "Portugiesisch", "ru": "Russisch"},
+              "en": {"de": "German", "en": "English", "fr": "French", "es": "Spanish", "it": "Italian", "nl": "Dutch",
+                     "pl": "Polish", "pt": "Portuguese", "ru": "Russian"},
+              "fr": {"de": "allemand", "en": "anglais", "fr": "français", "es": "espagnol", "it": "italien",
+                     "nl": "néerlandais", "pl": "polonais", "pt": "portugais", "ru": "russe"}}
+TRANSLATOR = ("You translate for a voice assistant. The user asks for a word or phrase in {target}. Output only that "
+              "word or phrase in {target}, nothing else, no quotes, no explanation.")
+
+
+def target_language(text, lang):
+    """The language the text asks for ("auf Polnisch" -> "pl"); the user's own when it names none."""
+    hits = [(m.start(), code) for code, rx in LANG_SAID.items() for m in re.finditer(r"\b(" + rx + r")\b", text, re.I)]
+    return max(hits)[1] if hits else lang  # the last one named: "Was heißt Danke auf Deutsch auf Polnisch?"
+
+
+def do_translate(text, f, lang, rnd):
+    target = target_language(text, lang)
+    said = llm(TRANSLATOR.format(target=LANGNAME[target]), text, None, 60, 0.0).strip().strip('"„“«»').strip()
+    rnd.raw2 = said
+    if not said:
+        return P(lang, f, de="Das kann ich nicht übersetzen.", en="I can't translate that.", fr="Je ne sais pas traduire cela.")
+    name = LANG_NAMES.get(lang, LANG_NAMES["de"])[target]
+    intro = P(lang, f, de=f"Auf {name}:", en=f"In {name}:", fr=f"En {name} :")
+    if target == lang or target not in voices():  # one voice for both: the reader of the user's language
+        return f"{intro} {said}"
+    record("a", f"{intro} {said}")
+    return SpeakThen(intro, lambda: speak(said, target))
+
+
+# --- files and photos: by name in the own folders, opened with their app; no indexer runs ------------------------
+FIND_FILE = re.compile(r"\b(such\w*|find\w*|wo ist|wo sind|where is|cherche\w*|trouve\w*|öffne\w*|open)\b.*?"
+                       r"\b(datei\w*|dokument\w*|pdf|file|document|fichier)\b", re.I)
+SHOW_PHOTOS = re.compile(r"\b(zeig\w*|show|montre\w*|öffne\w*|open)\b.*\b(fotos?|bilder?|photos?|pictures?|images?)\b", re.I)
+FILE_FILLER = re.compile(r"^(namens|mit dem namen|called|named|nommée?|appelée?|die|das|den|the|le|la|les|mit|with|"
+                         r"avec|von|of|de)\s+", re.I)
+PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".heic", ".webp")
+FILE_DIRS = ("DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS", "DESKTOP")
+FILE_DEPTH, FILE_MAX = 4, 20000
+
+
+def own_dirs(kinds=FILE_DIRS):
+    out = []
+    for k in kinds:
+        d = GLib.get_user_special_dir(getattr(GLib.UserDirectory, f"DIRECTORY_{k}"))
+        if d and os.path.isdir(d) and os.path.realpath(d) != os.path.realpath(os.path.expanduser("~")) and d not in out:
+            out.append(d)
+    return out
+
+
+def own_files(dirs):
+    """(path, mtime) of the files below the folders, without hidden ones, FILE_DEPTH deep, at most FILE_MAX."""
+    seen = 0
+    for top in dirs:
+        base = top.rstrip(os.sep).count(os.sep)
+        for root, subdirs, files in os.walk(top):
+            subdirs[:] = [d for d in subdirs if not d.startswith(".")] if root.count(os.sep) - base < FILE_DEPTH else []
+            for name in files:
+                if name.startswith("."):
+                    continue
+                seen += 1
+                if seen > FILE_MAX:
+                    return
+                path = os.path.join(root, name)
+                with contextlib.suppress(OSError):
+                    yield path, os.stat(path).st_mtime
+
+
+def file_query(text):
+    m = FIND_FILE.search(text)
+    rest = text[m.end():] if m else ""
+    q = re.split(r"[?!.]", rest)[0].strip(" „“\"'")
+    while FILE_FILLER.match(q):
+        q = FILE_FILLER.sub("", q, count=1)
+    return q.strip(" „“\"'")
+
+
+def open_file(path):
+    if not DRY:
+        Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(path, None), None)
+
+
+def do_files(text, f, lang, rnd):
+    if SHOW_PHOTOS.search(text) and not FIND_FILE.search(text):
+        return show_photos(text, f, lang, rnd)
+    q = file_query(text)
+    if not q:
+        return P(lang, f, de=("Wie heißt die Datei?", "Wie heißt die Datei?"), en="What is the file called?",
+                 fr="Comment s'appelle le fichier ?")
+    words = [w for w in fold(q).split() if w]
+    hits = sorted(((p, t) for p, t in own_files(own_dirs()) if all(w in fold(os.path.basename(p)) for w in words)),
+                  key=lambda h: -h[1])
+    if not hits:
+        return P(lang, f, de=f"Keine Datei mit „{q}“ gefunden.", en=f"No file with “{q}” found.",
+                 fr=f"Aucun fichier « {q} » trouvé.")
+    items = [(os.path.basename(p), p) for p, _ in hits[:4]]
+    if len(items) == 1:
+        name, path = items[0]
+        folder = os.path.basename(os.path.dirname(path))
+        return Confirm(P(lang, f, de=f"{name} in {folder}. Öffnen?", en=f"{name} in {folder}. Open it?",
+                         fr=f"{name} dans {folder}. L'ouvrir ?"), lambda: open_file(path))
+    remember(rnd, "files", items, lang, listen=FOLLOW_ASK, resume=lambda item, r: open_file(item[1]))
+    lst = join_names([n for n, _ in items], lang)
+    more = len(hits) - len(items)
+    return P(lang, f, de=(f"{len(hits)} Dateien: {lst}{f' und {more} weitere' if more else ''}. Welche soll ich öffnen?",
+                          f"{len(hits)} Dateien: {lst}{f' und {more} weitere' if more else ''}. Welche?"),
+             en=f"{len(hits)} files: {lst}{f' and {more} more' if more else ''}. Which one should I open?",
+             fr=f"{len(hits)} fichiers : {lst}{f' et {more} autres' if more else ''}. Lequel ouvrir ?")
+
+
+def show_photos(text, f, lang, rnd):
+    """The newest photo of the day named (or the newest of all), opened with the app for pictures."""
+    today = clock_now().date()
+    # Photos lie in the past: parse_day looks ahead, so a weekday or date still to come means the last one
+    back = re.search(r"\b(vorgestern|avant-hier)\b", text, re.I) and 2 or \
+        re.search(r"\b(gestern|yesterday|hier)\b", text, re.I) and 1
+    day = (today - datetime.timedelta(back), 1) if back else parse_day(text, today)
+    if day and day[0] > today and not re.search(r"morgen|tomorrow|demain", text, re.I):
+        first = day[0]
+        day = (first - datetime.timedelta(7) if first - today < datetime.timedelta(7)
+               else first.replace(year=first.year - 1), day[1])
+    photos = [(p, t) for p, t in own_files(own_dirs(("PICTURES",))) if p.lower().endswith(PHOTO_TYPES)]
+    if day:
+        first, n = day
+        photos = [(p, t) for p, t in photos if first <= datetime.date.fromtimestamp(t) < first + datetime.timedelta(n)]
+    if not photos:
+        return P(lang, f, de="Dazu finde ich keine Fotos.", en="I can't find any photos for that.",
+                 fr="Je ne trouve pas de photos.")
+    photos.sort(key=lambda h: -h[1])
+    open_file(photos[0][0])
+    rnd.silent = len(photos) == 1
+    return P(lang, f, de=f"{len(photos)} Fotos, das neueste ist offen.", en=f"{len(photos)} photos, the newest is open.",
+             fr=f"{len(photos)} photos, la plus récente est ouverte.")
+
+
+def follow_files(ctx, text, f, lang, rnd):
+    """The answer to "Welche soll ich öffnen?": by count or by a word of its name."""
+    n = len(ctx.items)
+    i = ordinal(text, n)
+    if i is None:
+        said = words_of(text) - STOPWORDS
+        hits = [k for k, (name, _) in enumerate(ctx.items) if words_of(name) & said]
+        i = hits[0] if len(hits) == 1 else None
+    if i is None:
+        if NOBODY.search(text):
+            forget()
+            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+        if len(text.split()) > 4:
+            return None
+        rnd.listen = FOLLOW_ASK
+        return P(lang, f, de="Welche: die erste, zweite …?", en="Which one: the first, the second …?",
+                 fr="Lequel : le premier, le deuxième … ?")
+    if i >= n:
+        rnd.listen = FOLLOW_ASK
+        return only_n(n, f, lang)
+    forget()
+    ctx.resume(ctx.items[i], rnd)
+    rnd.silent = True
+    return P(lang, f, de="Ist offen.", en="Opened.", fr="Ouvert.")
+
+
+# --- the phone's own figures: mobile data, screen time, battery use per app -------------------------------------
+STATS = {"data": re.compile(r"\b(daten ?verbrauch|datenvolumen|(mobile[n]? )?daten (verbraucht|übrig|noch)|"
+                            r"verbraucht\w* (\w+ )?daten|(wie ?viel\w*|how much) (mobile[n]? )?(daten|data)\b.*\b(verbraucht|übrig|"
+                            r"used|left)|data (usage|used|left|plan)|how much (mobile )?data|"
+                            r"consommation de données|données (mobiles )?(consommées|restantes))\b", re.I),
+         "screen": re.compile(r"\b(bildschirmzeit|screen ?time|temps d'écran|wie lange (war|bin) ich\b.*\b(handy|telefon|smartphone|"
+                              r"am)\b|how long\b.*\bon (my|the) phone|combien de temps\b.*\btéléphone)", re.I),
+         "energy": re.compile(r"\b(was|welche \w+|which \w+|what|quelle \w*|qu'est-ce qui)\b.*\b(verbraucht|frisst|zieht|braucht|"
+                              r"uses?|drains?|eats?|consomme|vide)\b.*\b(akku|strom|energie|battery|power|batterie)\b", re.I)}
+MM = ("org.freedesktop.ModemManager1", "/org/freedesktop/ModemManager1")
+DATA_USAGE = ("org.plinius.DataUsage", "/org/plinius/DataUsage", "org.plinius.DataUsage")
+SCREEN_HISTORY = os.path.join(GLib.get_user_data_dir(), "gnome-shell", "session-active-history.json")
+ENERGY_FILE = "/run/plinius-energy/usage"
+
+
+def stats_kind(text):
+    return next((k for k, rx in STATS.items() if rx.search(text)), None)
+
+
+def say_bytes(n, lang):
+    """Bytes for the voice: "3,2 Gigabyte", "850 Megabyte"."""
+    if n >= 10 ** 9:
+        s = f"{n / 10 ** 9:.1f}".replace(".", "," if lang != "en" else ".").replace(",0", "").replace(".0", "")
+        return s + {"de": " Gigabyte", "en": " gigabytes", "fr": " gigaoctets"}[lang]
+    return f"{round(n / 10 ** 6)}" + {"de": " Megabyte", "en": " megabytes", "fr": " mégaoctets"}[lang]
+
+
+def say_duration(secs, lang):
+    h, m = int(secs // 3600), int(secs % 3600 // 60)
+    words = {"de": ("Stunde", "Stunden", "Minute", "Minuten", " und "), "en": ("hour", "hours", "minute", "minutes", " and "),
+             "fr": ("heure", "heures", "minute", "minutes", " et ")}[lang]
+    parts = ([f"{h} {words[0] if h == 1 else words[1]}"] if h else []) + \
+        ([f"{m} {words[2] if m == 1 else words[3]}"] if m or not h else [])
+    return words[4].join(parts)
+
+
+def data_usage():
+    """The usage dict of plinius-datausage for the SIM that carries data (else the first SIM); None without."""
+    sysb = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+    objs = call(sysb, *MM, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
+    found = []
+    for path in sorted(objs):
+        sim = objs[path].get("org.freedesktop.ModemManager1.Sim")
+        if sim and sim.get("SimIdentifier"):
+            u = call(sysb, *DATA_USAGE, "GetUsage", GLib.Variant("(s)", (sim["SimIdentifier"],)))[0]
+            if u.get("active"):
+                return u
+            found.append(u)
+    return found[0] if found else None
+
+
+def screen_time(day):
+    """Seconds the phone was in use (display on, unlocked) on that day, from the history plinius-screentime
+    writes for the Wellbeing page; None without it."""
+    try:
+        with open(SCREEN_HISTORY) as fh:
+            history = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    start = datetime.datetime(day.year, day.month, day.day).astimezone().timestamp()
+    end = min(start + 86400, time.time())
+    total, since = 0.0, None
+    for e in history if isinstance(history, list) else []:
+        if not isinstance(e, dict):
+            continue
+        t = e.get("wallTimeSecs", 0)
+        if e.get("newState") == 1 and since is None:
+            since = t
+        elif e.get("newState") != 1 and since is not None:
+            total += max(0.0, min(t, end) - max(since, start))
+            since = None
+    if since is not None:
+        total += max(0.0, end - max(since, start))
+    return total
+
+
+def energy_by_app(hours=24):
+    """[(app name, share of the energy in percent)] over the last hours, the most first: apps by their name,
+    Android's processes together, the rest as the system; None when the file is not readable."""
+    try:
+        with open(ENERGY_FILE) as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return None
+    now_hour = int(time.time() // 3600)
+    use, names, apps = collections.Counter(), {}, None
+    for line in lines:
+        p = line.split("\t")
+        if line.startswith("#") or len(p) < 7 or not p[0].lstrip("-").isdigit() or int(p[0]) <= now_hour - hours:
+            continue
+        try:
+            mj = float(p[2]) + float(p[3])
+        except ValueError:
+            continue
+        key = p[1]
+        if key.startswith("app/") and key not in names:
+            apps = apps if apps is not None else {a.get_id(): a for a in Gio.AppInfo.get_all()}
+            info = apps.get(key[4:] + ".desktop")
+            names[key] = info.get_display_name() if info is not None and info.should_show() else None
+        group = names.get(key) or ("Android" if key.startswith("android/") else None)
+        use[group] += mj
+    total = sum(use.values())
+    if not total:
+        return []
+    return [(name, round(100 * mj / total)) for name, mj in use.most_common() if name]
+
+
+def do_stats(text, f, lang, rnd):
+    kind = stats_kind(text)
+    rnd.raw2 = kind
+    today = datetime.date.today()
+    if kind == "data":
+        try:
+            u = data_usage()
+        except GLib.Error:
+            u = None
+        if u is None:
+            return P(lang, f, de="Zum Datenverbrauch habe ich gerade keine Zahlen.", en="I have no data usage figures right now.",
+                     fr="Je n'ai pas de chiffres de consommation de données.")
+        used = say_bytes(u.get("received", 0) + u.get("sent", 0), lang)
+        end = datetime.date.fromtimestamp(u["cycle-end"]) if u.get("cycle-end") else None
+        limit = u.get("limit") or 0
+        s = P(lang, f, de=f"Seit Beginn des Abrechnungszeitraums {used} mobile Daten", en=f"{used} of mobile data this billing period",
+              fr=f"{used} de données mobiles sur cette période")
+        if limit:
+            s += {"de": f", von {say_bytes(limit, lang)}", "en": f", of {say_bytes(limit, lang)}",
+                  "fr": f", sur {say_bytes(limit, lang)}"}[lang]
+        if end:
+            s += {"de": f". Er endet {say_day(end, lang, today)}", "en": f". It ends {say_day(end, lang, today)}",
+                  "fr": f". Elle se termine {say_day(end, lang, today)}"}[lang]
+        s += "."
+        if u.get("paused"):
+            s += P(lang, f, de=" Mobile Daten sind wegen des Limits pausiert.", en=" Mobile data is paused for the limit.",
+                   fr=" Les données mobiles sont suspendues à cause de la limite.")
+        return s
+    if kind == "screen":
+        day = today - datetime.timedelta(1) if re.search(r"gestern|yesterday|\bhier\b", text, re.I) else today
+        secs = screen_time(day)
+        if secs is None:
+            return P(lang, f, de="Die Bildschirmzeit wird nicht aufgezeichnet.", en="Screen time isn't being recorded.",
+                     fr="Le temps d'écran n'est pas enregistré.")
+        when = say_day(day, lang, today) if day == today else {"de": "gestern", "en": "yesterday", "fr": "hier"}[lang]
+        return P(lang, f, de=f"{when.capitalize()} {say_duration(secs, lang)} am Telefon.",
+                 en=f"{when.capitalize()} {say_duration(secs, lang)} on the phone.",
+                 fr=f"{when.capitalize()}, {say_duration(secs, lang)} sur le téléphone.")
+    top = energy_by_app()
+    if top is None:
+        return P(lang, f, de="Den Akkuverbrauch der Apps kann ich nicht lesen.", en="I can't read the battery use of the apps.",
+                 fr="Je ne peux pas lire la consommation des applications.")
+    if not top:
+        return P(lang, f, de="Für die letzten 24 Stunden gibt es noch keine Zahlen.", en="No figures for the last 24 hours yet.",
+                 fr="Pas encore de chiffres pour les dernières 24 heures.")
+    pc = {"de": "Prozent", "en": "percent", "fr": "pour cent"}[lang]
+    lst = join_names([f"{name} {share} {pc}" for name, share in top[:3]], lang)
+    return P(lang, f, de=f"In den letzten 24 Stunden brauchten am meisten: {lst}.",
+             en=f"The most in the last 24 hours: {lst}.", fr=f"Le plus sur les dernières 24 heures : {lst}.")
 
 
 # --- settings -----------------------------------------------------------------------------------------------
@@ -859,9 +1700,7 @@ def do_setting(text, f, lang, rnd):
         return P(lang, f, de="Diese Einstellung kann ich noch nicht.", en="I can't change that setting yet.",
                  fr="Je ne sais pas encore régler cela.")
     if name == "alarm":
-        return P(lang, f, de=f"{label(name, lang)} kann ich im Test noch nicht stellen.",
-                 en=f"I can't change {label(name, lang)} in this test yet.",
-                 fr=f"Je ne peux pas encore régler {label(name, lang)}.")
+        return do_alarm(text, f, lang, rnd)
     if locked() and name not in LOCKED_SETTINGS:
         return unlock_first(f, lang)
     if name in ("brightness", "volume"):
@@ -1089,7 +1928,10 @@ def join_names(names, lang, word=None):
 
 def pick_contact(name, f, lang, rnd=None, resume=None):
     """(fn, fields) or a reply string when nothing or too much was found. With resume(contact, round), several
-    hits end in "Wen meinen Sie?" and the answer ("den zweiten", "Schmidt") resumes the action."""
+    hits end in "Wen meinen Sie?" and the answer ("den zweiten", "Schmidt") resumes the action. Without access to
+    the contacts nothing is looked up."""
+    if "contacts" not in ACCESS:
+        return no_access("contacts", f, lang)
     name, found = find_contacts(name)
     if not found:
         return P(lang, f, de=f"Ich finde keinen Kontakt „{name}“.", en=f"I can't find a contact called {name}.",
@@ -1171,27 +2013,79 @@ def do_call(text, f, lang, rnd):
     return c if isinstance(c, str) else call_confirm(c, kind, f, lang, rnd)
 
 
+NUMBER_SAID = {"mobile": r"handy\w*|mobil\w*|cell\w*|portable|natel",
+               "home": r"privat\w*|zu ?hause|daheim|festnetz|home|personal|perso\w*|domicile|maison",
+               "work": r"geschäft\w*|arbeit\w*|büro|dienst\w*|firma|work|office|business|travail|pro|boulot"}
+NUMBER_NAMES = {"de": {"mobile": "Handy", ("mobile", "home"): "Handy privat", ("mobile", "work"): "Handy geschäftlich",
+                       "home": "privat", "work": "geschäftlich", "other": "andere Nummer"},
+                "en": {"mobile": "mobile", ("mobile", "home"): "personal mobile", ("mobile", "work"): "work mobile",
+                       "home": "home", "work": "work", "other": "other number"},
+                "fr": {"mobile": "portable", ("mobile", "home"): "portable perso", ("mobile", "work"): "portable pro",
+                       "home": "domicile", "work": "travail", "other": "autre numéro"}}
+NUMBER_WHERE = {"de": {"mobile": " auf dem Handy", ("mobile", "home"): " auf dem privaten Handy",
+                       ("mobile", "work"): " auf dem Geschäftshandy", "home": " zu Hause", "work": " bei der Arbeit"},
+                "en": {"mobile": " on the mobile", ("mobile", "home"): " on the personal mobile",
+                       ("mobile", "work"): " on the work mobile", "home": " at home", "work": " at work"},
+                "fr": {"mobile": " sur le portable", ("mobile", "home"): " sur le portable perso",
+                       ("mobile", "work"): " sur le portable pro", "home": " à la maison", "work": " au travail"}}
+
+
+def numbers_of(fields):
+    """The contact's numbers as (kind, number), each once: kind 'mobile', 'home', 'work', 'other', or a pair
+    ('mobile', 'home'|'work') for a mobile marked private or business."""
+    out, seen = [], set()
+    for n, types, v in fields:
+        if n != "TEL":
+            continue
+        t = set(types.split(","))
+        number = re.sub(r"^tel:", "", v.strip(), flags=re.I)
+        key = re.sub(r"[^\d+]", "", number)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        place = "work" if "WORK" in t else "home" if "HOME" in t else None
+        kind = ("mobile", place) if "CELL" in t and place else "mobile" if "CELL" in t else place or "other"
+        out.append((kind, number))
+    return out
+
+
+def kind_parts(kind):
+    return set(kind) if isinstance(kind, tuple) else {kind}
+
+
+def name_numbers(nums, lang, word=None):
+    return join_names([NUMBER_NAMES.get(lang, NUMBER_NAMES["de"])[k] for k, _ in nums], lang, word)
+
+
 def call_confirm(c, kind, f, lang, rnd):
-    """Ask before calling a contact (fn, fields) or a number given as digits."""
+    """Ask before calling a contact (fn, fields) or a number given as digits. A contact with several numbers
+    that the request does not tell apart is asked about first: "Handy, privat oder geschäftlich?"."""
     if isinstance(c, str):
-        number, who = c, " ".join(c)
-    else:
-        who, fields = c
-        nums = phones(fields)
+        return confirm_number(c, " ".join(c), "any", f, lang)
+    who, fields = c
+    nums = numbers_of(fields)
+    if not nums:
+        return P(lang, f, de=f"Bei {who} ist keine Nummer eingetragen.", en=f"{who} has no number saved.",
+                 fr=f"{who} n'a pas de numéro.")
+    if kind != "any":
+        nums = [n for n in nums if kind in kind_parts(n[0])]
         if not nums:
-            return P(lang, f, de=f"Bei {who} ist keine Nummer eingetragen.", en=f"{who} has no number saved.",
-                     fr=f"{who} n'a pas de numéro.")
-        pref = [kind] if kind != "any" else ["mobile", "home", "work", "other"]
-        cand = [v for k in pref for kk, v in nums if kk == k]
-        if not cand:
-            if kind != "any":
-                return P(lang, f, de=f"Für {who} gibt es diese Nummer nicht.", en=f"{who} has no such number.",
-                         fr=f"{who} n'a pas ce numéro.")
-            cand = [nums[0][1]]
-        number = cand[0]
-    where = {"mobile": {"de": " auf dem Handy", "en": " on the mobile", "fr": " sur le portable"},
-             "home": {"de": " zu Hause", "en": " at home", "fr": " à la maison"},
-             "work": {"de": " bei der Arbeit", "en": " at work", "fr": " au travail"}}.get(kind, {}).get(lang, "")
+            return P(lang, f, de=f"Für {who} gibt es diese Nummer nicht.", en=f"{who} has no such number.",
+                     fr=f"{who} n'a pas ce numéro.")
+        exact = [n for n in nums if n[0] == kind]
+        nums = exact if len(exact) == 1 else nums
+    if len(nums) == 1:
+        return confirm_number(nums[0][1], who, nums[0][0] if kind != "any" else "any", f, lang)
+    remember(rnd, "numbers", nums, lang, listen=FOLLOW_ASK,
+             resume=lambda n, r: confirm_number(n[1], who, n[0], f, lang))
+    lst = name_numbers(nums, lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+    return P(lang, f, de=f"{who} hat {len(nums)} Nummern. Welche: {lst}?",
+             en=f"{who} has {len(nums)} numbers. Which one: {lst}?",
+             fr=f"{who} a {len(nums)} numéros. Lequel : {lst} ?")
+
+
+def confirm_number(number, who, kind, f, lang):
+    where = NUMBER_WHERE.get(lang, NUMBER_WHERE["de"]).get(kind, "")
     q = P(lang, f, de=(f"Soll ich {who}{where} anrufen?", f"{who}{where} anrufen?"),
           en=f"Call {who}{where}?", fr=f"J'appelle {who}{where} ?")
     def go():
@@ -1201,17 +2095,532 @@ def call_confirm(c, kind, f, lang, rnd):
     return Confirm(q, go)
 
 
-# --- mail and SMS: drafts only ------------------------------------------------------------------------------
-def do_draft(cat, text, f, lang, rnd):
-    raw = llm(S2[cat], text, G2[cat], 90)
-    to, _, body = raw.partition(" | ")
-    rnd.raw2 = "draft"  # read out: nothing is shown on the screen
-    c = pick_contact(to, f, lang)
-    who = c[0] if isinstance(c, tuple) else to
-    return P(lang, f, de=(f"Entwurf an {who}: {body} Senden kann der Test noch nicht.",
-                          f"Entwurf an {who}: {body} Senden geht im Test noch nicht."),
-             en=f"Draft to {who}: {body} Sending isn't part of this test.",
-             fr=f"Brouillon pour {who} : {body} L'envoi n'est pas encore prévu.")
+def follow_numbers(ctx, text, f, lang, rnd):
+    """The answer to "Welche Nummer?": by kind ("Handy", "das geschäftliche Handy", "privat") or by count."""
+    n = len(ctx.items)
+    i = ordinal(text, n)
+    if i is not None and i >= n:
+        rnd.listen = FOLLOW_ASK
+        return only_n(n, f, lang)
+    hits = [i] if i is not None else []
+    if not hits:
+        said = {k for k, rx in NUMBER_SAID.items() if re.search(r"\b(" + rx + r")\b", text, re.I)}
+        if said:
+            fits = [k for k, (kind, _) in enumerate(ctx.items) if said <= kind_parts(kind)]
+            exact = [k for k in fits if kind_parts(ctx.items[k][0]) == said]
+            hits = exact if len(exact) == 1 else fits
+    if len(hits) == 1:
+        forget()
+        return ctx.resume(ctx.items[hits[0]], rnd)
+    if NOBODY.search(text):
+        forget()
+        return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.")
+    if not hits and len(text.split()) > 4:
+        return None  # a new request
+    rnd.listen = FOLLOW_ASK
+    lst = name_numbers([ctx.items[k] for k in hits] or ctx.items, lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+    return P(lang, f, de=(f"Welche Nummer: {lst}?", f"Welche: {lst}?"), en=f"Which number: {lst}?",
+             fr=f"Quel numéro : {lst} ?")
+
+
+# --- emergency calls: asked back, then dialled through Calls, locked too ---------------------------------------
+EMERGENCY_CALLS = ("org.gnome.Calls", "/org/gnome/Calls", "org.gnome.Calls.EmergencyCalls")
+NOTRUF = re.compile(r"\b(notruf\w*|notfall ?nummer|emergency( call| number| services)?|911|urgences?|appel d'urgence)\b", re.I)
+SERVICES = {"police": r"polizei|police|polizia|politie|polic[ií]a|полици\w*",
+            "ambulance": r"krankenwagen|rettungs\w*|notarzt|ambulan\w*|samu|скор\w*",
+            "fire": r"feuerwehr|fire( brigade| department)?|pompiers?|bomber\w*|vigili del fuoco|brandweer|пожар\w*"}
+SERVICE_NAMES = {"police": r"poli|поли", "ambulance": r"ambul|rettung|kranken|скор|medic",
+                 "fire": r"fire|feuer|pompier|bomber|fuoco|brand|пожар"}
+SUMMON = re.compile(r"\b(ruf\w*|anruf\w*|wähl\w*|hol\w*|verbind\w*|call|dial|phone|appel\w*|compos\w*)\b", re.I)
+ASKING = re.compile(r"^\W*(wie|was|wann|welche\w*|wo|wer|warum|how|what|when|which|who|where|why|quel\w*|combien|où|pourquoi)\b",
+                    re.I)
+ALWAYS_EMERGENCY = ("112", "911")  # dialled as emergency calls by every modem, with or without a SIM
+
+
+def emergency_contacts():
+    """[(number, name)] Calls offers for emergency calls where the phone is; [] without Calls."""
+    try:
+        return [(c[0], c[1]) for c in call(SESSION, *EMERGENCY_CALLS, "GetEmergencyContacts")[0]]
+    except GLib.Error:
+        return []
+
+
+def emergency_request(text):
+    """(number, lang) when the text asks for an emergency call, else None. A question about it ("Wie ist die
+    Notrufnummer?") is none: the model answers that. "Hab einen Unfall, ruf den Notruf" is one."""
+    if ASKING.search(text):
+        return None
+    t = re.sub(r"(?<=\d)[\s.-]+(?=\d)", "", text)
+    numbers = re.findall(r"\b\d{2,4}\b", t)
+    service = next((k for k, rx in SERVICES.items() if re.search(r"\b(" + rx + r")\b", t, re.I)), None)
+    summon = SUMMON.search(t)
+    listed = emergency_contacts() if NOTRUF.search(t) or summon and (service or numbers) else []
+    said = next((n for n in numbers if n in ALWAYS_EMERGENCY or any(n == c for c, _ in listed)), None)
+    if not (NOTRUF.search(t) or summon and (service or said)):
+        return None
+    if said is None and service:
+        said = next((c for c, name in listed if re.search(SERVICE_NAMES[service], name, re.I)), None)
+    if said is None:
+        said = next((c for c, _ in listed if c == "112"), listed[0][0] if listed else "112")
+    lang = "fr" if re.search(r"urgence|pompier|samu|appel", t, re.I) else \
+        "en" if re.search(r"\b(emergency|call|dial|phone|get|ambulance|fire)\b", t, re.I) and SYSLANG != "fr" else \
+        "de" if re.search(r"notruf|notfall|polizei|feuerwehr|krankenwagen|rettung|notarzt|ruf|wähl|hol", t, re.I) else SYSLANG
+    return said, lang if lang in ("de", "en", "fr") else "de"
+
+
+def emergency_confirm(number, f, lang):
+    """"Notruf 1 1 2 wählen?"; "ja" dials it as an emergency call, which goes through on the lock screen too."""
+    sp = " ".join(number)
+    q = P(lang, f, de=(f"Soll ich den Notruf {sp} wählen?", f"Notruf {sp} wählen?"),
+          en=f"Call the emergency number {sp}?", fr=f"J'appelle le numéro d'urgence {sp} ?")
+
+    def go():
+        if DRY:
+            return None
+        try:
+            call(SESSION, *EMERGENCY_CALLS, "CallEmergencyContact", GLib.Variant("(s)", (number,)), timeout=15000)
+        except GLib.Error:
+            try:  # Calls does not take it as an emergency number: an ordinary call still reaches it
+                Gio.AppInfo.launch_default_for_uri("tel:" + number, None)
+            except GLib.Error:
+                return P(lang, f, de=(f"Der Notruf ging nicht raus. Bitte wählen Sie selbst die {sp}.",
+                                      f"Der Notruf ging nicht raus. Wähl bitte selbst die {sp}."),
+                         en=f"The emergency call failed. Please dial {sp} yourself.",
+                         fr=f"L'appel d'urgence a échoué. Composez vous-même le {sp}.")
+        return None
+    return Confirm(q, go)
+
+
+# --- the phone ringing: answered, declined, hushed or named by voice --------------------------------------------
+CALLS_CALL = "org.gnome.Calls.Call"
+CALL_INCOMING = 5  # CALLS_CALL_STATE_INCOMING
+RING_REJECT = re.compile(r"\b(ablehn\w*|abweis\w*|wegdrück\w*|drück\w* (\w+ )?weg|leg\w* auf|auflegen|nicht (ran|annehmen|abheben)\w*|"
+                         r"reject|decline|hang up|refuse\w*|rejette\w*|raccroch\w*)\b", re.I)
+RING_ACCEPT = re.compile(r"\b(annehm\w*|nimm\w*( \w+){0,2} an|abheb\w*|rangeh\w*|geh\w* ran|ran|accept\w*|answer\w*|pick (it )?up|"
+                         r"take it|décroch\w*|répond\w*)\b", re.I)
+RING_HUSH = re.compile(r"\b(leise\w*|stumm\w*|ruhe|lautlos|silence|mute|quiet|tais-toi|silencieux)\b", re.I)
+RING_WHO = re.compile(r"\b(wer (ruft|ist (das|dran))|who('s| is) (calling|it|that)|qui (appelle|est-ce))\b", re.I)
+
+
+def incoming_call():
+    """(object path, name or number) of the call ringing now in Calls; None without one, or without Calls running
+    (it is not started for this)."""
+    try:
+        if call(SESSION, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                GLib.Variant("(s)", ("org.gnome.Calls",)))[0] is not True:
+            return None
+        objs = call(SESSION, "org.gnome.Calls", "/org/gnome/Calls", "org.freedesktop.DBus.ObjectManager",
+                    "GetManagedObjects")[0]
+    except (GLib.Error, TypeError, IndexError):
+        return None
+    for path in sorted(objs):
+        c = objs[path].get(CALLS_CALL)
+        if c and c.get("Inbound") and c.get("State") == CALL_INCOMING:
+            return path, (c.get("DisplayName") or "").strip() or c.get("Id") or ""
+    return None
+
+
+def hush_ringing():
+    """The button while the phone rings: the ringtone stops (the call goes on ringing on the screen), so the
+    microphone hears what to do with it."""
+    ring = incoming_call()
+    if ring is not None and not DRY:
+        with contextlib.suppress(GLib.Error):
+            call(SESSION, "org.gnome.Calls", ring[0], CALLS_CALL, "Silence")
+
+
+def ringing_request(text):
+    """(path, caller, what) when the text answers the ringing phone: accept, reject, hush or who; else None."""
+    what = "reject" if RING_REJECT.search(text) else "accept" if RING_ACCEPT.search(text) else \
+        "hush" if RING_HUSH.search(text) else "who" if RING_WHO.search(text) else None
+    ring = incoming_call() if what else None
+    return None if ring is None else (*ring, what)
+
+
+def answer_ringing(ring, f, lang, rnd):
+    """Accept, decline or hush the ringing call without a word, or name who is calling."""
+    path, who, what = ring
+    if what == "who":
+        if "calls" not in ACCESS:
+            return no_access("calls", f, lang)
+        name = who if not re.fullmatch(r"[\d\s+()/-]+", who or "") else digits(who, lang)
+        return P(lang, f, de=f"{name} ruft an." if name else "Eine unterdrückte Nummer.",
+                 en=f"{name} is calling." if name else "A withheld number.",
+                 fr=f"{name} vous appelle." if name else "Un numéro masqué.")
+    rnd.silent = True
+    if not DRY:
+        call(SESSION, "org.gnome.Calls", path, CALLS_CALL, {"accept": "Accept", "reject": "Hangup", "hush": "Silence"}[what])
+    return P(lang, f, de={"accept": "Angenommen.", "reject": "Abgelehnt.", "hush": "Leise."}[what],
+             en={"accept": "Answered.", "reject": "Declined.", "hush": "Silenced."}[what],
+             fr={"accept": "Décroché.", "reject": "Refusé.", "hush": "Silence."}[what])
+
+
+# --- mail and SMS: read out, confirmed, then sent ------------------------------------------------------------
+GOA = ("org.gnome.OnlineAccounts", "/org/gnome/OnlineAccounts")
+GOA_IF = "org.gnome.OnlineAccounts."
+CHATTY = ("sm.puri.Chatty", "/sm/puri/Chatty")
+SENT = re.compile(r"^(inbox[./])?(sent|sent items|sent messages|sent mail|gesendet|gesendete (objekte|elemente|nachrichten)|"
+                  r"envoy[ée]s|[ée]l[ée]ments envoy[ée]s|messages envoy[ée]s)$", re.I)
+MAIL_TIMEOUT = 20  # seconds for each step with the mail server
+WHAT_SENT = {"email": {"de": "Mail", "en": "Email", "fr": "Mail"}, "message": {"de": "SMS", "en": "Text", "fr": "SMS"}}
+
+
+class NotSent(Exception):
+    """A mail or SMS that did not go out; args[0] says why: account, login, refused, network or chatty."""
+
+
+def mail_account(need="Smtp"):
+    """The first online account that sends (need "Smtp") or receives ("Imap") mail, its Account and Mail
+    properties in one dict with 'path' and 'oauth2' (it signs in with a token, not a password); None without."""
+    objs = call(SESSION, *GOA, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
+    for path in sorted(objs):
+        ifaces = objs[path]
+        acc, mail = ifaces.get(GOA_IF + "Account"), ifaces.get(GOA_IF + "Mail")
+        if acc and mail and not acc.get("MailDisabled") and mail.get(need + "Supported") and mail.get("EmailAddress"):
+            return {**acc, **mail, "path": path, "oauth2": GOA_IF + "OAuth2Based" in ifaces}
+    return None
+
+
+def mail_secret(acc, kind):
+    """("xoauth2", token) or ("password", password) for kind 'smtp' or 'imap', from GNOME Online Accounts."""
+    call(SESSION, GOA[0], acc["path"], GOA_IF + "Account", "EnsureCredentials", timeout=MAIL_TIMEOUT * 1000)
+    if acc["oauth2"]:
+        return "xoauth2", call(SESSION, GOA[0], acc["path"], GOA_IF + "OAuth2Based", "GetAccessToken")[0]
+    return "password", call(SESSION, GOA[0], acc["path"], GOA_IF + "PasswordBased", "GetPassword",
+                            GLib.Variant("(s)", (kind + "-password",)))[0]
+
+
+def xoauth2(user, token):
+    return f"user={user}\x01auth=Bearer {token}\x01\x01"
+
+
+def host_port(host, use_ssl, use_tls, ports):
+    """GOA's 'host' or 'host:port', the port by the kind of connection when it names none."""
+    m = re.fullmatch(r"(.+?)(?::(\d+))?", host.strip())
+    return m[1], int(m[2]) if m[2] else ports[0 if use_ssl else 1 if use_tls else 2]
+
+
+def tls_context(accept_errors):
+    ctx = ssl.create_default_context()
+    if accept_errors:  # set so in the account, for a server with its own certificate
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def mail_message(acc, to_name, to_addr, subject, body):
+    msg = email.message.EmailMessage()
+    msg["From"] = email.utils.formataddr((acc.get("Name") or "", acc["EmailAddress"]))
+    msg["To"] = email.utils.formataddr((to_name, to_addr))
+    msg["Subject"] = subject
+    msg["Date"] = email.utils.formatdate(localtime=True)
+    msg["Message-ID"] = email.utils.make_msgid(domain=acc["EmailAddress"].rpartition("@")[2] or None)
+    msg.set_content(body)
+    return msg
+
+
+def smtp_send(acc, msg):
+    host, port = host_port(acc["SmtpHost"], acc.get("SmtpUseSsl"), acc.get("SmtpUseTls"), (465, 587, 25))
+    ctx = tls_context(acc.get("SmtpAcceptSslErrors"))
+    s = smtplib.SMTP_SSL(host, port, context=ctx, timeout=MAIL_TIMEOUT) if acc.get("SmtpUseSsl") \
+        else smtplib.SMTP(host, port, timeout=MAIL_TIMEOUT)
+    with s:
+        if acc.get("SmtpUseTls") and not acc.get("SmtpUseSsl"):
+            s.starttls(context=ctx)
+        if acc.get("SmtpUseAuth", True):
+            kind, secret = mail_secret(acc, "smtp")
+            user = acc.get("SmtpUserName") or acc["EmailAddress"]
+            if kind == "xoauth2":
+                s.auth("XOAUTH2", lambda challenge=None: xoauth2(user, secret))
+            else:
+                s.login(user, secret)
+        s.send_message(msg)
+
+
+def imap_quote(name):
+    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def imap_open(acc):
+    """A signed-in IMAP connection of the account, None when it has no IMAP."""
+    if not acc.get("ImapSupported") or not acc.get("ImapHost"):
+        return None
+    host, port = host_port(acc["ImapHost"], acc.get("ImapUseSsl"), acc.get("ImapUseTls"), (993, 143, 143))
+    ctx = tls_context(acc.get("ImapAcceptSslErrors"))
+    m = imaplib.IMAP4_SSL(host, port, ssl_context=ctx, timeout=MAIL_TIMEOUT) if acc.get("ImapUseSsl") \
+        else imaplib.IMAP4(host, port, timeout=MAIL_TIMEOUT)
+    try:
+        if acc.get("ImapUseTls") and not acc.get("ImapUseSsl"):
+            m.starttls(ssl_context=ctx)
+        kind, secret = mail_secret(acc, "imap")
+        user = acc.get("ImapUserName") or acc["EmailAddress"]
+        if kind == "xoauth2":
+            m.authenticate("XOAUTH2", lambda _: xoauth2(user, secret).encode())
+        else:
+            m.login(user, secret)
+    except BaseException:
+        with contextlib.suppress(Exception):
+            m.shutdown()
+        raise
+    return m
+
+
+def imap_folders(m):
+    """[(name, flags)] of the IMAP LIST answer; names with a literal are left out."""
+    typ, data = m.list()
+    out = []
+    for line in (data or []) if typ == "OK" else []:
+        mt = re.match(rb'\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$', line) if isinstance(line, bytes) else None
+        if not mt:
+            continue
+        name = mt["name"].decode(errors="replace")
+        if len(name) > 1 and name[0] == name[-1] == '"':
+            name = re.sub(r'\\(.)', r"\1", name[1:-1])
+        out.append((name, mt["flags"].decode(errors="replace")))
+    return out
+
+
+def sent_folder(m):
+    """The folder marked \\Sent (RFC 6154), else the first with a usual name for it."""
+    folders = imap_folders(m)
+    marked = [n for n, flags in folders if re.search(r"\\Sent\b", flags, re.I)]
+    return (marked or [n for n, _ in folders if SENT.match(n)] or [None])[0]
+
+
+def imap_keep(acc, msg):
+    """The sent mail into the Sent folder, as a mail program does, so that the mail app shows it. Gmail keeps
+    it there itself, so do servers that file what they send: a mail already there is not added again."""
+    if acc.get("ProviderType") == "google":
+        return
+    m = imap_open(acc)
+    if m is None:
+        return
+    try:
+        folder = sent_folder(m)
+        if folder is None:
+            return
+        typ, _ = m.select(imap_quote(folder))
+        if typ == "OK":
+            typ, data = m.search(None, "HEADER", "Message-ID", imap_quote(msg["Message-ID"]))
+            if typ == "OK" and data and data[0].split():
+                return
+        m.append(imap_quote(folder), "(\\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
+    finally:
+        with contextlib.suppress(Exception):
+            m.logout()
+
+
+MAIL_READ_MAX = 2 * 1024 * 1024  # bytes: a bigger mail (attachments) is named, not read
+IMAP_ERROR = imaplib.IMAP4.error
+
+
+def inbox_open():
+    """A signed-in IMAP connection with the inbox selected read-only; NotSent("account") without an account
+    that receives mail, NotSent("login"/"network") when it fails."""
+    try:
+        acc = mail_account("Imap")
+    except GLib.Error as e:
+        raise NotSent("account") from e
+    if acc is None:
+        raise NotSent("account")
+    try:
+        m = imap_open(acc)
+    except (IMAP_ERROR, GLib.Error) as e:
+        raise NotSent("login") from e
+    except OSError as e:
+        raise NotSent("network") from e
+    if m.select("INBOX", readonly=True)[0] != "OK":
+        with contextlib.suppress(Exception):
+            m.logout()
+        raise NotSent("network")
+    return m
+
+
+def unread_mail(limit=5):
+    """(count, [(sender, subject, uid)]) of the unread mails in the inbox, the newest first. Read with PEEK
+    and the inbox opened read-only: they stay unread."""
+    m = inbox_open()
+    try:
+        typ, data = m.uid("SEARCH", None, "UNSEEN")
+        uids = data[0].split() if typ == "OK" and data and data[0] else []
+        out = []
+        for uid in reversed(uids[-limit:]):
+            typ, d = m.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
+            head = next((x[1] for x in d or [] if isinstance(x, tuple)), b"") if typ == "OK" else b""
+            msg = email.message_from_bytes(head, policy=email.policy.default)
+            name, addr = email.utils.parseaddr(str(msg["From"] or ""))
+            out.append((name or addr or "?", str(msg["Subject"] or "").strip(), uid))
+        return len(uids), out
+    finally:
+        with contextlib.suppress(Exception):
+            m.logout()
+
+
+def plain_text(msg):
+    """The readable text of a mail: its plain part, else its HTML without tags; quoted lines and signatures
+    left out, white space folded."""
+    part = msg.get_body(preferencelist=("plain", "html"))
+    if part is None:
+        return ""
+    try:
+        text = part.get_content()
+    except (LookupError, ValueError):
+        return ""
+    if part.get_content_subtype() == "html":
+        text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
+        text = html.unescape(re.sub(r"(?s)<br\s*/?>|</p>", "\n", text))
+        text = re.sub(r"(?s)<[^>]+>", " ", text)
+    text = re.split(r"\r?\n-- ?\r?\n", text)[0]
+    lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith(">")]
+    return re.sub(r"\s+", " ", " ".join(lines)).strip()
+
+
+def mail_texts(uids, chars=240):
+    """{uid: the start of its text}, fetched with PEEK: the mails stay unread."""
+    m = inbox_open()
+    out = {}
+    try:
+        for uid in uids:
+            typ, d = m.uid("FETCH", uid, "(RFC822.SIZE)")
+            size = re.search(rb"RFC822\.SIZE (\d+)", d[0] if typ == "OK" and d and isinstance(d[0], bytes) else b"")
+            if not size or int(size[1]) > MAIL_READ_MAX:
+                continue
+            typ, d = m.uid("FETCH", uid, "(BODY.PEEK[])")
+            raw = next((x[1] for x in d or [] if isinstance(x, tuple)), None) if typ == "OK" else None
+            if raw:
+                text = plain_text(email.message_from_bytes(raw, policy=email.policy.default))
+                out[uid] = text if len(text) <= chars else text[:chars].rsplit(" ", 1)[0] + " …"
+        return out
+    finally:
+        with contextlib.suppress(Exception):
+            m.logout()
+
+
+def send_mail(to_name, to_addr, subject, body):
+    try:
+        acc = mail_account()
+    except GLib.Error as e:
+        raise NotSent("account") from e
+    if acc is None:
+        raise NotSent("account")
+    msg = mail_message(acc, to_name, to_addr, subject, body)
+    try:
+        smtp_send(acc, msg)
+    except (smtplib.SMTPAuthenticationError, GLib.Error) as e:
+        raise NotSent("login") from e
+    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError) as e:
+        raise NotSent("refused") from e
+    except (OSError, smtplib.SMTPException) as e:
+        raise NotSent("network") from e
+    try:
+        imap_keep(acc, msg)
+    except Exception as e:  # sent is sent: only the copy in the Sent folder is missing
+        log({"error": "sent folder: " + type(e).__name__})
+
+
+def send_sms(number, text):
+    """Chatty (chatty-plinius 0003, app.send-sms) sends it as one typed there, so it is in its history."""
+    if not call(SESSION, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                GLib.Variant("(s)", (CHATTY[0],)))[0]:
+        raise NotSent("chatty")
+    try:
+        call(SESSION, *CHATTY, "org.freedesktop.Application", "ActivateAction",
+             GLib.Variant("(sava{sv})", ("send-sms", [GLib.Variant("(ss)", (number, text))], {})))
+    except GLib.Error as e:
+        raise NotSent("chatty") from e
+
+
+def not_sent(why, cat, f, lang):
+    w = WHAT_SENT[cat]
+    return {
+        "account": P(lang, f, de="Es ist kein Mail-Konto eingerichtet. Das geht in den Einstellungen unter Online-Konten.",
+                     en="There is no mail account. You can add one in Settings under Online Accounts.",
+                     fr="Aucun compte mail n'est configuré. Ajoutez-en un dans Paramètres, Comptes en ligne."),
+        "login": P(lang, f, de="Das Mail-Konto lässt mich nicht rein. Die Mail ist nicht gesendet.",
+                   en="The mail account won't let me sign in. The email was not sent.",
+                   fr="Le compte mail refuse la connexion. Le mail n'est pas parti."),
+        "refused": P(lang, f, de="Der Mail-Server hat die Mail abgelehnt.", en="The mail server refused the email.",
+                     fr="Le serveur a refusé le mail."),
+        "network": P(lang, f, de="Der Mail-Server ist nicht erreichbar. Die Mail ist nicht gesendet.",
+                     en="I can't reach the mail server. The email was not sent.",
+                     fr="Le serveur mail est injoignable. Le mail n'est pas parti."),
+        "chatty": P(lang, f, de="Die Nachrichten-App läuft nicht. Die SMS ist nicht gesendet.",
+                    en="The Chats app isn't running. The text was not sent.",
+                    fr="L'application Chats ne tourne pas. Le SMS n'est pas parti."),
+    }.get(why) or P(lang, f, de=f"Die {w['de']} ist nicht gesendet.", en=f"The {w['en'].lower()} was not sent.",
+                    fr=f"Le {w['fr']} n'est pas parti.")
+
+
+def send_confirm(cat, who, to, subject, body, f, lang):
+    """Read out what goes to whom; "ja" sends it."""
+    w = WHAT_SENT[cat]
+    if cat == "email":
+        q = P(lang, f, de=(f"Mail an {who}, Betreff {subject}: „{body}“ Soll ich sie senden?",
+                           f"Mail an {who}, Betreff {subject}: „{body}“ Senden?"),
+              en=f"Email to {who}, subject {subject}: “{body}” Send it?",
+              fr=f"Mail à {who}, objet {subject} : « {body} » Je l'envoie ?")
+    else:
+        q = P(lang, f, de=(f"SMS an {who}: „{body}“ Soll ich sie senden?", f"SMS an {who}: „{body}“ Senden?"),
+              en=f"Text to {who}: “{body}” Send it?", fr=f"SMS à {who} : « {body} » Je l'envoie ?")
+
+    def go():
+        if DRY:
+            return None
+        try:
+            if cat == "email":
+                send_mail(who, to, subject, body)
+            else:
+                send_sms(to, body)
+        except NotSent as e:
+            return not_sent(e.args[0], cat, f, lang)
+        if cat == "email":
+            return P(lang, f, de=("Die Mail ist gesendet.", "Mail ist raus."), en="Email sent.", fr="Mail envoyé.")
+        return P(lang, f, de=("Die SMS ist unterwegs.", "SMS ist unterwegs."), en="Your text is on its way.",
+                 fr="Le SMS est parti.")
+    return Confirm(q, go)
+
+
+def send_to(cat, c, subject, body, f, lang, rnd):
+    """Mail: the contact's preferred (else first) address. SMS: a mobile number; several ask which."""
+    who, fields = c
+    if cat == "email":
+        addrs = [(t, v.strip()) for n, t, v in fields if n == "EMAIL" and v.strip()]
+        if not addrs:
+            return P(lang, f, de=f"Bei {who} ist keine Mail-Adresse eingetragen.", en=f"{who} has no email address saved.",
+                     fr=f"{who} n'a pas d'adresse mail.")
+        pref = [v for t, v in addrs if "PREF" in t.split(",")]
+        return send_confirm(cat, who, (pref or [addrs[0][1]])[0], subject, body, f, lang)
+    nums = numbers_of(fields)
+    nums = [n for n in nums if "mobile" in kind_parts(n[0])] or nums
+    if not nums:
+        return P(lang, f, de=f"Bei {who} ist keine Nummer eingetragen.", en=f"{who} has no number saved.",
+                 fr=f"{who} n'a pas de numéro.")
+    if len(nums) == 1:
+        return send_confirm(cat, who, nums[0][1], subject, body, f, lang)
+    remember(rnd, "numbers", nums, lang, listen=FOLLOW_ASK,
+             resume=lambda n, r: send_confirm(cat, who, n[1], subject, body, f, lang))
+    lst = name_numbers(nums, lang, {"de": " oder ", "en": " or ", "fr": " ou "})
+    return P(lang, f, de=f"{who} hat {len(nums)} Nummern. Welche: {lst}?",
+             en=f"{who} has {len(nums)} numbers. Which one: {lst}?",
+             fr=f"{who} a {len(nums)} numéros. Lequel : {lst} ?")
+
+
+def do_send(cat, text, f, lang, rnd):
+    raw = llm(S2[cat], text, G2[cat], 160)
+    parts = [p.strip() for p in raw.split(" | ")]
+    if cat == "email":
+        to, subject, body = (parts + ["", ""])[:2] + [" | ".join(parts[2:])]
+    else:
+        to, subject, body = parts[0], "", " | ".join(parts[1:])
+    rnd.raw2 = cat
+    if not body or not to:
+        return P(lang, f, de=("An wen, und was soll drinstehen?", "An wen, und was soll drinstehen?"),
+                 en="To whom, and what should it say?", fr="À qui, et que dois-je écrire ?")
+    number = re.sub(r"[^\d+]", "", to)
+    if cat == "message" and len(number) >= 3 and len(number) >= len(re.sub(r"\s", "", to)) - 2:
+        return send_confirm(cat, digits(number, lang), number, subject, body, f, lang)
+    c = pick_contact(to, f, lang, rnd, lambda c, r: send_to(cat, c, subject, body, f, lang, r))
+    return c if isinstance(c, str) else send_to(cat, c, subject, body, f, lang, rnd)
 
 
 # --- calendar -----------------------------------------------------------------------------------------------
@@ -1297,7 +2706,9 @@ def calendars():
             continue
 
 
-Event = collections.namedtuple("Event", "start allday summary end location note", defaults=(None, None, None))
+# comp: the event's iCal component (of the one instance for a series, with its RECURRENCE-ID), client: its calendar
+Event = collections.namedtuple("Event", "start allday summary end location note comp client",
+                               defaults=(None, None, None, None, None))
 
 
 def local_time(itime, local, utc):
@@ -1316,10 +2727,11 @@ def events(start, end):
     local = datetime.datetime.now().astimezone().tzinfo
     utc = ICalGLib.Timezone.get_utc_timezone()
     for src, client in calendars():
-        def cb(icomp, istart, iend, *rest):
+        def cb(icomp, istart, iend, *rest, client=client):
             fin = local_time(iend, local, utc) if iend is not None and not iend.is_null_time() else None
             out.append(Event(local_time(istart, local, utc), istart.is_date(), icomp.get_summary() or "?", fin,
-                             (icomp.get_location() or "").strip() or None, (icomp.get_description() or "").strip() or None))
+                             (icomp.get_location() or "").strip() or None, (icomp.get_description() or "").strip() or None,
+                             icomp.clone(), client))
             return True
         try:
             client.generate_instances_sync(int(start.timestamp()), int(end.timestamp()), None, cb, None)
@@ -1357,6 +2769,107 @@ def vevent(title, start, minutes=60):
         "\r\nSUMMARY:" + esc + "\r\nEND:VEVENT\r\n")
 
 
+TARGET = re.compile(r"\b(auf|to|à|au)\s+(?P<to>.+)$", re.I)  # where a move goes: "auf Freitag", "to 3 pm"
+DELETE = re.compile(r"\b(lösch\w*|entfern\w*|streich\w*|absag\w*|sag\w* .*\bab|delete|remove|cancel|supprim\w*|"
+                    r"annul\w*)\b", re.I)
+
+
+def title_fits(title, summary):
+    """A word of the spoken title is a word of the event's, or one holds the other ("Zahnarzttermin", "Zahnarzt")."""
+    said = {re.sub(r"termine?$", "", w) for w in words_of(title) - STOPWORDS}  # "Arzttermin" -> "arzt"
+    said = {w for w in said if len(w) >= 3}
+    have = {w for w in words_of(summary) if len(w) >= 3}
+    return bool(said & have) or any(len(h) >= 4 and (h in w or w in h) for w in said for h in have if len(w) >= 4)
+
+
+def find_event(title, day, clock, now):
+    """The event a change means, by title and/or start time, on the day said or in the next 60 days; the soonest
+    of several. None when nothing fits or nothing was said to tell it."""
+    title = "" if title in ("-", None) else title
+    if not title and not clock:
+        return None
+    first = day[0] if day else now.date()
+    start = datetime.datetime(first.year, first.month, first.day).astimezone()
+    hits = [e for e in events(start, start + datetime.timedelta(days=day[1] if day else 60))
+            if (not title or title_fits(title, e.summary)) and
+            (not clock or (not e.allday and (e.start.hour, e.start.minute) == clock))]
+    return hits[0] if hits else None
+
+
+def when_words(start, allday, lang, today, bare=False):
+    """"morgen um 15 Uhr"; bare drops the article of a named day ("Freitag, 11. Dezember um 10 Uhr")."""
+    day = say_day(start.date(), lang, today)
+    if bare:
+        day = re.sub(r"^(am|on|le) ", "", day)
+    return day if allday else day + {"de": " um ", "en": " at ", "fr": " à "}[lang] + say_clock(start.hour, start.minute, lang)
+
+
+def moved_start(e, target, today):
+    """The new start of an event from what was said: a day keeps the time, a time keeps the day."""
+    day, clock = parse_day(target, today), parse_clock(target)
+    if not day and not clock:
+        return None
+    d = day[0] if day else e.start.date()
+    h, m = (0, 0) if e.allday else clock or (e.start.hour, e.start.minute)
+    return datetime.datetime(d.year, d.month, d.day, h, m).astimezone()
+
+
+def event_apply(e, new_start):
+    """Delete (new_start None) or move one event; of a series only this one."""
+    comp = e.comp.clone()
+    rid = comp.get_recurrenceid()
+    rid = rid.as_ical_string() if rid is not None and not rid.is_null_time() else None
+    mod = ECal.ObjModType.THIS if rid else ECal.ObjModType.ALL
+    if new_start is None:
+        e.client.remove_object_sync(comp.get_uid(), rid, mod, ECal.OperationFlags.NONE, None)
+        return
+    shift = new_start - e.start
+
+    def ical(dt):
+        return ICalGLib.Time.new_from_string(
+            dt.strftime("%Y%m%d") if e.allday else dt.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+    comp.set_dtstart(ical(new_start))
+    if e.end is not None and comp.get_first_property(ICalGLib.PropertyKind.DTEND_PROPERTY) is not None:
+        comp.set_dtend(ical(e.end + shift))
+    e.client.modify_object_sync(comp, mod, ECal.OperationFlags.NONE, None)
+
+
+def change_event(e, action, target, f, lang):
+    """Ask before deleting or moving an event ("Zahnarzt morgen um 10 Uhr löschen?"); "ja" does it."""
+    today = datetime.date.today()
+    s = e.summary
+    if action == "delete":
+        old = when_words(e.start, e.allday, lang, today)
+        q = P(lang, f, de=(f"Soll ich {s} {old} löschen?", f"{s} {old} löschen?"), en=f"Delete {s} {old}?",
+              fr=f"Je supprime {s} {old} ?")
+        new = None
+    else:
+        new = moved_start(e, target or "", today)
+        if new is None:
+            return P(lang, f, de=(f"Auf wann soll ich {s} verschieben? Sagen Sie zum Beispiel: auf Freitag um 10 Uhr.",
+                                  f"Auf wann soll {s}? Sag zum Beispiel: auf Freitag um 10 Uhr."),
+                     en=f"When should {s} move to? Say for example: to Friday at 10 am.",
+                     fr=f"À quand dois-je déplacer {s} ? Dites par exemple : à vendredi à 10 h.")
+        if new == e.start:
+            return P(lang, f, de=f"{s} ist schon dann.", en=f"{s} is at that time already.", fr=f"{s} est déjà à ce moment-là.")
+        old, to = (when_words(t, e.allday, lang, today, bare=True) for t in (e.start, new))
+        q = P(lang, f, de=(f"Soll ich {s} von {old} auf {to} verschieben?", f"{s} von {old} auf {to} verschieben?"),
+              en=f"Move {s} from {old} to {to}?", fr=f"Je déplace {s} de {old} à {to} ?")
+
+    def go():
+        if DRY:
+            return None
+        try:
+            if e.comp is None or e.client is None:
+                raise RuntimeError("no calendar entry")
+            event_apply(e, new)
+        except (GLib.Error, RuntimeError):
+            return P(lang, f, de="Das lässt der Kalender nicht zu.", en="The calendar didn't allow that.",
+                     fr="Le calendrier ne l'a pas permis.")
+        return None
+    return Confirm(q, go)
+
+
 def do_calendar(text, f, lang, rnd):
     lang = lang if lang in ("de", "en", "fr") else "de"
     raw = llm(S2["calendar"], text, G2["calendar"], 40)
@@ -1368,8 +2881,14 @@ def do_calendar(text, f, lang, rnd):
     now = datetime.datetime.now().astimezone()
     today = now.date()
     if action in ("move", "delete"):
-        return P(lang, f, de="Verschieben und Löschen kommen im nächsten Test.", en="Moving and deleting come in the next test.",
-                 fr="Déplacer et supprimer viendront au prochain essai.")
+        m = TARGET.search(text) if action == "move" else None
+        before = text[:m.start()] if m else text  # "Verschieb den Zahnarzt morgen | auf 16 Uhr"
+        day = parse_day(before, today) if action == "move" else parse_day(when, today) or parse_day(text, today)
+        e = find_event(title, day, parse_clock(before) if m or action == "delete" else None, now)
+        if e is None:
+            return P(lang, f, de=("Ich finde keinen passenden Termin.", "Find keinen passenden Termin."),
+                     en="I can't find that appointment.", fr="Je ne trouve pas ce rendez-vous.")
+        return change_event(e, action, m["to"] if m else when, f, lang)
     if action == "add":
         day = parse_day(when, today) or parse_day(text, today)
         clock = parse_clock(when) or parse_clock(text)
@@ -1438,6 +2957,9 @@ NEWS = re.compile(r"\b(neuigkeit\w*|(was|etwas|irgendwas|nichts) neues|(gibt'?s|
 SENDING = re.compile(r"\b(schreib\w*|schick\w*|send\w*|write|écri\w*|envoie\w*)\b", re.I)
 ONLY_CALLS = re.compile(r"\b(anruf\w*|angerufen|calls?|called|appels?|appelé)\b", re.I)
 ONLY_MESSAGES = re.compile(r"\b(nachricht\w*|sms|messages?|textos?)\b", re.I)
+MAIL_WORD = re.compile(r"\b(e-?mails?|mails?|posteingang|inbox|courriels?)\b", re.I)
+MAIL_NEWS = re.compile(r"\b(neu\w*|ungelesen\w*|new|unread|nouveaux?|nouvelles?|non lus?|lies\w*|vorlesen|read|lis|"
+                       r"lisez|hab\w*|gibt|have|got|any|ai-je|j'ai)\b", re.I)
 CHATTY_UNREAD = ("SELECT t.id, t.name, t.alias, COUNT(m.id) FROM threads t "
                  "JOIN messages m ON m.thread_id = t.id AND m.id >= t.last_read_id "  # Chatty counts the same way
                  "WHERE t.last_read_id IS NOT NULL AND t.visibility = 0 AND m.direction = 1 "
@@ -1533,6 +3055,15 @@ def notifications():
     return [(app, name, summary) for app, name, summary, _ in items if app not in COUNTED and (name or summary)]
 
 
+def mail_app(app):
+    """The notification's app is a mail app (Email among its desktop file's categories)."""
+    try:
+        info = Gio.DesktopAppInfo.new(app) if app else None
+    except (TypeError, GLib.Error):
+        return False
+    return info is not None and "Email" in (info.get_categories() or "").split(";")
+
+
 def senders(names, unknown, lang):
     """The names after "from", the unknown numbers taken together."""
     known = [n for n in names if n]
@@ -1547,21 +3078,38 @@ def senders(names, unknown, lang):
 def do_news(text, f, lang, rnd):
     """"Gibt's was Neues?": missed calls, unread messages, the other notifications and what is left of today.
     Asked about calls or messages alone, only those. The callers and chats it names stay for "Ruf zurück" and
-    "Lies sie vor"."""
+    "Lies sie vor". Only the areas open in data-access are read: without the contacts no names (and no "from"
+    unless a chat has a name of its own), without email the notifications of mail apps stay out too."""
+    if MAIL_WORD.search(text):
+        return do_mail(text, f, lang, rnd)
     calls_only = bool(ONLY_CALLS.search(text)) and not ONLY_MESSAGES.search(text)
     messages_only = bool(ONLY_MESSAGES.search(text)) and not calls_only
-    book = contacts_by_number()
+    if calls_only and "calls" not in ACCESS:
+        return no_access("calls", f, lang)
+    if messages_only and "messages" not in ACCESS:
+        return no_access("messages", f, lang)
+    if not ACCESS & {"calls", "messages", "notifications", "calendar"}:
+        return P(lang, f, de="Kein Zugriff für Neuigkeiten erlaubt.", en="No access allowed for news.",
+                 fr="Aucun accès autorisé pour les nouveautés.")
+    book = contacts_by_number() if "contacts" in ACCESS else {}
     unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu"}[lang]
     parts, items = [], []
-    missed = [] if messages_only else missed_calls()
+
+    def by(word, names, comma=False):
+        if "contacts" not in ACCESS and not any(names):
+            return ""  # known or not, the contacts were not asked
+        return f"{',' if comma else ''} {word} {senders(names, unknown, lang)}"
+
+    missed = [] if messages_only or "calls" not in ACCESS else missed_calls()
     if missed:
         names = [book[tail(n)][0] if tail(n) in book else None for n, _ in missed]
         items += [("call", book.get(tail(n)) or (digits(n, lang), [("TEL", "CELL", n)])) for n, _ in missed]
-        total, who = sum(t for _, t in missed), senders(names, unknown, lang)
-        parts.append(P(lang, f, de=f"Ein verpasster Anruf von {who}." if total == 1 else f"{total} verpasste Anrufe, von {who}.",
-                       en=f"A missed call from {who}." if total == 1 else f"{total} missed calls, from {who}.",
-                       fr=f"Un appel manqué de {who}." if total == 1 else f"{total} appels manqués, de {who}."))
-    chats = [] if calls_only else unread_messages()
+        total = sum(t for _, t in missed)
+        parts.append(P(lang, f, de=f"Ein verpasster Anruf{by('von', names)}." if total == 1 else
+                       f"{total} verpasste Anrufe{by('von', names, True)}.",
+                       en=f"A missed call{by('from', names)}." if total == 1 else f"{total} missed calls{by('from', names, True)}.",
+                       fr=f"Un appel manqué{by('de', names)}." if total == 1 else f"{total} appels manqués{by('de', names, True)}."))
+    chats = [] if calls_only or "messages" not in ACCESS else unread_messages()
     if chats:
         names = []
         for tid, address, alias, _ in chats:
@@ -1569,10 +3117,12 @@ def do_news(text, f, lang, rnd):
             name = c[0] if c else alias if alias and not re.fullmatch(r"[\d\s+()/-]+", alias) else None
             names.append(name)
             items.append(("chat", (tid, name or unknown)))
-        total, who = sum(c[3] for c in chats), senders(names, unknown, lang)
-        parts.append(P(lang, f, de=f"Eine neue Nachricht von {who}." if total == 1 else f"{total} neue Nachrichten, von {who}.",
-                       en=f"A new message from {who}." if total == 1 else f"{total} new messages, from {who}.",
-                       fr=f"Un nouveau message de {who}." if total == 1 else f"{total} nouveaux messages, de {who}."))
+        total = sum(c[3] for c in chats)
+        parts.append(P(lang, f, de=f"Eine neue Nachricht{by('von', names)}." if total == 1 else
+                       f"{total} neue Nachrichten{by('von', names, True)}.",
+                       en=f"A new message{by('from', names)}." if total == 1 else f"{total} new messages{by('from', names, True)}.",
+                       fr=f"Un nouveau message{by('de', names)}." if total == 1 else
+                       f"{total} nouveaux messages{by('de', names, True)}."))
     if calls_only or messages_only:
         if items:
             remember(rnd, "news", items, lang)
@@ -1581,7 +3131,8 @@ def do_news(text, f, lang, rnd):
                  ("Sie haben keine neuen Nachrichten.", "Keine neuen Nachrichten."),
                  en="No missed calls." if calls_only else "No new messages.",
                  fr="Aucun appel manqué." if calls_only else "Aucun nouveau message.")
-    notes = notifications()
+    notes = [n for n in notifications() if "email" in ACCESS or not mail_app(n[0])] \
+        if "notifications" in ACCESS else []
     if notes:
         said = [f"{name or app}, {summary}" if summary else name for app, name, summary in notes[:3]]
         more = len(notes) - len(said)
@@ -1592,7 +3143,7 @@ def do_news(text, f, lang, rnd):
         parts.append(head + ". ".join(s.rstrip(".") for s in said) + tail_ + ".")
     now = datetime.datetime.now().astimezone()
     midnight = datetime.datetime.combine(now.date() + datetime.timedelta(1), datetime.time()).astimezone()
-    today = [e for e in events(now, midnight) if e.allday or e.start >= now]
+    today = [e for e in events(now, midnight) if e.allday or e.start >= now] if "calendar" in ACCESS else []
     if not parts:
         if not today:
             return P(lang, f, de=("Es gibt nichts Neues.", "Nix Neues."), en="Nothing new.", fr="Rien de nouveau.")
@@ -1606,6 +3157,52 @@ def do_news(text, f, lang, rnd):
     return " ".join(parts)
 
 
+def do_mail(text, f, lang, rnd):
+    """"Hab ich neue Mails?": how many unread in the inbox and from whom; "Lies sie vor" (or asked so at once)
+    reads sender, subject and the start of the newest three."""
+    if "email" not in ACCESS:
+        return no_access("email", f, lang)
+    try:
+        count, mails = unread_mail()
+    except NotSent as e:
+        return mail_unreachable(e.args[0], f, lang)
+    if not count:
+        return P(lang, f, de=("Sie haben keine ungelesenen Mails.", "Keine ungelesenen Mails."), en="No unread emails.",
+                 fr="Aucun mail non lu.")
+    remember(rnd, "news", [("mail", m) for m in mails], lang)
+    if READ.search(text):
+        return read_mails(mails, f, lang, rnd)
+    who = join_names(list(dict.fromkeys(s for s, _, _ in mails))[:3], lang)
+    more = "" if count <= len(mails) else {"de": " und weiteren", "en": " and others", "fr": " et d'autres"}[lang]
+    return P(lang, f, de=f"Eine ungelesene Mail von {who}." if count == 1 else f"{count} ungelesene Mails, von {who}{more}.",
+             en=f"One unread email from {who}." if count == 1 else f"{count} unread emails, from {who}{more}.",
+             fr=f"Un mail non lu de {who}." if count == 1 else f"{count} mails non lus, de {who}{more}.")
+
+
+def mail_unreachable(why, f, lang):
+    if why == "account":
+        return P(lang, f, de="Es ist kein Mail-Konto zum Empfangen eingerichtet.", en="There is no mail account to receive with.",
+                 fr="Aucun compte mail de réception n'est configuré.")
+    return P(lang, f, de=("Ich komme gerade nicht an Ihren Posteingang.", "Komm grad nicht an deinen Posteingang."),
+             en="I can't reach your inbox right now.", fr="Je n'arrive pas à joindre votre boîte de réception.")
+
+
+def read_mails(mails, f, lang, rnd):
+    """Sender, subject and the start of the text of up to three mails."""
+    try:
+        texts = mail_texts([uid for _, _, uid in mails[:3]])
+    except NotSent as e:
+        return mail_unreachable(e.args[0], f, lang)
+    rnd.listen = FOLLOW_LISTEN
+    lines = []
+    for sender, subject, uid in mails[:3]:
+        about = subject or {"de": "ohne Betreff", "en": "no subject", "fr": "sans objet"}[lang]
+        body = texts.get(uid, "")
+        body = body if not body or body.endswith((".", "!", "?", "…")) else body + "."
+        lines.append(f"{sender}: {about.rstrip('.')}." + (f" {body}" if body else ""))
+    return " ".join(lines)
+
+
 READ = re.compile(r"\b(lies\w*|vorlesen|was (schreibt|schrieb|steht|stand|will|wollte)|read|what does|lis|lisez|"
                   r"que dit)\b", re.I)
 BACK = re.compile(r"\b(zurück\w*|back|rappel\w*)\b", re.I)
@@ -1616,8 +3213,10 @@ def follow_news(ctx, text, f, lang, rnd):
     unread messages. Anything else is a new request."""
     if len(text.split()) > 10 or TILE.search(text):
         return None
-    calls = [c for k, c in ctx.items if k == "call"]
-    chats = [c for k, c in ctx.items if k == "chat"]
+    calls = [c for k, c in ctx.items if k == "call" and "calls" in ACCESS]
+    chats = [c for k, c in ctx.items if k == "chat" and "messages" in ACCESS]
+    if "calls" not in ACCESS and BACK.search(text) and any(k == "call" for k, _ in ctx.items):
+        return no_access("calls", f, lang)  # switched off since the news
     if calls and (CALLING.search(text) or BACK.search(text)):
         i = ordinal(text, len(calls))
         if i is None:
@@ -1638,7 +3237,15 @@ def follow_news(ctx, text, f, lang, rnd):
                      fr=f"Qui voulez-vous dire : {lst} ?")
         forget()
         return call_confirm(calls[i or 0], "any", f, lang, rnd)
+    mails = [c for k, c in ctx.items if k == "mail"]
+    if READ.search(text) and mails and not chats:
+        if "email" not in ACCESS:
+            return no_access("email", f, lang)
+        ctx.at = time.monotonic()
+        return read_mails(mails, f, lang, rnd)
     if READ.search(text):
+        if "messages" not in ACCESS:
+            return no_access("messages", f, lang)
         if not chats:
             return P(lang, f, de=("Da ist nichts zum Vorlesen.", "Nix zum Vorlesen."), en="Nothing to read.",
                      fr="Rien à lire.")
@@ -1658,6 +3265,97 @@ def follow_news(ctx, text, f, lang, rnd):
     return None
 
 
+# --- new SMS read aloud as they come (with a headset or car kit, or always) --------------------------------------
+CHATTY_LAST = "SELECT COALESCE(MAX(id), 0) FROM messages"
+CHATTY_NEW = ("SELECT m.id, t.name, t.alias, m.body, m.body_type FROM messages m JOIN threads t ON t.id = m.thread_id "
+              "WHERE m.id > ? AND m.direction = 1 AND t.visibility = 0 AND m.time >= ? ORDER BY m.id")
+READ_EVERY = 5     # seconds between two looks at Chatty's history
+READ_RECENT = 600  # seconds a message may be old and still be read aloud (one that came during a call)
+READ_ALOUD = {"last": None}  # the newest message id seen
+
+
+def read_messages_mode():
+    """GNOME Settings > AI, "Read new messages aloud": off, headset (only with a Bluetooth headset or car kit as the
+    output) or always; headset without the key."""
+    source = Gio.SettingsSchemaSource.get_default()
+    schema = source.lookup(AI_SCHEMA, True) if source is not None else None
+    if schema is None or not schema.has_key("read-messages"):
+        return "headset"
+    return Gio.Settings.new(AI_SCHEMA).get_string("read-messages")
+
+
+def calls_busy():
+    """A call rings, is being dialled, held or talked on in Calls."""
+    try:
+        if call(SESSION, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                GLib.Variant("(s)", ("org.gnome.Calls",)))[0] is not True:
+            return False
+        objs = call(SESSION, "org.gnome.Calls", "/org/gnome/Calls", "org.freedesktop.DBus.ObjectManager",
+                    "GetManagedObjects")[0]
+    except (GLib.Error, TypeError, IndexError):
+        return False
+    return any(1 <= (o.get(CALLS_CALL) or {}).get("State", 0) <= 5 for o in objs.values())
+
+
+def message_body(body, kind, lang):
+    if kind in (3, 4):  # HTML
+        body = html.unescape(re.sub(r"<[^>]+>", " ", body or ""))
+    elif kind == 2:  # HTML-escaped text
+        body = html.unescape(body or "")
+    elif kind not in (0, 1):  # a link, a place, a file, a picture
+        return {"de": "ein Anhang", "en": "an attachment", "fr": "une pièce jointe"}[lang]
+    body = re.sub(r"\s+", " ", body or "").strip()
+    return body if len(body) <= 300 else body[:300].rsplit(" ", 1)[0] + " …"
+
+
+def watch_messages():
+    """Every READ_EVERY seconds; a failure costs a log line, never the watch."""
+    try:
+        announce_messages()
+    except Exception as e:
+        log({"error": "read aloud: " + type(e).__name__})
+    return True
+
+
+def announce_messages():
+    """New incoming SMS in Chatty's history are read aloud: not during a conversation or a call (they wait until
+    it is over, up to READ_RECENT seconds), only with the setting, the messages area and, when locked, the
+    assistant allowed on the lock screen. Who sent it is a contact's name only with the contacts area."""
+    rows = read_db(CHATTY_DB, CHATTY_LAST)
+    last = rows[0][0] if rows else None
+    if last is None or READ_ALOUD["last"] is None or last < READ_ALOUD["last"]:
+        READ_ALOUD["last"] = last  # the first look, or a new database: what is there is old
+        return
+    if last == READ_ALOUD["last"] or CURRENT is not None or SPEAKING is not None or calls_busy():
+        return
+    since, READ_ALOUD["last"] = READ_ALOUD["last"], last
+    p, mode = prefs(), read_messages_mode()
+    if mode == "off" or "messages" not in p["data-access"] or \
+            mode == "headset" and not default_sink().startswith(HEADSET_SINK) or locked() and not p["lock-screen"]:
+        return
+    new = read_db(CHATTY_DB, CHATTY_NEW, (since, int(time.time()) - READ_RECENT))
+    if not new:
+        return
+    lang = SYSLANG if SYSLANG in ("de", "en", "fr") else "de"
+    book = contacts_by_number() if "contacts" in p["data-access"] else {}
+    unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu"}[lang]
+    lines = []
+    for _, address, alias, body, kind in new[:3]:
+        c = book.get(tail(address or ""))
+        who = c[0] if c else alias if alias and not re.fullmatch(r"[\d\s+()/-]+", alias) else unknown
+        text = message_body(body, kind, lang)
+        lines.append(f"{who}: {text}" if text.endswith((".", "!", "?", "…")) else f"{who}: {text}.")
+    more = len(new) - len(lines)
+    head = P(lang, False, de="Neue Nachricht von " if len(new) == 1 else f"{len(new)} neue Nachrichten. ",
+             en="New message from " if len(new) == 1 else f"{len(new)} new messages. ",
+             fr="Nouveau message de " if len(new) == 1 else f"{len(new)} nouveaux messages. ")
+    said = head + " ".join(lines) + ({"de": f" Und {more} weitere.", "en": f" And {more} more.",
+                                      "fr": f" Et {more} autres."}[lang] if more else "")
+    record("a", said)
+    if not DRY:
+        speak(said, lang)  # the speech turns the music down while it speaks
+
+
 # --- follow-up questions -----------------------------------------------------------------------------------
 FOLLOW_CONTEXT = 120  # seconds the last answer can be asked about
 FOLLOW_LISTEN = 5     # seconds the microphone stays open after a spoken answer, for the next request
@@ -1666,7 +3364,7 @@ LAST = None
 
 
 class Context:
-    """What the last answer named (kind "events" or "contacts"). In memory only, never logged; gone after
+    """What the last answer named (kind "events", "contacts" or "numbers"). In memory only, never logged; gone after
     FOLLOW_CONTEXT seconds and when the phone locks."""
 
     def __init__(self, kind, items, lang, said=None, day=None, resume=None):
@@ -1716,8 +3414,8 @@ ABOUT = re.compile(r"\b(worum|notiz|notizen|beschreibung|details?|einzelheiten|a
 WHEN = re.compile(r"\b(wann|uhrzeit|um wie viel|when|what time|quand|à quelle heure)\b", re.I)
 CALLING = re.compile(r"\b(ruf\w*|anruf\w*|call|appel\w*|wähl\w*)\b", re.I)
 PRONOUN = re.compile(r"\b(der|die|das|den|dem|er|sie|es|ihn|dort|da|it|that|this|there|il|elle|ça|celui|celle|là)\b", re.I)
-CHANGE = re.compile(r"\b(lösch\w*|entfern\w*|streich\w*|verschieb\w*|verleg\w*|delete|remove|cancel|move|"
-                    r"supprim\w*|annul\w*|déplac\w*)\b", re.I)
+CHANGE = re.compile(r"\b(lösch\w*|entfern\w*|streich\w*|absag\w*|sag\w* .*\bab|verschieb\w*|verleg\w*|delete|remove|cancel|"
+                    r"move|supprim\w*|annul\w*|déplac\w*)\b", re.I)
 NOBODY = re.compile(r"\b(keine[nr]?|niemand\w*|none|neither|nobody|aucun\w*|personne|abbrech\w*|vergiss|egal|"
                     r"never ?mind|laisse tomber)\b", re.I)
 STOPWORDS = {"termin", "termine", "heute", "morgen", "event", "meeting", "rendez", "vous", "danach", "noch"}
@@ -1746,10 +3444,14 @@ def follow_up(ctx, text, f, lang, rnd):
     """Reply to a question about the last answer, or None when the text is a new request."""
     if ctx.kind == "news":  # "Lies die Nachrichten vor" names what FOREIGN takes for a new request
         return follow_news(ctx, text, f, lang, rnd)
+    if ctx.kind == "alarms":  # "Den Wecker um sieben" names a Wecker, which FOREIGN takes for a new request
+        return follow_alarms(ctx, text, f, lang, rnd)
+    if ctx.kind == "files":  # a file's name can be any word
+        return follow_files(ctx, text, f, lang, rnd)
     if len(text.split()) > 10 or FOREIGN.search(text) or TILE.search(text):
         return None
     ctx.at = time.monotonic()  # a conversation keeps its context
-    return (follow_contacts if ctx.kind == "contacts" else follow_events)(ctx, text, f, lang, rnd)
+    return {"contacts": follow_contacts, "numbers": follow_numbers}.get(ctx.kind, follow_events)(ctx, text, f, lang, rnd)
 
 
 def follow_contacts(ctx, text, f, lang, rnd):
@@ -1826,8 +3528,10 @@ def follow_events(ctx, text, f, lang, rnd):
         picked = [k]
         ctx.said = max(ctx.said, k + 1)
     else:
-        picked = pick_events(ctx, text)
-        short = len(text.split()) <= 6 and any(rx.search(text) for rx in (WHEN, WHERE, UNTIL, ABOUT))
+        change = CHANGE.search(text)
+        m = TARGET.search(text) if change and not DELETE.search(text) else None
+        picked = pick_events(ctx, text[:m.start()] if m else text)  # "auf 16 Uhr" is where it goes, not which
+        short = len(text.split()) <= (8 if change else 6) and any(rx.search(text) for rx in (WHEN, WHERE, UNTIL, ABOUT, CHANGE))
         if not picked and short and ctx.focus is not None:
             picked = [ctx.focus]
         elif not picked and short and PRONOUN.search(text):
@@ -1843,8 +3547,9 @@ def follow_events(ctx, text, f, lang, rnd):
     ctx.focus = picked[0]
     rnd.listen = FOLLOW_LISTEN
     if CHANGE.search(text):
-        return P(lang, f, de="Verschieben und Löschen kommen im nächsten Test.", en="Moving and deleting come in the next test.",
-                 fr="Déplacer et supprimer viendront au prochain essai.")
+        action = "delete" if DELETE.search(text) else "move"
+        m = TARGET.search(text)
+        return change_event(ctx.items[picked[0]], action, m["to"] if m else "", f, lang)
     return event_detail(ctx.items[picked[0]], text, f, lang, rnd)
 
 
@@ -1945,6 +3650,162 @@ def launch_app(desktop_id):
         raise RuntimeError(f"{desktop_id} is not installed")
     subprocess.run(["systemd-run", "--user", "--scope", "--slice=app.slice", "--collect", "--quiet",
                     "--", "gio", "launch", path], check=True, timeout=15)
+
+
+OPEN_APP = re.compile(r"^\W*(bitte\s+)?(öffne\w*|starte?|open|launch|ouvre|lance|mach\s+(?P<mach>.+?)\s+auf\W*$)", re.I)
+APP_FILLER = re.compile(r"\b(bitte|please|mal|mir|die|den|das|der|the|la|le|les|l|my|meine?n?|mon|ma|mes|apps?|"
+                        r"anwendung|application|programm|s'il te plaît|s'il vous plaît|für mich|for me)\b", re.I)
+
+
+def app_target(text):
+    """The app's name in "Öffne die Kamera-App", "Mach die Uhr auf", "Launch Firefox"; None for anything else, or
+    for more than three words (a timer, a station or a search, not a name)."""
+    m = OPEN_APP.match(text)
+    if not m:
+        return None
+    t = APP_FILLER.sub(" ", m["mach"] if m["mach"] else text[m.end():])
+    t = re.sub(r"\s+", " ", re.sub(r"[^\w\s+]|_", " ", t)).strip()
+    return t if t and len(t.split()) <= 3 and not re.search(r"\d", t) else None
+
+
+def app_score(said, name, weight=1.0):
+    """How far the spoken name is this name of an app: its words or its sound."""
+    n = fold(name)
+    if not n:
+        return 0
+    if said == n:
+        return weight
+    if set(said.split()) <= set(re.findall(r"\w+", n)):
+        return 0.95 * weight  # "Firefox" for "Firefox Web Browser"
+    return word_likeness(said, n) * weight
+
+
+def find_app(name):
+    """The installed app whose name (or generic name, or keyword, weighed less) is most like the spoken one;
+    apps of the phone before Android apps (Waydroid) with the same name. None below 0.8."""
+    if not name:
+        return None
+    said, best, score = fold(name), None, 0
+    for info in Gio.AppInfo.get_all():
+        if not info.should_show():
+            continue
+        s = max([app_score(said, info.get_display_name() or ""), app_score(said, info.get_name() or "")] +
+                [app_score(said, getattr(info, "get_generic_name", lambda: "")() or "", 0.95)] +
+                [app_score(said, k, 0.9) for k in (getattr(info, "get_keywords", lambda: [])() or [])])
+        s -= 0.01 if (info.get_id() or "").startswith("waydroid.") else 0
+        if s > score:
+            best, score = info, s
+    return best if score >= 0.8 else None
+
+
+def do_app(text, f, lang, rnd):
+    name = app_target(text) or ""
+    info = find_app(name)
+    if info is None:
+        return P(lang, f, de=f"Ich finde keine App „{name}“.", en=f"I can't find an app called {name}.",
+                 fr=f"Je ne trouve pas d'application « {name} ».")
+    rnd.raw2 = info.get_id()
+    launch_app(info.get_id())
+    rnd.silent = True  # the app on the screen says it
+    shown = info.get_display_name()
+    return P(lang, f, de=f"{shown} startet.", en=f"Opening {shown}.", fr=f"J'ouvre {shown}.")
+
+
+SNAPSHOT = ("org.gnome.Snapshot", "/org/gnome/Snapshot/window")
+PHOTO = re.compile(r"\b(mach\w*|nimm|knips\w*|schie(ß|ss)\w*|take|snap|prends|fais)\b.*\b(fotos?|photos?|pictures?|pics?)\b", re.I)
+PHOTO_DELAY = re.compile(r"\b(\d{1,2})\s*(sekunden|sek|seconds?|secs?|secondes?)\b", re.I)
+CAMERA_READY = 2.5  # seconds from Snapshot's window to the shot: the camera needs them to start
+CAMERA_WAIT = 10    # seconds for the window to come
+
+
+def take_photo(delay):
+    """Snapshot started (or brought up), and once its window is on the bus and the camera had CAMERA_READY
+    seconds (plus the delay asked for), the shutter: win.take-picture over org.gtk.Actions."""
+    launch_app(SNAPSHOT[0] + ".desktop")
+    waited = [0]
+
+    def look():
+        waited[0] += 0.5
+        try:
+            xml = call(SESSION, *SNAPSHOT, "org.freedesktop.DBus.Introspectable", "Introspect")[0]
+        except GLib.Error:
+            xml = ""
+        nodes = re.findall(r'<node name="(\d+)"', xml)
+        if nodes:
+            GLib.timeout_add(int((CAMERA_READY + delay) * 1000), shoot, SNAPSHOT[1] + "/" + nodes[-1])
+            return False
+        if waited[0] >= CAMERA_WAIT:
+            log({"error": "photo: no camera window"})
+            return False
+        return True
+    GLib.timeout_add(500, look)
+
+
+def shoot(path):
+    try:
+        call(SESSION, SNAPSHOT[0], path, "org.gtk.Actions", "Activate", GLib.Variant("(sava{sv})", ("take-picture", [], {})))
+    except GLib.Error as e:
+        log({"error": "photo: " + type(e).__name__})
+    return False
+
+
+def do_photo(text, f, lang, rnd):
+    m = PHOTO_DELAY.search(text)
+    delay = min(int(m[1]), 30) if m else 0
+    rnd.raw2 = f"photo {delay}"
+    if not DRY:
+        take_photo(delay)
+    rnd.silent = not delay  # the shutter's sound says it
+    return P(lang, f, de=f"Foto in {delay} Sekunden." if delay else "Foto.", en=f"Photo in {delay} seconds." if delay else "Photo.",
+             fr=f"Photo dans {delay} secondes." if delay else "Photo.")
+
+
+NAVIGATE = re.compile(r"^\W*(bitte\s+)?(navigier\w*|bring\w* mich|führ\w* mich|fahr\w* mich|zeig\w* (mir )?(den weg|die route)|"
+                      r"wie komme? ich|route|navigate|take me|directions?|get me|how do i get|guide-moi|emmène-moi|"
+                      r"itinéraire|comment aller)\b.*?\b(nach|zu[mr]?|zu der|zu dem|in die|ins|to|à|au|aux|vers|chez)\s+"
+                      r"(?P<dest>.+?)\W*$", re.I)
+WHERE_AM_I = re.compile(r"\b(wo bin ich|mein(en)? standort|where am i|my location|où suis-je|ma position)\b", re.I)
+
+
+def maps_request(text):
+    """("dest", place) for "Navigier zum Hauptbahnhof", ("here", None) for "Wo bin ich?", else None."""
+    m = NAVIGATE.match(text)
+    if m:
+        return "dest", re.sub(r"^(der|die|das|dem|den|the|la|le|l')\s+", "", m["dest"], flags=re.I)
+    return ("here", None) if WHERE_AM_I.search(text) else None
+
+
+def contact_address(name):
+    """The address of the contact the place names ("zu Anna"), with the contacts area; None for a place."""
+    if "contacts" not in ACCESS:
+        return None
+    _, found = find_contacts(name)
+    adrs = [", ".join(p.strip() for p in v.split(";") if p.strip()) for n, _, v in (found[0][1] if len(found) == 1 else [])
+            if n == "ADR"]
+    return (found[0][0], adrs[0]) if adrs and adrs[0] else None
+
+
+def do_maps(text, f, lang, rnd):
+    """The place in the maps app (maps:q=…, GNOME Maps and others): searched there, the route planned there.
+    "Wo bin ich?" opens the map, which shows where the phone is. Nothing is looked up by the assistant itself."""
+    kind, place = maps_request(text) or ("here", None)
+    rnd.raw2 = kind
+    shown = place
+    if place:
+        c = contact_address(place)
+        if c:
+            shown, place = c[0], c[1]
+    uri = "maps:q=" + urllib.parse.quote(place) if place else "maps:"
+    try:
+        if not DRY:
+            Gio.AppInfo.launch_default_for_uri(uri, None)
+    except GLib.Error:
+        return P(lang, f, de="Es ist keine Karten-App installiert.", en="There is no maps app installed.",
+                 fr="Aucune application de cartes n'est installée.")
+    rnd.silent = kind == "here"
+    if kind == "here":
+        return P(lang, f, de="Die Karte zeigt, wo Sie sind.", en="The map shows where you are.", fr="La carte montre où vous êtes.")
+    return P(lang, f, de=f"Ich zeige {shown} in der Karte.", en=f"Showing {shown} on the map.", fr=f"J'affiche {shown} sur la carte.")
 
 
 def emilia_mcp(tool, args, timeout=10):
@@ -2465,6 +4326,8 @@ def do_music(text, f, lang, rnd):
         HOLD = 0
     if locked() and tool not in LOCKED_MUSIC:
         return unlock_first(f, lang)
+    if (tool.startswith("play_") or tool in ("subscriptions", "memo")) and "media" not in ACCESS:
+        return no_access("media", f, lang)  # Emilia: library, stations, subscriptions, memos; the player stays
     if tool == "memo":
         return start_memo(f, lang, rnd)
     if tool == "subscriptions":
@@ -2810,21 +4673,32 @@ def start_dictation(language, headset=False):
 
 # --- a Bluetooth headset: its microphone, the whole conversation in hands-free ------------------------------
 HEADSET_SOURCE = "hal_headset_input"  # audio-hal-bridge's source of a headset's (or car kit's) microphone
+HEADSET_SINK = "bluez_output."  # a Bluetooth headset's (or car kit's) output, as music or hands-free
 HEADSET_WAIT = 8  # seconds for the voice link; plinius-dictate takes the phone's microphone after 4 itself
 HOLD_AFTER = 1.5  # seconds hands-free stays after the last word spoken: the next turn needs no new link
 HEADSET = {"on": False, "hold": None, "release": 0}  # this conversation uses the headset; its hold
 PLAYER_PROPS = '{ application.name = "Assistant" node.description = "Assistant" }'
 
 
-def default_source():
-    """node.name of the default audio source ('' if unknown): the headset's when it is the input."""
+def default_node(which="SOURCE"):
+    """node.name of the default audio source or SINK ('' if unknown)."""
     try:
-        out = subprocess.run(["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"], capture_output=True, text=True,
+        out = subprocess.run(["wpctl", "inspect", f"@DEFAULT_AUDIO_{which}@"], capture_output=True, text=True,
                              timeout=3).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
     m = re.search(r'node\.name = "([^"]*)"', out)
     return m.group(1) if m else ""
+
+
+def default_source():
+    """The default source's node.name: the headset's when it is the input."""
+    return default_node("SOURCE")
+
+
+def default_sink():
+    """The default sink's node.name: a Bluetooth headset's starts with HEADSET_SINK."""
+    return default_node("SINK")
 
 
 def hold_headset():
@@ -2868,22 +4742,29 @@ def release_when_quiet():
 
 
 RESUME = {"source": 0}  # the watch of keep_playing(); a new conversation ends it
-RESUME_FOR = 4  # seconds after the headset went back to music
+RESUME_FOR = 6  # seconds after the headset went back to music
+RESUME_STEADY = 3  # looks (250 ms apart) the headset must have been the output before the music goes on
 
 
 def keep_playing():
-    """The headset going back from hands-free to music drops its output for a moment, and Phosh pauses music
-    that loses its headphones (so it does not go on from the loudspeaker); Emilia may pause herself too. Music
-    that played when the headset was let go plays on: paused within RESUME_FOR seconds, it gets Play once."""
+    """The headset going back from hands-free to music drops its output for a moment (the loudspeaker is the
+    default for a few hundred milliseconds), and Phosh pauses music that loses its headphones; Emilia may pause
+    herself too. Music that played when the headset was let go plays on once the headset is the output again
+    and stays it: started earlier it would go to the loudspeaker. Without the headset back within RESUME_FOR
+    seconds (it went away) the music stays paused."""
     end = time.monotonic() + RESUME_FOR
+    steady = [0]
 
     def check():
         if time.monotonic() >= end:
             RESUME["source"] = 0
             return False
+        if player() != "Paused":
+            return True
+        steady[0] = steady[0] + 1 if default_sink().startswith(HEADSET_SINK) else 0
+        if steady[0] < RESUME_STEADY:
+            return True
         try:
-            if player() != "Paused":
-                return True
             call(SESSION, *MPRIS, "Play")
         except GLib.Error:
             return True
@@ -3124,6 +5005,9 @@ class Round:
         if is_locked:
             forget()  # what the last answer named is personal
         ctx = context()
+        if ctx is not None and ctx.kind in CONTEXT_AREA and CONTEXT_AREA[ctx.kind] not in ACCESS:
+            forget()  # its area was switched off since
+            ctx = None
         if ctx is None:
             return None
         f, lang = apply_prefs(self.prefs, style_of(text) == "formal", ctx.lang)
@@ -3135,10 +5019,26 @@ class Round:
         return None if reply is None else (f, lang, reply)
 
     def handle(self, text):
-        global CURRENT
+        global CURRENT, ACCESS, ONLINE
         self.prefs = prefs()
+        ACCESS = set(self.prefs["data-access"])
+        ONLINE = set(self.prefs["online-sources"])
         if self.closing(text):
             return False
+        em = emergency_request(text)  # before the lock and the data areas: an emergency call is never refused
+        if em is not None:
+            forget()
+            record("u", text)
+            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", em[1])
+            self.t["answer"] = time.monotonic()
+            return self.reply(text, "emergency", "-", f, lang, emergency_confirm(em[0], f, lang))
+        ring = ringing_request(text)  # the ringing phone answered as by its buttons, the lock screen's too
+        if ring is not None:
+            forget()
+            record("u", text)
+            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", SYSLANG if SYSLANG in ("de", "en", "fr") else "de")
+            self.t["answer"] = time.monotonic()
+            return self.reply(text, "call", "-", f, lang, answer_ringing(ring, f, lang, self))
         is_locked = locked()
         if is_locked and not self.prefs["lock-screen"]:
             forget()
@@ -3167,10 +5067,20 @@ class Round:
         try:
             if is_locked and intent not in LOCKED_OK | {"setting", "music"}:
                 reply = unlock_first(f, lang)
+            elif intent in INTENT_AREA and INTENT_AREA[intent] not in ACCESS:
+                reply = no_access(INTENT_AREA[intent], f, lang)
             elif intent in ("time", "date", "battery"):
                 reply = reply_basic(intent, f, lang)
             elif intent == "timer":
                 reply = do_timer(text, minutes, f, lang, self)
+            elif intent == "alarm":
+                reply = do_alarm(text, f, lang, self)
+            elif intent == "weather":
+                reply = do_weather(text, f, lang, self)
+            elif intent == "translate":
+                reply = do_translate(text, f, lang, self)
+            elif intent == "files":
+                reply = do_files(text, f, lang, self)
             elif intent == "setting":
                 reply = do_setting(text, f, lang, self)
             elif intent == "contact":
@@ -3178,7 +5088,15 @@ class Round:
             elif intent == "call":
                 reply = do_call(text, f, lang, self)
             elif intent in ("email", "message"):
-                reply = do_draft(intent, text, f, lang, self)
+                reply = do_send(intent, text, f, lang, self)
+            elif intent == "app":
+                reply = do_app(text, f, lang, self)
+            elif intent == "stats":
+                reply = do_stats(text, f, lang, self)
+            elif intent == "maps":
+                reply = do_maps(text, f, lang, self)
+            elif intent == "photo":
+                reply = do_photo(text, f, lang, self)
             elif intent == "calendar":
                 reply = do_calendar(text, f, lang, self)
             elif intent == "news":
@@ -3274,6 +5192,7 @@ def start_round(headset=None, touch=True):
         hold_headset()
     if touch:
         feedback("button-pressed")
+    hush_ringing()
     try:
         CURRENT = Round()
     except GLib.Error as e:
@@ -3423,5 +5342,6 @@ if __name__ == "__main__":
         print("warm-up:", e.message, flush=True)
     export_phase()
     unduck()  # music a crash left turned down
+    GLib.timeout_add_seconds(READ_EVERY, watch_messages)
     log({"started": True, "version": 2, "voices": voices(), "syslang": SYSLANG})
     GLib.MainLoop().run()

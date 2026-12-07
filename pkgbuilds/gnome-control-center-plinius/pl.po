@@ -5551,8 +5551,8 @@ msgstr "Wyłączony: przycisk robi to, co ma przypisane"
 msgid "Keeps %s of memory while the assistant is on"
 msgstr "Zajmuje %s pamięci, dopóki asystent jest włączony"
 
-msgid "Everything stays on the phone. What you say and the answers are not saved."
-msgstr "Wszystko zostaje w telefonie. To, co mówisz, i odpowiedzi nie są zapisywane."
+msgid "Speech and answers are worked out on the phone. Conversations stay in the Assistant app; only the online sources switched on below use the internet."
+msgstr "Mowa i odpowiedzi są przetwarzane w telefonie. Rozmowy zostają w aplikacji Asystent; tylko źródła online włączone poniżej korzystają z internetu."
 
 msgid "Conversation"
 msgstr "Rozmowa"
@@ -5622,3 +5622,73 @@ msgstr "Głosy Phonon"
 
 msgid "Natural voices by Gradium, free for personal use only. The first one brings the model along."
 msgstr "Naturalne głosy firmy Gradium, wolne tylko do użytku osobistego. Pierwszy przynosi model."
+
+msgid "Access to Your Data"
+msgstr "Dostęp do Twoich danych"
+
+msgid "The assistant only reads and uses what is switched on here."
+msgstr "Asystent czyta i używa tylko tego, co jest tu włączone."
+
+msgid "Music and Podcasts"
+msgstr "Muzyka i podcasty"
+
+msgid "Numbers, addresses and birthdays; names for calls and messages"
+msgstr "Numery, adresy i urodziny; imiona do połączeń i wiadomości"
+
+msgid "Calling, missed calls"
+msgstr "Dzwonienie, nieodebrane połączenia"
+
+msgid "Unread SMS, reading them out, sending SMS"
+msgstr "Nieprzeczytane SMS-y, odczytywanie na głos, wysyłanie SMS-ów"
+
+msgid "Reading and sending emails, notifications of mail apps"
+msgstr "Czytanie i wysyłanie e-maili, powiadomienia aplikacji pocztowych"
+
+msgid "Reading, adding, moving and deleting appointments"
+msgstr "Czytanie, dodawanie, przenoszenie i usuwanie spotkań"
+
+msgid "What other apps report, for “Anything new?”"
+msgstr "Co zgłaszają inne aplikacje, dla „Co nowego?”"
+
+msgid "Library, stations, podcasts, YouTube and voice memos in Emilia; pausing and skipping always work"
+msgstr "Biblioteka, stacje, podcasty, YouTube i notatki głosowe w Emilii; pauza i następny utwór działają zawsze"
+
+msgid "Read Out New Messages"
+msgstr "Odczytuj nowe wiadomości"
+
+msgid "Online Sources"
+msgstr "Źródła online"
+
+msgid "Wake Word"
+msgstr "Słowo aktywujące"
+
+#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
+msgid "Say “Hey Plinius”. The microphone then listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
+msgstr "Powiedz „Hey Plinius”. Mikrofon nasłuchuje wtedy cały czas, gdy ekran jest włączony, telefon się ładuje lub połączony jest zestaw samochodowy; nic nie jest nagrywane ani wysyłane"
+
+msgid "Off unless switched on here: a source switched on sends its question to a service on the internet."
+msgstr "Wyłączone, dopóki niczego tu nie włączysz: włączone źródło wysyła zapytanie do usługi w internecie."
+
+msgid "Weather"
+msgstr "Pogoda"
+
+msgid "Open-Meteo, with the place you name or the phone's location rounded to about a kilometer"
+msgstr "Open-Meteo, z podaną przez ciebie miejscowością lub lokalizacją telefonu zaokrągloną do około kilometra"
+
+msgid "Only with a Headset"
+msgstr "Tylko z zestawem słuchawkowym"
+
+msgid "Always"
+msgstr "Zawsze"
+
+msgid "New SMS as they arrive, not during calls"
+msgstr "Nowe SMS-y po nadejściu, nie podczas połączeń"
+
+msgid "Needs access to messages"
+msgstr "Wymaga dostępu do wiadomości"
+
+msgid "Files and Photos"
+msgstr "Pliki i zdjęcia"
+
+msgid "Finding files and showing photos in your folders"
+msgstr "Wyszukiwanie plików i pokazywanie zdjęć w Twoich folderach"

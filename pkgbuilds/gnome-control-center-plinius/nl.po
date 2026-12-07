@@ -5526,8 +5526,8 @@ msgstr "Uit: de knop doet wat ervoor is ingesteld"
 msgid "Keeps %s of memory while the assistant is on"
 msgstr "Houdt %s geheugen bezet zolang de assistent aan staat"
 
-msgid "Everything stays on the phone. What you say and the answers are not saved."
-msgstr "Alles blijft op de telefoon. Wat je zegt en de antwoorden worden niet bewaard."
+msgid "Speech and answers are worked out on the phone. Conversations stay in the Assistant app; only the online sources switched on below use the internet."
+msgstr "Spraak en antwoorden worden op de telefoon verwerkt. Gesprekken blijven in de app Assistent; alleen de online bronnen die hieronder aanstaan gebruiken internet."
 
 msgid "Conversation"
 msgstr "Gesprek"
@@ -5597,3 +5597,73 @@ msgstr "Phonon-stemmen"
 
 msgid "Natural voices by Gradium, free for personal use only. The first one brings the model along."
 msgstr "Natuurlijke stemmen van Gradium, alleen vrij voor persoonlijk gebruik. De eerste brengt het model mee."
+
+msgid "Access to Your Data"
+msgstr "Toegang tot je gegevens"
+
+msgid "The assistant only reads and uses what is switched on here."
+msgstr "De assistent leest en gebruikt alleen wat hier aanstaat."
+
+msgid "Music and Podcasts"
+msgstr "Muziek en podcasts"
+
+msgid "Numbers, addresses and birthdays; names for calls and messages"
+msgstr "Nummers, adressen en verjaardagen; namen voor oproepen en berichten"
+
+msgid "Calling, missed calls"
+msgstr "Bellen, gemiste oproepen"
+
+msgid "Unread SMS, reading them out, sending SMS"
+msgstr "Ongelezen sms'jes, voorlezen, sms versturen"
+
+msgid "Reading and sending emails, notifications of mail apps"
+msgstr "E-mails lezen en versturen, meldingen van mail-apps"
+
+msgid "Reading, adding, moving and deleting appointments"
+msgstr "Afspraken lezen, toevoegen, verplaatsen en verwijderen"
+
+msgid "What other apps report, for “Anything new?”"
+msgstr "Wat andere apps melden, voor ‘Is er iets nieuws?’"
+
+msgid "Library, stations, podcasts, YouTube and voice memos in Emilia; pausing and skipping always work"
+msgstr "Bibliotheek, zenders, podcasts, YouTube en spraakmemo's in Emilia; pauzeren en overslaan werken altijd"
+
+msgid "Read Out New Messages"
+msgstr "Nieuwe berichten voorlezen"
+
+msgid "Online Sources"
+msgstr "Onlinebronnen"
+
+msgid "Wake Word"
+msgstr "Activeringswoord"
+
+#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
+msgid "Say “Hey Plinius”. The microphone then listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
+msgstr "Zeg ‘Hey Plinius’. De microfoon luistert dan voortdurend mee zolang het scherm aan is, de telefoon oplaadt of een carkit verbonden is; er wordt niets opgenomen of verzonden"
+
+msgid "Off unless switched on here: a source switched on sends its question to a service on the internet."
+msgstr "Uit zolang je hier niets inschakelt: een ingeschakelde bron stuurt haar vraag naar een dienst op internet."
+
+msgid "Weather"
+msgstr "Weer"
+
+msgid "Open-Meteo, with the place you name or the phone's location rounded to about a kilometer"
+msgstr "Open-Meteo, met de plaats die je noemt of de locatie van de telefoon, afgerond op ongeveer een kilometer"
+
+msgid "Only with a Headset"
+msgstr "Alleen met headset"
+
+msgid "Always"
+msgstr "Altijd"
+
+msgid "New SMS as they arrive, not during calls"
+msgstr "Nieuwe sms'jes bij binnenkomst, niet tijdens gesprekken"
+
+msgid "Needs access to messages"
+msgstr "Heeft toegang tot berichten nodig"
+
+msgid "Files and Photos"
+msgstr "Bestanden en foto's"
+
+msgid "Finding files and showing photos in your folders"
+msgstr "Bestanden vinden en foto's tonen in je mappen"

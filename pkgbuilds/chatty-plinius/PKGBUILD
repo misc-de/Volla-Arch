@@ -2,8 +2,8 @@
 
 pkgname=chatty-plinius
 pkgver=0.8.9
-pkgrel=12
-pkgdesc="Chatty that follows address books appearing later, so that contacts of an online account can be selected"
+pkgrel=13
+pkgdesc="Chatty that follows address books appearing later and sends an SMS the voice assistant asks for"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Chatty"
 license=(GPL-3.0-or-later)
@@ -22,10 +22,12 @@ source=(
 	"git+https://gitlab.gnome.org/World/Chatty.git#commit=$_commit"
 	0001-contact-provider-Correct-vCard-attributes-fetch-for-.patch
 	0002-contact-provider-Follow-address-books-that-appear-or.patch
+	0003-application-Add-an-action-that-sends-an-SMS.patch
 )
 sha256sums=('SKIP'
             'cfb803cc50ecbef66e07e3a6d534edaa1e19321715dd789cec47af8494a84f64'
-            '092d1a81e4c25ed7a3ccf81f1f8e896c5dff43ea8ba86e812fc213699f38a2b0')
+            '092d1a81e4c25ed7a3ccf81f1f8e896c5dff43ea8ba86e812fc213699f38a2b0'
+            'bfcbdf2ec4d41e4e2ea3087a7fc96830c7857b94fde744b78536da9fb026f71e')
 
 prepare() {
 	# Upstream's commit 2556c083, as Arch's package applies it: contacts for
@@ -34,6 +36,9 @@ prepare() {
 	# Chatty looked at the address books once at its start, which is before an online account
 	# brought its own: their contacts could not be selected until Chatty was restarted
 	patch -d Chatty -Np1 -i "$srcdir/0002-contact-provider-Follow-address-books-that-appear-or.patch"
+	# app.send-sms (number, text): the voice assistant sends an SMS the user confirmed, and it
+	# lands in Chatty's history like one typed there
+	patch -d Chatty -Np1 -i "$srcdir/0003-application-Add-an-action-that-sends-an-SMS.patch"
 }
 
 build() {

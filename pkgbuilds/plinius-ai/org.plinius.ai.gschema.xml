@@ -14,6 +14,11 @@
     <value nick="en" value="2"/>
     <value nick="fr" value="3"/>
   </enum>
+  <enum id="org.plinius.ai.ReadMessages">
+    <value nick="off" value="0"/>
+    <value nick="headset" value="1"/>
+    <value nick="always" value="2"/>
+  </enum>
   <schema id="org.plinius.ai" path="/org/plinius/ai/">
     <key name="follow-up-listening" type="b">
       <default>true</default>
@@ -34,6 +39,21 @@
       <default>true</default>
       <summary>On the lock screen</summary>
       <description>The assistant also answers while the phone is locked, then only with what holds no personal data (time, timer, torch, music).</description>
+    </key>
+    <key name="data-access" type="as">
+      <default>['contacts', 'calls', 'messages', 'email', 'calendar', 'notifications', 'media', 'files']</default>
+      <summary>Data the assistant may use</summary>
+      <description>The areas whose data the assistant reads and in which it acts: contacts (numbers, addresses, birthdays, names for calls and messages), calls (calling, missed calls), messages (unread SMS, reading them out, also as they come, sending SMS), email (new mail in the inbox, reading it out, sending mail, notifications of mail apps), calendar (appointments), notifications (those of other apps), media (Emilia: library, stations, podcasts, YouTube, voice memos), files (finding files and showing photos in the user's folders). An area left out is neither read nor used; pausing or skipping music always works.</description>
+    </key>
+    <key name="read-messages" enum="org.plinius.ai.ReadMessages">
+      <default>'headset'</default>
+      <summary>Read new messages aloud</summary>
+      <description>New SMS are read aloud as they come: headset only while a Bluetooth headset or car kit is the output, always also through the phone's speaker, off never. Not during a call or a conversation with the assistant (they follow it), and only with the messages area allowed, and when locked only with the assistant allowed on the lock screen.</description>
+    </key>
+    <key name="online-sources" type="as">
+      <default>[]</default>
+      <summary>Services on the internet the assistant may ask</summary>
+      <description>Empty: nothing leaves the phone. weather: the weather from Open-Meteo (api.open-meteo.com), asked with the place named (found through Open-Meteo's geocoding) or with the phone's location from GeoClue rounded to two decimal places, about a kilometer.</description>
     </key>
     <key name="history-days" type="u">
       <range min="0" max="365"/>

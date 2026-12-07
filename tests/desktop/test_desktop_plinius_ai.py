@@ -261,7 +261,13 @@ def test_mcp_emilia_that_never_answers(ai, tmp_path, mcp):
 @pytest.mark.parametrize("text, model, intent", [
     ("Mach den Hotspot aus.", "other", "setting"),          # a quick settings tile, whatever stage 1 said
     ("Ist der Hotspot an?", "setting", "question"),          # a question never switches
-    ("Weck mich um halb sieben", "timer", "setting"),        # alarm clock, not a countdown
+    ("Weck mich um halb sieben", "timer", "alarm"),          # alarm clock, not a countdown
+    ("Wecker aus", "setting", "alarm"),
+    ("Schlummern", "other", "alarm"),
+    ("Welche Wecker sind gestellt?", "question", "alarm"),
+    ("Keep the screen awake", "setting", "setting"),          # not "wake"
+    ("Regnet es morgen?", "question", "weather"),             # the forecast, never the model's guess
+    ("Schreib Paul, dass es regnet", "message", "message"),
     ("Stell einen Timer auf zehn Minuten.", "timer", "timer"),
     ("Timer abbrechen", "other", "timer"),
     ("Was läuft gerade?", "question", "music"),
@@ -425,7 +431,6 @@ def test_where_is_the_second_then_until_when_is_it(ai, cal):
     ("Und der letzte?", "Heute um 15 Uhr Elternabend."),
     ("Details zum zweiten", "Zu Elternabend steht nichts."),
     ("Und der dritte?", "Waren nur 2."),
-    ("Lösch den zweiten", "Verschieben und Löschen kommen im nächsten Test."),
 ])
 def test_pointing_at_one_event(ai, cal, text, reply):
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
@@ -596,11 +601,12 @@ def test_contact_lookup_resumes_with_the_chosen_one(ai, two, monkeypatch):
     assert reply == "Daniel Schmidt, Travail: plus 4 9 3 0 7 6 5 4 3 2 1."
 
 
-def test_drafts_do_not_ask_who(ai, two, monkeypatch):
+def test_a_message_to_one_of_several_asks_who_then_reads_it_out(ai, two, monkeypatch):
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "Daniel | Bin unterwegs.")
     rnd = Rnd()
-    assert ai.do_draft("message", "Schreib Daniel: bin unterwegs", False, "de", rnd).startswith("Entwurf an Daniel:")
-    assert ai.context() is None
+    assert ai.do_send("message", "Schreib Daniel: bin unterwegs", False, "de", rnd).endswith("Wen meinst du?")
+    q, rnd = ask(ai, "Schmidt")
+    assert isinstance(q, ai.Confirm) and q.question == "SMS an Daniel Schmidt: „Bin unterwegs.“ Senden?"
 
 
 def test_calling_digits_needs_no_contact(ai, monkeypatch):
@@ -940,6 +946,9 @@ class IComp:
     def get_description(self):
         return self.n
 
+    def clone(self):
+        return self
+
 
 def test_events_bring_place_end_and_note(ai, monkeypatch):
     utc_at = datetime.datetime(2026, 12, 7, 9, 0, tzinfo=datetime.timezone.utc)
@@ -969,6 +978,7 @@ def test_events_bring_place_end_and_note(ai, monkeypatch):
     assert (dentist.location, dentist.note) == ("Hauptstraße 1", "Krone")
     assert floating.start.hour == 18 and floating.end is None and floating.location is None
     assert holiday.allday and holiday.end.day == 9 and holiday.location is None and holiday.note is None
+    assert dentist.comp is items[0][0] and isinstance(dentist.client, Client)  # what a change needs
 
 
 def test_calling_a_name_with_two_hits_ends_in_a_question_before_dialling(ai, dialog, two, monkeypatch):
@@ -1022,6 +1032,9 @@ class FakeSettings:
     def get_uint(self, key):
         return self.values[key]
 
+    def get_strv(self, key):
+        return self.values[key]
+
 
 class FakeSource:
     def __init__(self, has):
@@ -1036,15 +1049,20 @@ def test_prefs_without_the_schema_are_the_defaults(ai, monkeypatch, source):
     monkeypatch.setattr(ai, "Gio", Proxy(Gio, SettingsSchemaSource=Proxy(Gio.SettingsSchemaSource,
                                                                          get_default=lambda: source)))
     assert ai.prefs() == {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True,
-                          "history-days": 30}
+                          "history-days": 30, "data-access": ["contacts", "calls", "messages", "email", "calendar",
+                                                              "notifications", "media", "files"], "online-sources": []}
 
 
 def test_prefs_from_settings(ai, monkeypatch):
     FakeSettings.values = {"follow-up-listening": False, "address": "formal", "language": "fr", "lock-screen": False,
-                           "history-days": 7}
+                           "history-days": 7, "data-access": ["calendar", "contacts"], "online-sources": ["weather"]}
     monkeypatch.setattr(ai, "Gio", Proxy(Gio, Settings=FakeSettings, SettingsSchemaSource=Proxy(
         Gio.SettingsSchemaSource, get_default=lambda: FakeSource(True))))
     assert ai.prefs() == FakeSettings.values
+    # An area the assistant does not know (a newer GNOME Settings) is left out
+    FakeSettings.values = dict(FakeSettings.values, **{"data-access": ["calls", "weather"],
+                                                       "online-sources": ["rates", "weather"]})
+    assert ai.prefs()["data-access"] == ["calls"] and ai.prefs()["online-sources"] == ["weather"]
 
 
 @pytest.mark.parametrize("address, language, heard, result", [
@@ -1109,12 +1127,16 @@ def test_stage_one_answer_takes_the_settings(ai, dialog, monkeypatch):
     assert logged[-1]["style"] == "formal" and logged[-1]["lang"] == "de"
 
 
-def test_schema_matches_the_assistant():
+def test_schema_matches_the_assistant(ai):
     import xml.etree.ElementTree as ET
     root = ET.parse(DIR / "org.plinius.ai.gschema.xml").getroot()
     keys = {k.get("name"): k.findtext("default") for k in root.iter("key")}
     assert keys == {"follow-up-listening": "true", "address": "'auto'", "language": "'auto'", "lock-screen": "true",
-                    "history-days": "30", "button-claimed": "false"}
+                    "history-days": "30", "button-claimed": "false", "read-messages": "'headset'",
+                    "data-access": "['contacts', 'calls', 'messages', 'email', 'calendar', 'notifications', 'media', 'files']",
+                    "online-sources": "[]"}  # nothing leaves the phone unless switched on
+    # Every area the assistant knows is on by default, in its order (GNOME Settings shows the same rows)
+    assert keys["data-access"] == str(list(ai.AREAS))
     days = next(k for k in root.iter("key") if k.get("name") == "history-days")
     assert days.get("type") == "u" and days.find("range").attrib == {"min": "0", "max": "365"}
     assert 'install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"' in (DIR / "PKGBUILD").read_text()
@@ -1360,13 +1382,6 @@ def test_numbers_are_read_digit_by_digit(ai, number, said):
                                               ("jo@example.org", "nl", "jo ät example Punkt org")])
 def test_mail_addresses_are_read_out(ai, mail, lang, said):
     assert ai.address(mail, lang) == said
-
-
-def test_drafts_are_read_out(ai, two, monkeypatch):
-    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Daniel | Bin unterwegs.")
-    rnd = Rnd()
-    ai.do_draft("message", "Schreib Daniel: bin unterwegs", False, "de", rnd)
-    assert rnd.silent is False
 
 
 def test_no_notifications_at_all():
@@ -1755,6 +1770,14 @@ def test_default_source_is_read_from_wireplumber(ai, monkeypatch, out, name):
     assert got == [["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"]]
 
 
+def test_default_sink_is_read_from_wireplumber(ai, monkeypatch):
+    got = []
+    out = '  * node.name = "bluez_output.00_11_22_33_44_55.1"\n'
+    monkeypatch.setattr(ai.subprocess, "run", lambda argv, **kw: got.append(argv) or Ran(out))
+    assert ai.default_sink() == "bluez_output.00_11_22_33_44_55.1"
+    assert got == [["wpctl", "inspect", "@DEFAULT_AUDIO_SINK@"]]
+
+
 def test_default_source_without_wpctl(ai, monkeypatch):
     def gone(argv, **kw):
         raise FileNotFoundError(argv[0])
@@ -2128,8 +2151,10 @@ def test_a_timer_going_off_is_kept(ai, dialog, turns):
 @pytest.fixture
 def music(ai, dialog, subs, monkeypatch):
     """A held headset, Emilia's state as the test sets it, and the MPRIS calls made."""
-    state, calls = ["Playing"], []
+    state, calls, sink = ["Playing"], [], ["bluez_output.00_11_22_33_44_55.1"]
     monkeypatch.setattr(ai, "player", lambda: state[0])
+    monkeypatch.setattr(ai, "default_sink", lambda: sink[0])
+    ai.SINK = sink
     monkeypatch.setattr(ai, "call", lambda bus, *a: calls.append(a[-1]))
     monkeypatch.setattr(ai, "SPEAKING", None)
     ai.HEADSET["on"] = True
@@ -2148,8 +2173,26 @@ def test_music_paused_by_the_switch_back_plays_on(ai, dialog, music):
     assert glib.sources[watch][1] == 250 and ai.RESUME["source"] == watch
     assert glib.fire(watch) is True and calls == []  # still playing: the switch has not come yet
     state[0] = "Paused"  # Phosh saw its headphones go
+    ai.SINK[0] = "hal_output"  # the loudspeaker for a moment
+    assert glib.fire(watch) is True and calls == []
+    ai.SINK[0] = "bluez_output.00_11_22_33_44_55.1"  # the headset back
+    for _ in range(ai.RESUME_STEADY - 1):
+        assert glib.fire(watch) is True and calls == []  # not yet steady
     assert glib.fire(watch) is False
     assert calls == ["Play"] and logged[-1] == {"headset": "music resumed"} and ai.RESUME["source"] == 0
+
+
+def test_a_headset_that_went_away_leaves_the_music_paused(ai, dialog, music, monkeypatch):
+    state, calls, release = music
+    clock = [100.0]
+    monkeypatch.setattr(ai.time, "monotonic", lambda: clock[0])
+    ai.GLib.fire(release)
+    (watch,) = ai.GLib.of_kind("timeout")
+    state[0], ai.SINK[0] = "Paused", "hal_output"
+    for _ in range(10):
+        assert ai.GLib.fire(watch) is True
+    clock[0] += ai.RESUME_FOR
+    assert ai.GLib.fire(watch) is False and calls == []
 
 
 def test_music_not_playing_at_the_release_stays_as_it_is(ai, dialog, music):
@@ -2180,7 +2223,8 @@ def test_the_watch_survives_a_failing_player(ai, dialog, music, monkeypatch):
 
     state[0] = "Paused"
     monkeypatch.setattr(ai, "call", gone)
-    assert ai.GLib.fire(watch) is True  # tries again on the next look
+    for _ in range(ai.RESUME_STEADY + 1):
+        assert ai.GLib.fire(watch) is True  # tries again on the next look
 
 
 def test_a_new_conversation_ends_the_watch(ai, dialog, music):
@@ -2357,3 +2401,2029 @@ def test_only_the_likest_are_offered(ai, book):
 
 def test_a_title_alone_names_nobody(ai, book):
     assert ai.find_contacts("Herr ?") == ("", []) and book == []
+
+
+# --- a contact with several numbers: which one -------------------------------------------------------------
+EVA = ("Eva Beispiel", [("FN", "", "Eva Beispiel"), ("TEL", "CELL,HOME", "+49 170 1111111"),
+                        ("TEL", "CELL,WORK", "+49 171 2222222"), ("TEL", "HOME,VOICE", "030 3333333"),
+                        ("TEL", "WORK", "tel:030 4444444"), ("TEL", "CELL,HOME", "+491701111111"),
+                        ("TEL", "", "0800 5555555"), ("TEL", "", "-")])
+
+
+def test_numbers_of_a_contact(ai):
+    assert ai.numbers_of(EVA[1]) == [(("mobile", "home"), "+49 170 1111111"), (("mobile", "work"), "+49 171 2222222"),
+                                     ("home", "030 3333333"), ("work", "030 4444444"), ("other", "0800 5555555")]
+    assert ai.numbers_of([("TEL", "CELL", "0170 1")]) == [("mobile", "0170 1")]
+
+
+def test_several_numbers_ask_which(ai):
+    rnd = Rnd()
+    q = ai.call_confirm(EVA, "any", False, "de", rnd)
+    assert q == ("Eva Beispiel hat 5 Nummern. Welche: Handy privat, Handy geschäftlich, privat, geschäftlich "
+                 "oder andere Nummer?") and rnd.listen == ai.FOLLOW_ASK
+    q, rnd = ask(ai, "Das geschäftliche Handy")
+    assert isinstance(q, ai.Confirm) and q.question == "Eva Beispiel auf dem Geschäftshandy anrufen?"
+    assert ai.context() is None
+
+
+@pytest.mark.parametrize("answer, question", [
+    ("Handy", "Welche: Handy privat oder Handy geschäftlich?"),
+    ("Hm", "Welche: Handy privat, Handy geschäftlich, privat, geschäftlich oder andere Nummer?"),
+])
+def test_an_answer_that_fits_several_asks_again(ai, answer, question):
+    ai.call_confirm(EVA, "any", False, "de", Rnd())
+    q, rnd = ask(ai, answer)
+    assert q == question and rnd.listen == ai.FOLLOW_ASK and ai.context().kind == "numbers"
+
+
+@pytest.mark.parametrize("answer, number", [("die dritte", "030 3333333"), ("Festnetz zu Hause", "030 3333333"),
+                                            ("privat", "030 3333333"),  # the one that is only private
+                                            ("Handy privat", "+49 170 1111111"), ("the last one", "0800 5555555")])
+def test_the_chosen_number_is_dialled_after_yes(ai, monkeypatch, answer, number):
+    dialled = []
+    monkeypatch.setattr(ai.Gio.AppInfo, "launch_default_for_uri", lambda uri, ctx: dialled.append(uri), raising=False)
+    ai.call_confirm(EVA, "any", False, "de", Rnd())
+    q, _rnd = ask(ai, answer)
+    q.action()
+    assert dialled == ["tel:" + number]
+
+
+def test_numbers_answers_out_of_range_or_none(ai):
+    two = ("Tom", [("TEL", "CELL", "0170 1"), ("TEL", "HOME", "030 1")])
+    ai.call_confirm(two, "any", False, "en", Rnd())
+    q, rnd = ask(ai, "the third", lang="en")
+    assert q == "There were only 2." and rnd.listen == ai.FOLLOW_ASK
+    assert ask(ai, "keine davon")[0] == "Abgebrochen." and ai.context() is None
+
+
+def test_numbers_a_new_request_instead(ai):
+    ai.call_confirm(EVA, "any", True, "fr", Rnd())
+    assert ask(ai, "Wie wird das Wetter morgen in Berlin?")[0] is None
+
+
+def test_the_kind_asked_for_picks_or_narrows(ai):
+    assert ai.call_confirm(EVA, "home", False, "en", Rnd()).question == "Call Eva Beispiel at home?"
+    rnd = Rnd()
+    q = ai.call_confirm(EVA, "mobile", True, "fr", rnd)  # two mobiles: which
+    assert q == "Eva Beispiel a 2 numéros. Lequel : portable perso ou portable pro ?"
+    one = ("Tom", [("TEL", "CELL", "0170 1"), ("TEL", "HOME", "030 1")])
+    assert ai.call_confirm(one, "mobile", False, "de", Rnd()).question == "Tom auf dem Handy anrufen?"
+    assert ai.call_confirm(("Tom", [("TEL", "HOME", "030 1")]), "any", False, "de", Rnd()).question == "Tom anrufen?"
+
+
+def test_a_contact_without_numbers(ai):
+    assert ai.call_confirm(("Tom", [("FN", "", "Tom")]), "any", False, "de", Rnd()) == \
+        "Bei Tom ist keine Nummer eingetragen."
+
+
+# --- mail and SMS: read out, confirmed, sent ------------------------------------------------------------------
+ANNA = ("Anna Weber", [("FN", "", "Anna Weber"), ("TEL", "HOME", "+49 30 111"), ("TEL", "CELL", "+49 170 222"),
+                       ("EMAIL", "HOME", "anna@example.org"), ("EMAIL", "WORK,PREF", "a.weber@example.com")])
+
+
+@pytest.fixture
+def anna(ai, monkeypatch):
+    monkeypatch.setattr(ai, "find_contacts", lambda name: (name, [ANNA]))
+    ai.forget()
+
+
+class Bus:
+    """call() as the services answer: GNOME Online Accounts, the bus itself and Chatty."""
+
+    def __init__(self, ai, accounts=None, chatty=True, fail=()):
+        self.ai, self.accounts, self.chatty, self.fail, self.calls = ai, accounts or {}, chatty, fail, []
+
+    def __call__(self, bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
+        self.calls.append((name, path, method, args.unpack() if args is not None else None))
+        if method in self.fail:
+            raise GLib.Error(method)
+        if method == "GetManagedObjects":
+            return (self.accounts,)
+        if method == "NameHasOwner":
+            return (self.chatty,)
+        if method == "GetPassword":
+            return ("secret-" + args.unpack()[0],)
+        if method == "GetAccessToken":
+            return ("token", 3600)
+        if method == "EnsureCredentials":
+            return (3600,)
+        return None
+
+
+def account(**mail):
+    acc = {"ProviderType": "imap_smtp", "MailDisabled": False}
+    props = {"EmailAddress": "me@example.net", "Name": "Me", "SmtpSupported": True, "SmtpHost": "smtp.example.net",
+             "SmtpUseSsl": False, "SmtpUseTls": True, "SmtpUseAuth": True, "SmtpUserName": "me",
+             "SmtpAcceptSslErrors": False, "ImapSupported": True, "ImapHost": "imap.example.net", "ImapUseSsl": True,
+             "ImapUseTls": False, "ImapUserName": "me", "ImapAcceptSslErrors": False}
+    props.update(mail)
+    acc.update({k: props.pop(k) for k in list(props) if k in ("ProviderType", "MailDisabled")})
+    return {"org.gnome.OnlineAccounts.Account": acc, "org.gnome.OnlineAccounts.Mail": props,
+            "org.gnome.OnlineAccounts.PasswordBased": {}}
+
+
+class FakeSMTP:
+    sent, error = [], None
+
+    def __init__(self, host, port, timeout=None, context=None):
+        self.log = [("open", host, port, type(self).__name__)]
+        FakeSMTP.last = self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.log.append(("quit",))
+
+    def starttls(self, context=None):
+        self.log.append(("starttls",))
+
+    def login(self, user, password):
+        self.log.append(("login", user, password))
+
+    def auth(self, mechanism, obj):
+        self.log.append(("auth", mechanism, obj()))
+
+    def send_message(self, msg):
+        if FakeSMTP.error:
+            raise FakeSMTP.error
+        FakeSMTP.sent.append(msg)
+
+
+class FakeSMTPSSL(FakeSMTP):
+    pass
+
+
+class FakeIMAP:
+    folders = [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren \\Sent) "/" "Gesendete Objekte"']
+    found = b""
+    inbox, no_inbox = {}, False
+
+    def __init__(self, host, port, ssl_context=None, timeout=None):
+        self.log = [("open", host, port, type(self).__name__)]
+        FakeIMAP.last = self
+
+    def starttls(self, ssl_context=None):
+        self.log.append(("starttls",))
+
+    def login(self, user, password):
+        self.log.append(("login", user, password))
+
+    def authenticate(self, mechanism, obj):
+        self.log.append(("authenticate", mechanism, obj(b"")))
+
+    def list(self):
+        return "OK", list(FakeIMAP.folders)
+
+    def select(self, mailbox, readonly=False):
+        self.log.append(("select", mailbox) + (("readonly",) if readonly else ()))
+        return ("NO" if FakeIMAP.no_inbox else "OK"), [b"3"]
+
+    def uid(self, command, *args):
+        self.log.append(("uid", command) + args)
+        if command == "SEARCH":
+            return "OK", [b" ".join(sorted(FakeIMAP.inbox, key=int))]
+        uid, what = args
+        raw = FakeIMAP.inbox[uid]
+        if what == "(RFC822.SIZE)":
+            return "OK", [b"1 (UID " + uid + b" RFC822.SIZE " + str(len(raw)).encode() + b")"]
+        if "HEADER.FIELDS" in what:
+            return "OK", [(b"1 (UID " + uid + b" BODY[HEADER.FIELDS (FROM SUBJECT)] {9}", raw.split(b"\r\n\r\n")[0]), b")"]
+        return "OK", [(b"1 (UID " + uid + b" BODY[] {9}", raw), b")"]
+
+    def search(self, charset, *criteria):
+        self.log.append(("search",) + criteria)
+        return "OK", [FakeIMAP.found]
+
+    def append(self, mailbox, flags, date, message):
+        self.log.append(("append", mailbox, flags, message))
+        return "OK", [b""]
+
+    def logout(self):
+        self.log.append(("logout",))
+
+    def shutdown(self):
+        self.log.append(("shutdown",))
+
+
+@pytest.fixture
+def mail(ai, monkeypatch):
+    bus = Bus(ai, {"/org/gnome/OnlineAccounts/Accounts/account_1": account()})
+    monkeypatch.setattr(ai, "call", bus)
+    monkeypatch.setattr(ai.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(ai.smtplib, "SMTP_SSL", FakeSMTPSSL)
+    monkeypatch.setattr(ai.imaplib, "IMAP4", FakeIMAP)
+    monkeypatch.setattr(ai.imaplib, "IMAP4_SSL", type("FakeIMAPSSL", (FakeIMAP,), {}))
+    monkeypatch.setattr(FakeSMTP, "sent", [])
+    monkeypatch.setattr(FakeSMTP, "error", None)
+    monkeypatch.setattr(FakeIMAP, "found", b"")
+    monkeypatch.setattr(FakeIMAP, "folders", list(FakeIMAP.folders))
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+    return bus, logged
+
+
+def test_mail_is_read_out_with_its_subject_to_the_preferred_address(ai, anna, mail, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna | Treffen | Hallo Anna, das Treffen fällt aus.")
+    q = ai.do_send("email", "Schreib Anna eine Mail, dass das Treffen ausfällt", True, "de", Rnd())
+    assert q.question == "Mail an Anna Weber, Betreff Treffen: „Hallo Anna, das Treffen fällt aus.“ Soll ich sie senden?"
+    assert q.action() == "Die Mail ist gesendet."
+    msg = FakeSMTP.sent[0]
+    assert msg["To"] == "Anna Weber <a.weber@example.com>" and msg["From"] == "Me <me@example.net>"
+    assert msg["Subject"] == "Treffen" and msg.get_content().strip() == "Hallo Anna, das Treffen fällt aus."
+    assert msg["Message-ID"].endswith("@example.net>")
+    assert FakeSMTP.last.log == [("open", "smtp.example.net", 587, "FakeSMTP"), ("starttls",),
+                                 ("login", "me", "secret-smtp-password"), ("quit",)]
+    imap = FakeIMAP.last.log
+    assert imap[0] == ("open", "imap.example.net", 993, "FakeIMAPSSL") and imap[1] == ("login", "me", "secret-imap-password")
+    assert imap[2] == ("select", '"Gesendete Objekte"')
+    assert imap[3] == ("search", "HEADER", "Message-ID", '"' + msg["Message-ID"] + '"')
+    assert imap[4][:3] == ("append", '"Gesendete Objekte"', "(\\Seen)") and imap[4][3] == msg.as_bytes()
+    assert imap[-1] == ("logout",)
+
+
+def test_mail_already_filed_by_the_server_is_not_added_again(ai, anna, mail, monkeypatch):
+    FakeIMAP.found = b"7"
+    ai.send_mail("Anna Weber", "anna@example.org", "Hallo", "Hallo Anna")
+    assert not [e for e in FakeIMAP.last.log if e[0] == "append"] and FakeIMAP.last.log[-1] == ("logout",)
+
+
+def test_gmail_files_the_sent_mail_itself(ai, mail):
+    bus, _ = mail
+    bus.accounts = {"/a": account(ProviderType="google")}
+    FakeIMAP.last = None
+    ai.send_mail("Anna", "anna@example.org", "Hallo", "Hallo Anna")
+    assert FakeSMTP.sent and FakeIMAP.last is None
+
+
+def test_mail_with_a_token_signs_in_by_xoauth2(ai, mail):
+    bus, _ = mail
+    acc = account(SmtpUseSsl=True, SmtpUseTls=False, SmtpHost="smtp.example.net:2465", ImapUseSsl=False, ImapUseTls=True)
+    del acc["org.gnome.OnlineAccounts.PasswordBased"]
+    acc["org.gnome.OnlineAccounts.OAuth2Based"] = {}
+    bus.accounts = {"/a": acc}
+    ai.send_mail("Anna", "anna@example.org", "Hallo", "Hallo Anna")
+    assert FakeSMTP.last.log[0] == ("open", "smtp.example.net", 2465, "FakeSMTPSSL")
+    assert FakeSMTP.last.log[1] == ("auth", "XOAUTH2", "user=me\x01auth=Bearer token\x01\x01")
+    assert FakeIMAP.last.log[:3] == [("open", "imap.example.net", 143, "FakeIMAP"), ("starttls",),
+                                     ("authenticate", "XOAUTH2", b"user=me\x01auth=Bearer token\x01\x01")]
+
+
+def test_mail_without_imap_or_sent_folder_is_only_sent(ai, mail):
+    bus, _ = mail
+    bus.accounts = {"/a": account(ImapSupported=False)}
+    FakeIMAP.last = None
+    ai.send_mail("Anna", "anna@example.org", "Hallo", "Hallo Anna")
+    assert FakeSMTP.sent and FakeIMAP.last is None
+    bus.accounts = {"/a": account()}
+    FakeIMAP.folders = [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren) "/" {5}', ("x", "y")]
+    ai.send_mail("Anna", "anna@example.org", "Hallo", "Hallo Anna")
+    assert FakeIMAP.last.log[-1] == ("logout",) and not [e for e in FakeIMAP.last.log if e[0] in ("select", "append")]
+
+
+def test_a_failing_sent_folder_keeps_the_mail_sent(ai, anna, mail, monkeypatch):
+    _, logged = mail
+    monkeypatch.setattr(FakeIMAP, "append", lambda *a: (_ for _ in ()).throw(OSError("gone")))
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna | Hallo | Hallo Anna")
+    assert ai.do_send("email", "Mail an Anna: Hallo", False, "en", Rnd()).action() == "Email sent."
+    assert logged == [{"error": "sent folder: OSError"}]
+
+
+def test_a_failing_imap_sign_in_closes_the_connection(ai, mail, monkeypatch):
+    monkeypatch.setattr(FakeIMAP, "login", lambda *a: (_ for _ in ()).throw(OSError("no")))
+    with pytest.raises(OSError):
+        ai.imap_open(ai.mail_account())
+    assert FakeIMAP.last.log[-1] == ("shutdown",)
+
+
+@pytest.mark.parametrize("folders, sent", [
+    ([b'(\\HasNoChildren) "." "INBOX.Sent"'], "INBOX.Sent"),
+    ([b'(\\HasNoChildren) NIL Sent'], "Sent"),
+    ([b'(\\HasNoChildren) "/" "Envoy\\"s"', b'(\\Noselect) "/" "Gesendet"'], "Gesendet"),
+    ([b'(\\HasNoChildren) "/" "Archive"', b'(\\Sent) "/" "Postausgang alt"'], "Postausgang alt"),
+    ([b'(\\HasNoChildren) "/" "Archive"'], None),
+])
+def test_the_sent_folder_by_its_mark_or_its_name(ai, folders, sent):
+    m = types.SimpleNamespace(list=lambda: ("OK", folders))
+    assert ai.sent_folder(m) == sent
+    assert ai.sent_folder(types.SimpleNamespace(list=lambda: ("NO", None))) is None
+
+
+def test_imap_names_are_quoted(ai):
+    assert ai.imap_quote('Sent "old" \\ x') == '"Sent \\"old\\" \\\\ x"'
+
+
+@pytest.mark.parametrize("host, ssl_, tls, port", [("h", True, False, 465), ("h", False, True, 587),
+                                                     ("h", False, False, 25), ("h:2525", False, True, 2525)])
+def test_host_and_port(ai, host, ssl_, tls, port):
+    assert ai.host_port(host, ssl_, tls, (465, 587, 25)) == ("h", port)
+
+
+def test_tls_context_takes_the_accounts_choice_on_certificates(ai):
+    assert ai.tls_context(False).verify_mode == ai.ssl.CERT_REQUIRED
+    ctx = ai.tls_context(True)
+    assert ctx.verify_mode == ai.ssl.CERT_NONE and not ctx.check_hostname
+
+
+@pytest.mark.parametrize("error, said", [
+    ("no account", "Es ist kein Mail-Konto eingerichtet. Das geht in den Einstellungen unter Online-Konten."),
+    ("no goa", "Es ist kein Mail-Konto eingerichtet. Das geht in den Einstellungen unter Online-Konten."),
+    ("password", "Das Mail-Konto lässt mich nicht rein. Die Mail ist nicht gesendet."),
+    ("auth", "Das Mail-Konto lässt mich nicht rein. Die Mail ist nicht gesendet."),
+    ("refused", "Der Mail-Server hat die Mail abgelehnt."),
+    ("network", "Der Mail-Server ist nicht erreichbar. Die Mail ist nicht gesendet."),
+])
+def test_mail_that_does_not_go_out_says_why(ai, anna, mail, monkeypatch, error, said):
+    bus, _ = mail
+    if error == "no account":
+        bus.accounts = {"/a": account(SmtpSupported=False)}
+    elif error == "no goa":
+        bus.fail = ("GetManagedObjects",)
+    elif error == "password":
+        bus.fail = ("GetPassword",)
+    else:
+        FakeSMTP.error = {"auth": ai.smtplib.SMTPAuthenticationError(535, b"no"),
+                          "refused": ai.smtplib.SMTPRecipientsRefused({}),
+                          "network": ConnectionRefusedError()}[error]
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna | Hallo | Hallo Anna")
+    assert ai.do_send("email", "Mail an Anna: Hallo", False, "de", Rnd()).action() == said
+
+
+def test_sms_goes_to_the_mobile_number_through_chatty(ai, anna, mail, monkeypatch):
+    bus, _ = mail
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna | Komme später.")
+    q = ai.do_send("message", "Schreib Anna, dass ich später komme", False, "fr", Rnd())
+    assert q.question == "SMS à Anna Weber : « Komme später. » Je l'envoie ?"
+    assert q.action() == "Le SMS est parti."
+    assert bus.calls[-1] == ("sm.puri.Chatty", "/sm/puri/Chatty", "ActivateAction",
+                             ("send-sms", [("+49 170 222", "Komme später.")], {}))
+
+
+def test_sms_to_spoken_digits(ai, mail, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "0 1 7 0 1 2 3 | Bin da")
+    q = ai.do_send("message", "SMS an 0170123: bin da", True, "en", Rnd())
+    assert q.question == "Text to 0 1 7 0 1 2 3: “Bin da” Send it?" and q.action() == "Your text is on its way."
+    assert mail[0].calls[-1][3] == ("send-sms", [("0170123", "Bin da")], {})
+
+
+@pytest.mark.parametrize("chatty, fail", [(False, ()), (True, ("ActivateAction",))])
+def test_sms_without_chatty_says_so(ai, anna, mail, monkeypatch, chatty, fail):
+    bus, _ = mail
+    bus.chatty, bus.fail = chatty, fail
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna | Hallo")
+    assert ai.do_send("message", "SMS an Anna: Hallo", False, "de", Rnd()).action() == \
+        "Die Nachrichten-App läuft nicht. Die SMS ist nicht gesendet."
+
+
+def test_sms_with_several_mobiles_asks_which(ai, monkeypatch):
+    c = ("Tom", [("TEL", "CELL,HOME", "+49 170 1"), ("TEL", "CELL,WORK", "+49 170 2"), ("TEL", "HOME", "+49 30 3")])
+    rnd = Rnd()
+    assert ai.send_to("message", c, "", "Hallo", False, "de", rnd) == \
+        "Tom hat 2 Nummern. Welche: Handy privat oder Handy geschäftlich?"
+    q, _ = ask(ai, "geschäftlich")
+    assert q.question == "SMS an Tom: „Hallo“ Senden?"
+
+
+def test_nothing_to_send_to(ai, monkeypatch):
+    assert ai.send_to("email", ("Tom", [("TEL", "CELL", "1")]), "s", "b", True, "en", Rnd()) == \
+        "Tom has no email address saved."
+    assert ai.send_to("message", ("Tom", [("EMAIL", "", "t@example.org")]), "", "b", False, "de", Rnd()) == \
+        "Bei Tom ist keine Nummer eingetragen."
+    assert ai.send_to("message", ("Tom", [("TEL", "HOME", "+49 30 3")]), "", "b", False, "de", Rnd()).question == \
+        "SMS an Tom: „b“ Senden?"
+
+
+def test_a_message_without_text_asks_for_it(ai, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna")
+    assert ai.do_send("message", "Schreib Anna", False, "en", Rnd()) == "To whom, and what should it say?"
+
+
+def test_dry_runs_send_nothing(ai, anna, mail, monkeypatch):
+    monkeypatch.setattr(ai, "DRY", True)
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna | Hallo")
+    assert ai.do_send("message", "SMS an Anna: Hallo", False, "de", Rnd()).action() is None
+    assert mail[0].calls == []
+
+
+def test_unknown_reason_still_says_not_sent(ai):
+    assert ai.not_sent("?", "message", False, "en") == "The text was not sent."
+
+
+# --- calendar: delete and move ------------------------------------------------------------------------------
+def change(ai, monkeypatch, text, stage2, f=False, lang="de"):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: stage2)
+    return ai.do_calendar(text, f, lang, Rnd())
+
+
+@pytest.mark.parametrize("text, stage2, question", [
+    ("Lösch den Zahnarzt heute", "delete | heute | Zahnarzt", "Zahnarzt heute um 10 Uhr löschen?"),
+    ("Lösch den Zahnarzttermin", "delete | - | Zahnarzttermin", "Zahnarzt heute um 10 Uhr löschen?"),
+    ("Lösch den Termin um 15 Uhr", "delete | - | -", "Elternabend heute um 15 Uhr löschen?"),
+    ("Lösch den Urlaub morgen", "delete | morgen | Urlaub", "Urlaub morgen löschen?"),
+    ("Verschieb den Zahnarzt auf morgen um 16 Uhr", "move | morgen um 16 Uhr | Zahnarzt",
+     "Zahnarzt von heute um 10 Uhr auf morgen um 16 Uhr verschieben?"),
+    ("Verschieb den Zahnarzt auf 12 Uhr", "move | 12 Uhr | Zahnarzt", "Zahnarzt von heute um 10 Uhr auf heute um 12 Uhr verschieben?"),
+    ("Verschieb den Elternabend um 15 Uhr auf morgen", "move | morgen | Elternabend",
+     "Elternabend von heute um 15 Uhr auf morgen um 15 Uhr verschieben?"),
+    ("Verschieb den Urlaub auf übermorgen", "move | übermorgen | Urlaub", "Urlaub von morgen auf übermorgen verschieben?"),
+])
+def test_an_event_is_deleted_or_moved_after_yes(ai, cal, monkeypatch, text, stage2, question):
+    q = change(ai, monkeypatch, text, stage2)
+    assert isinstance(q, ai.Confirm) and q.question == question
+
+
+def test_moving_names_the_day_without_its_article(ai, cal, monkeypatch):
+    q = change(ai, monkeypatch, "Move the dentist to Friday", "move | Friday | dentist Zahnarzt", lang="en")
+    friday = TODAY + datetime.timedelta((4 - TODAY.weekday()) % 7)
+    to = ai.when_words(ai.datetime.datetime(friday.year, friday.month, friday.day, 10).astimezone(), False, "en", TODAY, True)
+    assert q.question == f"Move Zahnarzt from today at 10 am to {to}?" and not to.startswith("on ")
+
+
+@pytest.mark.parametrize("text, stage2, said", [
+    ("Lösch den Friseur", "delete | - | Friseur", "Find keinen passenden Termin."),
+    ("Lösch den Termin", "delete | - | -", "Find keinen passenden Termin."),
+    ("Verschieb den Zahnarzt", "move | - | Zahnarzt", "Auf wann soll Zahnarzt? Sag zum Beispiel: auf Freitag um 10 Uhr."),
+    ("Verschieb den Zahnarzt auf 10 Uhr", "move | 10 Uhr | Zahnarzt", "Zahnarzt ist schon dann."),
+])
+def test_an_event_change_that_cannot_be_asked(ai, cal, monkeypatch, text, stage2, said):
+    assert change(ai, monkeypatch, text, stage2) == said
+
+
+def test_the_soonest_of_several_and_only_on_the_day_said(ai, cal, monkeypatch):
+    days, asked = cal
+    days[3] = [ai.Event(at(10, day=3), False, "Zahnarzt Kontrolle", at(11, day=3))]
+    assert change(ai, monkeypatch, "Lösch den Zahnarzt", "delete | - | Zahnarzt").question.startswith("Zahnarzt heute")
+    assert asked[-1] == (TODAY, 60)
+    assert change(ai, monkeypatch, "Lösch den Zahnarzt", "delete | in drei Tagen | Zahnarzt").question.startswith(
+        "Zahnarzt heute")
+    day3 = ai.say_day(TODAY + datetime.timedelta(3), "de", TODAY)
+    q = ai.find_event("Zahnarzt", (TODAY + datetime.timedelta(3), 1), None, ai.datetime.datetime.now().astimezone())
+    assert q.summary == "Zahnarzt Kontrolle" and asked[-1] == (TODAY + datetime.timedelta(3), 1) and day3
+
+
+@pytest.mark.parametrize("title, summary, fits", [("Zahnarzttermin", "Zahnarzt", True), ("Zahnarzt", "Zahnarzt Kontrolle", True),
+                                                   ("Elternabend", "Zahnarzt", False), ("den Termin", "Termin beim Arzt", False),
+                                                   ("Arzttermin", "Zahnarzt", True), ("Team Meeting", "Team", True)])
+def test_title_fits(ai, title, summary, fits):
+    assert ai.title_fits(title, summary) is fits
+
+
+@pytest.mark.parametrize("text, question", [
+    ("Lösch den zweiten", "Elternabend heute um 15 Uhr löschen?"),
+    ("Verschieb den Zahnarzt auf 12 Uhr", "Zahnarzt von heute um 10 Uhr auf heute um 12 Uhr verschieben?"),
+    ("Sag den Zahnarzt ab", "Zahnarzt heute um 10 Uhr löschen?"),
+])
+def test_changing_an_event_just_named(ai, cal, text, question):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    q, _ = ask(ai, text)
+    assert isinstance(q, ai.Confirm) and q.question == question
+
+
+def test_changing_the_event_in_focus(ai, cal):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    ask(ai, "Wo ist der Zahnarzt?")
+    q, _ = ask(ai, "Verschieb ihn auf morgen")
+    assert q.question == "Zahnarzt von heute um 10 Uhr auf morgen um 10 Uhr verschieben?"
+
+
+class Comp:
+    def __init__(self, rid=None, dtend=True):
+        self.rid, self.dtend, self.set = rid, dtend, {}
+
+    def clone(self):
+        return self
+
+    def get_recurrenceid(self):
+        return self.rid
+
+    def get_uid(self):
+        return "uid-1"
+
+    def get_first_property(self, kind):
+        return object() if self.dtend else None
+
+    def set_dtstart(self, t):
+        self.set["start"] = t
+
+    def set_dtend(self, t):
+        self.set["end"] = t
+
+
+class Rid:
+    def __init__(self, null=False):
+        self.null = null
+
+    def is_null_time(self):
+        return self.null
+
+    def as_ical_string(self):
+        return "20261207T090000Z"
+
+
+class CalClient:
+    def __init__(self, error=None):
+        self.done, self.error = [], error
+
+    def remove_object_sync(self, uid, rid, mod, flags, cancel):
+        if self.error:
+            raise self.error
+        self.done.append(("remove", uid, rid, mod))
+
+    def modify_object_sync(self, comp, mod, flags, cancel):
+        self.done.append(("modify", comp.set, mod))
+
+
+@pytest.fixture
+def ical(ai, monkeypatch):
+    monkeypatch.setattr(ai, "ICalGLib", Proxy(Stub(), Time=types.SimpleNamespace(new_from_string=lambda s: s),
+                                              PropertyKind=Stub()))
+
+
+@pytest.mark.parametrize("rid, kept", [(None, None), (Rid(null=True), None), (Rid(), "20261207T090000Z")])
+def test_deleting_takes_only_the_one_of_a_series(ai, ical, rid, kept):
+    client = CalClient()
+    e = ai.Event(at(10), False, "Training", at(11), comp=Comp(rid), client=client)
+    ai.event_apply(e, None)
+    assert client.done == [("remove", "uid-1", kept, ai.ECal.ObjModType.THIS if kept else ai.ECal.ObjModType.ALL)]
+
+
+def test_moving_keeps_the_length(ai, ical):
+    client = CalClient()
+    e = ai.Event(at(10), False, "Zahnarzt", at(11, 30), comp=Comp(), client=client)
+    new = at(16, day=1)
+    ai.event_apply(e, new)
+    z = lambda d: d.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    assert client.done == [("modify", {"start": z(new), "end": z(at(17, 30, day=1))}, ai.ECal.ObjModType.ALL)]
+
+
+def test_moving_an_all_day_event_and_one_without_an_end(ai, ical):
+    client = CalClient()
+    e = ai.Event(at(0, day=1), True, "Urlaub", at(0, day=2), comp=Comp(), client=client)
+    ai.event_apply(e, at(0, day=3))
+    d = lambda n: (TODAY + datetime.timedelta(n)).strftime("%Y%m%d")
+    assert client.done[-1][1] == {"start": d(3), "end": d(4)}
+    e = ai.Event(at(9), False, "Anruf", at(10), comp=Comp(dtend=False), client=client)
+    ai.event_apply(e, at(12))
+    assert set(client.done[-1][1]) == {"start"}
+
+
+def test_yes_changes_the_calendar_or_says_why_not(ai, ical, monkeypatch):
+    client = CalClient()
+    e = ai.Event(at(10), False, "Zahnarzt", at(11), comp=Comp(), client=client)
+    assert ai.change_event(e, "delete", "", False, "de").action() is None and client.done[0][0] == "remove"
+    client.error = GLib.Error("read-only")
+    assert ai.change_event(e, "delete", "", True, "en").action() == "The calendar didn't allow that."
+    assert ai.change_event(e._replace(comp=None), "delete", "", False, "fr").action() == "Le calendrier ne l'a pas permis."
+    monkeypatch.setattr(ai, "DRY", True)
+    client.error = None
+    assert ai.change_event(e, "move", "morgen", False, "de").action() is None and len(client.done) == 1
+
+
+# --- emergency calls --------------------------------------------------------------------------------------------
+class Calls:
+    """Calls' org.gnome.Calls.EmergencyCalls on the bus."""
+
+    def __init__(self, contacts=(("112", "Polizei, Rettungsdienst, Feuerwehr"),), fail=()):
+        self.contacts, self.fail, self.dialled, self.asked = list(contacts), fail, [], 0
+
+    def __call__(self, bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
+        assert (name, path, iface) == ("org.gnome.Calls", "/org/gnome/Calls", "org.gnome.Calls.EmergencyCalls")
+        if method in self.fail:
+            raise GLib.Error(method)
+        if method == "GetEmergencyContacts":
+            self.asked += 1
+            return ([(n, name_, 1, {}) for n, name_ in self.contacts],)
+        self.dialled.append(args.unpack()[0])
+        return ()
+
+
+@pytest.fixture
+def calls(ai, monkeypatch):
+    c = Calls()
+    monkeypatch.setattr(ai, "call", c)
+    monkeypatch.setattr(ai, "SYSLANG", "de")
+    return c
+
+
+@pytest.mark.parametrize("text, number, lang", [
+    ("Notruf", "112", "de"),
+    ("Ruf den Notruf!", "112", "de"),
+    ("Hab einen Unfall, ruf den Notruf", "112", "de"),
+    ("Ruf die Polizei", "112", "de"),
+    ("Hol einen Krankenwagen", "112", "de"),
+    ("Wähl eins eins zwei", "112", "de"),
+    ("Wähl 1 1 2", "112", "de"),
+    ("Call an ambulance", "112", "en"),
+    ("Call 911", "911", "en"),
+    ("Appelle les pompiers", "112", "fr"),
+    ("Kannst du den Notruf rufen?", "112", "de"),
+])
+def test_emergency_requests(ai, calls, text, number, lang):
+    got = ai.emergency_request(text)
+    if text == "Wähl eins eins zwei":  # the recogniser writes numbers as digits; words stay a normal call
+        assert got is None
+        return
+    assert got == (number, lang)
+
+
+@pytest.mark.parametrize("text", ["Wie ist die Notrufnummer?", "Was ist die Nummer der Polizei?", "Ruf Anna an",
+                                  "Ruf das Polizeirevier Mitte an", "Spiel was von The Police", "Wähl 0170 1122 33",
+                                  "Wähl 110"])
+def test_no_emergency_requests(ai, calls, text):
+    assert ai.emergency_request(text) is None
+
+
+def test_calls_is_asked_only_when_it_may_be_one(ai, calls):
+    ai.emergency_request("Ruf Anna an")
+    assert calls.asked == 0
+    ai.emergency_request("Ruf die Feuerwehr")
+    assert calls.asked == 1
+
+
+def test_the_service_said_picks_its_number(ai, calls):
+    calls.contacts = [("117", "Police"), ("144", "Ambulance"), ("118", "Fire Brigade")]
+    assert ai.emergency_request("Ruf die Feuerwehr")[0] == "118"
+    assert ai.emergency_request("Call the police")[0] == "117"
+    assert ai.emergency_request("Hol den Notarzt")[0] == "144"
+    assert ai.emergency_request("Notruf")[0] == "117"  # no 112 there: the first
+    assert ai.emergency_request("Wähl 144")[0] == "144"
+
+
+def test_without_calls_the_emergency_number_is_still_112(ai, calls):
+    calls.fail = ("GetEmergencyContacts",)
+    assert ai.emergency_request("Ruf die Polizei") == ("112", "de")
+
+
+def test_the_emergency_call_is_dialled_after_yes(ai, calls, monkeypatch):
+    q = ai.emergency_confirm("112", True, "de")
+    assert q.question == "Soll ich den Notruf 1 1 2 wählen?"
+    assert ai.emergency_confirm("112", False, "en").question == "Call the emergency number 1 1 2?"
+    assert q.action() is None and calls.dialled == ["112"]
+
+
+def test_an_emergency_call_calls_refuses_goes_out_as_a_call(ai, calls, monkeypatch):
+    launched = []
+    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(launch_default_for_uri=lambda uri, ctx: launched.append(uri)))
+    calls.fail = ("CallEmergencyContact",)
+    assert ai.emergency_confirm("110", False, "de").action() is None and launched == ["tel:110"]
+
+    def broken(uri, ctx):
+        raise GLib.Error("no handler")
+    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(launch_default_for_uri=broken))
+    assert ai.emergency_confirm("110", False, "de").action() == \
+        "Der Notruf ging nicht raus. Wähl bitte selbst die 1 1 0."
+
+
+def test_dry_runs_dial_no_emergency_call(ai, calls, monkeypatch):
+    monkeypatch.setattr(ai, "DRY", True)
+    assert ai.emergency_confirm("112", False, "fr").action() is None and calls.dialled == []
+
+
+def test_an_emergency_call_on_the_locked_phone_with_the_assistant_kept_off_it(ai, dialog, calls, monkeypatch):
+    said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"lock-screen": False, "data-access": []}))
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Notruf")
+    assert said[-1][0] == "Notruf 1 1 2 wählen?" and logged[-1]["intent"] == "emergency" and logged[-1]["asks"]
+
+
+# --- reading the inbox ------------------------------------------------------------------------------------------
+def raw_mail(sender, subject, body, html_=False):
+    msg = __import__("email.message", fromlist=["EmailMessage"]).EmailMessage()
+    msg["From"], msg["Subject"] = sender, subject
+    if html_:
+        msg.set_content("x")
+        msg.make_alternative()
+        msg.get_payload()[0].set_content(body)  # placeholder replaced below
+        msg.set_payload([])
+        msg.add_alternative(body, subtype="html")
+    else:
+        msg.set_content(body)
+    return msg.as_bytes().replace(b"\n", b"\r\n")
+
+
+@pytest.fixture
+def inbox(ai, mail, monkeypatch):
+    FakeIMAP.inbox = {b"4": raw_mail("Anna Weber <anna@example.org>", "Treffen", "Hallo, wir treffen uns um acht.\n> alt\n-- \nAnna"),
+                      b"7": raw_mail("shop@example.com", "Ihre Bestellung", "<p>Ist <b>versandt</b>&nbsp;heute</p><style>p{}</style>", True),
+                      b"9": raw_mail("Tom <tom@example.org>", "", "Kurz: ja.")}
+    monkeypatch.setattr(FakeIMAP, "no_inbox", False)
+    monkeypatch.setattr(ai, "ACCESS", set(ai.AREAS))
+    ai.forget()
+    return FakeIMAP.inbox
+
+
+@pytest.mark.parametrize("text", ["Hab ich neue Mails?", "Gibt es ungelesene E-Mails?", "Any new emails?",
+                                  "Lies meine Mails vor", "Ai-je des nouveaux mails ?"])
+def test_mail_questions_go_to_the_inbox(ai, text):
+    assert ai.rules(text, "email") == "news"
+
+
+@pytest.mark.parametrize("text", ["Schreib Anna eine Mail", "Schick Tom eine neue Mail"])
+def test_writing_a_mail_stays_writing(ai, text):
+    assert ai.rules(text, "email") == "email"
+
+
+def test_unread_mails_are_counted_and_named_newest_first(ai, inbox):
+    rnd = Rnd()
+    assert ai.do_news("Hab ich neue Mails?", False, "de", rnd) == \
+        "3 ungelesene Mails, von Tom, shop@example.com und Anna Weber."
+    log = FakeIMAP.last.log
+    assert ("select", "INBOX", "readonly") in log and not [e for e in log if "BODY[]" in " ".join(map(str, e))]
+    assert all("PEEK" in e[3] for e in log if e[:2] == ("uid", "FETCH"))
+    q, _ = ask(ai, "Lies sie vor")
+    assert q == ("Tom: ohne Betreff. Kurz: ja. shop@example.com: Ihre Bestellung. Ist versandt heute. "
+                 "Anna Weber: Treffen. Hallo, wir treffen uns um acht.")
+
+
+def test_one_unread_mail_and_more_than_named(ai, inbox, monkeypatch):
+    del inbox[b"4"], inbox[b"7"]
+    assert ai.do_news("Any new emails?", True, "en", Rnd()) == "One unread email from Tom."
+    inbox.update({str(n).encode(): raw_mail(f"P{n} <p{n}@example.org>", "s", "b") for n in range(10, 16)})
+    assert ai.do_news("Hab ich neue Mails?", True, "de", Rnd()) == \
+        "7 ungelesene Mails, von P15, P14 und P13 und weiteren."
+
+
+def test_read_at_once_and_big_mails_only_named(ai, inbox, monkeypatch):
+    monkeypatch.setattr(ai, "MAIL_READ_MAX", 10)
+    assert ai.do_news("Lies meine Mails vor", False, "fr", Rnd()) == \
+        "Tom: sans objet. shop@example.com: Ihre Bestellung. Anna Weber: Treffen."
+
+
+def test_no_unread_mail(ai, inbox):
+    inbox.clear()
+    assert ai.do_news("Hab ich neue Mails?", True, "de", Rnd()) == "Sie haben keine ungelesenen Mails."
+
+
+def test_inbox_that_cannot_be_reached(ai, inbox, mail, monkeypatch):
+    bus, _ = mail
+    FakeIMAP.no_inbox = True
+    assert ai.do_news("Hab ich neue Mails?", False, "de", Rnd()) == "Komm grad nicht an deinen Posteingang."
+    FakeIMAP.no_inbox = False
+    monkeypatch.setattr(FakeIMAP, "login", lambda *a: (_ for _ in ()).throw(ai.IMAP_ERROR("no")))
+    assert ai.do_news("Any new emails?", False, "en", Rnd()) == "I can't reach your inbox right now."
+    monkeypatch.setattr(FakeIMAP, "login", lambda *a: (_ for _ in ()).throw(OSError("down")))
+    assert ai.do_news("Any new emails?", False, "en", Rnd()) == "I can't reach your inbox right now."
+    bus.accounts = {"/a": account(ImapSupported=False)}
+    assert ai.do_news("Hab ich neue Mails?", False, "de", Rnd()) == "Es ist kein Mail-Konto zum Empfangen eingerichtet."
+    bus.fail = ("GetManagedObjects",)
+    assert ai.do_news("Hab ich neue Mails?", False, "de", Rnd()) == "Es ist kein Mail-Konto zum Empfangen eingerichtet."
+
+
+def test_reading_when_the_inbox_went_away(ai, inbox, mail, monkeypatch):
+    ai.do_news("Hab ich neue Mails?", False, "de", Rnd())
+    FakeIMAP.no_inbox = True
+    assert ask(ai, "Lies sie vor")[0] == "Komm grad nicht an deinen Posteingang."
+
+
+def test_mail_switched_off_in_the_settings(ai, inbox, monkeypatch):
+    ai.do_news("Hab ich neue Mails?", False, "de", Rnd())
+    monkeypatch.setattr(ai, "ACCESS", set(ai.AREAS) - {"email"})
+    assert ask(ai, "Lies sie vor")[0] == ai.no_access("email", False, "de")
+    assert ai.do_news("Hab ich neue Mails?", False, "de", Rnd()) == ai.no_access("email", False, "de")
+
+
+@pytest.mark.parametrize("parts, said", [
+    ([], ""),
+    ([("plain", "a\n\n  b")], "a b"),
+])
+def test_plain_text_of_odd_mails(ai, parts, said):
+    import email.message as em
+    msg = em.EmailMessage()
+    if parts:
+        msg.set_content(parts[0][1])
+    else:
+        msg["Content-Type"] = "image/png"
+    assert ai.plain_text(msg) == said
+
+
+def test_plain_text_with_a_broken_charset(ai):
+    import email
+    msg = email.message_from_bytes(b"Content-Type: text/plain; charset=nonsense-9\r\n\r\nhallo",
+                                   policy=email.policy.default)
+    assert ai.plain_text(msg) == ""
+
+
+def test_long_mails_are_cut_at_a_word(ai, inbox):
+    inbox[b"9"] = raw_mail("Tom <t@example.org>", "Lang", "wort " * 100)
+    text = ai.mail_texts([b"9"], chars=20)[b"9"]
+    assert text == "wort wort wort wort …"
+
+
+def test_a_server_without_sign_in_and_a_sent_folder_that_cannot_be_opened(ai, mail, monkeypatch):
+    bus, _ = mail
+    bus.accounts = {"/a": account(SmtpUseAuth=False)}
+    monkeypatch.setattr(FakeIMAP, "select", lambda self, box, readonly=False: ("NO", [b""]))
+    appended = []
+    monkeypatch.setattr(FakeIMAP, "append", lambda self, *a: appended.append(a[0]))
+    ai.send_mail("Anna", "anna@example.org", "Hallo", "Hallo Anna")
+    assert FakeSMTP.last.log == [("open", "smtp.example.net", 587, "FakeSMTP"), ("starttls",), ("quit",)]
+    assert appended == ['"Gesendete Objekte"']  # not checked for a copy: added
+
+
+# --- opening apps -----------------------------------------------------------------------------------------------
+class App:
+    def __init__(self, id_, name, generic="", keywords=(), show=True):
+        self.id, self.name, self.generic, self.keywords, self.show = id_, name, generic, list(keywords), show
+
+    def should_show(self):
+        return self.show
+
+    def get_id(self):
+        return self.id
+
+    def get_display_name(self):
+        return self.name
+
+    def get_name(self):
+        return self.name
+
+    def get_generic_name(self):
+        return self.generic
+
+    def get_keywords(self):
+        return self.keywords
+
+
+APPS = [App("org.gnome.Snapshot.desktop", "Kamera", "Camera", ["Foto", "Video"]),
+        App("firefox.desktop", "Firefox Web Browser", "Webbrowser"),
+        App("org.gnome.clocks.desktop", "Uhr", "", ["Wecker", "Timer", "Stoppuhr"]),
+        App("org.gnome.Settings.desktop", "Einstellungen"),
+        App("waydroid.com.android.settings.desktop", "Einstellungen"),
+        App("waydroid.org.example.bank.desktop", "Meine Bank"),
+        App("hidden.desktop", "Kamera Geheim", show=False)]
+
+
+@pytest.fixture
+def apps(ai, monkeypatch):
+    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(get_all=lambda: list(APPS)))
+    launched = []
+    monkeypatch.setattr(ai, "launch_app", launched.append)
+    return launched
+
+
+@pytest.mark.parametrize("text, app", [
+    ("Öffne die Kamera", "org.gnome.Snapshot.desktop"),
+    ("Öffne bitte die Kamera-App", "org.gnome.Snapshot.desktop"),
+    ("Starte Firefox", "firefox.desktop"),
+    ("Mach die Uhr auf", "org.gnome.clocks.desktop"),
+    ("Open the camera", "org.gnome.Snapshot.desktop"),
+    ("Öffne die Einstellungen", "org.gnome.Settings.desktop"),  # the phone's own before Android's
+    ("Starte meine Bank", "waydroid.org.example.bank.desktop"),
+    ("Lance le Webbrowser", "firefox.desktop"),
+    ("Öffne die Stoppuhr", "org.gnome.clocks.desktop"),
+])
+def test_apps_are_opened_by_name(ai, apps, text, app):
+    assert ai.rules(text, "other") == "app"
+    rnd = Rnd()
+    ai.do_app(text, False, "de", rnd)
+    assert apps == [app] and rnd.silent and rnd.raw2 == app
+
+
+@pytest.mark.parametrize("text, model", [
+    ("Starte einen Timer über 5 Minuten", "timer"), ("Starte das Radio", "music"), ("Öffne die Tür", "other"),
+    ("Mach das Licht an", "setting"), ("Starte den Hotspot", "setting"), ("Ruf Anna an", "call"),
+    ("Starte Kamera Geheim", "other"), ("Wie spät ist es?", "time"), ("Starte die Uhr", "timer"),
+])
+def test_other_requests_open_no_app(ai, apps, text, model):
+    assert ai.rules(text, model) != "app"
+
+
+def test_an_app_that_is_not_there(ai, apps):
+    assert ai.do_app("Öffne Photoshop", True, "en", Rnd()) == "I can't find an app called Photoshop."
+    assert ai.do_app("Kamera", False, "de", Rnd()) == "Ich finde keine App „“."
+
+
+@pytest.mark.parametrize("text, target", [("Öffne die Kamera-App", "Kamera"), ("Starte mir mal Firefox", "Firefox"),
+                                          ("Mach bitte die Uhr auf", "Uhr"), ("Öffne", None), ("Öffne 7 Zwerge", None),
+                                          ("Open my banking app please", "banking"), ("Kamera", None)])
+def test_app_target(ai, text, target):
+    assert ai.app_target(text) == target
+
+
+def test_app_score_of_an_empty_name(ai):
+    assert ai.app_score("x", "") == 0
+
+
+# --- the phone ringing ----------------------------------------------------------------------------------------
+class Ringing:
+    """The bus with Calls running: one call per path, as its object manager lists them."""
+
+    def __init__(self, calls=None, running=True):
+        self.calls = calls if calls is not None else {"/org/gnome/Calls/Call/1": {
+            "Inbound": True, "State": 5, "DisplayName": "Anna Weber", "Id": "+49 170 222"}}
+        self.running, self.done = running, []
+
+    def __call__(self, bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
+        if method == "NameHasOwner":
+            return (self.running,)
+        if method == "GetManagedObjects":
+            return ({p: {"org.gnome.Calls.Call": c} for p, c in self.calls.items()},)
+        self.done.append((path, method))
+        return ()
+
+
+@pytest.fixture
+def ringing(ai, monkeypatch):
+    r = Ringing()
+    monkeypatch.setattr(ai, "call", r)
+    monkeypatch.setattr(ai, "ACCESS", set(ai.AREAS))
+    return r
+
+
+@pytest.mark.parametrize("text, method, said", [
+    ("Annehmen", "Accept", "Angenommen."), ("Geh ran", "Accept", "Angenommen."), ("Nimm den Anruf an", "Accept", "Angenommen."),
+    ("Nicht rangehen", "Hangup", "Abgelehnt."), ("Ablehnen", "Hangup", "Abgelehnt."), ("Drück ihn weg", "Hangup", "Abgelehnt."),
+    ("Leise", "Silence", "Leise."), ("Answer it", "Accept", "Angenommen."),
+])
+def test_the_ringing_phone_is_answered_without_a_word(ai, ringing, text, method, said):
+    ring = ai.ringing_request(text)
+    rnd = Rnd()
+    assert ai.answer_ringing(ring, False, "de", rnd) == said and rnd.silent
+    assert ringing.done == [("/org/gnome/Calls/Call/1", method)]
+
+
+def test_who_is_calling(ai, ringing, monkeypatch):
+    assert ai.answer_ringing(ai.ringing_request("Wer ruft an?"), False, "de", Rnd()) == "Anna Weber ruft an."
+    ringing.calls["/org/gnome/Calls/Call/1"]["DisplayName"] = ""
+    assert ai.answer_ringing(ai.ringing_request("Who's calling?"), False, "en", Rnd()) == \
+        "plus 4 9 1 7 0 2 2 2 is calling."
+    ringing.calls["/org/gnome/Calls/Call/1"]["Id"] = ""
+    assert ai.answer_ringing(ai.ringing_request("Qui appelle ?"), False, "fr", Rnd()) == "Un numéro masqué."
+    monkeypatch.setattr(ai, "ACCESS", set())
+    assert ai.answer_ringing(ai.ringing_request("Wer ruft an?"), False, "de", Rnd()) == ai.no_access("calls", False, "de")
+
+
+@pytest.mark.parametrize("calls, running", [({}, True), ({"/c": {"Inbound": False, "State": 5}}, True),
+                                            ({"/c": {"Inbound": True, "State": 1}}, True), (None, False)])
+def test_no_ringing_no_answer(ai, monkeypatch, calls, running):
+    r = Ringing(calls, running)
+    monkeypatch.setattr(ai, "call", r)
+    assert ai.ringing_request("Annehmen") is None and ai.ringing_request("Wie spät ist es?") is None
+    ai.hush_ringing()
+    assert r.done == []
+
+
+def test_without_calls_on_the_bus(ai, monkeypatch):
+    def gone(*a, **k):
+        raise GLib.Error("no bus")
+    monkeypatch.setattr(ai, "call", gone)
+    assert ai.incoming_call() is None
+
+
+def test_the_button_hushes_the_ringtone(ai, ringing, monkeypatch):
+    ai.hush_ringing()
+    assert ringing.done == [("/org/gnome/Calls/Call/1", "Silence")]
+    monkeypatch.setattr(ai, "DRY", True)
+    ai.hush_ringing()
+    assert len(ringing.done) == 1
+    assert ai.answer_ringing(ai.ringing_request("Annehmen"), False, "de", Rnd()) == "Angenommen." and len(ringing.done) == 1
+
+
+def test_answering_on_the_locked_phone(ai, dialog, ringing, monkeypatch):
+    said, rounds, logged = dialog
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"lock-screen": False}))
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Geh ran")
+    assert ringing.done == [("/org/gnome/Calls/Call/1", "Accept")] and logged[-1]["intent"] == "call"
+    assert logged[-1]["silent"] and "text" not in logged[-1]
+
+
+# --- new SMS read aloud -----------------------------------------------------------------------------------------
+def chatty_db(path, rows=()):
+    db = sqlite3.connect(path)
+    db.executescript("CREATE TABLE threads (id INTEGER PRIMARY KEY, name TEXT, alias TEXT, visibility INT, last_read_id INT);"
+                     "CREATE TABLE messages (id INTEGER PRIMARY KEY, thread_id INT, body TEXT, body_type INT, direction INT, time INT);"
+                     "INSERT INTO threads VALUES (1, '+49 170 222', 'Anna', 0, 0), (2, '+49 30 999', '+49 30 999', 0, 0),"
+                     " (3, '+49 30 555', 'Archiv', 1, 0);")
+    for r in rows:
+        db.execute("INSERT INTO messages (thread_id, body, body_type, direction, time) VALUES (?, ?, ?, ?, ?)", r)
+    db.commit()
+    return db
+
+
+@pytest.fixture
+def aloud(ai, tmp_path, monkeypatch):
+    path = tmp_path / "chatty.db"
+    db = chatty_db(path, [(1, "alt", 0, 1, int(datetime.datetime.now().timestamp()))])
+    monkeypatch.setattr(ai, "CHATTY_DB", str(path))
+    monkeypatch.setattr(ai, "READ_ALOUD", {"last": None})
+    said = []
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, lang)))
+    monkeypatch.setattr(ai, "record", lambda kind, text="": None)
+    monkeypatch.setattr(ai, "SYSLANG", "de")
+    monkeypatch.setattr(ai, "CURRENT", None)
+    monkeypatch.setattr(ai, "SPEAKING", None)
+    monkeypatch.setattr(ai, "calls_busy", lambda: False)
+    monkeypatch.setattr(ai, "locked", lambda: False)
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
+    monkeypatch.setattr(ai, "read_messages_mode", lambda: "headset")
+    monkeypatch.setattr(ai, "default_sink", lambda: "bluez_output.00_11.1")
+    monkeypatch.setattr(ai, "contacts_by_number", lambda: {ai.tail("+49 170 222"): ("Anna Weber", [])})
+    ai.watch_messages()  # the first look: what is there is old
+
+    def new(*rows):
+        now = int(datetime.datetime.now().timestamp())
+        for thread, body, kind in rows:
+            db.execute("INSERT INTO messages (thread_id, body, body_type, direction, time) VALUES (?, ?, ?, 1, ?)",
+                       (thread, body, kind, now))
+        db.commit()
+    return said, new, db
+
+
+def test_a_new_sms_is_read_aloud_with_the_headset(ai, aloud):
+    said, new, _ = aloud
+    assert said == []
+    new((1, "Bin gleich da", 0))
+    assert ai.watch_messages() is True
+    assert said == [("Neue Nachricht von Anna Weber: Bin gleich da.", "de")]
+    ai.watch_messages()
+    assert len(said) == 1  # once
+
+
+def test_several_new_ones_and_who_they_are_from(ai, aloud, monkeypatch):
+    said, new, _ = aloud
+    monkeypatch.setattr(ai, "contacts_by_number", lambda: {})
+    new((1, "Eins!", 0), (2, "<b>Zwei</b>", 3), (1, "x", 7), (1, "Vier", 0), (3, "archiviert", 0))
+    ai.watch_messages()
+    assert said[-1][0] == ("4 neue Nachrichten. Anna: Eins! einer unbekannten Nummer: Zwei. Anna: ein Anhang. "
+                           "Und 1 weitere.")
+
+
+def test_without_the_contacts_area_the_chats_own_name(ai, aloud, monkeypatch):
+    said, new, _ = aloud
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"data-access": ["messages"]}))
+    monkeypatch.setattr(ai, "contacts_by_number", lambda: pytest.fail("contacts are not read"))
+    new((1, "Hallo &amp; tschüss", 2))
+    ai.watch_messages()
+    assert said[-1][0] == "Neue Nachricht von Anna: Hallo & tschüss."
+
+
+@pytest.mark.parametrize("change", ["off", "no headset", "no messages", "locked"])
+def test_not_read_aloud_and_not_later_either(ai, aloud, monkeypatch, change):
+    said, new, _ = aloud
+    if change == "off":
+        monkeypatch.setattr(ai, "read_messages_mode", lambda: "off")
+    elif change == "no headset":
+        monkeypatch.setattr(ai, "default_sink", lambda: "hal_output")
+    elif change == "no messages":
+        monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"data-access": ["contacts"]}))
+    else:
+        monkeypatch.setattr(ai, "locked", lambda: True)
+        monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"lock-screen": False}))
+    new((1, "geheim", 0))
+    ai.watch_messages()
+    monkeypatch.setattr(ai, "read_messages_mode", lambda: "always")
+    monkeypatch.setattr(ai, "default_sink", lambda: "hal_output")
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
+    monkeypatch.setattr(ai, "locked", lambda: False)
+    ai.watch_messages()
+    assert said == []
+
+
+def test_always_reads_through_the_speaker(ai, aloud, monkeypatch):
+    said, new, _ = aloud
+    monkeypatch.setattr(ai, "read_messages_mode", lambda: "always")
+    monkeypatch.setattr(ai, "default_sink", lambda: "hal_output")
+    new((1, "Hallo", 0))
+    ai.watch_messages()
+    assert said == [("Neue Nachricht von Anna Weber: Hallo.", "de")]
+
+
+@pytest.mark.parametrize("busy", ["call", "conversation", "speaking"])
+def test_messages_wait_for_the_call_or_the_conversation(ai, aloud, monkeypatch, busy):
+    said, new, _ = aloud
+    target = {"call": ("calls_busy", lambda: True), "conversation": ("CURRENT", object()),
+              "speaking": ("SPEAKING", object())}[busy]
+    monkeypatch.setattr(ai, *target)
+    new((1, "Später", 0))
+    ai.watch_messages()
+    assert said == []
+    monkeypatch.setattr(ai, *{"call": ("calls_busy", lambda: False), "conversation": ("CURRENT", None),
+                              "speaking": ("SPEAKING", None)}[busy])
+    ai.watch_messages()
+    assert said == [("Neue Nachricht von Anna Weber: Später.", "de")]
+
+
+def test_old_ones_and_a_new_database_are_not_read(ai, aloud, monkeypatch):
+    said, new, db = aloud
+    db.execute("INSERT INTO messages (thread_id, body, body_type, direction, time) VALUES (1, 'uralt', 0, 1, 1)")
+    db.commit()
+    ai.watch_messages()
+    assert said == []
+    db.execute("DELETE FROM messages")
+    db.commit()
+    ai.watch_messages()  # fewer than before: a new database, taken as it is
+    assert ai.READ_ALOUD["last"] == 0
+    new((1, "Neu", 0))
+    ai.watch_messages()
+    assert said == [("Neue Nachricht von Anna Weber: Neu.", "de")]
+
+
+def test_without_chattys_history_nothing_happens(ai, aloud, monkeypatch, tmp_path):
+    monkeypatch.setattr(ai, "CHATTY_DB", str(tmp_path / "missing.db"))
+    assert ai.watch_messages() is True and aloud[0] == []
+
+
+def test_a_failure_costs_a_log_line(ai, aloud, monkeypatch):
+    said, new, _ = aloud
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+    monkeypatch.setattr(ai, "speak", lambda *a, **k: (_ for _ in ()).throw(GLib.Error("no voice")))
+    new((1, "x", 0))
+    assert ai.watch_messages() is True and logged == [{"error": "read aloud: Error"}]
+
+
+def test_long_messages_are_cut(ai):
+    assert ai.message_body("wort " * 100, 0, "de").endswith("wort …")
+    assert ai.message_body(None, 1, "en") == ""
+
+
+def test_dry_runs_read_nothing_aloud(ai, aloud, monkeypatch):
+    said, new, _ = aloud
+    monkeypatch.setattr(ai, "DRY", True)
+    new((1, "x", 0))
+    ai.watch_messages()
+    assert said == []
+
+
+@pytest.mark.parametrize("has, value, mode", [(False, None, "headset"), (True, "off", "off"), (True, "always", "always")])
+def test_read_messages_mode_from_the_settings(ai, monkeypatch, has, value, mode):
+    schema = types.SimpleNamespace(has_key=lambda k: has)
+    monkeypatch.setattr(ai.Gio, "SettingsSchemaSource", types.SimpleNamespace(
+        get_default=lambda: types.SimpleNamespace(lookup=lambda s, r: schema)))
+    monkeypatch.setattr(ai.Gio, "Settings", types.SimpleNamespace(new=lambda s: types.SimpleNamespace(get_string=lambda k: value)))
+    assert ai.read_messages_mode() == mode
+    monkeypatch.setattr(ai.Gio, "SettingsSchemaSource", types.SimpleNamespace(get_default=lambda: None))
+    assert ai.read_messages_mode() == "headset"
+
+
+@pytest.mark.parametrize("running, calls, busy", [
+    (False, {}, False), (True, {}, False), (True, {"/c": {"org.gnome.Calls.Call": {"State": 1}}}, True),
+    (True, {"/c": {"org.gnome.Calls.Call": {"State": 6}}}, False), (True, {"/c": {}}, False)])
+def test_calls_busy(ai, monkeypatch, running, calls, busy):
+    def bus(b, name, path, iface, method, args=None, *rest, **kw):
+        return (running,) if method == "NameHasOwner" else (calls,)
+    monkeypatch.setattr(ai, "call", bus)
+    assert ai.calls_busy() is busy
+    monkeypatch.setattr(ai, "call", lambda *a, **k: (_ for _ in ()).throw(GLib.Error("x")))
+    assert ai.calls_busy() is False
+
+
+# --- the phone's own figures ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text, kind", [
+    ("Wie viel Daten habe ich verbraucht?", "data"), ("Wie ist mein Datenverbrauch?", "data"),
+    ("How much data have I used?", "data"), ("Wie viel mobile Daten noch übrig?", "data"),
+    ("Wie lange war ich heute am Handy?", "screen"), ("Bildschirmzeit gestern", "screen"), ("What's my screen time?", "screen"),
+    ("Was verbraucht so viel Akku?", "energy"), ("Welche App frisst meinen Akku?", "energy"),
+    ("Which app drains the battery?", "energy"), ("Qu'est-ce qui consomme la batterie ?", "energy"),
+])
+def test_figures_of_the_phone(ai, text, kind):
+    assert ai.stats_kind(text) == kind and ai.rules(text, "question") == "stats"
+
+
+@pytest.mark.parametrize("text", ["Wie voll ist der Akku?", "Mobile Daten aus", "Wie spät ist es?"])
+def test_no_figures(ai, text):
+    assert ai.stats_kind(text) is None
+
+
+class SystemBus:
+    def __init__(self, sims, usage, fail=False):
+        self.sims, self.usage, self.fail = sims, usage, fail
+
+    def __call__(self, bus, name, path, iface, method, args=None, *rest, **kw):
+        if self.fail:
+            raise GLib.Error("no modem")
+        if method == "GetManagedObjects":
+            return ({f"/org/freedesktop/ModemManager1/SIM/{i}": {"org.freedesktop.ModemManager1.Sim": {"SimIdentifier": s}}
+                     for i, s in enumerate(self.sims)} | {"/m": {"other": {}}},)
+        return (self.usage[args.unpack()[0]],)
+
+
+def usage(used, limit=0, active=True, paused=False, end_days=10):
+    end = datetime.datetime.combine(TODAY + datetime.timedelta(end_days), datetime.time(12)).timestamp()
+    return {"received": used - 10 ** 6, "sent": 10 ** 6, "limit": limit, "active": active, "paused": paused,
+            "cycle-end": int(end)}
+
+
+def test_data_usage_of_the_sim_with_data(ai, monkeypatch):
+    monkeypatch.setattr(ai, "call", SystemBus(["8949000000000000001", "8949000000000000002"],
+                                              {"8949000000000000001": usage(5 * 10 ** 8, active=False),
+                                               "8949000000000000002": usage(3_200_000_000, 10 ** 10, end_days=1)}))
+    assert ai.do_stats("Wie viel Daten habe ich verbraucht?", False, "de", Rnd()) == \
+        "Seit Beginn des Abrechnungszeitraums 3,2 Gigabyte mobile Daten, von 10 Gigabyte. Er endet morgen."
+
+
+def test_data_usage_paused_and_without_a_sim_with_data(ai, monkeypatch):
+    monkeypatch.setattr(ai, "call", SystemBus(["1"], {"1": usage(10 ** 10, 10 ** 10, active=False, paused=True, end_days=0)}))
+    assert ai.do_stats("How much data have I used?", False, "en", Rnd()) == \
+        ("10 gigabytes of mobile data this billing period, of 10 gigabytes. It ends today. "
+         "Mobile data is paused for the limit.")
+    monkeypatch.setattr(ai, "call", SystemBus(["1"], {"1": {"received": 400 * 10 ** 6, "sent": 0}}))
+    assert ai.do_stats("Combien de données mobiles consommées ?", False, "fr", Rnd()) == \
+        "400 mégaoctets de données mobiles sur cette période."
+
+
+@pytest.mark.parametrize("bus", [SystemBus([], {}), SystemBus([], {}, fail=True)])
+def test_data_usage_without_figures(ai, monkeypatch, bus):
+    monkeypatch.setattr(ai, "call", bus)
+    assert ai.do_stats("Datenverbrauch?", True, "de", Rnd()) == "Zum Datenverbrauch habe ich gerade keine Zahlen."
+
+
+def test_screen_time_today_and_yesterday(ai, monkeypatch, tmp_path):
+    hist = tmp_path / "history.json"
+    midnight = datetime.datetime.combine(TODAY, datetime.time()).astimezone().timestamp()
+    hist.write_text(json.dumps([
+        {"oldState": 0, "newState": 1, "wallTimeSecs": midnight - 3600},  # from yesterday 23:00 into today
+        {"oldState": 1, "newState": 0, "wallTimeSecs": midnight + 1800},
+        {"oldState": 0, "newState": 1, "wallTimeSecs": midnight + 7200},
+        {"oldState": 1, "newState": 1, "wallTimeSecs": midnight + 7300},
+        {"oldState": 1, "newState": 0, "wallTimeSecs": midnight + 7200 + 2 * 3600 + 60}, "junk"]))
+    monkeypatch.setattr(ai, "SCREEN_HISTORY", str(hist))
+    monkeypatch.setattr(ai.time, "time", lambda: midnight + 20 * 3600)
+    assert ai.do_stats("Wie lange war ich heute am Handy?", False, "de", Rnd()) == \
+        "Heute 2 Stunden und 31 Minuten am Telefon."
+    assert ai.do_stats("Screen time yesterday?", False, "en", Rnd()) == "Yesterday 1 hour on the phone."
+    hist.write_text(json.dumps([{"oldState": 0, "newState": 1, "wallTimeSecs": midnight + 19 * 3600 + 59 * 60}]))
+    assert ai.do_stats("Temps d'écran ?", False, "fr", Rnd()) == "Aujourd'hui, 1 minute sur le téléphone."
+    hist.write_text("{}")
+    assert ai.do_stats("Bildschirmzeit", False, "de", Rnd()) == "Heute 0 Minuten am Telefon."
+    hist.unlink()
+    assert ai.do_stats("Bildschirmzeit", False, "de", Rnd()) == "Die Bildschirmzeit wird nicht aufgezeichnet."
+
+
+def test_battery_use_by_app(ai, monkeypatch, tmp_path):
+    f = tmp_path / "usage"
+    now = int(ai.time.time() // 3600)
+    f.write_text("# plinius-energy 1: hour key mJ-on mJ-off ms-on ms-off name\n"
+                 f"{now}\tapp/firefox\t500.0\t100.0\t1\t1\tfirefox\n"
+                 f"{now - 1}\tapp/firefox\t200.0\t0.0\t1\t1\tfirefox\n"
+                 f"{now}\tandroid/com.example\t150.0\t50.0\t1\t1\tx\n"
+                 f"{now}\tsystem/phosh.service\t150.0\t0\t1\t1\tphosh\n"
+                 f"{now}\tapp/hidden\t50.0\t0\t1\t1\th\n"
+                 f"{now - 30}\tapp/firefox\t9999.0\t0\t1\t1\told\n"
+                 f"{now}\tapp/firefox\tx\t0\t1\t1\tbroken\n"
+                 "short line\n")
+    monkeypatch.setattr(ai, "ENERGY_FILE", str(f))
+
+    infos = [App("firefox.desktop", "Firefox"), App("hidden.desktop", "Hidden", show=False)]
+    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(get_all=lambda: infos))
+    assert ai.do_stats("Welche App frisst meinen Akku?", False, "de", Rnd()) == \
+        "In den letzten 24 Stunden brauchten am meisten: Firefox 67 Prozent und Android 17 Prozent."
+    f.write_text("# empty\n")
+    assert ai.do_stats("Which app drains the battery?", False, "en", Rnd()) == "No figures for the last 24 hours yet."
+    f.unlink()
+    assert ai.do_stats("Qu'est-ce qui consomme la batterie ?", False, "fr", Rnd()) == \
+        "Je ne peux pas lire la consommation des applications."
+
+
+@pytest.mark.parametrize("n, lang, said", [(60, "de", "1 Minute"), (1, "de", "0 Minuten"), (3600, "en", "1 hour"), (7260, "fr", "2 heures et 1 minute")])
+def test_say_duration(ai, n, lang, said):
+    assert ai.say_duration(n, lang) == said
+
+
+# --- maps ---------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text, req", [
+    ("Navigiere zum Hauptbahnhof", ("dest", "Hauptbahnhof")), ("Bring mich nach Hamburg", ("dest", "Hamburg")),
+    ("Wie komme ich zur Post?", ("dest", "Post")), ("Take me to the airport", ("dest", "airport")),
+    ("Emmène-moi à la gare", ("dest", "gare")), ("Navigier zu Anna", ("dest", "Anna")),
+    ("Wo bin ich?", ("here", None)), ("Where am I", ("here", None)),
+    ("Wie spät ist es?", None), ("Bring mich zum Lachen", ("dest", "Lachen")),
+])
+def test_maps_requests(ai, text, req):
+    assert ai.maps_request(text) == req
+
+
+@pytest.mark.parametrize("text, model, intent", [("Navigiere zum Hauptbahnhof", "other", "maps"), ("Wo bin ich?", "question", "maps"),
+                                                 ("Schreib Anna: navigier zu mir", "message", "message")])
+def test_maps_rule(ai, text, model, intent):
+    assert ai.rules(text, model) == intent
+
+
+@pytest.fixture
+def maps(ai, monkeypatch, book):
+    opened = []
+    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(launch_default_for_uri=lambda uri, ctx: opened.append(uri)))
+    monkeypatch.setattr(ai, "ACCESS", set(ai.AREAS))
+    return opened
+
+
+def test_a_place_is_shown_in_the_maps_app(ai, maps):
+    rnd = Rnd()
+    assert ai.do_maps("Navigiere zum Hauptbahnhof Süd", False, "de", rnd) == "Ich zeige Hauptbahnhof Süd in der Karte."
+    assert maps == ["maps:q=Hauptbahnhof%20S%C3%BCd"] and not rnd.silent
+
+
+def test_where_am_i_opens_the_map(ai, maps):
+    rnd = Rnd()
+    assert ai.do_maps("Wo bin ich?", True, "en", rnd) == "The map shows where you are."
+    assert maps == ["maps:"] and rnd.silent
+
+
+def test_a_contact_is_found_at_their_address(ai, maps, monkeypatch):
+    monkeypatch.setattr(ai, "find_contacts", lambda name: (name, [("Anna Weber", [("ADR", "HOME", ";;Hauptstraße 1;Berlin;;10115;")])]))
+    assert ai.do_maps("Navigier zu Anna", False, "fr", Rnd()) == "J'affiche Anna Weber sur la carte."
+    assert maps == ["maps:q=" + ai.urllib.parse.quote("Hauptstraße 1, Berlin, 10115")]
+    monkeypatch.setattr(ai, "ACCESS", set(ai.AREAS) - {"contacts"})
+    monkeypatch.setattr(ai, "find_contacts", lambda name: pytest.fail("the contacts are not read"))
+    ai.do_maps("Navigier zu Anna", False, "de", Rnd())
+    assert maps[-1] == "maps:q=Anna"
+
+
+def test_a_contact_without_an_address_is_a_place(ai, maps, monkeypatch):
+    monkeypatch.setattr(ai, "find_contacts", lambda name: (name, [("Anna Weber", [("TEL", "CELL", "1")])]))
+    ai.do_maps("Navigier zu Anna", False, "de", Rnd())
+    assert maps == ["maps:q=Anna"]
+
+
+def test_without_a_maps_app(ai, monkeypatch):
+    def none(uri, ctx):
+        raise GLib.Error("no handler")
+    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(launch_default_for_uri=none))
+    assert ai.do_maps("Wo bin ich?", False, "de", Rnd()) == "Es ist keine Karten-App installiert."
+
+
+def test_dry_runs_open_no_map(ai, maps, monkeypatch):
+    monkeypatch.setattr(ai, "DRY", True)
+    ai.do_maps("Wo bin ich?", False, "de", Rnd())
+    assert maps == []
+
+
+# --- photos -------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text, model, intent", [
+    ("Mach ein Foto", "other", "photo"), ("Mach in 5 Sekunden ein Foto", "timer", "photo"), ("Take a picture", "other", "photo"),
+    ("Prends une photo", "other", "photo"), ("Mach ein Bildschirmfoto", "setting", "setting"),
+    ("Schick Anna ein Foto", "message", "message"), ("Wie mache ich ein Foto?", "question", "question"),
+])
+def test_photo_rule(ai, text, model, intent):
+    assert ai.rules(text, model) == intent
+
+
+class Snap:
+    def __init__(self, windows=(), fail=()):
+        self.windows, self.fail, self.done = list(windows), fail, []
+
+    def __call__(self, bus, name, path, iface, method, args=None, *rest, **kw):
+        if method in self.fail:
+            raise GLib.Error(method)
+        if method == "Introspect":
+            return ("<node>" + "".join(f'<node name="{w}"/>' for w in self.windows) + "</node>",)
+        self.done.append((path, args.unpack()[0]))
+        return ()
+
+
+@pytest.fixture
+def camera(ai, monkeypatch):
+    glib = FakeGLib()
+    monkeypatch.setattr(ai, "GLib", glib)
+    snap = Snap()
+    monkeypatch.setattr(ai, "call", snap)
+    launched, logged = [], []
+    monkeypatch.setattr(ai, "launch_app", launched.append)
+    monkeypatch.setattr(ai, "log", logged.append)
+    return glib, snap, launched, logged
+
+
+def test_a_photo_once_the_camera_is_up(ai, camera):
+    glib, snap, launched, _ = camera
+    rnd = Rnd()
+    assert ai.do_photo("Mach ein Foto", False, "de", rnd) == "Foto." and rnd.silent and rnd.raw2 == "photo 0"
+    assert launched == ["org.gnome.Snapshot.desktop"]
+    look = glib.of_kind("timeout")[0]
+    assert glib.fire(look) is True  # no window yet
+    snap.windows = ["1", "2"]
+    assert glib.fire(look) is False
+    shot = glib.of_kind("timeout")[0]
+    assert glib.sources[shot][1] == 2500
+    glib.fire(shot)
+    assert snap.done == [("/org/gnome/Snapshot/window/2", "take-picture")]
+
+
+def test_a_photo_in_some_seconds_is_said(ai, camera):
+    glib, snap, _, _ = camera
+    snap.windows = ["1"]
+    rnd = Rnd()
+    assert ai.do_photo("Mach in 5 Sekunden ein Foto", False, "en", rnd) == "Photo in 5 seconds." and not rnd.silent
+    glib.fire(glib.of_kind("timeout")[0])
+    assert glib.sources[glib.of_kind("timeout")[0]][1] == 7500
+    assert ai.do_photo("Prends une photo dans 99 secondes", False, "fr", Rnd()) == "Photo dans 30 secondes."
+
+
+def test_no_camera_window_comes(ai, camera):
+    glib, snap, _, logged = camera
+    snap.fail = ("Introspect",)
+    ai.do_photo("Mach ein Foto", False, "de", Rnd())
+    look = glib.of_kind("timeout")[0]
+    while glib.fire(look):
+        pass
+    assert logged == [{"error": "photo: no camera window"}] and snap.done == []
+
+
+def test_a_shutter_that_fails_costs_a_log_line(ai, camera):
+    glib, snap, _, logged = camera
+    snap.fail = ("Activate",)
+    assert ai.shoot("/org/gnome/Snapshot/window/1") is False and logged == [{"error": "photo: Error"}]
+
+
+def test_dry_runs_take_no_photo(ai, camera, monkeypatch):
+    monkeypatch.setattr(ai, "DRY", True)
+    ai.do_photo("Mach ein Foto", False, "de", Rnd())
+    assert camera[2] == []
+
+
+# --- the new kinds of request reach their handlers ---------------------------------------------------------------
+@pytest.mark.parametrize("intent,handler", [("email", "do_send"), ("message", "do_send"), ("app", "do_app"),
+                                            ("stats", "do_stats"), ("maps", "do_maps"), ("photo", "do_photo")])
+def test_each_new_kind_goes_to_its_handler(ai, closing, monkeypatch, intent, handler):
+    hear, said, logged, ended = closing
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: f"{intent} - casual de")
+    monkeypatch.setattr(ai, "rules", lambda text, model: model)
+    monkeypatch.setattr(ai, "locked", lambda: False)
+    called = []
+    monkeypatch.setattr(ai, handler, lambda *a: called.append(a) or "Erledigt.")
+    hear("Mach das bitte für mich", kind="command")
+    assert called and logged[-1]["intent"] == intent
+    assert said[-1][0] == "Erledigt."
+
+
+# --- alarms of GNOME Clocks (gnome-clocks-plinius rings them, from suspend too) -----------------------------------
+CLOCKS_XML = """<schemalist><schema id="org.gnome.clocks" path="/org/gnome/clocks/">
+<key name="alarms" type="aa{sv}"><default>[]</default></key></schema></schemalist>"""
+NOW = datetime.datetime(2026, 12, 7, 22, 15, 30).astimezone()  # a Monday evening
+
+
+@pytest.fixture
+def clocks(ai, settings, monkeypatch, tmp_path):
+    new = settings(("org.gnome.clocks.gschema.xml", CLOCKS_XML))
+    wake = tmp_path / "plinius-alarm-wake"
+    wake.write_text("")
+    monkeypatch.setattr(ai, "ALARM_WAKE", str(wake))
+    now = [NOW]
+    monkeypatch.setattr(ai, "clock_now", lambda: now[0])
+    monkeypatch.setattr(ai, "locked", lambda: False)
+    clock = new("org.gnome.clocks")
+
+    def stored():
+        return clock.get_value("alarms").unpack()
+
+    def put(*alarms):
+        clock.set_value("alarms", GLib.Variant("aa{sv}", list(alarms)))
+
+    def ask(text, f=False, lang="de"):
+        rnd = types.SimpleNamespace(silent=False, listen=0)
+        return ai.do_alarm(text, f, lang, rnd), rnd
+    return types.SimpleNamespace(stored=stored, put=put, ask=ask, now=now, wake=wake)
+
+
+def an_alarm(hour, minute, ring=None, days=(), id="a1", **more):
+    a = {"name": GLib.Variant("s", "Wecker"), "id": GLib.Variant("s", id), "hour": GLib.Variant("i", hour),
+         "minute": GLib.Variant("i", minute), "days": GLib.Variant("ai", list(days)),
+         "snooze_minutes": GLib.Variant("i", 10), "ring_minutes": GLib.Variant("i", 5)}
+    if ring is not None:
+        a["ring_time"] = GLib.Variant("s", ring.isoformat())
+    a.update(more)
+    return a
+
+
+def on_day(day, hour, minute=0):
+    return datetime.datetime(2026, 12, day, hour, minute).astimezone()
+
+
+def ring_of(a):
+    return datetime.datetime.fromisoformat(a["ring_time"])
+
+
+@pytest.mark.parametrize("text, ring, days, said", [
+    ("Weck mich um halb sieben", on_day(8, 6, 30), [], "Wecker morgen um 6:30 Uhr ist gestellt."),
+    ("Stell den Wecker auf 7 Uhr", on_day(8, 7), [], "Wecker morgen um 7 Uhr ist gestellt."),
+    ("Wecker übermorgen um sieben", on_day(9, 7), [], "Wecker übermorgen um 7 Uhr ist gestellt."),
+    ("Weck mich um 23 Uhr", on_day(7, 23), [], "Wecker heute um 23 Uhr ist gestellt."),
+    ("Wecker werktags um 6 Uhr", on_day(8, 6), [1, 2, 3, 4, 5],
+     "Wecker werktags um 6 Uhr, zuerst morgen um 6 Uhr."),
+    ("Jeden Samstag um 9 Uhr wecken", on_day(12, 9), [6],
+     "Wecker samstags um 9 Uhr, zuerst am Samstag, 12. Dezember um 9 Uhr."),
+    ("Wecker täglich um 6:45", on_day(8, 6, 45), [1, 2, 3, 4, 5, 6, 7],
+     "Wecker täglich um 6:45 Uhr, zuerst morgen um 6:45 Uhr."),
+    ("Weck mich montags und mittwochs um 6", on_day(9, 6), [1, 3],
+     "Wecker montags und mittwochs um 6 Uhr, zuerst übermorgen um 6 Uhr."),
+    ("Weck mich in 20 Minuten", on_day(7, 22, 36), [], "Wecker heute um 22:36 Uhr ist gestellt."),
+    ("Weck mich in einer halben Stunde", on_day(7, 22, 46), [], "Wecker heute um 22:46 Uhr ist gestellt."),
+    ("Weck mich in einer Stunde", on_day(7, 23, 16), [], "Wecker heute um 23:16 Uhr ist gestellt."),
+])
+def test_an_alarm_is_set(ai, clocks, text, ring, days, said):
+    reply, rnd = clocks.ask(text)
+    assert reply == said and rnd.silent
+    (a,) = clocks.stored()
+    assert ring_of(a) == ring and a["days"] == days and a["name"] == "Wecker"
+    assert (a["hour"], a["minute"]) == (ring.hour, ring.minute) and a["ring_minutes"] == 5 and a["snooze_minutes"] == 10
+    assert len(a["id"]) == 32 and "sound_uri" not in a
+
+
+def test_an_alarm_in_english_and_french(ai, clocks):
+    assert clocks.ask("Wake me at 7", lang="en")[0] == "The alarm rings tomorrow at 7 am."
+    assert clocks.ask("Réveille-moi à 7 h 30", lang="fr")[0] == "Le réveil sonnera demain à 7 h 30."
+    assert [a["name"] for a in clocks.stored()] == ["Alarm", "Réveil"]
+    assert clocks.ask("Wake me on weekdays at 6", lang="en")[0] == \
+        "The alarm rings on weekdays at 6 am, first tomorrow at 6 am."
+    assert clocks.ask("Weck mich jeden Montag um 6", f=True)[0] == \
+        "Der Wecker klingelt montags um 6 Uhr, zuerst am Montag, 14. Dezember um 6 Uhr."
+    assert clocks.ask("Weck mich jeden Montag und Freitag um 7", lang="en")[0].startswith(
+        "The alarm rings on Mondays and Fridays at 7 am")
+    assert clocks.ask("Réveil le lundi et le mardi à 8 h tous les", lang="fr")[0].startswith(
+        "Le réveil sonne le lundi et mardi à 8 h")
+
+
+def test_the_sound_of_clocks_alarms_is_kept(ai, clocks):
+    clocks.put(an_alarm(5, 0, sound_uri=GLib.Variant("s", "file:///usr/share/sounds/beep.oga")))
+    clocks.ask("Weck mich um 7")
+    assert clocks.stored()[1]["sound_uri"] == "file:///usr/share/sounds/beep.oga"
+
+
+def test_the_same_alarm_is_switched_on_again(ai, clocks):
+    clocks.put(an_alarm(6, 30))
+    reply, rnd = clocks.ask("Weck mich um halb sieben")
+    (a,) = clocks.stored()
+    assert ring_of(a) == on_day(8, 6, 30) and a["id"] == "a1" and reply == "Wecker morgen um 6:30 Uhr ist gestellt."
+    # Already on: nothing written, the same answer
+    assert clocks.ask("Wecker um halb sieben")[0] == "Wecker morgen um 6:30 Uhr ist gestellt."
+    assert len(clocks.stored()) == 1
+
+
+def test_a_time_that_has_passed(ai, clocks):
+    reply, rnd = clocks.ask("Wecker heute um 6")
+    assert reply == "Heute um 6 Uhr ist schon vorbei." and clocks.stored() == []
+    assert clocks.ask("Alarm today at 6", lang="en")[0] == "6 am today has passed already."
+    assert clocks.ask("Réveil aujourd'hui à 6 h", lang="fr")[0] == "6 h aujourd'hui, c'est déjà passé."
+
+
+def test_no_time_asks_for_one(ai, clocks):
+    assert clocks.ask("Stell einen Wecker")[0] == "Wann soll der Wecker klingeln?"
+    assert clocks.ask("Wecker", f=True)[0] == "Für wann soll ich den Wecker stellen?"
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)))
+    assert clocks.ask("Hab ich einen Wecker?")[0] == "Der Wecker klingelt morgen um 6:30 Uhr."
+
+
+def test_the_alarms_are_named(ai, clocks):
+    assert clocks.ask("Welche Wecker sind gestellt?")[0] == "Es ist kein Wecker gestellt."
+    clocks.put(an_alarm(7, 0, on_day(12, 7), days=[6], id="b"), an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(5, 0, id="off"))
+    assert clocks.ask("Wann klingelt mein Wecker?")[0] == \
+        "2 Wecker sind gestellt: morgen um 6:30 Uhr und am Samstag, 12. Dezember um 7 Uhr."
+    assert clocks.ask("Which alarms are set?", lang="en")[0] == \
+        "2 alarms are set: tomorrow at 6:30 am and on Saturday, December 12 at 7 am."
+    assert clocks.ask("Quels réveils sont réglés ?", lang="fr")[0].startswith("2 réveils sont réglés : demain à 6 h 30")
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)))
+    assert clocks.ask("Is an alarm set?", lang="en")[0] == "The alarm rings tomorrow at 6:30 am."
+    clocks.put()
+    assert clocks.ask("Is an alarm set?", lang="en")[0] == "No alarm is set."
+
+
+def test_an_alarm_is_switched_off_after_a_yes(ai, clocks):
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(7, 0, on_day(8, 7), id="b"))
+    reply, rnd = clocks.ask("Mach den Wecker um halb sieben aus")
+    assert isinstance(reply, ai.Confirm) and reply.question == "Den Wecker morgen um 6:30 Uhr ausschalten?"
+    assert len(clocks.stored()) == 2 and "ring_time" in clocks.stored()[0]  # nothing before the yes
+    assert reply.action() == "Erledigt."
+    first, second = clocks.stored()
+    assert "ring_time" not in first and first["id"] == "a1" and ring_of(second) == on_day(8, 7)
+
+
+def test_an_alarm_is_deleted_by_day(ai, clocks):
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(6, 30, on_day(12, 6, 30), days=[6], id="sat"))
+    reply, rnd = clocks.ask("Lösch den Wecker am Samstag")
+    assert reply.question == "Den Wecker am Samstag, 12. Dezember um 6:30 Uhr löschen?"
+    reply.action()
+    assert [a["id"] for a in clocks.stored()] == ["a1"]
+    # An alarm that is off is deleted by its time
+    clocks.put(an_alarm(5, 15))
+    reply, rnd = clocks.ask("Delete the alarm at 5:15", lang="en")
+    assert reply.question == "Delete the alarm at 5:15 am?"
+    reply.action()
+    assert clocks.stored() == []
+
+
+def test_switch_off_or_delete_what_is_not_there(ai, clocks):
+    assert clocks.ask("Wecker aus")[0] == "Es ist kein Wecker gestellt."
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)))
+    assert clocks.ask("Wecker um 8 aus")[0] == "Da ist kein Wecker gestellt."
+    assert clocks.ask("Remove the alarm at 8", lang="en")[0] == "There is no such alarm."
+    assert clocks.ask("Supprime le réveil", lang="fr")[0].question == "Supprimer le réveil demain à 6 h 30 ?"
+    clocks.put()
+    assert clocks.ask("Désactive le réveil", lang="fr")[0] == "Aucun réveil n'est réglé."
+    assert clocks.ask("Turn off the alarm", lang="en")[0] == "No alarm is set."
+    clocks.put(an_alarm(6, 30))
+    assert clocks.ask("Désactive le réveil à 9 h", lang="fr")[0] == "Il n'y a pas ce réveil."
+
+
+def test_all_alarms(ai, clocks):
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(7, 0, on_day(8, 7), id="b"))
+    reply, rnd = clocks.ask("Lösch alle Wecker")
+    assert reply.question == "Alle 2 Wecker löschen?"
+    reply.action()
+    assert clocks.stored() == []
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(7, 0, on_day(8, 7), id="b"))
+    reply, rnd = clocks.ask("Switch off all alarms", lang="en")
+    assert reply.question == "Switch off all 2 alarms?"
+    reply.action()
+    assert all("ring_time" not in a for a in clocks.stored())
+    assert clocks.ask("Désactive tous les réveils", lang="fr")[0] == "Aucun réveil n'est réglé."
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(7, 0, on_day(8, 7), id="b"))
+    assert clocks.ask("Supprime tous les réveils", lang="fr")[0].question == "Supprimer les 2 réveils ?"
+
+
+def test_which_alarm_is_asked(ai, clocks):
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(7, 0, on_day(8, 7), id="b"))
+    reply, rnd = clocks.ask("Lösch den Wecker")
+    assert reply == "Welchen: 6:30 Uhr oder 7 Uhr?" and rnd.listen == ai.FOLLOW_ASK
+    ctx = ai.context()
+    assert ctx.kind == "alarms"
+    r2 = types.SimpleNamespace(silent=False, listen=0)
+    confirm = ai.follow_up(ctx, "Den um sieben", False, "de", r2)
+    assert confirm.question == "Den Wecker morgen um 7 Uhr löschen?" and ai.context() is None
+    confirm.action()
+    assert [a["id"] for a in clocks.stored()] == ["a1"]
+
+
+def test_which_alarm_answers(ai, clocks):
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(7, 0, on_day(8, 7), id="b"))
+    clocks.ask("Mach den Wecker aus", f=True)
+    r = types.SimpleNamespace(silent=False, listen=0)
+    assert ai.follow_up(ai.context(), "Den zweiten", True, "de", r).question == "Den Wecker morgen um 7 Uhr ausschalten?"
+    clocks.ask("Mach den Wecker aus")
+    assert ai.follow_up(ai.context(), "Hm?", False, "de", r) == "Welchen: 6:30 Uhr oder 7 Uhr?"
+    assert ai.follow_up(ai.context(), "Den fünften", False, "de", r) == ai.only_n(2, False, "de")
+    assert ai.follow_up(ai.context(), "Wie wird das Wetter morgen in Berlin?", False, "de", r) is None
+    assert ai.follow_up(ai.context(), "Keinen", False, "de", r) == "Abgebrochen." and ai.context() is None
+    clocks.ask("Turn off the alarm", lang="en")
+    assert ai.follow_up(ai.context(), "Hm?", False, "en", r) == "Which alarm: 6:30 am or 7 am?"
+
+
+def test_which_alarm_on_the_lock_screen(ai, clocks, monkeypatch):
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    clocks.put(an_alarm(6, 30, on_day(8, 6, 30)), an_alarm(7, 0, on_day(8, 7), id="b"))
+    reply, rnd = clocks.ask("Lösch den Wecker", f=True)
+    assert reply == "Es sind 2 Wecker gestellt: 6:30 Uhr oder 7 Uhr. Sagen Sie bitte die Uhrzeit dazu."
+    assert ai.context() is None
+
+
+def test_a_ringing_alarm_is_stopped(ai, clocks):
+    clocks.put(an_alarm(22, 14, on_day(7, 22, 14)), an_alarm(22, 14, on_day(7, 22, 14), days=[1, 2], id="rep"),
+               an_alarm(6, 30, on_day(8, 6, 30), id="later"))
+    reply, rnd = clocks.ask("Stopp den Wecker")
+    assert reply == "Wecker aus." and rnd.silent
+    once, rep, later = clocks.stored()
+    # As Clocks' stop: once is off, the repeating one rings next on Tuesday, the other stays
+    assert "ring_time" not in once and ring_of(rep) == on_day(8, 22, 14) and ring_of(later) == on_day(8, 6, 30)
+
+
+def test_a_ringing_alarm_is_snoozed(ai, clocks):
+    clocks.put(an_alarm(22, 14, on_day(7, 22, 14)))
+    reply, rnd = clocks.ask("Schlummern")
+    assert reply == "Okay, gleich nochmal." and rnd.silent
+    assert ring_of(clocks.stored()[0]) == NOW.replace(microsecond=0) + datetime.timedelta(minutes=10)
+    assert clocks.ask("Schlummern")[0] == "Gerade klingelt kein Wecker."  # it rings again in ten minutes
+    clocks.put(an_alarm(22, 14, on_day(7, 22, 14)))
+    assert clocks.ask("Snooze", lang="en")[0] == "Snoozed."
+
+
+def test_an_alarm_long_rung_out_is_not_ringing(ai, clocks):
+    clocks.put(an_alarm(22, 0, on_day(7, 22, 0)))   # 15 minutes ago, rings 5
+    reply, rnd = clocks.ask("Wecker aus")
+    assert reply.question == "Den Wecker heute um 22 Uhr ausschalten?"
+
+
+def test_without_gnome_clocks_plinius(ai, clocks, monkeypatch, tmp_path):
+    clocks.wake.unlink()
+    assert clocks.ask("Weck mich um 7")[0] == "Für Wecker brauchst du die App Uhr aus Software."
+    monkeypatch.setattr(ai.Gio, "SettingsSchemaSource", types.SimpleNamespace(get_default=lambda: None))
+    assert clocks.ask("Wake me at 7", lang="en")[0] == "For alarms, please install the Clocks app from Software."
+
+
+def test_unreadable_ring_time(ai, clocks):
+    clocks.put(an_alarm(6, 30, ring_time=GLib.Variant("s", "soon")))
+    assert clocks.ask("Welche Wecker sind gestellt?")[0] == "Es ist kein Wecker gestellt."
+
+
+def test_the_setting_alarm_goes_to_the_alarms(ai, clocks, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "alarm 06:30")
+    rnd = types.SimpleNamespace(silent=False, listen=0, raw2=None)
+    assert ai.do_setting("Weck mich um halb sieben", False, "de", rnd) == "Wecker morgen um 6:30 Uhr ist gestellt."
+
+
+@pytest.mark.parametrize("text, days", [("täglich", [1, 2, 3, 4, 5, 6, 7]), ("am Wochenende", [6, 7]),
+                                        ("every Tuesday", [2]), ("morgen", []), ("Montag", [])])
+def test_alarm_days(ai, text, days):
+    assert ai.alarm_days(text) == days
+
+
+def test_an_alarm_in_a_while_is_unclear(ai):
+    assert ai.alarm_in("in ein paar Minuten", NOW) is None
+    assert ai.alarm_in("in vielen Minuten", NOW) is None
+    assert ai.clock_now().tzinfo is not None
+    assert ai.alarm_in("dans 2 heures", NOW) == on_day(8, 0, 16)
+
+
+# --- the weather: Open-Meteo, only as an online source switched on --------------------------------------------
+FORECAST = {"current": {"temperature_2m": 3.6, "weather_code": 3},
+            "daily": {"weather_code": [3, 61, 71, 0, 95, 45, 2], "temperature_2m_max": [6.2, 7.5, 1, 9, 12, 4, 5],
+                      "temperature_2m_min": [1.1, 2.4, -3, 0, 5, 1, 0],
+                      "precipitation_probability_max": [10, 80, 60, 0, 90, 20, 5]}}
+
+
+@pytest.fixture
+def weather(ai, monkeypatch):
+    asked, where = [], {"pos": (50.11, 8.68)}
+    monkeypatch.setattr(ai, "ONLINE", {"weather"})
+    monkeypatch.setattr(ai, "clock_now", lambda: NOW)
+
+    def http(url, params):
+        asked.append((url, params))
+        if url == ai.GEOCODING:
+            return {"results": [{"latitude": 52.52, "longitude": 13.41, "name": "Berlin"}]} \
+                if params["name"] != "Nirgendwo" else {}
+        return FORECAST
+    monkeypatch.setattr(ai, "http_json", http)
+    monkeypatch.setattr(ai, "here", lambda: where["pos"])
+
+    def ask(text, f=False, lang="de"):
+        return ai.do_weather(text, f, lang, types.SimpleNamespace(silent=False, listen=0))
+    return types.SimpleNamespace(ask=ask, asked=asked, where=where)
+
+
+@pytest.mark.parametrize("text, said", [
+    ("Wie wird das Wetter?", "Heute: jetzt 4 Grad, bewölkt, höchstens 6 Grad."),
+    ("Regnet es morgen?", "Morgen: Regen, 2 bis 8 Grad, Regen zu 80 Prozent."),
+    ("Wetter übermorgen", "Übermorgen: Schnee, -3 bis 1 Grad, Regen zu 60 Prozent."),
+    ("Wie wird das Wetter am Samstag?", "Am Samstag, 12. Dezember: Nebel, 1 bis 4 Grad, Regen zu 20 Prozent."),
+])
+def test_the_weather_where_the_phone_is(ai, weather, text, said):
+    assert weather.ask(text) == said
+    (url, params), = weather.asked
+    # Only the rounded position leaves the phone
+    assert url == ai.FORECAST and (params["latitude"], params["longitude"]) == (50.11, 8.68)
+    assert params["forecast_days"] == 7 and params["timezone"] == "auto"
+
+
+def test_the_weather_of_a_place_named(ai, weather):
+    assert weather.ask("Wie wird das Wetter morgen in Berlin?") == \
+        "Morgen in Berlin: Regen, 2 bis 8 Grad, Regen zu 80 Prozent."
+    (geo, params), (url, fc) = weather.asked
+    assert geo == ai.GEOCODING and params == {"name": "Berlin", "count": 1, "language": "de", "format": "json"}
+    assert (fc["latitude"], fc["longitude"]) == (52.52, 13.41)
+    assert weather.ask("What's the weather in Berlin today?", lang="en") == \
+        "Today in Berlin: now 4 degrees, cloudy, up to 6 degrees."
+    assert weather.ask("Quel temps fait-il demain à Berlin ?", lang="fr") == \
+        "Demain à Berlin : pluie, de 2 à 8 degrés, pluie à 80 pour cent."
+    assert weather.ask("Weather on Friday", lang="en") == "On Friday, December 11: thunderstorms, 5 to 12 degrees, 90 percent chance of rain."
+    assert weather.ask("Météo aujourd'hui", f=True, lang="fr") == \
+        "Aujourd'hui : actuellement 4 degrés, couvert, jusqu'à 6 degrés."
+    assert weather.ask("Wetter in Nirgendwo") == "Den Ort Nirgendwo finde ich nicht."
+
+
+def test_the_weather_off_unless_switched_on(ai, weather, monkeypatch):
+    monkeypatch.setattr(ai, "ONLINE", set())
+    assert weather.ask("Wie wird das Wetter?", f=True) == \
+        "Das Wetter ist aus. Sie schalten es unter Einstellungen, KI, Online-Quellen ein."
+    assert weather.asked == []
+
+
+def test_the_weather_without_a_location_or_too_far(ai, weather):
+    weather.where["pos"] = None
+    assert weather.ask("Wie wird das Wetter?") == "Ich weiß gerade nicht, wo du bist. Sag den Ort dazu."
+    assert weather.ask("Wetter am Donnerstag") == "Ich weiß gerade nicht, wo du bist. Sag den Ort dazu."
+    assert weather.ask("Wetter am 30.12.") == "So weit reicht die Vorhersage nicht."
+
+
+def test_the_weather_service_unreachable(ai, weather, monkeypatch):
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+
+    def down(url, params):
+        raise ai.Unreachable("timed out")
+    monkeypatch.setattr(ai, "http_json", down)
+    assert weather.ask("Wie wird das Wetter?") == "Der Wetterdienst ist gerade nicht erreichbar."
+    assert logged == [{"weather": "timed out"}]
+
+
+@pytest.mark.parametrize("text, place", [("Wetter in Bad Homburg morgen", "Bad Homburg"), ("Wetter in der Nacht", None),
+                                         ("weather for London today", "London"), ("Wetter", None),
+                                         ("Wetter in 2 Stunden", None), ("météo à Lyon demain", "Lyon")])
+def test_weather_place(ai, text, place):
+    assert ai.weather_place(text) == place
+
+
+def test_sky_words(ai):
+    assert [ai.sky(c, "de") for c in (0, 2, 45, 53, 81, 86, 42)] == [
+        "klar", "heiter", "Nebel", "Nieselregen", "Regenschauer", "Schneeschauer", "wechselhaft"]
+    assert ai.sky(3, "en") == "cloudy" and ai.sky(42, "fr") == "variable"
+
+
+def test_http_json(ai, monkeypatch):
+    seen = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout):
+        seen.append((req.full_url, req.get_header("User-agent"), timeout))
+        return Reply(b'{"ok": 1}')
+    monkeypatch.setattr(ai.urllib.request, "urlopen", urlopen)
+    assert ai.http_json("https://example.org/a", {"q": "Bad Homburg", "n": 1}) == {"ok": 1}
+    assert seen == [("https://example.org/a?q=Bad+Homburg&n=1", "plinius-ai", 8)]
+
+    def fails(req, timeout):
+        raise OSError("no network")
+    monkeypatch.setattr(ai.urllib.request, "urlopen", fails)
+    with pytest.raises(ai.Unreachable, match="no network"):
+        ai.http_json("https://example.org/a", {})
+
+
+def test_here_asks_geoclue_and_stops(ai, monkeypatch):
+    calls, props = [], {"Location": ["/", "/org/freedesktop/GeoClue2/Location/1"]}
+    monkeypatch.setattr(ai.Gio, "bus_get_sync", lambda kind: "bus")
+    monkeypatch.setattr(ai.time, "sleep", lambda s: None)
+
+    def call(bus, name, path, iface, method, args=None, *rest):
+        calls.append((path, method))
+        return ("/org/freedesktop/GeoClue2/Client/1",) if method == "GetClient" else None
+
+    def prop_get(bus, name, path, iface, prop):
+        if prop == "Location":
+            return props["Location"].pop(0) if len(props["Location"]) > 1 else props["Location"][0]
+        return {"Latitude": 50.112345, "Longitude": 8.683456}[prop]
+    set_props = []
+    monkeypatch.setattr(ai, "call", call)
+    monkeypatch.setattr(ai, "prop_get", prop_get)
+    monkeypatch.setattr(ai, "prop_set", lambda bus, name, path, iface, prop, v: set_props.append((prop, v.unpack())))
+    assert ai.here() == (50.11, 8.68)
+    assert set_props == [("DesktopId", "org.plinius.Assistant"), ("RequestedAccuracyLevel", 4)]
+    assert [m for _, m in calls] == ["GetClient", "Start", "Stop"]
+    # No location in time: None, stopped all the same
+    props["Location"] = ["/"]
+    calls.clear()
+    assert ai.here(timeout=0) is None and calls[-1][1] == "Stop"
+
+
+# --- translating with the local model, spoken in the voice of the language -------------------------------------
+@pytest.fixture
+def translate(ai, monkeypatch):
+    asked, spoken, recorded = [], [], []
+
+    def llm(system, text, grammar=None, n=16, temp=0.0):
+        asked.append((system, text, n))
+        return {"Polish": "„Dziękuję“", "English": "Thank you", "German": "Danke", "French": ""}.get(
+            system.split(" in ")[1].split(".")[0], "?")
+    monkeypatch.setattr(ai, "llm", llm)
+    monkeypatch.setattr(ai, "voices", lambda: {"de": "thorsten", "pl": "gosia", "en": "amy"})
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: spoken.append((text, lang)))
+    monkeypatch.setattr(ai, "record", lambda who, text: recorded.append((who, text)))
+
+    def ask(text, f=False, lang="de"):
+        rnd = types.SimpleNamespace(silent=False, listen=0, raw2=None)
+        return ai.do_translate(text, f, lang, rnd), rnd
+    return types.SimpleNamespace(ask=ask, asked=asked, spoken=spoken, recorded=recorded)
+
+
+def test_a_translation_is_spoken_in_its_language(ai, translate):
+    reply, rnd = translate.ask("Was heißt Danke auf Polnisch?")
+    assert isinstance(reply, ai.SpeakThen) and reply == "Auf Polnisch:" and rnd.raw2 == "Dziękuję"
+    system, text, n = translate.asked[0]
+    assert "in Polish" in system and text == "Was heißt Danke auf Polnisch?" and n == 60
+    reply.then()
+    assert translate.spoken == [("Dziękuję", "pl")]
+    assert translate.recorded == [("a", "Auf Polnisch: Dziękuję")]
+
+
+def test_a_translation_without_a_voice_of_its_own(ai, translate):
+    # The user's language, or one without a voice: one reply in the user's voice
+    assert translate.ask("Was bedeutet thank you?")[0] == "Auf Deutsch: Danke"
+    assert translate.ask("How do you say thanks in English?", lang="en")[0] == "In English: Thank you"
+    assert translate.ask("Translate thanks into Russian", lang="en")[0] == "In Russian: ?"
+    assert translate.ask("Comment dit-on merci en français ?", lang="fr")[0] == "Je ne sais pas traduire cela."
+
+
+@pytest.mark.parametrize("text, lang, target", [("Übersetz das ins Englische", "de", "en"),
+                                                ("Was heißt Hallo auf Niederländisch?", "de", "nl"),
+                                                ("Que veut dire bonjour en espagnol ?", "fr", "es"),
+                                                ("Was heißt Danke auf Deutsch auf Italienisch?", "de", "it"),
+                                                ("Was bedeutet merci?", "de", "de")])
+def test_target_language(ai, text, lang, target):
+    assert ai.target_language(text, lang) == target
+
+
+# --- files and photos in the own folders ------------------------------------------------------------------------
+@pytest.fixture
+def files(ai, monkeypatch, tmp_path):
+    home = tmp_path / "files"
+    docs, down, pics = home / "Dokumente", home / "Downloads", home / "Bilder"
+    for d in (docs / "Steuer", down, pics / "Kamera", docs / ".cache"):
+        d.mkdir(parents=True)
+
+    def put(path, day, hour=12):
+        path.write_text("x")
+        t = datetime.datetime(2026, 12, day, hour).timestamp()
+        os.utime(path, (t, t))
+    put(docs / "Steuer" / "Rechnung März.pdf", 1)
+    put(down / "rechnung-strom.pdf", 5)
+    put(down / "Urlaub.odt", 2)
+    put(docs / ".cache" / "rechnung-alt.pdf", 6)       # hidden folder: not searched
+    put(down / ".rechnung.pdf", 6)                     # hidden file
+    put(pics / "Kamera" / "IMG_1.jpg", 6, 9)
+    put(pics / "Kamera" / "IMG_2.jpg", 6, 18)
+    put(pics / "Kamera" / "IMG_3.png", 7, 8)
+    put(pics / "notes.txt", 6)
+    monkeypatch.setattr(ai, "own_dirs", lambda kinds=ai.FILE_DIRS: [str(pics)] if kinds == ("PICTURES",)
+                        else [str(docs), str(down), str(pics)])
+    monkeypatch.setattr(ai, "clock_now", lambda: NOW)
+    opened = []
+    monkeypatch.setattr(ai, "open_file", opened.append)
+
+    def ask(text, f=False, lang="de"):
+        rnd = types.SimpleNamespace(silent=False, listen=0, raw2=None)
+        return ai.do_files(text, f, lang, rnd), rnd
+    return types.SimpleNamespace(ask=ask, opened=opened, docs=docs, down=down, pics=pics)
+
+
+def test_a_file_found_is_opened_after_a_yes(ai, files):
+    reply, rnd = files.ask("Such die Datei Urlaub")
+    assert isinstance(reply, ai.Confirm) and reply.question == "Urlaub.odt in Downloads. Öffnen?"
+    assert files.opened == []
+    reply.action()
+    assert files.opened == [str(files.down / "Urlaub.odt")]
+
+
+def test_several_files_ask_which(ai, files):
+    reply, rnd = files.ask("Such die Datei namens Rechnung")
+    # Newest first; hidden files and folders are left out
+    assert reply == "2 Dateien: rechnung-strom.pdf und Rechnung März.pdf. Welche?" and rnd.listen == ai.FOLLOW_ASK
+    r = types.SimpleNamespace(silent=False, listen=0)
+    assert ai.follow_up(ai.context(), "Die mit März", False, "de", r) == "Ist offen." and r.silent
+    assert files.opened == [str(files.docs / "Steuer" / "Rechnung März.pdf")] and ai.context() is None
+    files.ask("Find the file called rechnung", lang="en")
+    assert ai.follow_up(ai.context(), "the second", False, "en", r) == "Opened."
+    files.ask("Such die Datei Rechnung")
+    assert ai.follow_up(ai.context(), "Hm", False, "de", r) == "Welche: die erste, zweite …?"
+    assert ai.follow_up(ai.context(), "die fünfte", False, "de", r) == ai.only_n(2, False, "de")
+    assert ai.follow_up(ai.context(), "Wie wird das Wetter morgen in Berlin", False, "de", r) is None
+    assert ai.follow_up(ai.context(), "keine", False, "de", r) == "Abgebrochen."
+
+
+def test_many_files_and_none(ai, files, monkeypatch):
+    for i in range(6):
+        (files.down / f"Rechnung {i}.pdf").write_text("x")
+    reply, rnd = files.ask("Find the file rechnung", lang="en")
+    assert reply.startswith("8 files: ") and reply.endswith(" and 4 more. Which one should I open?")
+    assert files.ask("Such die Datei Steuerbescheid")[0] == "Keine Datei mit „Steuerbescheid“ gefunden."
+    assert files.ask("Cherche le fichier Steuerbescheid", lang="fr")[0] == "Aucun fichier « Steuerbescheid » trouvé."
+    assert files.ask("Such eine Datei")[0] == "Wie heißt die Datei?"
+
+
+def test_the_photos_of_a_day(ai, files):
+    reply, rnd = files.ask("Zeig mir die Fotos von gestern")
+    assert reply == "2 Fotos, das neueste ist offen." and not rnd.silent
+    assert files.opened == [str(files.pics / "Kamera" / "IMG_2.jpg")]
+    reply, rnd = files.ask("Zeig mir die Bilder von heute")
+    assert rnd.silent and files.opened[-1] == str(files.pics / "Kamera" / "IMG_3.png")
+    assert files.ask("Show me the photos", lang="en")[0] == "3 photos, the newest is open."
+    assert files.ask("Zeig mir die Fotos von übermorgen")[0] == "Dazu finde ich keine Fotos."
+    # Days in the past: the day before yesterday, the last Sunday, a date already gone this year
+    assert files.ask("Zeig mir die Fotos von vorgestern")[0] == "Dazu finde ich keine Fotos."
+    assert files.ask("Zeig mir die Fotos vom Sonntag")[0] == "2 Fotos, das neueste ist offen."
+    assert files.ask("Montre-moi les photos d'hier", lang="fr")[0] == "2 photos, la plus récente est ouverte."
+    assert files.ask("Zeig mir die Fotos vom 6.12.")[0] == "2 Fotos, das neueste ist offen."
+
+
+def test_own_files_stop_at_depth_and_count(ai, monkeypatch, tmp_path):
+    deep = tmp_path / "a" / "b" / "c" / "d" / "e" / "f"
+    deep.mkdir(parents=True)
+    (deep / "tief.txt").write_text("x")
+    (tmp_path / "a" / "oben.txt").write_text("x")
+    assert [os.path.basename(p) for p, _ in ai.own_files([str(tmp_path)])] == ["oben.txt"]
+    monkeypatch.setattr(ai, "FILE_MAX", 0)
+    assert list(ai.own_files([str(tmp_path)])) == []
+
+
+def test_own_dirs(ai, monkeypatch, tmp_path):
+    (tmp_path / "Docs").mkdir()
+    special = {"DIRECTORY_DOCUMENTS": str(tmp_path / "Docs"), "DIRECTORY_DOWNLOAD": None,
+               "DIRECTORY_PICTURES": os.path.expanduser("~"), "DIRECTORY_MUSIC": str(tmp_path / "missing")}
+    monkeypatch.setattr(ai, "GLib", Proxy(ai.GLib, get_user_special_dir=lambda d: special.get(d)))
+    monkeypatch.setattr(ai.GLib, "UserDirectory", types.SimpleNamespace(**{k: k for k in (
+        "DIRECTORY_DOCUMENTS", "DIRECTORY_DOWNLOAD", "DIRECTORY_PICTURES", "DIRECTORY_MUSIC", "DIRECTORY_VIDEOS",
+        "DIRECTORY_DESKTOP")}), raising=False)
+    # The home itself (an unset XDG folder) is never searched as a whole
+    assert ai.own_dirs() == [str(tmp_path / "Docs")]
+
+
+def test_open_file_launches_the_default_app(ai, monkeypatch, tmp_path):
+    launched = []
+    monkeypatch.setattr(ai.Gio.AppInfo, "launch_default_for_uri", lambda uri, ctx: launched.append(uri))
+    ai.open_file(str(tmp_path / "a b.pdf"))
+    assert launched == [(tmp_path / "a b.pdf").as_uri()]

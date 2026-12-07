@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=15
+pkgrel=16
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -24,6 +24,8 @@ license=(MIT)
 # With a Bluetooth headset as the input it listens through the headset's microphone (plinius-dictate 0.4,
 # audio-hal-bridge's hal_headset_input), the conversation stays in hands-free (pw-record holds the link),
 # two notes (pw-play) say when to speak; the headset's long press starts it (pipewire-audio-plinius 0004).
+# Mail through the GNOME Online Accounts account (SMTP, a copy to the IMAP Sent folder), SMS through
+# chatty-plinius (send-sms), emergency calls through GNOME Calls' EmergencyCalls after a yes.
 depends=(python python-gobject glib2 gtk4 libadwaita llama.cpp 'plinius-assist>=0.3-4' 'plinius-dictate>=0.4' plinius-dictate-models plinius-dictate-canary plinius-speech
 	evolution-data-server libical libsecret pipewire wireplumber networkmanager systemd)
 makedepends=(gettext)
@@ -31,7 +33,16 @@ optdepends=('emilia>=0.8.68: music, radio, podcasts, YouTube and voice memos (MC
 	'playerctl: pause, resume and skip for any player'
 	'feedbackd: a click when the assistant listens'
 	'phosh-plinius>=0.59.0-56: light at the notch while it listens and thinks'
-	'pipewire-audio-plinius>=1:1.6.12-5: a long press on a Bluetooth headset starts it')
+	'pipewire-audio-plinius>=1:1.6.12-5: a long press on a Bluetooth headset starts it'
+	'chatty-plinius>=0.8.9-13: sending SMS and reading new ones aloud'
+	'gnome-clocks-plinius: alarms set by voice, ringing from suspend too'
+	'plinius-wakeword: starting it with "Hey Plinius"'
+	'gnome-calls: calls, answering and emergency calls'
+	'gnome-online-accounts: reading and sending mail'
+	'plinius-datausage: mobile data used'
+	'plinius-energy: battery use per app'
+	'snapshot: taking photos'
+	'gnome-maps: routes and places')
 _langs=(de es fr it nl pl pt ru)
 source=(plinius-ai-assistant.py
 	plinius-ai-assistant.service
@@ -44,11 +55,11 @@ source=(plinius-ai-assistant.py
 	org.plinius.Assistant-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}")
-sha256sums=('0963e77492c5b289926582c727b6eb3fc9952836537cf99c08ea6341c6073a53'
+sha256sums=('1660d35dae1b5c9e11be08cadbdc3dd1020516fec0d4763a49665a3b90f0722b'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'c0e932ff5a38a5e99df597b224763f9ee4be7130ffef1cb9ec4cb0f5db4ea414'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'
-	'a43872a17b3d260bc6143b2b3b0e20ac5c3327d89a5b73e916c2bc45e831aff6'
+	'b70ddbc77f8e065bd2da978877719c97bbc7a7a8958ddd107f18f4f9981d8e5e'
 	'2258ba7e5c59c6a59b68f4884c160ca176ff88d4bad9bd7559d7d662d817a0f7'
 	'cc57e65a9271be3bc87b4e0867aad7c67c59a20d1d791fcde64dd86a49293f49'
 	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'

@@ -1,7 +1,7 @@
 # The AI panel (cc-ai-panel.c): the voice assistant of plinius-ai on and off (its user unit through a
 # fake systemctl that makes or removes the link "systemctl enable" makes), the language model it
-# keeps in memory (a file in the test's home), and how it talks: the settings org.plinius.ai
-# (pkgbuilds/plinius-ai/org.plinius.ai.gschema.xml, compiled into the session's schemas).
+# keeps in memory (a file in the test's home), how it talks and which data it may use: the settings
+# org.plinius.ai (pkgbuilds/plinius-ai/org.plinius.ai.gschema.xml, compiled into the session's schemas).
 
 import os
 
@@ -127,8 +127,9 @@ def test_page_with_the_assistant_off_and_a_model(program, gcc_world, phone):
     r = gcc_world.run(program, [settle(), dump("page")])
     s = r.dump("page")
     groups = s.find(type="AdwPreferencesGroup")
-    assert groups[0]["subtitle"] == "Everything stays on the phone. What you say and the answers are not saved."
-    assert [g.get("text") for g in groups] == [None, "Conversation"]
+    assert groups[0]["subtitle"] == (
+        "Speech and answers are worked out on the phone. Conversations stay in the Assistant app; only the online sources switched on below use the internet.")
+    assert [g.get("text") for g in groups] == [None, "Conversation", "Access to Your Data", "Online Sources"]
     sw = switch(s, ASSISTANT)
     assert sw["active"] is False and sw.get("sensitive", True) is True
     assert sw["subtitle"] == "Off: the button does what is set for it"
@@ -239,3 +240,163 @@ def test_rows_follow_the_settings(program, gcc_world, phone):
     assert switch(s, FOLLOW)["active"] is False
     # Shown, not written back
     assert not phone.progs.calls("systemctl")
+
+
+# --- Access to Your Data: one switch per area of data-access ---------------------------------------------------
+AREAS = [("contacts", "Contacts", "x-office-address-book-symbolic",
+          "Numbers, addresses and birthdays; names for calls and messages"),
+         ("calls", "Calls", "call-start-symbolic", "Calling, missed calls"),
+         ("messages", "Messages", "chat-message-new-symbolic", "Unread SMS, reading them out, sending SMS"),
+         ("email", "Email", "mail-unread-symbolic", "Reading and sending emails, notifications of mail apps"),
+         ("calendar", "Calendar", "x-office-calendar-symbolic", "Reading, adding, moving and deleting appointments"),
+         ("notifications", "Notifications", "preferences-system-notifications-symbolic",
+          "What other apps report, for \u201cAnything new?\u201d"),
+         ("media", "Music and Podcasts", "audio-x-generic-symbolic",
+          "Library, stations, podcasts, YouTube and voice memos in Emilia; pausing and skipping always work"),
+         ("files", "Files and Photos", "folder-pictures-symbolic", "Finding files and showing photos in your folders")]
+
+
+def test_data_areas_all_on_by_default(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), dump("page")])
+    s = r.dump("page")
+    assert s.one(type="AdwPreferencesGroup", text="Access to Your Data")["subtitle"] == (
+        "The assistant only reads and uses what is switched on here.")
+    rows = s.within(type="AdwPreferencesGroup", text="Access to Your Data").find(type="AdwSwitchRow")
+    assert [row["text"] for row in rows] == [title for _, title, _, _ in AREAS]
+    for row, (_, _, icon, subtitle) in zip(rows, AREAS):
+        assert row["active"] is True and row["subtitle"] == subtitle
+        assert [n["icon"] for n in row.walk() if n.get("type") == "GtkImage" and n.get("icon")] == [icon]
+    assert not r.warnings()
+
+
+def test_data_area_switches_write_the_list(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), set_active(False, type="AdwSwitchRow", text="Contacts"),
+                                set_active(False, type="AdwSwitchRow", text="Music and Podcasts"), settle(),
+                                {**get("data-access"), "label": "off"},
+                                # On again: back in the order of the rows, not at the end
+                                set_active(True, type="AdwSwitchRow", text="Contacts"), settle(),
+                                {**get("data-access"), "label": "on"}])
+    assert r.value("off") == "['calls', 'messages', 'email', 'calendar', 'notifications', 'files']"
+    assert r.value("on") == "['contacts', 'calls', 'messages', 'email', 'calendar', 'notifications', 'files']"
+    r = gcc_world.run(program, [settle()] + [set_active(False, type="AdwSwitchRow", text=title)
+                                             for _, title, _, _ in AREAS] + [settle(), get("data-access")])
+    assert r.value("data-access") == "[]"
+
+
+def test_data_area_rows_follow_the_settings(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), put("data-access", "['calendar', 'weather']"), settle(), dump("changed"),
+                                get("data-access")])
+    s = r.dump("changed")
+    assert {title: switch(s, title)["active"] for _, title, _, _ in AREAS} == {
+        title: nick == "calendar" for nick, title, _, _ in AREAS}
+    # Shown, not written back: an area this panel does not know stays in the list
+    assert r.value("data-access") == "['calendar', 'weather']"
+    assert not r.warnings()
+
+
+# --- reading out new SMS as they come (read-messages) ------------------------------------------------------------
+READ = "Read Out New Messages"
+
+
+def test_read_out_row_defaults_and_writes(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), dump("page"),
+                                select(item="Always", type="AdwComboRow", text=READ), settle(),
+                                {**get("read-messages"), "label": "always"},
+                                select(item="Off", type="AdwComboRow", text=READ), settle(),
+                                {**get("read-messages"), "label": "off"}])
+    row = combo(r.dump("page"), READ)
+    assert row["items"] == ["Off", "Only with a Headset", "Always"]
+    assert row["selected_text"] == "Only with a Headset" and row.get("sensitive", True) is True
+    assert row["subtitle"] == "New SMS as they arrive, not during calls"
+    assert (r.value("always"), r.value("off")) == ("'always'", "'off'")
+    assert not r.warnings()
+
+
+def test_read_out_row_needs_access_to_messages(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), set_active(False, type="AdwSwitchRow", text="Messages"), settle(),
+                                dump("closed"), put("read-messages", "'always'"),
+                                set_active(True, type="AdwSwitchRow", text="Messages"), settle(), dump("open")])
+    closed, opened = combo(r.dump("closed"), READ), combo(r.dump("open"), READ)
+    assert closed.get("sensitive") is False and closed["subtitle"] == "Needs access to messages"
+    assert opened.get("sensitive", True) is True and opened["selected_text"] == "Always"
+    assert opened["subtitle"] == "New SMS as they arrive, not during calls"
+
+
+# --- Online Sources: services on the internet, off by default (online-sources) ---------------------------------
+WEATHER = "Weather"
+
+
+def test_online_sources_off_by_default(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), dump("page")])
+    s = r.dump("page")
+    assert s.one(type="AdwPreferencesGroup", text="Online Sources")["subtitle"] == (
+        "Off unless switched on here: a source switched on sends its question to a service on the internet.")
+    (row,) = s.within(type="AdwPreferencesGroup", text="Online Sources").find(type="AdwSwitchRow")
+    assert row["text"] == WEATHER and row["active"] is False
+    assert row["subtitle"] == "Open-Meteo, with the place you name or the phone's location rounded to about a kilometer"
+    assert [n["icon"] for n in row.walk() if n.get("type") == "GtkImage" and n.get("icon")] == [
+        "weather-few-clouds-symbolic"]
+    assert not r.warnings()
+
+
+def test_online_source_switch_writes_the_list(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), set_active(True, type="AdwSwitchRow", text=WEATHER), settle(),
+                                {**get("online-sources"), "label": "on"},
+                                set_active(False, type="AdwSwitchRow", text=WEATHER), settle(),
+                                {**get("online-sources"), "label": "off"}])
+    assert (r.value("on"), r.value("off")) == ("['weather']", "[]")
+
+
+def test_online_source_rows_follow_the_settings(program, gcc_world, phone):
+    r = gcc_world.run(program, [settle(), put("online-sources", "['weather', 'rates']"), settle(), dump("changed"),
+                                get("online-sources")])
+    assert switch(r.dump("changed"), WEATHER)["active"] is True
+    # Shown, not written back: a source this panel does not know stays in the list
+    assert r.value("online-sources") == "['weather', 'rates']"
+    assert not r.warnings()
+
+
+# --- Wake Word: "Hey Plinius" (org.plinius.wakeword enabled, plinius-wakeword) ----------------------------------
+WAKE = "Wake Word"
+
+
+@pytest.fixture(scope="module")
+def no_wake_schema(gcc_session, tmp_path_factory):
+    return schemas_without(gcc_session, tmp_path_factory.mktemp("wake-schemas"), "org.plinius.wakeword")
+
+
+def test_wake_word_off_and_only_with_the_assistant_on(program, gcc_world, phone):
+    phone.model()
+    r = gcc_world.run(program, [settle(), dump("page")])
+    s = r.dump("page")
+    row = switch(s, WAKE)
+    assert row["active"] is False and row.get("sensitive", True) is False
+    # It says plainly that the microphone then listens all the time
+    assert row["subtitle"] == ("Say “Hey Plinius”. The microphone then listens all the time while the screen is on, "
+                               "the phone charges or a car kit is connected; nothing is recorded or sent")
+    # Right below the assistant's switch, in its group
+    assert [x["text"] for x in s.find(type="AdwSwitchRow")][:2] == [ASSISTANT, WAKE]
+    assert not r.warnings()
+
+
+def test_wake_word_switch_writes_the_setting(program, gcc_world, phone):
+    phone.model()
+    phone.enabled()
+    wake = {"op": "gsettings_get", "schema": "org.plinius.wakeword", "key": "enabled"}
+    r = gcc_world.run(program, [settle(), dump("on"), set_active(True, type="AdwSwitchRow", text=WAKE), settle(),
+                                {**wake, "label": "set"},
+                                {"op": "gsettings_set", "schema": "org.plinius.wakeword", "key": "enabled",
+                                 "value": "false"}, settle(), dump("back")])
+    assert switch(r.dump("on"), WAKE).get("sensitive", True) is True
+    assert r.value("set") == "true"
+    assert switch(r.dump("back"), WAKE)["active"] is False
+
+
+def test_no_wake_word_row_without_plinius_wakeword(program, gcc_world, phone, no_wake_schema):
+    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(no_wake_schema)
+    phone.model()
+    phone.enabled()
+    r = gcc_world.run(program, [settle(), dump("page")])
+    assert not r.dump("page").find(type="AdwSwitchRow", text=WAKE)
+    assert switch(r.dump("page"), ASSISTANT)["active"] is True
+    assert not r.warnings()
