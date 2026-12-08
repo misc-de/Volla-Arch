@@ -6160,8 +6160,7 @@ msgstr ""
 msgid "Words"
 msgstr ""
 
-#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
-msgid "Two or three words you rarely say otherwise. English-sounding words are recognized best; “Hey Plinius” is tuned for this phone."
+msgid "Two or three words you rarely say otherwise, with a short pause before and after them. Words in the assistant’s language are recognized best."
 msgstr ""
 
 #. TRANSLATORS: the title of the field with the wake word: what to say

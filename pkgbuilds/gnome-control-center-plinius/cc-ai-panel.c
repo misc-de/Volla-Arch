@@ -1259,9 +1259,9 @@ build_wake_page (CcAiPanel *self, GSettingsSchema *schema)
 
         adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (words), P_("Words"));
         adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (words),
-                                               P_("Two or three words you rarely say otherwise. English-sounding "
-                                                  "words are recognized best; “Hey Plinius” is tuned for this "
-                                                  "phone."));
+                                               P_("Two or three words you rarely say otherwise, with a short pause "
+                                                  "before and after them. Words in the assistant’s language are "
+                                                  "recognized best."));
         self->wake_entry = ADW_ENTRY_ROW (adw_entry_row_new ());
         adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->wake_entry), P_("Say"));
         adw_entry_row_set_show_apply_button (self->wake_entry, TRUE);

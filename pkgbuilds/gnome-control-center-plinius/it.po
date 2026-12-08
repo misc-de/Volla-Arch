@@ -5740,9 +5740,8 @@ msgstr "Il microfono resta sempre in ascolto mentre lo schermo è acceso, il tel
 msgid "Words"
 msgstr "Parole"
 
-#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
-msgid "Two or three words you rarely say otherwise. English-sounding words are recognized best; “Hey Plinius” is tuned for this phone."
-msgstr "Due o tre parole che dici raramente. Le parole dal suono inglese vengono riconosciute meglio; «Hey Plinius» è tarato per questo telefono."
+msgid "Two or three words you rarely say otherwise, with a short pause before and after them. Words in the assistant’s language are recognized best."
+msgstr "Due o tre parole che dici raramente, con una breve pausa prima e dopo. Le parole nella lingua dell’assistente vengono riconosciute meglio."
 
 #. TRANSLATORS: the title of the field with the wake word: what to say
 msgid "Say"

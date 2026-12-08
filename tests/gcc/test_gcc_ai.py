@@ -518,8 +518,8 @@ def test_wake_word_page_switch_and_words(program, gcc_world, phone):
     sw = switch(s, WAKE)
     assert sw["active"] is False and sw["subtitle"] == LISTENS
     group = s.one(type="AdwPreferencesGroup", text="Words")
-    assert group["subtitle"] == ("Two or three words you rarely say otherwise. English-sounding words are recognized "
-                                 "best; “Hey Plinius” is tuned for this phone.")
+    assert group["subtitle"] == ("Two or three words you rarely say otherwise, with a short pause before and after "
+                                 "them. Words in the assistant’s language are recognized best.")
     assert s.one(type="AdwEntryRow")["text"] == "Say" and entry(s) == "Hey Plinius"
     # Already the words it is tuned for: nothing to go back to
     assert not s.find(type="AdwButtonRow")
