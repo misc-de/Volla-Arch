@@ -101,17 +101,54 @@ static float fake_hotwords_score, fake_vad_min_speech;
 static char fake_stream_hotwords[2048];
 static int fake_hotword_streams;
 
+/*
+ * Cutting (plinius-wakeword): with fake_vad_cut set, the VAD cuts the samples itself. A sample of
+ * 1.0 or more (in magnitude) is speech, anything else silence; a run of speech is an utterance once
+ * silence follows (at most 8 queued, the samples its own copy). fake_vad_fails makes the VAD fail
+ * to load. A Canary recognizer "recognizes" through fake_canary_text_for, if set
+ * (fake_canary_decoded counts its results).
+ */
+static int fake_vad_cut, fake_vad_fails, fake_canary_decoded;
+static float *fake_vad_run;
+static int32_t fake_vad_run_n;
+static long fake_vad_at;
+static const char *(*fake_canary_text_for)(const float *samples, int32_t n);
+static void fake_vad_cut_samples(const float *samples, int32_t n)
+{
+	for (int32_t i = 0; i < n; i++, fake_vad_at++) {
+		if (samples[i] >= 1.0f || samples[i] <= -1.0f) {
+			fake_vad_run = realloc(fake_vad_run, (fake_vad_run_n + 1) * sizeof(float));
+			fake_vad_run[fake_vad_run_n++] = samples[i];
+			continue;
+		}
+		if (fake_vad_run_n == 0)
+			continue;
+		if (fake_vad_n_segments < 8) {
+			SherpaOnnxSpeechSegment *seg = &fake_vad_segments[fake_vad_n_segments++];
+			seg->samples = fake_vad_run;
+			seg->n = fake_vad_run_n;
+			seg->start = (int32_t)(fake_vad_at - fake_vad_run_n);
+		} else {
+			free(fake_vad_run);
+		}
+		fake_vad_run = NULL;
+		fake_vad_run_n = 0;
+	}
+}
+
 static const SherpaOnnxVoiceActivityDetector *
 SherpaOnnxCreateVoiceActivityDetector(const SherpaOnnxVadModelConfig *c, float buffer_s)
 {
 	fake_vad_min_speech = c->silero_vad.min_speech_duration;
-	return &fake_vad;
+	return fake_vad_fails ? NULL : &fake_vad;
 }
 static void SherpaOnnxVoiceActivityDetectorAcceptWaveform(const SherpaOnnxVoiceActivityDetector *v,
 							   const float *samples, int32_t n)
 {
 	fake_vad_accepted += n;
 	memcpy(fake_vad_last, samples, (n < 512 ? n : 512) * sizeof(float));
+	if (fake_vad_cut)
+		fake_vad_cut_samples(samples, n);
 }
 static int32_t SherpaOnnxVoiceActivityDetectorDetected(const SherpaOnnxVoiceActivityDetector *v)
 {
@@ -129,6 +166,8 @@ static const SherpaOnnxSpeechSegment *SherpaOnnxVoiceActivityDetectorFront(const
 }
 static void SherpaOnnxVoiceActivityDetectorPop(const SherpaOnnxVoiceActivityDetector *v)
 {
+	if (fake_vad_cut)
+		free((void *)fake_vad_segments[0].samples);
 	memmove(fake_vad_segments, fake_vad_segments + 1, sizeof fake_vad_segments - sizeof fake_vad_segments[0]);
 	fake_vad_n_segments--;
 }
@@ -140,6 +179,11 @@ static void SherpaOnnxVoiceActivityDetectorFlush(const SherpaOnnxVoiceActivityDe
 static void SherpaOnnxVoiceActivityDetectorReset(const SherpaOnnxVoiceActivityDetector *v)
 {
 	fake_vad_reset++;
+	while (fake_vad_cut && fake_vad_n_segments > 0)
+		SherpaOnnxVoiceActivityDetectorPop(v);
+	free(fake_vad_run);
+	fake_vad_run = NULL;
+	fake_vad_run_n = 0;
 }
 static void SherpaOnnxDestroySpeechSegment(const SherpaOnnxSpeechSegment *s)
 {
@@ -194,7 +238,10 @@ static const SherpaOnnxOfflineRecognizerResult *SherpaOnnxGetOfflineStreamResult
 {
 	static __thread char buf[96];
 	SherpaOnnxOfflineRecognizerResult *r = malloc(sizeof *r);
-	if (s->recognizer->language[0]) {
+	if (s->recognizer->language[0] && fake_canary_text_for) {
+		fake_canary_decoded++;
+		r->text = fake_canary_text_for(s->samples, s->n);
+	} else if (s->recognizer->language[0]) {
 		snprintf(buf, sizeof buf, fake_canary_text, s->recognizer->language, (int)s->n);
 		r->text = buf;
 	} else {
@@ -209,117 +256,6 @@ static void SherpaOnnxDestroyOfflineRecognizerResult(const SherpaOnnxOfflineReco
 static void SherpaOnnxDestroyOfflineStream(const SherpaOnnxOfflineStream *s)
 {
 	free((void *)s);
-}
-
-/*
- * Keyword spotting (plinius-wakeword). No model: the stream collects samples, is ready for each
- * FAKE_KWS_CHUNK of them, and a chunk holding the sample value FAKE_KWS_WORD (7.0) is the word
- * heard. fake_kws_fails makes the spotter fail to load. The spotter keeps its keywords: the file's
- * name, or "buf:" and the keywords given in memory (fake_spotter.keywords).
- */
-#define FAKE_KWS_CHUNK 1600
-#define FAKE_KWS_WORD 7.0f
-typedef struct {
-	const char *encoder, *decoder, *joiner;
-} SherpaOnnxOnlineTransducerModelConfig;
-typedef struct {
-	SherpaOnnxOnlineTransducerModelConfig transducer;
-	const char *tokens;
-	int32_t num_threads;
-	const char *provider;
-	int32_t debug;
-} SherpaOnnxOnlineModelConfig;
-typedef struct {
-	SherpaOnnxFeatureConfig feat_config;
-	SherpaOnnxOnlineModelConfig model_config;
-	int32_t max_active_paths;
-	int32_t num_trailing_blanks;
-	float keywords_score;
-	float keywords_threshold;
-	const char *keywords_file;
-	const char *keywords_buf;
-	int32_t keywords_buf_size;
-} SherpaOnnxKeywordSpotterConfig;
-typedef struct {
-	char keywords[512];
-} SherpaOnnxKeywordSpotter;
-typedef struct {
-	long pending;            /* samples not yet decoded */
-	int word;                /* a pending sample was FAKE_KWS_WORD */
-	int heard;               /* the last decoded chunk held it */
-} SherpaOnnxOnlineStream;
-typedef struct {
-	const char *keyword;
-} SherpaOnnxKeywordResult;
-static SherpaOnnxKeywordSpotter fake_spotter;
-static int fake_kws_fails, fake_kws_loads, fake_kws_streams, fake_kws_resets, fake_kws_spotters;
-static long fake_kws_accepted;
-static const SherpaOnnxKeywordSpotter *SherpaOnnxCreateKeywordSpotter(const SherpaOnnxKeywordSpotterConfig *c)
-{
-	if (fake_kws_fails)
-		return NULL;
-	// as keyword-spotter.cc Validate(): a keywords_buf and a keywords_file at the same time fail
-	if (c->keywords_buf && c->keywords_buf[0] && c->keywords_file && c->keywords_file[0])
-		return NULL;
-	if (c->keywords_buf)
-		snprintf(fake_spotter.keywords, sizeof fake_spotter.keywords, "buf:%.*s", (int)c->keywords_buf_size,
-			 c->keywords_buf);
-	else
-		snprintf(fake_spotter.keywords, sizeof fake_spotter.keywords, "%s", c->keywords_file);
-	fake_kws_loads++;
-	fake_kws_spotters++;
-	return &fake_spotter;
-}
-static void SherpaOnnxDestroyKeywordSpotter(const SherpaOnnxKeywordSpotter *k)
-{
-	fake_kws_spotters--;
-}
-static const SherpaOnnxOnlineStream *SherpaOnnxCreateKeywordStream(const SherpaOnnxKeywordSpotter *k)
-{
-	fake_kws_streams++;
-	return calloc(1, sizeof(SherpaOnnxOnlineStream));
-}
-static void SherpaOnnxDestroyOnlineStream(const SherpaOnnxOnlineStream *s)
-{
-	fake_kws_streams--;
-	free((void *)s);
-}
-static void SherpaOnnxOnlineStreamAcceptWaveform(const SherpaOnnxOnlineStream *cs, int32_t rate, const float *samples,
-						 int32_t n)
-{
-	SherpaOnnxOnlineStream *s = (SherpaOnnxOnlineStream *)cs;
-	for (int32_t i = 0; i < n; i++)
-		s->word |= samples[i] == FAKE_KWS_WORD;
-	s->pending += n;
-	fake_kws_accepted += n;
-}
-static int32_t SherpaOnnxIsKeywordStreamReady(const SherpaOnnxKeywordSpotter *k, const SherpaOnnxOnlineStream *s)
-{
-	return s->pending >= FAKE_KWS_CHUNK;
-}
-static void SherpaOnnxDecodeKeywordStream(const SherpaOnnxKeywordSpotter *k, const SherpaOnnxOnlineStream *cs)
-{
-	SherpaOnnxOnlineStream *s = (SherpaOnnxOnlineStream *)cs;
-	s->pending -= FAKE_KWS_CHUNK;
-	s->heard = s->word;
-	s->word = 0;
-}
-static const SherpaOnnxKeywordResult *SherpaOnnxGetKeywordResult(const SherpaOnnxKeywordSpotter *k,
-								  const SherpaOnnxOnlineStream *s)
-{
-	SherpaOnnxKeywordResult *r = calloc(1, sizeof *r);
-	r->keyword = s->heard ? "HEY PLINIUS" : "";
-	return r;
-}
-static void SherpaOnnxDestroyKeywordResult(const SherpaOnnxKeywordResult *r)
-{
-	free((void *)r);
-}
-static void SherpaOnnxResetKeywordStream(const SherpaOnnxKeywordSpotter *k, const SherpaOnnxOnlineStream *cs)
-{
-	SherpaOnnxOnlineStream *s = (SherpaOnnxOnlineStream *)cs;
-	s->pending = s->word = s->heard = 0;
-	fake_kws_resets++;
 }
 
 #endif

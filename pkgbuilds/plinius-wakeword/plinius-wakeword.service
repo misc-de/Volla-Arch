@@ -1,5 +1,5 @@
 [Unit]
-Description=Start the voice assistant with "Hey Plinius"
+Description=Start the voice assistant with its wake word
 # Idle unless switched on in GNOME Settings > AI; listens only while the phone is awake anyway
 PartOf=graphical-session.target
 After=graphical-session.target

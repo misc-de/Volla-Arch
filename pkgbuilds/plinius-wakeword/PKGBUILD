@@ -1,33 +1,25 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-wakeword
-pkgver=0.1
-pkgrel=4
-pkgdesc="Start the voice assistant with \"Hey Plinius\" or words of your own, while the phone is awake anyway (sherpa-onnx keyword spotting)"
+pkgver=0.2
+pkgrel=1
+pkgdesc="Start the voice assistant with \"Hey Plinius\" or words of your own, while the phone is awake anyway (Silero VAD and NeMo Canary)"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
-url="https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models"
-# The service MIT; the keyword model (streaming zipformer trained on GigaSpeech, about 5 MB as
-# int8) Apache-2.0, as converted to ONNX by the sherpa-onnx project
-license=(MIT Apache-2.0)
-# The C API structs grew in sherpa-onnx 2.0 without a soname change: built against 2.x only
-depends=(glib2 glibc pipewire 'sherpa-onnx>=2.0.1')
+url="https://github.com/k2-fsa/sherpa-onnx"
+license=(MIT)
+# The C API structs grew in sherpa-onnx 2.0 without a soname change: built against 2.x only.
+# The models are dictation's: Silero VAD (plinius-dictate-models) cuts the speech, Canary
+# (plinius-dictate-canary) writes the short utterances down
+depends=(glib2 glibc pipewire 'sherpa-onnx>=2.0.1' 'plinius-dictate-models>=1-3' plinius-dictate-canary)
 makedepends=(gcc pkgconf)
 install=plinius-wakeword.install
-_kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
-_epoch=epoch-12-avg-2-chunk-16-left-64
-source=("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$_kws.tar.bz2"
-	plinius-wakeword.c
+source=(plinius-wakeword.c
 	plinius-wakeword.service
 	org.plinius.wakeword.gschema.xml
-	keywords.txt
-	pieces.txt
 	LICENSE)
-sha256sums=('f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a'
-	'571df7b25277c9cf06e1747038d634380e4c37655e752108dd921b09f4e99c38'
-	'f53bab47602542a9dff9dce863336ace9ba7cb0fb2e0185c3f0c8e76f48f68a4'
-	'78cb130f97dcda27f580cbcb03269204d382e54878c91ee7d637ab0d1ad723ba'
-	'11c8863cc1bfab1c102409a674fcb8efbe6e1e8147b7a13bab64d8cfe0d1fc1f'
-	'c200a6f9711e61978f27d1ce0ed58a73de1e4f49e4034863f1a4f5e04972a5e9'
+sha256sums=('11fa5279934e30c84bb2f4a05ef6a16be0ce7cd20e021f0b716fab52700072ab'
+	'f2e267fbcdcbdda05b8b40b323fd20d0da5fad5a4aa66b7db5106a61426329c9'
+	'74d0ed7adfb57911e3859483e892912f642395a62c6b359c29c350984175ff77'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -38,17 +30,6 @@ build() {
 
 package() {
 	install -Dm755 plinius-wakeword -t "$pkgdir/usr/lib/plinius-wakeword"
-	local dir="$pkgdir/usr/share/plinius-wakeword" part
-	for part in encoder decoder joiner; do
-		install -Dm644 "$_kws/$part-$_epoch.int8.onnx" "$dir/$part.int8.onnx"
-	done
-	install -Dm644 "$_kws/tokens.txt" -t "$dir"
-	# "Hey Plinius" as the model's pieces (tools/kws-tokens.py), also as "Hey Plenius": the English
-	# model hears the German short i as an e. Each with its own bonus (:) and threshold (#)
-	install -Dm644 keywords.txt -t "$dir"
-	# The model's pieces with their log probabilities (tools/kws-tokens.py --pieces bpe.model):
-	# other words set in Settings are split with them
-	install -Dm644 pieces.txt -t "$dir"
 	install -Dm644 org.plinius.wakeword.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
 	install -Dm644 plinius-wakeword.service -t "$pkgdir/usr/lib/systemd/user"
 	install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"

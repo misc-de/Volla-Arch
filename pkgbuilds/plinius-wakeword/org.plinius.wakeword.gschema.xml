@@ -9,7 +9,7 @@
     <key name="phrase" type="s">
       <default>'Hey Plinius'</default>
       <summary>The wake word</summary>
-      <description>The words that start the assistant. Letters only count (umlauts as AE, OE, UE, other accents dropped); spaces, hyphens, digits and signs part the words. "Hey Plinius" is tuned on the phone; other words are split into the pieces of the English keyword model, so English-sounding words are heard best. Words it cannot use fall back to "Hey Plinius".</description>
+      <description>The words that start the assistant. Letters only count (umlauts as AE, OE, UE, other accents dropped); spaces, hyphens, digits and signs part the words. A short utterance on its own is written down in the assistant's language and compared by its sound, so words of that language are heard best.</description>
     </key>
   </schema>
 </schemalist>

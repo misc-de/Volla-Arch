@@ -1,13 +1,7 @@
 // plinius-wakeword: "Hey Plinius" starts the voice assistant, as its button does.
 //
-// The words are set in GNOME Settings > AI > Wake Word (org.plinius.wakeword phrase). "Hey
-// Plinius" is the packaged keywords.txt, tuned on the phone (also heard as "Hey Plenius"). Other
-// words are split here into the model's pieces as sentencepiece does (the most probable split by
-// the pieces' log probabilities in pieces.txt, as tools/kws-tokens.py makes them): letters only,
-// upper case, umlauts as AE, OE, UE, other accents without them. Words that cannot be split fall
-// back to "Hey Plinius". A new phrase loads the spotter anew at the next listening.
-//
-// Off unless switched on in GNOME Settings > AI (org.plinius.wakeword enabled). Even then the
+// The words are set in GNOME Settings > AI > Wake Word (org.plinius.wakeword phrase), "Hey
+// Plinius" by default. Off unless switched on there (org.plinius.wakeword enabled). Even then the
 // microphone is open only while the phone is awake anyway, so the word costs no standby:
 //
 //   - the screen is on (plinius-mce, com.nokia.mce: display_status_ind),
@@ -19,14 +13,27 @@
 // While listening it holds a logind "sleep" inhibitor: with the screen off, at the charger or in
 // the car, plinius-suspend then leaves the phone awake and names this service as the reason.
 //
-// Recognition: sherpa-onnx keyword spotting with a small streaming zipformer (about 5 MB,
-// plinius-wakeword's own model directory), on 16 kHz mono float samples from pw-record on the
-// phone's microphone. Nothing is recorded or kept: the samples go to the spotter and are gone.
-// The spotter is loaded at the first listening and kept (about 20 MB). After the word the
-// microphone closes, the assistant gets Press() and has it to itself; listening starts again once
-// the assistant is idle (at the earliest AFTER_WORD_MS later). With the screen off (charging, in the
-// car) the word turns it on first (Phosh's org.gnome.ScreenSaver SetActive false; the phone stays
-// locked), so that the light at the notch shows that the assistant listens, as after the button.
+// Recognition in two steps, on 16 kHz mono float samples from pw-record on the phone's microphone:
+//
+//   1. Silero VAD (plinius-dictate-models, under 1 % of a core) cuts the speech into utterances.
+//      Only short ones (SHORTEST_S to LONGEST_S) can be the word: a pause before and after it.
+//   2. NeMo Canary 180M (plinius-dictate-canary) writes such an utterance down, in the assistant's
+//      language (org.plinius.ai language; "auto": the system language). The text is the word when
+//      it sounds like the phrase: the same Cologne phonetics code and at least MIN_SIMILAR of the
+//      letters alike, from its first or second word on ("E Plenius" is "Hey Plinius").
+//
+// The small English keyword spotter that came before heard a German "Hey Plini" in 0 of 9 tries
+// on the phone (2026-12-08); Canary wrote 9 of 9 down as "Hey Plini" and none of 18 commands as
+// such. Canary costs about 450 MB while loaded and 0.25 s per short utterance: it is loaded at the
+// first listening (about 1 s) and dropped KEEP_MODEL_S after listening stopped (the screen off,
+// the assistant at work). Nothing is recorded or kept: the samples and the texts are gone once
+// compared, and no text is logged.
+//
+// After the word the microphone closes, the assistant gets Press() and has it to itself; listening
+// starts again once the assistant is idle (at the earliest AFTER_WORD_MS later). With the screen
+// off (charging, in the car) the word turns it on first (Phosh's org.gnome.ScreenSaver SetActive
+// false; the phone stays locked), so that the light at the notch shows that the assistant listens,
+// as after the button.
 //
 // Usage: plinius-wakeword (a user unit of the graphical session)
 // SPDX-License-Identifier: MIT
@@ -42,16 +49,23 @@
 #define SCHEMA "org.plinius.wakeword"
 #define KEY "enabled"
 #define KEY_PHRASE "phrase"
+#define AI_SCHEMA "org.plinius.ai"
+#define KEY_LANGUAGE "language"
 
-#define MODEL_DIR "/usr/share/plinius-wakeword"
+#define DEFAULT_PHRASE "Hey Plinius"
+#define MODEL_DIR "/usr/share/plinius-dictate"
+#define VAD_MODEL MODEL_DIR "/silero_vad_v5.onnx"
+#define CANARY_DIR MODEL_DIR "/canary-180m-flash-int8"
 #define SAMPLE_RATE 16000
-// The packaged words, tuned: used as keywords.txt has them
-#define DEFAULT_WORDS "HEY PLINIUS"
-// Other words: bonus and threshold as for the packaged ones
-#define WORDS_TUNING ":1.5 #0.12"
-// sentencepiece's mark of a word's start, and the longest piece in bytes
-#define WORD_START "\xe2\x96\x81"
-#define LONGEST_PIECE 40
+// Samples per VAD step, as Silero is trained for 16 kHz
+#define VAD_WINDOW 512
+// Utterances that can be the word, in seconds: "Hey Plini" took 0.8 to 1.0 s on the phone
+#define SHORTEST_S 0.3
+#define LONGEST_S 3.0
+// How alike the letters of what was heard and of the phrase are at least (1 - edits / length)
+#define MIN_SIMILAR 0.6
+// Canary is kept this long after listening stopped
+#define KEEP_MODEL_S 60
 // The phone's microphone: the source audio-hal-bridge makes of the HAL's input. Never a
 // headset's: that would switch it from music to hands-free for as long as the word is listened for
 #define MICROPHONE "hal_input"
@@ -83,6 +97,7 @@
 
 static struct {
 	GSettings *settings;
+	GSettings *ai;		// org.plinius.ai, NULL without plinius-ai
 	GDBusConnection *session, *system;
 	gboolean enabled;	// the switch in Settings
 	gboolean assistant;	// the assistant is on the bus
@@ -91,16 +106,20 @@ static struct {
 	gboolean display_on;
 	gboolean charging;
 	gboolean car;
-	gboolean broken;	// the model did not load: nothing to listen with
-	char *words;		// what the spotter listens for (DEFAULT_WORDS: the packaged keywords)
+	gboolean broken;	// a model did not load: nothing to listen with
+	char *words;		// the phrase as words ("HEY PLINIUS")
+	char *language;		// what Canary is told to hear
 	guint after_word;	// AFTER_WORD_MS after the word
 	guint restart;		// RESTART_S after pw-record ended by itself
-	const SherpaOnnxKeywordSpotter *spotter;
-	const SherpaOnnxOnlineStream *stream;
+	guint keep;		// KEEP_MODEL_S after listening stopped
+	const SherpaOnnxVoiceActivityDetector *vad;
+	const SherpaOnnxOfflineRecognizer *canary;
 	GSubprocess *recorder;	// pw-record, while listening
 	GCancellable *cancel;
 	char buf[READ_BYTES];
 	gsize have;		// bytes in buf not yet fed (part of a sample)
+	float window[VAD_WINDOW];
+	int filled;		// samples in window
 	int inhibitor;		// logind's sleep inhibitor, -1: none
 	const char *said;	// the state last logged
 	GMainLoop *loop;
@@ -148,9 +167,9 @@ static void add_letters(GString *word, GPtrArray *words, const char *text)
 	}
 }
 
-// The phrase as the model's words: upper case letters, umlauts as AE, OE, UE, ß as SS, other
-// letters without their accents; spaces, hyphens, digits and signs part the words. NULL if no
-// letter is left. Settings (cc-ai-panel.c) takes a phrase by the same rules.
+// Words of a phrase or of what was heard: upper case letters, umlauts as AE, OE, UE, ß as SS,
+// other letters without their accents; spaces, hyphens, digits and signs part the words. NULL if
+// no letter is left. Settings (cc-ai-panel.c) takes a phrase by the same rules.
 static char *phrase_words(const char *phrase)
 {
 	g_autoptr(GPtrArray) words = g_ptr_array_new_with_free_func(g_free);
@@ -177,139 +196,228 @@ static char *phrase_words(const char *phrase)
 	return g_strjoinv(" ", (char **)words->pdata);
 }
 
-// pieces.txt: "PIECE<TAB>LOG PROBABILITY" per line
-static GHashTable *load_pieces(const char *path)
+// Cologne phonetics of upper case letters (anything else is skipped): one digit per sound, the
+// same digit not twice in a row, no 0 (vowels) but at the start. "HEYPLINI" and "EPLINY": "0156"
+static char *cologne(const char *letters)
 {
-	g_autofree char *text = NULL;
-	g_autoptr(GError) error = NULL;
-	if (!g_file_get_contents(path, &text, NULL, &error)) {
-		g_warning("%s", error->message);
-		return NULL;
+	g_autoptr(GString) letters_only = g_string_new(NULL);
+	for (const char *p = letters; *p; p++)
+		if (*p >= 'A' && *p <= 'Z')
+			g_string_append_c(letters_only, *p);
+	const char *s = letters_only->str;
+	gsize n = letters_only->len;
+	GString *raw = g_string_new(NULL);
+	for (gsize i = 0; i < n; i++) {
+		char c = s[i], prev = i ? s[i - 1] : 0, next = i + 1 < n ? s[i + 1] : 0;
+		const char *code;
+		switch (c) {
+		case 'A': case 'E': case 'I': case 'J': case 'O': case 'U': case 'Y': code = "0"; break;
+		case 'H': code = ""; break;
+		case 'B': code = "1"; break;
+		case 'P': code = next == 'H' ? "3" : "1"; break;
+		case 'D': case 'T': code = next && strchr("CSZ", next) ? "8" : "2"; break;
+		case 'F': case 'V': case 'W': code = "3"; break;
+		case 'G': case 'K': case 'Q': code = "4"; break;
+		case 'C':
+			if (i == 0)
+				code = next && strchr("AHKLOQRUX", next) ? "4" : "8";
+			else
+				code = next && strchr("AHKOQUX", next) && !strchr("SZ", prev) ? "4" : "8";
+			break;
+		case 'X': code = prev && strchr("CKQ", prev) ? "8" : "48"; break;
+		case 'L': code = "5"; break;
+		case 'M': case 'N': code = "6"; break;
+		case 'R': code = "7"; break;
+		default: code = "8"; break;	// S, Z
+		}
+		g_string_append(raw, code);
 	}
-	GHashTable *pieces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-	g_auto(GStrv) lines = g_strsplit(text, "\n", -1);
-	for (char **l = lines; *l; l++) {
-		char *tab = strchr(*l, '\t');
-		if (!tab || tab == *l)
+	GString *out = g_string_new(NULL);
+	for (gsize i = 0; i < raw->len; i++) {
+		char d = raw->str[i];
+		if (i > 0 && d == raw->str[i - 1])
 			continue;
-		double *score = g_new(double, 1);
-		*score = g_ascii_strtod(tab + 1, NULL);
-		g_hash_table_insert(pieces, g_strndup(*l, tab - *l), score);
+		if (d == '0' && i > 0)
+			continue;
+		g_string_append_c(out, d);
 	}
-	return pieces;
+	g_string_free(raw, TRUE);
+	return g_string_free(out, FALSE);
 }
 
-// Appends the word's pieces (with a space before each) to out: the split with the highest sum of
-// log probabilities, the first found of equal ones; FALSE if the pieces cannot make it
-static gboolean split_word(GHashTable *pieces, const char *word, GString *out)
+// 1 - the edits from a to b per letter of the longer one
+static double similarity(const char *a, const char *b)
 {
-	g_autofree char *text = g_strconcat(WORD_START, word, NULL);
-	gsize n = strlen(text);
-	g_autofree double *best = g_new0(double, n + 1);
-	g_autofree gsize *from = g_new0(gsize, n + 1);
-	g_autofree gboolean *reached = g_new0(gboolean, n + 1);
-	reached[0] = TRUE;
-	for (gsize end = 1; end <= n; end++) {
-		for (gsize start = end > LONGEST_PIECE ? end - LONGEST_PIECE : 0; start < end; start++) {
-			if (!reached[start])
-				continue;
-			g_autofree char *piece = g_strndup(text + start, end - start);
-			const double *score = g_hash_table_lookup(pieces, piece);
-			if (score && (!reached[end] || best[start] + *score > best[end])) {
-				best[end] = best[start] + *score;
-				from[end] = start;
-				reached[end] = TRUE;
-			}
+	gsize la = strlen(a), lb = strlen(b);
+	if (!la || !lb)
+		return la == lb;
+	g_autofree gsize *row = g_new(gsize, lb + 1);
+	for (gsize j = 0; j <= lb; j++)
+		row[j] = j;
+	for (gsize i = 1; i <= la; i++) {
+		gsize diagonal = row[0];
+		row[0] = i;
+		for (gsize j = 1; j <= lb; j++) {
+			gsize above = row[j];
+			gsize best = diagonal + (a[i - 1] != b[j - 1]);
+			best = MIN(best, above + 1);
+			best = MIN(best, row[j - 1] + 1);
+			row[j] = best;
+			diagonal = above;
 		}
 	}
-	if (!reached[n])
+	return 1.0 - (double)row[lb] / MAX(la, lb);
+}
+
+// Whether the text sounds like the words: some run of its words, from its first or second one
+// on, has the words' Cologne code and letters at least MIN_SIMILAR alike
+static gboolean sounds_like(const char *text, const char *words)
+{
+	g_autofree char *heard = phrase_words(text);
+	if (!heard)
 		return FALSE;
-	g_autoptr(GArray) cuts = g_array_new(FALSE, FALSE, sizeof(gsize));
-	for (gsize end = n; end > 0; end = from[end])
-		g_array_prepend_val(cuts, end);
-	gsize start = 0;
-	for (guint i = 0; i < cuts->len; i++) {
-		gsize end = g_array_index(cuts, gsize, i);
-		g_string_append_c(out, ' ');
-		g_string_append_len(out, text + start, end - start);
-		start = end;
-	}
-	return TRUE;
-}
-
-// The keywords line for the words ("▁HE Y ... :1.5 #0.12 @HEY_THERE"), NULL if a word cannot be split
-static char *keywords_line(const char *words, const char *pieces_file)
-{
-	g_autoptr(GHashTable) pieces = load_pieces(pieces_file);
-	g_autoptr(GString) line = g_string_new(NULL);
-	g_auto(GStrv) each = g_strsplit(words, " ", -1);
-	if (!pieces)
-		return NULL;
-	for (char **w = each; *w; w++) {
-		if (!split_word(pieces, *w, line)) {
-			g_warning("\"%s\" cannot be made of the model's pieces", *w);
-			return NULL;
+	g_auto(GStrv) want = g_strsplit(words, " ", -1);
+	g_autofree char *want_letters = g_strjoinv("", want);
+	g_autofree char *want_code = cologne(want_letters);
+	g_auto(GStrv) each = g_strsplit(heard, " ", -1);
+	guint n = g_strv_length(each), most = g_strv_length(want) + 1;
+	for (guint from = 0; from < MIN(n, 2); from++) {
+		g_autoptr(GString) run = g_string_new(NULL);
+		for (guint to = from; to < n && to - from < most; to++) {
+			g_string_append(run, each[to]);
+			g_autofree char *code = cologne(run->str);
+			if (strcmp(code, want_code) == 0 && similarity(run->str, want_letters) >= MIN_SIMILAR)
+				return TRUE;
 		}
 	}
-	g_autofree char *label = g_strjoinv("_", each);
-	g_string_append_printf(line, " " WORDS_TUNING " @%s\n", label);
-	g_string_erase(line, 0, 1);
-	return g_string_free(g_steal_pointer(&line), FALSE);
+	return FALSE;
 }
 
-// --- the spotter -------------------------------------------------------------------------------
-
-static gboolean load_spotter(void)
+// The words to listen for: the phrase's, or "Hey Plinius" if it has none
+static void take_phrase(void)
 {
-	SherpaOnnxKeywordSpotterConfig c;
 	g_autofree char *phrase = g_settings_get_string(st.settings, KEY_PHRASE);
-	g_autofree char *words = phrase_words(phrase);
-	g_autofree char *line = NULL;
-	if (words && strcmp(words, DEFAULT_WORDS) != 0) {
-		line = keywords_line(words, MODEL_DIR "/pieces.txt");
-		if (!line)
-			g_warning("listening for \"Hey Plinius\" instead of \"%s\"", phrase);
-	} else if (!words) {
-		g_warning("no words in \"%s\": listening for \"Hey Plinius\"", phrase);
+	g_free(st.words);
+	st.words = phrase_words(phrase);
+	if (!st.words) {
+		g_warning("no words in \"%s\": listening for \"" DEFAULT_PHRASE "\"", phrase);
+		st.words = phrase_words(DEFAULT_PHRASE);
 	}
+}
+
+// --- the models --------------------------------------------------------------------------------
+
+// The language Canary hears: the assistant's, else the system's; English if Canary knows neither
+static char *wake_language(void)
+{
+	g_autofree char *set = st.ai ? g_settings_get_string(st.ai, KEY_LANGUAGE) : NULL;
+	char language[3] = "en";
+	if (set && strcmp(set, "auto") != 0) {
+		g_strlcpy(language, set, sizeof language);
+	} else {
+		const char *const *names = g_get_language_names();
+		if (names[0] && g_ascii_isalpha(names[0][0]) && g_ascii_isalpha(names[0][1]))
+			g_strlcpy(language, names[0], sizeof language);
+	}
+	language[0] = g_ascii_tolower(language[0]);
+	language[1] = g_ascii_tolower(language[1]);
+	for (const char *const *known = (const char *const[]){ "de", "en", "es", "fr", NULL }; *known; known++)
+		if (strcmp(language, *known) == 0)
+			return g_strdup(language);
+	return g_strdup("en");
+}
+
+static const SherpaOnnxVoiceActivityDetector *create_vad(void)
+{
+	SherpaOnnxVadModelConfig c;
+	memset(&c, 0, sizeof c);
+	c.silero_vad.model = VAD_MODEL;
+	c.silero_vad.threshold = 0.5f;
+	// A shorter pause than dictation's 0.5 s ends the word: the assistant comes sooner
+	c.silero_vad.min_silence_duration = 0.4f;
+	c.silero_vad.min_speech_duration = 0.1f;
+	c.silero_vad.window_size = VAD_WINDOW;
+	// Longer speech is no wake word; cut early, it is skipped anyway
+	c.silero_vad.max_speech_duration = 5.0f;
+	c.sample_rate = SAMPLE_RATE;
+	c.num_threads = 1;
+	c.provider = "cpu";
+	return SherpaOnnxCreateVoiceActivityDetector(&c, 10.0f);
+}
+
+static const SherpaOnnxOfflineRecognizer *load_canary(const char *language)
+{
+	SherpaOnnxOfflineRecognizerConfig c;
 	memset(&c, 0, sizeof c);
 	c.feat_config.sample_rate = SAMPLE_RATE;
 	c.feat_config.feature_dim = 80;
-	c.model_config.transducer.encoder = MODEL_DIR "/encoder.int8.onnx";
-	c.model_config.transducer.decoder = MODEL_DIR "/decoder.int8.onnx";
-	c.model_config.transducer.joiner = MODEL_DIR "/joiner.int8.onnx";
-	c.model_config.tokens = MODEL_DIR "/tokens.txt";
-	c.model_config.num_threads = 1;
+	c.model_config.canary.encoder = CANARY_DIR "/encoder.int8.onnx";
+	c.model_config.canary.decoder = CANARY_DIR "/decoder.int8.onnx";
+	c.model_config.canary.src_lang = language;
+	c.model_config.canary.tgt_lang = language;
+	c.model_config.canary.use_pnc = 0;
+	c.model_config.tokens = CANARY_DIR "/tokens.txt";
+	// 2 threads: 0.25 s per short utterance on the phone, the other cores stay free
+	c.model_config.num_threads = 2;
 	c.model_config.provider = "cpu";
-	c.max_active_paths = 4;
-	c.num_trailing_blanks = 1;
-	c.keywords_score = 1.0;
-	c.keywords_threshold = 0.25;
-	// sherpa-onnx refuses a keywords_buf next to a keywords_file: one of the two
-	if (line) {
-		c.keywords_buf = line;
-		c.keywords_buf_size = strlen(line);
-	} else {
-		c.keywords_file = MODEL_DIR "/keywords.txt";
-	}
-	st.spotter = SherpaOnnxCreateKeywordSpotter(&c);
-	if (!st.spotter) {
-		g_warning("the keyword model in %s did not load: not listening", MODEL_DIR);
+	c.decoding_method = "greedy_search";
+	return SherpaOnnxCreateOfflineRecognizer(&c);
+}
+
+static gboolean load_models(void)
+{
+	if (!st.vad && !(st.vad = create_vad())) {
+		g_warning("the voice activity model %s did not load: not listening", VAD_MODEL);
 		st.broken = TRUE;
 		return FALSE;
 	}
-	g_free(st.words);
-	st.words = g_strdup(line ? words : DEFAULT_WORDS);
-	g_message("the wake word: %s", st.words);
+	if (!st.canary) {
+		gint64 start = g_get_monotonic_time();
+		g_free(st.language);
+		st.language = wake_language();
+		st.canary = load_canary(st.language);
+		if (!st.canary) {
+			g_warning("the speech model in %s did not load: not listening", CANARY_DIR);
+			st.broken = TRUE;
+			return FALSE;
+		}
+		g_message("Canary (%s) loaded in %.1f s", st.language, (g_get_monotonic_time() - start) / 1e6);
+		g_message("the wake word: %s", st.words);
+	}
 	return TRUE;
 }
 
-static void drop_spotter(void)
+// Canary freed (it is the large one); the next listening loads it again
+static void drop_models(void)
 {
-	if (st.spotter)
-		SherpaOnnxDestroyKeywordSpotter(st.spotter);
-	st.spotter = NULL;
+	g_clear_handle_id(&st.keep, g_source_remove);
+	if (st.canary) {
+		SherpaOnnxDestroyOfflineRecognizer(st.canary);
+		g_message("Canary dropped");
+	}
+	st.canary = NULL;
 	st.broken = FALSE;
+}
+
+static gboolean on_keep_over(gpointer data)
+{
+	st.keep = 0;
+	drop_models();
+	return G_SOURCE_REMOVE;
+}
+
+// What Canary writes for the samples; NULL if nothing
+static char *recognize(const float *samples, int32_t n)
+{
+	const SherpaOnnxOfflineStream *stream = SherpaOnnxCreateOfflineStream(st.canary);
+	SherpaOnnxAcceptWaveformOffline(stream, SAMPLE_RATE, samples, n);
+	SherpaOnnxDecodeOfflineStream(st.canary, stream);
+	const SherpaOnnxOfflineRecognizerResult *r = SherpaOnnxGetOfflineStreamResult(stream);
+	char *text = r && r->text ? g_strdup(r->text) : NULL;
+	if (r)
+		SherpaOnnxDestroyOfflineRecognizerResult(r);
+	SherpaOnnxDestroyOfflineStream(stream);
+	return text;
 }
 
 // --- sleep inhibitor ---------------------------------------------------------------------------
@@ -351,11 +459,12 @@ static void stop_listening(void)
 	if (st.recorder) {
 		g_subprocess_send_signal(st.recorder, SIGTERM);
 		g_clear_object(&st.recorder);
+		// Speech cut off is forgotten; Canary stays a while for the next listening
+		SherpaOnnxVoiceActivityDetectorReset(st.vad);
+		if (st.canary && !st.keep)
+			st.keep = g_timeout_add_seconds(KEEP_MODEL_S, on_keep_over, NULL);
 	}
-	if (st.stream) {
-		SherpaOnnxDestroyOnlineStream(st.stream);
-		st.stream = NULL;
-	}
+	st.filled = 0;
 	uninhibit();
 }
 
@@ -401,19 +510,33 @@ static void heard(void)
 	update();
 }
 
+// Whether an utterance the VAD cut is the word
+static gboolean is_the_word(const SherpaOnnxSpeechSegment *segment)
+{
+	double seconds = (double)segment->n / SAMPLE_RATE;
+	if (seconds < SHORTEST_S || seconds > LONGEST_S)
+		return FALSE;
+	g_autofree char *text = recognize(segment->samples, segment->n);
+	return text && sounds_like(text, st.words);
+}
+
 // TRUE when the word was heard in these samples
 static gboolean spot(const float *samples, gsize n)
 {
 	gboolean found = FALSE;
-	SherpaOnnxOnlineStreamAcceptWaveform(st.stream, SAMPLE_RATE, samples, n);
-	while (!found && SherpaOnnxIsKeywordStreamReady(st.spotter, st.stream)) {
-		SherpaOnnxDecodeKeywordStream(st.spotter, st.stream);
-		const SherpaOnnxKeywordResult *r = SherpaOnnxGetKeywordResult(st.spotter, st.stream);
-		found = r->keyword && r->keyword[0];
-		SherpaOnnxDestroyKeywordResult(r);
+	for (gsize i = 0; i < n; i++) {
+		st.window[st.filled++] = samples[i];
+		if (st.filled < VAD_WINDOW)
+			continue;
+		SherpaOnnxVoiceActivityDetectorAcceptWaveform(st.vad, st.window, VAD_WINDOW);
+		st.filled = 0;
 	}
-	if (found)
-		SherpaOnnxResetKeywordStream(st.spotter, st.stream);
+	while (!found && !SherpaOnnxVoiceActivityDetectorEmpty(st.vad)) {
+		const SherpaOnnxSpeechSegment *segment = SherpaOnnxVoiceActivityDetectorFront(st.vad);
+		found = is_the_word(segment);
+		SherpaOnnxDestroySpeechSegment(segment);
+		SherpaOnnxVoiceActivityDetectorPop(st.vad);
+	}
 	return found;
 }
 
@@ -461,8 +584,9 @@ static void read_more(void)
 static void start_listening(void)
 {
 	g_autoptr(GError) error = NULL;
-	if (!st.spotter && !load_spotter())
+	if (!load_models())
 		return;
+	g_clear_handle_id(&st.keep, g_source_remove);
 	// Raw 16 kHz mono float32 to stdout from the phone's microphone
 	st.recorder = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE, &error, "pw-record", "--raw", "--rate", "16000",
 				       "--channels", "1", "--format", "f32", "--latency", "100ms", "--target",
@@ -473,7 +597,6 @@ static void start_listening(void)
 		st.restart = g_timeout_add_seconds(RESTART_S, on_restart, NULL);
 		return;
 	}
-	st.stream = SherpaOnnxCreateKeywordStream(st.spotter);
 	st.cancel = g_cancellable_new();
 	st.have = 0;
 	inhibit();
@@ -670,11 +793,23 @@ static void on_switch(GSettings *settings, const char *key, gpointer data)
 	update();
 }
 
-// New words: the spotter is loaded anew with them (listening goes on at once if it may)
+// New words: compared from the next utterance on; a model that did not load is tried again
 static void on_phrase(GSettings *settings, const char *key, gpointer data)
 {
+	take_phrase();
+	if (st.broken) {
+		st.broken = FALSE;
+		update();
+	} else if (st.recorder) {
+		g_message("the wake word: %s", st.words);
+	}
+}
+
+// Another language: Canary is loaded anew for it (listening goes on at once if it may)
+static void on_language(GSettings *settings, const char *key, gpointer data)
+{
 	stop_listening();
-	drop_spotter();
+	drop_models();
 	update();
 }
 
@@ -690,6 +825,7 @@ int main(int argc, char **argv)
 	g_autoptr(GError) error = NULL;
 	GSettingsSchemaSource *source = g_settings_schema_source_get_default();
 	g_autoptr(GSettingsSchema) schema = source ? g_settings_schema_source_lookup(source, SCHEMA, TRUE) : NULL;
+	g_autoptr(GSettingsSchema) ai = source ? g_settings_schema_source_lookup(source, AI_SCHEMA, TRUE) : NULL;
 	if (!schema) {
 		g_printerr("no %s schema: glib-compile-schemas has not run\n", SCHEMA);
 		return 1;
@@ -703,8 +839,13 @@ int main(int argc, char **argv)
 	st.loop = g_main_loop_new(NULL, FALSE);
 	st.settings = g_settings_new(SCHEMA);
 	st.enabled = g_settings_get_boolean(st.settings, KEY);
+	take_phrase();
 	g_signal_connect(st.settings, "changed::" KEY, G_CALLBACK(on_switch), NULL);
 	g_signal_connect(st.settings, "changed::" KEY_PHRASE, G_CALLBACK(on_phrase), NULL);
+	if (ai && g_settings_schema_has_key(ai, KEY_LANGUAGE)) {
+		st.ai = g_settings_new(AI_SCHEMA);
+		g_signal_connect(st.ai, "changed::" KEY_LANGUAGE, G_CALLBACK(on_language), NULL);
+	}
 
 	g_dbus_connection_signal_subscribe(st.system, MCE_NAME, "com.nokia.mce.signal", "display_status_ind",
 					   "/com/nokia/mce/signal", NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_display, NULL,
