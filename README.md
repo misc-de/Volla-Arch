@@ -160,7 +160,7 @@ install on the phone for it.
 - Contacts and appointments: look up, add and change
 - Files: open, upload and download
 - The phone's screen live on the PC, used with mouse and keyboard
-- Notifications on the desktop, a shared clipboard, the phone's music through the PC's speakers
+- Notifications on the desktop, a shared clipboard, listen to the phone's music through the PC's speakers
 - Battery and unread messages in the panel, the phone's settings in the window
 
 Free app for Linux PCs, as a Flatpak on [GitHub](https://github.com/misc-de/PhoneBridge).
