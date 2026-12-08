@@ -1301,7 +1301,7 @@
     },
     "CVE-2026-139082": {
       "status": "affected",
-      "note": "Since 6.1.194, accepting a deferred Bluetooth LE connection walks the connection's channel list without the lock that guards it. A program with a Bluetooth socket and a nearby device connecting at the same moment can corrupt that list. No 6.1 fix exists upstream.",
+      "note": "Since 6.1.194, accepting a deferred Bluetooth LE connection walks the connection's channel list without the lock that guards it. A program with a Bluetooth socket and a nearby device connecting at the same moment can corrupt that list. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
       "date": "2026-12-08",
       "sources": [
         "https://git.kernel.org/stable/c/32d86e048d8e",
@@ -1311,7 +1311,7 @@
     },
     "CVE-2026-139085": {
       "status": "affected",
-      "note": "Shutting down a Bluetooth L2CAP socket while it is still connecting can close its channel without the connection lock (6.1.194). Any program can open such a socket and race the two calls. No 6.1 fix exists upstream.",
+      "note": "Shutting down a Bluetooth L2CAP socket while it is still connecting can close its channel without the connection lock (6.1.194). Any program can open such a socket and race the two calls. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
       "date": "2026-12-08",
       "sources": [
         "https://git.kernel.org/stable/c/6dbe2ac00eb3",
@@ -1321,7 +1321,7 @@
     },
     "CVE-2026-90256": {
       "status": "affected",
-      "note": "When a Bluetooth link times out, the kernel reads its L2CAP connection without a lock while the connection may be freed at the same time (6.1.194). A nearby device that connects and drops the link can reach it, though the timing is hard to hit. No 6.1 fix exists upstream.",
+      "note": "When a Bluetooth link times out, the kernel reads its L2CAP connection without a lock while the connection may be freed at the same time (6.1.194). A nearby device that connects and drops the link can reach it, though the timing is hard to hit. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 with a fix for 6.1: a lock of its own instead of the new field upstream adds to the connection.",
       "date": "2026-12-08",
       "sources": [
         "https://git.kernel.org/stable/c/0fa448369c87",
@@ -1371,7 +1371,7 @@
     },
     "CVE-2026-143150": {
       "status": "affected",
-      "note": "Accepting a TCP Fast Open connection can free a connection request that is still in use. The phone offers no Fast Open server, but a program without root can turn one on inside its own user and network namespace and race it there. No 6.1 fix exists upstream.",
+      "note": "Accepting a TCP Fast Open connection can free a connection request that is still in use. The phone offers no Fast Open server, but a program without root can turn one on inside its own user and network namespace and race it there. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 with a fix for 6.1: every accept takes the Fast Open lock.",
       "date": "2026-12-08",
       "sources": [
         "https://git.kernel.org/stable/c/62754aad50d0",
@@ -1391,7 +1391,7 @@
     },
     "CVE-2026-143210": {
       "status": "affected",
-      "note": "Failed zerocopy TCP sends leave their memory accounting behind, and repeating them can wrap a counter and free the socket while it is still in use. Any program can use zerocopy sends. No 6.1 fix exists upstream.",
+      "note": "Failed zerocopy TCP sends leave their memory accounting behind, and repeating them can wrap a counter and free the socket while it is still in use. Any program can use zerocopy sends. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
       "date": "2026-12-08",
       "sources": [
         "https://git.kernel.org/stable/c/8b67debdfbf6",
@@ -1401,7 +1401,7 @@
     },
     "CVE-2026-143234": {
       "status": "affected",
-      "note": "Freeing a packet whose data was handed on can put a cloned packet's memory back into the wrong cache. Such packets come from IPv4 reassembly, which a program without root can drive inside its own user and network namespace. No 6.1 fix exists upstream.",
+      "note": "Freeing a packet whose data was handed on can put a cloned packet's memory back into the wrong cache. Such packets come from IPv4 reassembly, which a program without root can drive inside its own user and network namespace. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
       "date": "2026-12-08",
       "sources": [
         "https://git.kernel.org/stable/c/48b5f549f30d",
@@ -1441,7 +1441,7 @@
     },
     "CVE-2026-143604": {
       "status": "affected",
-      "note": "A FUSE file system can make a directory listing use an inode that was just freed. Any program can run a FUSE file system and time the race. No 6.1 fix exists upstream.",
+      "note": "A FUSE file system can make a directory listing use an inode that was just freed. Any program can run a FUSE file system and time the race. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
       "date": "2026-12-08",
       "sources": [
         "https://git.kernel.org/stable/c/460f141e39db",
