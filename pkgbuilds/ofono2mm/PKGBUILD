@@ -2,7 +2,7 @@
 
 pkgname=ofono2mm
 pkgver=1.0.1.20260109
-pkgrel=28
+pkgrel=29
 pkgdesc="ModemManager D-Bus API on top of ofono, so gnome-calls, chatty and NetworkManager work unchanged"
 arch=(any)
 url="https://github.com/droidian/oFono2MM"
@@ -43,7 +43,7 @@ source=("git+$url.git#commit=$_commit"
 	0023-Answer-GetManagedObjects-without-waiting-for-oFono.patch
 	0024-Count-a-card-without-an-ICCID-as-no-SIM.patch)
 sha256sums=('SKIP'
-	'757f256909d7c4fe63e818fe6052532a03f230ee30d48a6faacd2001ec857c5e'
+	'6d72534a539b6bbb6547b02615a6e076f845bffc4587d6214cfa57418b31c102'
 	'bc37f95e58fdc85adf395331db238487bb788a5f09343c38b2a5d9d2ca292f3c'
 	'9c4dabf07cc4695d33d142783bc493e58e8ef47383b3945743db4e2015c7cafe'
 	'be84bba5510524446300fa1ca97d0c6b0d7e3eb0c52f651d8861a59a68729ebd'

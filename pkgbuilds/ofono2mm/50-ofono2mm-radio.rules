@@ -1,14 +1,21 @@
 // Equivalent of extra/ofono2mm-radio.pkla from oFono2MM (polkit no longer reads the pkla format):
 // members of group radio may control the modem through the ModemManager API.
 polkit.addRule(function(action, subject) {
+	if (!subject.isInGroup("radio")) {
+		return polkit.Result.NOT_HANDLED;
+	}
+	// SMS also outside the active local session: a companion app on a PC (PhoneBridge) sends
+	// them over SSH. The group may reach oFono's MessageManager directly anyway.
+	if (action.id == "org.freedesktop.ModemManager1.Messaging") {
+		return polkit.Result.YES;
+	}
 	var actions = [
 		"org.freedesktop.ModemManager1.Device.Control",
 		"org.freedesktop.ModemManager1.Contacts",
-		"org.freedesktop.ModemManager1.Messaging",
 		"org.freedesktop.ModemManager1.Location"
 	];
-	if (actions.indexOf(action.id) >= 0 && subject.isInGroup("radio") &&
-	    subject.active && subject.local) {
+	if (actions.indexOf(action.id) >= 0 && subject.active && subject.local) {
 		return polkit.Result.YES;
 	}
+	return polkit.Result.NOT_HANDLED;
 });
