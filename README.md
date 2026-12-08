@@ -157,7 +157,7 @@ install on the phone for it.
 <img src="https://plinius.cais.de/images/18_plinius_phonebridge_contacts.png?v=2026120801" alt="PhoneBridge's contacts: a contact with numbers, email, calls and messages" width="49%"></p>
 
 - Calls and SMS: dial, take calls, read and answer messages
-- Contacts and appointments: look up, add and change, synced with the phone's accounts
+- Contacts and appointments: look up, add and change
 - Files: open, upload and download; new photos come to the PC by themselves
 - The phone's screen live on the PC, used with mouse and keyboard
 - Notifications on the desktop, a shared clipboard, the phone's music through the PC's speakers
