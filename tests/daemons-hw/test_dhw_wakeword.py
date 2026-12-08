@@ -134,6 +134,19 @@ static void run_for(unsigned ms)
 	g_main_loop_unref(loop);
 }
 
+/* Until pw-record has written all its samples or was stopped on hearing the word (a slow start
+ * under load is no failure), then whatever is pending, then a little longer for what that starts */
+static void drain(void)
+{
+	gint64 end = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+	while (st.recorder && !g_file_test(g_getenv("FAKE_PW_DONE"), G_FILE_TEST_EXISTS) &&
+	       g_get_monotonic_time() < end)
+		run_for(10);
+	while (g_main_context_pending(NULL))
+		g_main_context_iteration(NULL, FALSE);
+	run_for(100);
+}
+
 /* Is the inhibitor still held? Its pipe's other end reads EOF once it is closed */
 static int inhibited(void)
 {
@@ -188,6 +201,8 @@ static void command(const char *a)
 		sg_vanish(a + 7);
 	} else if (g_str_has_prefix(a, "run:")) {
 		run_for(atoi(a + 4));
+	} else if (!strcmp(a, "drain")) {
+		drain();
 	} else if (!strcmp(a, "after-word-now")) {
 		g_source_remove(st.after_word);
 		on_after_word(NULL);
@@ -233,6 +248,8 @@ int main(int argc, char **argv)
 	fake_vad_cut = 1;
 	fake_canary_text_for = canary_writes;
 	texts[7] = g_strdup("Hey Plinius .");
+	g_autofree char *pid = g_strdup_printf("%d", getpid());
+	g_setenv("FAKE_PW_PARENT", pid, TRUE);
 	while (n < argc && strcmp(argv[n], "--"))
 		n++;
 	script = n < argc ? argv + n + 1 : NULL;
@@ -248,11 +265,12 @@ int main(int argc, char **argv)
 """
 
 # pw-record: logs its arguments, writes the samples of $FAKE_PW_SAMPLES (in pieces of
-# $FAKE_PW_PIECE bytes), then ends ($FAKE_PW_END) or keeps the microphone open until it is stopped
-# or the harness ends
+# $FAKE_PW_PIECE bytes), marks that with the file $FAKE_PW_DONE, then ends ($FAKE_PW_END) or keeps
+# the microphone open until it is stopped or the harness ends
 PW_RECORD = """#!{python}
 import os, sys, time
-parent = os.getppid()
+# The harness, not whoever adopts this when it ended before a slow start under load
+parent = int(os.environ["FAKE_PW_PARENT"])
 with open(os.environ["FAKE_PW_LOG"], "a") as log:
     log.write(" ".join(sys.argv[1:]) + "\\n")
 data = open(os.environ["FAKE_PW_SAMPLES"], "rb").read()
@@ -262,6 +280,7 @@ for i in range(0, len(data), piece):
     sys.stdout.flush()
     if piece < len(data):
         time.sleep(0.005)
+open(os.environ["FAKE_PW_DONE"], "w").close()
 if os.environ.get("FAKE_PW_END"):
     sys.exit(0)
 while os.getppid() == parent:
@@ -317,7 +336,8 @@ def built(tmp_path_factory):
 def wake(built, tmp_path):
     d, exe = built
     env = {"GSETTINGS_BACKEND": "memory", "GSETTINGS_SCHEMA_DIR": str(d / "schemas"), "PATH": f"{d / 'bin'}:/usr/bin",
-           "FAKE_PW_LOG": str(tmp_path / "pw.log"), "FAKE_PW_SAMPLES": str(tmp_path / "samples"), "LANGUAGE": "de_DE"}
+           "FAKE_PW_LOG": str(tmp_path / "pw.log"), "FAKE_PW_SAMPLES": str(tmp_path / "samples"),
+           "FAKE_PW_DONE": str(tmp_path / "written"), "LANGUAGE": "de_DE"}
 
     def go(*script, audio=b"", end=False, piece=0, check=True, schemas=None, **more):
         (tmp_path / "samples").write_bytes(audio)
@@ -350,7 +370,7 @@ def test_off_by_default(wake):
 
 
 def test_listens_with_the_screen_on_and_starts_the_assistant(wake):
-    r = wake(ON, *phone(), "start", ASSISTANT, "run:300", "state", "model", audio=THE_WORD)
+    r = wake(ON, *phone(), "start", ASSISTANT, "drain", "state", "model", audio=THE_WORD)
     # The phone's microphone, 16 kHz mono float, never a headset's
     assert r.pw == ['--raw --rate 16000 --channels 1 --format f32 --latency 100ms --target hal_input -P '
                     '{ application.name = "Wake word" node.description = "Wake word" } -']
@@ -376,13 +396,13 @@ def test_listens_with_the_screen_on_and_starts_the_assistant(wake):
 def test_samples_split_between_reads(wake):
     # Pieces of 1001 bytes: samples split between reads are put together again (a sample put
     # together wrongly is no speech value)
-    r = wake(ON, *phone(), "start", ASSISTANT, "run:800", "state", audio=THE_WORD, piece=1001)
+    r = wake(ON, *phone(), "start", ASSISTANT, "drain", "state", audio=THE_WORD, piece=1001)
     assert "heard the wake word" in r.stderr
     assert r.states[0].startswith("state listening=0 inhibited=0 loads=1 freed=0 decoded=1")
 
 
 def test_silence_costs_no_recognition(wake):
-    r = wake(ON, *phone(), "start", ASSISTANT, "run:300", "state", "term", "state", audio=quiet(1000))
+    r = wake(ON, *phone(), "start", ASSISTANT, "drain", "state", "term", "state", audio=quiet(1000))
     assert [field(s, "listening") for s in r.states] == ["1", "0"]
     assert field(r.states[0], "inhibited") == "1" and field(r.states[1], "inhibited") == "0"
     assert field(r.states[0], "decoded") == "0" and field(r.states[0], "accepted") == "15872"
@@ -392,12 +412,12 @@ def test_silence_costs_no_recognition(wake):
 @pytest.mark.parametrize("ms", [250, 3100])
 def test_only_short_utterances_are_recognized(wake, ms):
     # Shorter than SHORTEST_S or longer than LONGEST_S: never the word, never written down
-    r = wake(ON, *phone(), "start", ASSISTANT, "run:300", "state", audio=audio(quiet(), said(ms=ms), quiet()))
+    r = wake(ON, *phone(), "start", ASSISTANT, "drain", "state", audio=audio(quiet(), said(ms=ms), quiet()))
     assert field(r.states[0], "decoded") == "0" and field(r.states[0], "listening") == "1"
 
 
 def test_other_words_keep_listening(wake):
-    r = wake(ON, *phone(), "text:8=Spiel eins live", "text:9=Hey Lini", "start", ASSISTANT, "run:300", "state",
+    r = wake(ON, *phone(), "text:8=Spiel eins live", "text:9=Hey Lini", "start", ASSISTANT, "drain", "state",
              audio=audio(quiet(), said(8), quiet(), said(9), quiet(), said(10), quiet()))
     # Three utterances written down (the third without any text), none the word
     assert field(r.states[0], "decoded") == "3" and field(r.states[0], "listening") == "1"
@@ -405,14 +425,14 @@ def test_other_words_keep_listening(wake):
 
 
 def test_the_word_after_other_words(wake):
-    r = wake(ON, *phone(), "text:8=Spiel eins live", "text:9=E Plenius", "start", ASSISTANT, "run:300", "state",
+    r = wake(ON, *phone(), "text:8=Spiel eins live", "text:9=E Plenius", "start", ASSISTANT, "drain", "state",
              audio=audio(quiet(), said(8), quiet(), said(9), quiet()))
     assert "heard the wake word" in r.stderr and field(r.states[0], "decoded") == "2"
 
 
 def test_listens_again_once_the_assistant_is_idle(wake):
     changed = "deliver:PropertiesChanged=('org.plinius.Assistant1', {{'State': <'{}'>}}, @as [])"
-    r = wake(ON, *phone(), "start", ASSISTANT, "run:300", "state", changed.format("listening"),
+    r = wake(ON, *phone(), "start", ASSISTANT, "drain", "state", changed.format("listening"),
              changed.format("idle"), "state", "after-word-now", "state", changed.format("working"), "state",
              audio=THE_WORD)
     # Idle again within AFTER_WORD_MS: not yet; after it: listening, until the assistant works
@@ -434,7 +454,7 @@ def test_canary_is_dropped_a_while_after_listening(wake):
 def test_the_word_turns_a_dark_screen_on(wake):
     # At the charger with the screen off: the screen comes on first (the light at the notch shows),
     # then the assistant starts
-    r = wake(ON, *phone("off", "false"), "reply:SetActive=()", "start", ASSISTANT, "run:300", "state",
+    r = wake(ON, *phone("off", "false"), "reply:SetActive=()", "start", ASSISTANT, "drain", "state",
              audio=THE_WORD)
     wake_call = "call org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver SetActive(false,)"
     assert wake_call in r.stdout and r.stdout.index(wake_call) < r.stdout.index(PRESS_CALL)
@@ -442,18 +462,18 @@ def test_the_word_turns_a_dark_screen_on(wake):
 
 
 def test_the_screen_that_cannot_be_turned_on(wake):
-    r = wake(ON, *phone("off", "false"), "start", ASSISTANT, "run:300", audio=THE_WORD)
+    r = wake(ON, *phone("off", "false"), "start", ASSISTANT, "drain", audio=THE_WORD)
     assert "turning the screen on: fake bus: no reply for SetActive" in r.stderr
     assert "Press()" in r.stdout
 
 
 def test_a_screen_already_on_is_left_alone(wake):
-    r = wake(ON, *phone(), "start", ASSISTANT, "run:300", audio=THE_WORD)
+    r = wake(ON, *phone(), "start", ASSISTANT, "drain", audio=THE_WORD)
     assert "SetActive" not in r.stdout and "Press()" in r.stdout
 
 
 def test_a_failed_press_frees_the_microphone(wake):
-    r = wake(ON, *phone()[:-1], "reply:Press=!no such method", "start", ASSISTANT, "run:300", "after-word-now",
+    r = wake(ON, *phone()[:-1], "reply:Press=!no such method", "start", ASSISTANT, "drain", "after-word-now",
              "state", audio=THE_WORD)
     assert "starting the assistant: no such method" in r.stderr
     assert r.states[0].startswith("state listening=1")
@@ -569,7 +589,7 @@ def test_pw_record_missing(built):
 
 
 def test_no_sleep_inhibitor(wake):
-    r = wake(ON, "inhibit-fails", *phone(), "start", ASSISTANT, "run:300", "state", audio=quiet())
+    r = wake(ON, "inhibit-fails", *phone(), "start", ASSISTANT, "drain", "state", audio=quiet())
     assert "sleep inhibitor: not allowed" in r.stderr
     assert r.states[0].startswith("state listening=1 inhibited=0")
 
@@ -658,7 +678,7 @@ def test_phrase_as_words(wake, phrase, words):
 
 
 def test_words_of_its_own(wake):
-    r = wake(ON, "phrase:Hey Plini", "text:8=Hey , Plini", *phone(), "start", ASSISTANT, "run:300", "model",
+    r = wake(ON, "phrase:Hey Plini", "text:8=Hey , Plini", *phone(), "start", ASSISTANT, "drain", "model",
              audio=audio(quiet(), said(7), quiet(), said(8), quiet()))
     assert r.models == ["model words=HEY PLINI language=de canary=1"]
     # "Hey Plinius" is not "Hey Plini": only the second utterance is the word
