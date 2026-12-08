@@ -1298,6 +1298,156 @@
         "https://git.kernel.org/stable/c/f431faaff8f316d7e19eee5930cccb29d415718a",
         "https://www.cve.org/CVERecord?id=CVE-2026-143223"
       ]
+    },
+    "CVE-2026-139082": {
+      "status": "affected",
+      "note": "Since 6.1.194, accepting a deferred Bluetooth LE connection walks the connection's channel list without the lock that guards it. A program with a Bluetooth socket and a nearby device connecting at the same moment can corrupt that list. No 6.1 fix exists upstream.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/32d86e048d8e",
+        "https://git.kernel.org/stable/c/878dd63b2828",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139082"
+      ]
+    },
+    "CVE-2026-139085": {
+      "status": "affected",
+      "note": "Shutting down a Bluetooth L2CAP socket while it is still connecting can close its channel without the connection lock (6.1.194). Any program can open such a socket and race the two calls. No 6.1 fix exists upstream.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/6dbe2ac00eb3",
+        "https://git.kernel.org/stable/c/79ff49a72c06",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139085"
+      ]
+    },
+    "CVE-2026-90256": {
+      "status": "affected",
+      "note": "When a Bluetooth link times out, the kernel reads its L2CAP connection without a lock while the connection may be freed at the same time (6.1.194). A nearby device that connects and drops the link can reach it, though the timing is hard to hit. No 6.1 fix exists upstream.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/0fa448369c87",
+        "https://git.kernel.org/stable/c/2b66c83ff175",
+        "https://www.cve.org/CVERecord?id=CVE-2026-90256"
+      ]
+    },
+    "CVE-2026-143777": {
+      "status": "mitigated",
+      "note": "Bluetooth pairing stores a new link key without a lock, so removing a paired device at the same moment can free the key in use. It needs a nearby device pairing exactly while a device is removed on the phone.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/8cc94f3e103b",
+        "https://git.kernel.org/stable/c/bd5b45b9b8f0",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143777"
+      ]
+    },
+    "CVE-2026-142910": {
+      "status": "mitigated",
+      "note": "Seeking in an audio stream can sync its buffer while another thread frees it. The phone's sound drivers use buffers that need no sync, so the race only reads a freed flag; using it further would also need that memory to be reused in time.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/2e9df5034277",
+        "https://git.kernel.org/stable/c/8b28ac0d33f6",
+        "https://www.cve.org/CVERecord?id=CVE-2026-142910"
+      ]
+    },
+    "CVE-2026-142913": {
+      "status": "mitigated",
+      "note": "Asking an audio stream for its delay can sync its buffer while another thread frees it. The phone's sound drivers use buffers that need no sync, so the race only reads a freed flag; using it further would also need that memory to be reused in time.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/50f413b83b31",
+        "https://git.kernel.org/stable/c/d34c692c6449",
+        "https://www.cve.org/CVERecord?id=CVE-2026-142913"
+      ]
+    },
+    "CVE-2026-143136": {
+      "status": "mitigated",
+      "note": "Packet merging (GRO) can keep reading the start of a received packet after that memory was given back. Here only reads of a few header bytes are possible: the write case needs VXLAN or ESP offload, which the kernel does not build, and the packets must arrive entirely in page fragments.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/98d949a15ff9",
+        "https://git.kernel.org/stable/c/b7cbb656d61e",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143136"
+      ]
+    },
+    "CVE-2026-143150": {
+      "status": "affected",
+      "note": "Accepting a TCP Fast Open connection can free a connection request that is still in use. The phone offers no Fast Open server, but a program without root can turn one on inside its own user and network namespace and race it there. No 6.1 fix exists upstream.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/62754aad50d0",
+        "https://git.kernel.org/stable/c/8a8043bb3b70",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143150"
+      ]
+    },
+    "CVE-2026-143203": {
+      "status": "not_affected",
+      "note": "A closed TCP listener can be brought back into a reuseport group and cloned, which leads to a use-after-free with a TCP upper-layer protocol such as espintcp. The kernel builds none of them (no espintcp, TLS, MPTCP or SMC), so the clone has nothing to free twice.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/040f915bd4e4",
+        "https://git.kernel.org/stable/c/8c011697f76a",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143203"
+      ]
+    },
+    "CVE-2026-143210": {
+      "status": "affected",
+      "note": "Failed zerocopy TCP sends leave their memory accounting behind, and repeating them can wrap a counter and free the socket while it is still in use. Any program can use zerocopy sends. No 6.1 fix exists upstream.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/8b67debdfbf6",
+        "https://git.kernel.org/stable/c/b6472e8db250",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143210"
+      ]
+    },
+    "CVE-2026-143234": {
+      "status": "affected",
+      "note": "Freeing a packet whose data was handed on can put a cloned packet's memory back into the wrong cache. Such packets come from IPv4 reassembly, which a program without root can drive inside its own user and network namespace. No 6.1 fix exists upstream.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/48b5f549f30d",
+        "https://git.kernel.org/stable/c/80abb36be1ad",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143234"
+      ]
+    },
+    "CVE-2026-143557": {
+      "status": "mitigated",
+      "note": "Pinning pages does not stop before a large file page's reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/2d9bcd380585",
+        "https://git.kernel.org/stable/c/322a32c7077e",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143557"
+      ]
+    },
+    "CVE-2026-143558": {
+      "status": "mitigated",
+      "note": "Splicing a large file page into pipes does not stop before its reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/1c10155fa2da",
+        "https://git.kernel.org/stable/c/4a5ea8b18be1",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143558"
+      ]
+    },
+    "CVE-2026-143559": {
+      "status": "mitigated",
+      "note": "Mapping a large file page many times does not stop before its reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/26b8f029ce52",
+        "https://git.kernel.org/stable/c/33bd8d2b188e",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143559"
+      ]
+    },
+    "CVE-2026-143604": {
+      "status": "affected",
+      "note": "A FUSE file system can make a directory listing use an inode that was just freed. Any program can run a FUSE file system and time the race. No 6.1 fix exists upstream.",
+      "date": "2026-12-08",
+      "sources": [
+        "https://git.kernel.org/stable/c/460f141e39db",
+        "https://git.kernel.org/stable/c/7c3ceff79a9f",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143604"
+      ]
     }
   },
   "extra": [
