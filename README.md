@@ -147,6 +147,22 @@ to Google.
 | <img src="https://plinius.cais.de/images/stores/droidify.png?v=2026113002" alt="" width="40"> | **Droid-ify** (optional) | F-Droid's apps in a different look |
 | <img src="https://plinius.cais.de/images/stores/obtainium.png?v=2026113002" alt="" width="40"> | **Obtainium** (optional) | Apps straight from the release pages of their developers |
 
+### 🔗 PhoneBridge: the phone on your PC
+
+PhoneBridge brings Plinius into a window on your Linux PC, over Wi-Fi or USB cable. It connects
+over SSH, so there is nothing to install on the phone.
+
+<p align="center"><img src="https://plinius.cais.de/images/16_plinius_phonebridge.png?v=2026120801" alt="PhoneBridge on a PC: battery, mobile network and Wi-Fi of the phone, music, the last calls, messages and appointments"></p>
+
+- Calls and SMS: dial, take calls, read and answer messages
+- Contacts and appointments: look up, add and change, synced with the phone's accounts
+- Files: open, upload and download; new photos come to the PC by themselves
+- The phone's screen live on the PC, used with mouse and keyboard
+- Notifications on the desktop, a shared clipboard, the phone's music through the PC's speakers
+- Battery and unread messages in the panel, the phone's settings in the window
+
+Free app for Linux PCs, as a Flatpak on [GitHub](https://github.com/misc-de/PhoneBridge).
+
 <sub><b>INSTALLATION</b></sub>
 
 ## From Volla OS to Arch in three steps
