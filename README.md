@@ -153,6 +153,8 @@ PhoneBridge brings Plinius into a window on your Linux PC, over Wi-Fi or USB cab
 over SSH, so there is nothing to install on the phone.
 
 <p align="center"><img src="https://plinius.cais.de/images/16_plinius_phonebridge.png?v=2026120801" alt="PhoneBridge on a PC: battery, mobile network and Wi-Fi of the phone, music, the last calls, messages and appointments"></p>
+<p align="center"><img src="https://plinius.cais.de/images/17_plinius_phonebridge_messages.png?v=2026120801" alt="PhoneBridge's messages: a conversation open beside the list" width="49%">
+<img src="https://plinius.cais.de/images/18_plinius_phonebridge_contacts.png?v=2026120801" alt="PhoneBridge's contacts: a contact with numbers, email, calls and messages" width="49%"></p>
 
 - Calls and SMS: dial, take calls, read and answer messages
 - Contacts and appointments: look up, add and change, synced with the phone's accounts
