@@ -158,7 +158,7 @@ install on the phone for it.
 
 - Calls and SMS: dial, take calls, read and answer messages
 - Contacts and appointments: look up, add and change
-- Files: open, upload and download; new photos come to the PC by themselves
+- Files: open, upload and download
 - The phone's screen live on the PC, used with mouse and keyboard
 - Notifications on the desktop, a shared clipboard, the phone's music through the PC's speakers
 - Battery and unread messages in the panel, the phone's settings in the window
