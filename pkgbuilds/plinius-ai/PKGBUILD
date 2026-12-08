@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=18
+pkgrel=19
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -20,7 +20,8 @@ license=(MIT)
 # no) and it listens anew. Music it interrupts stays down until the new request is done.
 # Speech in from plinius-dictate (Dictate1; with a language set, what it took for another language is
 # recognized again in that one by plinius-dictate-canary), speech out from plinius-speech (Speech1), contacts and
-# calendar from evolution-data-server, settings switched the way Phosh's quick settings do.
+# calendar from evolution-data-server (as EDS holds them, never waiting for a CardDAV or CalDAV server),
+# settings switched the way Phosh's quick settings do.
 # With a Bluetooth headset as the input it listens through the headset's microphone (plinius-dictate 0.4,
 # audio-hal-bridge's hal_headset_input), the conversation stays in hands-free (pw-record holds the link),
 # two notes (pw-play) say when to speak; the headset's long press starts it (pipewire-audio-plinius 0004).
@@ -54,13 +55,13 @@ source=(plinius-ai-assistant.py
 	org.plinius.Assistant-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}")
-sha256sums=('f07fdf05b07aaf85452fd17b34da8ee01811c624700bc2b501f29dd3d205cd40'
+sha256sums=('6412208b6d916c0b802e4dbab8f6fbd2b2fb1531215f9b8c58b8d833123f5b21'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'c0e932ff5a38a5e99df597b224763f9ee4be7130ffef1cb9ec4cb0f5db4ea414'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'
 	'007fe1b38b95dae3fc8024bdf8b2aae9729b5adec4e47849a3bfb3bf84d50ecc'
 	'2258ba7e5c59c6a59b68f4884c160ca176ff88d4bad9bd7559d7d662d817a0f7'
-	'cc57e65a9271be3bc87b4e0867aad7c67c59a20d1d791fcde64dd86a49293f49'
+	'efe3dacbfe56d9cfaceaeea6b8d8234881899e971ff2b461bc34215511583d7d'
 	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'
 	'452abda2b8eab4af3d0221b87c3b275cd005f59461a9dd35da9b2d1d7fedc015'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'

@@ -675,6 +675,63 @@ def test_open_microphone_takes_the_next_request(ai, dialog, monkeypatch):
     assert logged[-1]["intent"] == "time" and logged[-1]["listen"] == ai.FOLLOW_LISTEN and then is not None
 
 
+@pytest.mark.parametrize("text, unclear", [("T S F", True), ("t. s. f.", True), ("A", True), ("Ü ß", True),
+                                           ("Ja", False), ("5", False), ("Y 5", False), ("Und morgen?", False),
+                                           ("", False), ("…", False)])
+def test_letters_alone_are_unclear(ai, text, unclear):
+    assert ai.unclear(text) is unclear
+
+
+def test_letters_heard_are_asked_again_and_the_context_stays(ai, dialog, monkeypatch):
+    said, _rounds, logged = dialog
+    # Even with follow-up listening off: "Wie bitte?" is a question, its answer is awaited
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"follow-up-listening": False}))
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    monkeypatch.setattr(ai.LAST, "at", ai.LAST.at - ai.FOLLOW_CONTEXT + 1)
+    r = ai.Round("follow")
+    ai.CURRENT = r
+    r.handle("T S F")  # what the phone heard for "Und morgen?"; the model is not asked (dialog fails then)
+    (text, then), = said
+    assert text == "Wie bitte?" and then is not None
+    entry = logged[-1]
+    assert entry["intent"] == "unclear" and entry["listen"] == ai.FOLLOW_ASK and entry["text"] == "T S F"
+    then()
+    assert ai.CURRENT.kind == "follow" and ai.CURRENT.kw == {"seconds": ai.FOLLOW_ASK}
+    # Asking again keeps the context alive: the repeated question still refers to today's list
+    assert ai.context() is not None and ai.context().day == (TODAY, 1)
+    r = ai.Round("follow")
+    ai.CURRENT = r
+    r.handle("Und morgen?")
+    assert said[-1][0] == "Morgen: ganztägig Urlaub."
+
+
+def test_letters_heard_without_context_in_the_phones_language(ai, dialog, monkeypatch):
+    said, _rounds, logged = dialog
+    ai.forget()
+    monkeypatch.setattr(ai, "home_lang", lambda: "fr")
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("Q")
+    assert said[-1][0] == "Pardon ?" and logged[-1]["intent"] == "unclear"
+
+
+def test_letters_heard_while_locked_drop_the_context(ai, dialog, monkeypatch):
+    said, _rounds, _logged = dialog
+    ai.calendar_list((TODAY, 1), False, "en", Rnd())
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "home_lang", lambda: "es")
+    r = ai.Round()
+    ai.CURRENT = r
+    r.handle("T S F")
+    # The context's language is not taken once the phone is locked; the next request forgets the context
+    assert said[-1][0] == "¿Cómo?"
+    r = ai.Round()
+    ai.CURRENT = r
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "other - casual de")
+    r.handle("Und morgen?")
+    assert ai.context() is None
+
+
 def test_every_spoken_answer_opens_the_microphone(ai, dialog, monkeypatch):
     said, rounds, logged = dialog
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
@@ -2322,9 +2379,9 @@ def test_goodbye_or_a_stray_sound_ends_it_quietly(ai, closing, text):
 
 def test_a_stray_letter_after_the_button_is_no_goodbye(ai, closing, monkeypatch):
     hear, said, logged, ended = closing
-    monkeypatch.setattr(ai, "llm", lambda *a, **k: "other - casual de")
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a letter alone is asked about, not the model"))
     hear("S", kind="command")
-    assert logged[-1]["intent"] == "other"
+    assert logged[-1]["intent"] == "unclear" and said[-1][0] == "Wie bitte?" and ended == []
 
 
 @pytest.mark.parametrize("text", ["Danke, spiel noch Hip Hop", "Spiel Danke Schoen", "Ende der Woche Termine"])

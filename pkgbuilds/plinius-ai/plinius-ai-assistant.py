@@ -46,7 +46,12 @@ question it asked counts as no, and it listens anew. A long press left at "Nothi
 Music it interrupts stays turned down until the new request is done.
 To hear names right, every request passes plinius-dictate the words it is likely to hear (hotwords, plinius-dictate
 0.5): command words, the names of the contacts, Emilia's stations, podcasts and artists (each only with its area
-open) and the apps; they are read anew after a request when older than ten minutes. A contact name heard only
+open) and the apps; they are read anew after a request when older than ten minutes. While the events of a
+calendar answer can be asked about, the follow-up questions on other days ("Und morgen", "Und am Freitag") are
+among them too. What is heard as letters alone ("T S F") is asked again ("Wie bitte?"), the context kept,
+instead of taken for a request it cannot do. Contacts and calendars are read as EDS holds them, never waiting for a
+CardDAV or CalDAV server, and right after the start the model reads its fixed prompts once in the background
+(its prompt cache): the first request after a start is as quick as the next. A contact name heard only
 roughly alike ("Christoph" for Krzysztof) is asked about ("Meinst du Krzysztof Nowak?"); what the user confirms
 there, or by the "ja" before a call or message to a contact found by sound, is learned
 (~/.local/share/plinius-ai/learned.json, at most 200 names) and found at once the next time.
@@ -493,6 +498,57 @@ def llm(system, text, grammar=None, n=16, temp=0.0):
     if job["error"] is not None:
         raise job["error"]
     return job["result"]
+
+
+# The fixed prompts read once after a start: llama-server keeps what it read in its prompt cache, so the first
+# request reads only its own words (measured: the first step 5.2 s cold, 0.6 s warm; the calendar's 1.7 s, 0.8 s).
+WARM_WAIT = 300  # seconds llama-server may take to load the model after a start
+WARM_POLL = 2    # seconds between two looks at /health while it loads
+
+
+def warm_prompts(sleep=time.sleep):
+    """Each fixed prompt once, for one token. In a thread of its own after the start; it stops once a request is
+    under way (that one needs the model itself) and when the model is not there. Logged from the main loop."""
+    url = urllib.parse.urlsplit(LLM)
+    start, warmed, why = time.monotonic(), 0, None
+
+    def ask(method, path, body=None):
+        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=60)
+        try:
+            conn.request(method, path, body and json.dumps(body).encode(), {"Content-Type": "application/json"})
+            r = conn.getresponse()
+            r.read()
+            return r.status
+        finally:
+            conn.close()
+
+    while True:
+        try:
+            if ask("GET", "/health") == 200:
+                break
+        except OSError:
+            pass  # not listening yet
+        if time.monotonic() - start > WARM_WAIT:
+            why = "no model"
+            break
+        sleep(WARM_POLL)
+    for system in ([] if why else [S1, *S2.values()]):
+        if CURRENT is not None:
+            why = "request"
+            break
+        try:
+            if ask("POST", url.path, {"model": "x", "temperature": 0.0, "max_tokens": 1,
+                                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": "."}],
+                                      "chat_template_kwargs": {"enable_thinking": False}}) != 200:
+                raise OSError("HTTP")
+        except OSError:
+            why = "error"
+            break
+        warmed += 1
+    entry = {"warm": warmed, "of": 1 + len(S2), "t": round(time.monotonic() - start, 1)}
+    if why:
+        entry["stopped"] = why
+    GLib.idle_add(log, entry)
 
 
 def cancel_work():
@@ -1945,12 +2001,18 @@ def vcard_fields(contact):
 CLIENTS = {}
 
 
+# What EDS holds already is what the assistant reads: it never waits for a CardDAV or CalDAV server to connect
+# (up to five seconds each, measured: the first calendar request after a start took 25 to 33 s, the start 29 s
+# with four of each). -1 as a guint32: opened offline at once; EDS brings its copy up to date on its own.
+NO_WAIT = 0xFFFFFFFF
+
+
 def client_for(src, kind):
-    """EDS clients stay connected; connecting costs about half a second per book or calendar."""
+    """EDS clients stay connected, opened on the copy EDS has without waiting for the server."""
     key = (src.get_uid(), kind)
     if key not in CLIENTS:
-        CLIENTS[key] = EBook.BookClient.connect_sync(src, 5, None) if kind == "book" else \
-            ECal.Client.connect_sync(src, ECal.ClientSourceType.EVENTS, 5, None)
+        CLIENTS[key] = EBook.BookClient.connect_sync(src, NO_WAIT, None) if kind == "book" else \
+            ECal.Client.connect_sync(src, ECal.ClientSourceType.EVENTS, NO_WAIT, None)
     return CLIENTS[key]
 
 
@@ -3809,6 +3871,12 @@ def only_n(n, f, lang):
              fr=f"Il n'y en avait que {n}.", es=(f"Solo había {n}.", f"Solo eran {n}."))
 
 
+def unclear(text):
+    """Letters alone, one by one ("T S F" heard for "Und morgen?"): no request is made of them."""
+    words = re.findall(r"\w+", text)
+    return bool(words) and all(len(w) == 1 and not w.isdigit() for w in words)
+
+
 def follow_up(ctx, text, f, lang, rnd):
     """Reply to a question about the last answer, or None when the text is a new request."""
     if ctx.kind == "news":  # "Lies die Nachrichten vor" names what FOREIGN takes for a new request
@@ -5174,10 +5242,28 @@ def refresh_vocab(force=False):
     return False
 
 
+# The follow-up questions on the days of a calendar answer, as follow_events takes them ("Und morgen?" was heard
+# as "T S F"); written as Parakeet writes them at the start of a sentence, its tokens tell case apart.
+FOLLOW_DAYS = {"de": ("Und heute", "Und morgen", "Und übermorgen", "Und nächste Woche", "Und am Wochenende"),
+               "en": ("And today", "And tomorrow", "And the day after tomorrow", "And next week", "And this weekend"),
+               "fr": ("Et aujourd'hui", "Et demain", "Et après-demain", "Et la semaine prochaine", "Et ce week-end"),
+               "es": ("Y hoy", "Y mañana", "Y pasado mañana", "Y la próxima semana", "Y el fin de semana")}
+FOLLOW_ON = {"de": "Und am {}", "en": "And on {}", "fr": "Et {}", "es": "Y el {}"}
+
+
+def follow_words(lang, access):
+    """The follow-up questions on other days, while the events of a calendar answer can be asked about."""
+    ctx = context()
+    if ctx is None or ctx.kind != "events" or "calendar" not in access or lang not in FOLLOW_DAYS:
+        return ()
+    return FOLLOW_DAYS[lang] + tuple(FOLLOW_ON[lang].format(d) for d in DAYS[lang])
+
+
 def hotwords(language, access):
-    """The phrases of this request: the command words, then the names of the areas open to it, then the apps."""
+    """The phrases of this request: the command words, the follow-up questions the last answer allows, then the
+    names of the areas open to it, then the apps."""
     lang = language if language and language != "auto" else SYSLANG
-    groups = [COMMAND_WORDS.get(lang, ()), VOCAB["contacts"] if "contacts" in access else (),
+    groups = [COMMAND_WORDS.get(lang, ()), follow_words(lang, access), VOCAB["contacts"] if "contacts" in access else (),
               VOCAB["media"] if "media" in access else (), VOCAB["apps"]]
     out, seen = [], set()
     for group in groups:
@@ -5571,6 +5657,16 @@ class Round:
             self.t["answer"] = time.monotonic()
             record("u", text)
             return self.reply(text, "locked", "-", f, lang, unlock_first(f, lang))
+        if unclear(text):  # heard wrong ("T S F" for "Und morgen?"): asked again, what the last answer named stays
+            record("u", text)
+            ctx = None if is_locked else context()
+            if ctx is not None:
+                ctx.at = time.monotonic()
+            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", ctx.lang if ctx else home_lang())
+            self.t["answer"] = time.monotonic()
+            self.listen = FOLLOW_ASK
+            return self.reply(text, "unclear", "-", f, lang, P(lang, f, de="Wie bitte?", en="Sorry?",
+                                                               fr="Pardon ?", es=("¿Perdone?", "¿Cómo?")))
         fu = self.follow(text, is_locked)
         record("u", text)
         if fu is None:
@@ -5870,6 +5966,7 @@ if __name__ == "__main__":
     except GLib.Error as e:
         print("warm-up:", e.message, flush=True)
     export_phase()
+    threading.Thread(target=warm_prompts, daemon=True).start()  # the model reads its prompts while the names load
     refresh_vocab(force=True)
     unduck()  # music a crash left turned down
     GLib.timeout_add_seconds(READ_EVERY, watch_messages)

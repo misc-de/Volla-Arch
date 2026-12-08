@@ -60,6 +60,32 @@ def book(ai, monkeypatch):
     return cards
 
 
+def test_eds_is_read_as_it_is_without_waiting_for_the_server(ai, monkeypatch):
+    """Books and calendars open on EDS's own copy at once (-1: never wait to connect), once each, kept after."""
+    opened = []
+
+    class Book:
+        @staticmethod
+        def connect_sync(src, wait, cancellable):
+            opened.append(("book", src.get_uid(), wait))
+            return f"book {src.get_uid()}"
+
+    class Cal:
+        @staticmethod
+        def connect_sync(src, kind, wait, cancellable):
+            opened.append((kind, src.get_uid(), wait))
+            return f"cal {src.get_uid()}"
+
+    monkeypatch.setattr(ai, "EBook", types.SimpleNamespace(BookClient=Book))
+    monkeypatch.setattr(ai, "ECal", types.SimpleNamespace(Client=Cal, ClientSourceType=types.SimpleNamespace(EVENTS="events")))
+    monkeypatch.setattr(ai, "CLIENTS", {})
+    src = types.SimpleNamespace(get_uid=lambda: "carddav-1")
+    assert ai.client_for(src, "book") == "book carddav-1" and ai.client_for(src, "cal") == "cal carddav-1"
+    assert ai.client_for(src, "book") == "book carddav-1"  # connected once, kept
+    assert opened == [("book", "carddav-1", 0xFFFFFFFF), ("events", "carddav-1", 0xFFFFFFFF)]
+    assert ai.NO_WAIT == 2 ** 32 - 1  # -1 as EDS's guint32
+
+
 def names(found):
     return [fn for fn, _ in found]
 
@@ -94,6 +120,38 @@ def test_hotwords_follow_the_system_language_when_automatic(ai, monkeypatch):
     assert ai.hotwords("auto", set())[0] == "Appelle"
     monkeypatch.setattr(ai, "SYSLANG", "it")
     assert ai.hotwords("auto", set()) == []
+
+
+def test_hotwords_take_the_follow_up_days_while_events_can_be_asked_about(ai, monkeypatch):
+    vocab(ai, ["Anna Müller"])
+    ai.remember(None, "events", [], "de")
+    words = ai.hotwords("de", set(ALL))
+    # After the command words, before the names: "Und morgen?" was heard as "T S F"
+    assert words[9:14] == ["Und heute", "Und morgen", "Und übermorgen", "Und nächste Woche", "Und am Wochenende"]
+    assert words[14:21] == [f"Und am {d}" for d in ai.DAYS["de"]] and words[21:] == ["Anna Müller"]
+    # Each language its own, in the form of its follow-up question
+    assert "And tomorrow" in ai.hotwords("en", set(ALL)) and "And on Friday" in ai.hotwords("en", set(ALL))
+    assert "Et demain" in ai.hotwords("fr", set(ALL)) and "Et vendredi" in ai.hotwords("fr", set(ALL))
+    assert "Y mañana" in ai.hotwords("es", set(ALL)) and "Y el viernes" in ai.hotwords("es", set(ALL))
+    assert ai.hotwords("it", set(ALL)) == ["Anna Müller"]  # no follow-up questions in Italian
+    # Not with the calendar closed, not for another kind of answer, not once the context is gone
+    assert "Und morgen" not in ai.hotwords("de", set(ALL) - {"calendar"})
+    ai.remember(None, "contacts", [], "de")
+    assert "Und morgen" not in ai.hotwords("de", set(ALL))
+    ai.remember(None, "events", [], "de")
+    monkeypatch.setattr(ai.LAST, "at", ai.LAST.at - ai.FOLLOW_CONTEXT - 1)
+    assert "Und morgen" not in ai.hotwords("de", set(ALL)) and ai.context() is None
+
+
+def test_follow_up_days_are_what_follow_events_takes(ai, monkeypatch):
+    """Every phrase passed as a hotword, said as such, lists that day: none is a phrase the assistant ignores."""
+    listed = []
+    monkeypatch.setattr(ai, "calendar_list", lambda day, f, lang, rnd: listed.append(day) or "ok")
+    for lang in ai.FOLLOW_DAYS:
+        ai.remember(None, "events", [], lang)
+        for phrase in ai.follow_words(lang, set(ALL)):
+            assert ai.follow_up(ai.context(), phrase + "?", False, lang, Rnd()) == "ok", phrase
+    assert len(listed) == 4 * 12
 
 
 def test_hotwords_once_each_and_at_most_600(ai):
@@ -442,3 +500,84 @@ def test_a_short_yes_without_a_question_ends_it(ai, bus):
     heard(r, "Ja")
     run_idle(ai)
     assert said == [] and logged[-1]["result"] == "closed"
+
+
+# --- the language model warmed up after a start -----------------------------------------------------------------
+class Llama:
+    """llama-server as warm_prompts sees it: /health answers status by status, then every POST with 200."""
+
+    def __init__(self, health=(200,), post=200):
+        self.health, self.post, self.asked = list(health), post, []
+
+    def connection(self, host, port, timeout):
+        server = self
+
+        class Conn:
+            def request(self, method, path, body, headers):
+                server.asked.append((method, path, json.loads(body) if body else None))
+                if server.health and server.health[0] is OSError:
+                    server.health.pop(0)
+                    raise ConnectionRefusedError()
+
+            def getresponse(self):
+                method, path, _ = server.asked[-1]
+                status = (server.health.pop(0) if len(server.health) > 1 else server.health[0]) \
+                    if method == "GET" else server.post
+                return types.SimpleNamespace(status=status, read=lambda: b"")
+
+            def close(self):
+                pass
+        assert (host, port, timeout) == ("127.0.0.1", 8099, 60)
+        return Conn()
+
+
+@pytest.fixture
+def warm(ai, monkeypatch):
+    logged = []
+    monkeypatch.setattr(ai, "GLib", types.SimpleNamespace(idle_add=lambda fn, entry: logged.append((fn, entry))))
+    monkeypatch.setattr(ai, "CURRENT", None)
+
+    def run(server, **kw):
+        logged.clear()
+        monkeypatch.setattr(ai.http.client, "HTTPConnection", server.connection)
+        ai.warm_prompts(**kw)
+        (fn, entry), = logged
+        assert fn is ai.log
+        return entry
+    return run
+
+
+def test_warm_up_reads_every_fixed_prompt_once_when_the_model_is_there(ai, warm):
+    server = Llama(health=(OSError, 503, 200))  # not listening yet, then loading, then there
+    slept = []
+    entry = warm(server, sleep=slept.append)
+    assert slept == [ai.WARM_POLL, ai.WARM_POLL]
+    posts = [body for method, path, body in server.asked if method == "POST"]
+    assert [b["messages"][0]["content"] for b in posts] == [ai.S1, *ai.S2.values()]
+    assert all(b["max_tokens"] == 1 and b["messages"][1] == {"role": "user", "content": "."} for b in posts)
+    assert all(path == "/v1/chat/completions" for method, path, _ in server.asked if method == "POST")
+    assert entry["warm"] == entry["of"] == 1 + len(ai.S2) and "stopped" not in entry
+
+
+def test_warm_up_gives_way_to_a_request(ai, warm, monkeypatch):
+    server = Llama()
+    real = server.connection
+
+    def busy_after_two(*a, **kw):
+        if sum(1 for m, _, _ in server.asked if m == "POST") == 2:
+            monkeypatch.setattr(ai, "CURRENT", object())  # the button was pressed
+        return real(*a, **kw)
+    server.connection = busy_after_two
+    entry = warm(server)
+    # The prompt being read when the button came is finished, no other one starts
+    assert entry["warm"] == 3 and entry["stopped"] == "request"
+
+
+def test_warm_up_stops_on_an_error_and_without_a_model(ai, warm, monkeypatch):
+    assert warm(Llama(post=500)) | {"t": 0} == {"warm": 0, "of": 1 + len(ai.S2), "stopped": "error", "t": 0}
+    clock = iter(range(0, 1000, 100))
+    monkeypatch.setattr(ai.time, "monotonic", lambda: next(clock))
+    server = Llama(health=(503,))  # loading for ever: no model linked
+    entry = warm(server, sleep=lambda s: None)
+    assert entry["stopped"] == "no model" and entry["warm"] == 0
+    assert not any(m == "POST" for m, _, _ in server.asked)
