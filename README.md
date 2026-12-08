@@ -1,7 +1,7 @@
 <p align="center">
-  <img src="https://plinius.cais.de/images/2_plinius_phosh.png?v=2026120602" width="250" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust">
+  <img src="https://plinius.cais.de/images/2_plinius_phosh-720.webp?v=2026120803" width="250" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust">
   &nbsp;&nbsp;
-  <img src="https://plinius.cais.de/images/5_plinius_quickmenue.png?v=2026120102" width="250" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop">
+  <img src="https://plinius.cais.de/images/5_plinius_quickmenue-720.webp?v=2026120803" width="250" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop">
 </p>
 
 <p align="center"><sub><b>VOLLA PHONE PLINIUS &amp; PLINIUS PLUS</b></sub></p>
@@ -99,19 +99,19 @@ for the phone, and a quick menu with everything a phone needs.
 
 <table>
 <tr>
-<td align="center" width="25%"><img src="https://plinius.cais.de/images/2_plinius_phosh.png?v=2026120602" width="180" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust"><br><sub>Home screen with open apps</sub></td>
-<td align="center" width="25%"><img src="https://plinius.cais.de/images/5_plinius_quickmenue.png?v=2026120102" width="180" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop"><br><sub>Quick settings</sub></td>
-<td align="center" width="25%"><img src="https://plinius.cais.de/images/14_plinius_mail.png?v=2026120601" width="180" alt="Mail app: inbox with conversations, previews and attachments"><br><sub>Mail app</sub></td>
-<td align="center" width="25%"><img src="https://plinius.cais.de/images/15_plinius_emilia.png?v=2026120602" width="180" alt="Media player Emilia: artists with portraits, the player bar at the bottom"><br><sub>Media player</sub></td>
+<td align="center" width="25%"><img src="https://plinius.cais.de/images/2_plinius_phosh-720.webp?v=2026120803" width="180" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust"><br><sub>Home screen with open apps</sub></td>
+<td align="center" width="25%"><img src="https://plinius.cais.de/images/5_plinius_quickmenue-720.webp?v=2026120803" width="180" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop"><br><sub>Quick settings</sub></td>
+<td align="center" width="25%"><img src="https://plinius.cais.de/images/14_plinius_mail-720.webp?v=2026120803" width="180" alt="Mail app: inbox with conversations, previews and attachments"><br><sub>Mail app</sub></td>
+<td align="center" width="25%"><img src="https://plinius.cais.de/images/15_plinius_emilia-720.webp?v=2026120803" width="180" alt="Media player Emilia: artists with portraits, the player bar at the bottom"><br><sub>Media player</sub></td>
 </tr>
 <tr>
-<td align="center"><img src="https://plinius.cais.de/images/3_plinius_gcc.png?v=2026120101" width="180" alt="Settings app with phone pages"><br><sub>Settings</sub></td>
-<td align="center"><img src="https://plinius.cais.de/images/4_plinius_security.png?v=2026112102" width="180" alt="Device security checks"><br><sub>Device security at a glance</sub></td>
-<td align="center"><img src="https://plinius.cais.de/images/7_plinius_dnsfilter.png?v=2026112102" width="180" alt="DNS filter with statistics"><br><sub>DNS filter / ad blocker</sub></td>
-<td align="center"><img src="https://plinius.cais.de/images/9_plinius_apps.png?v=2026112102" width="180" alt="App store with categories"><br><sub>App store with Arch and Flathub</sub></td>
+<td align="center"><img src="https://plinius.cais.de/images/3_plinius_gcc-720.webp?v=2026120803" width="180" alt="Settings app with phone pages"><br><sub>Settings</sub></td>
+<td align="center"><img src="https://plinius.cais.de/images/4_plinius_security-720.webp?v=2026120803" width="180" alt="Device security checks"><br><sub>Device security at a glance</sub></td>
+<td align="center"><img src="https://plinius.cais.de/images/7_plinius_dnsfilter-720.webp?v=2026120803" width="180" alt="DNS filter with statistics"><br><sub>DNS filter / ad blocker</sub></td>
+<td align="center"><img src="https://plinius.cais.de/images/9_plinius_apps-720.webp?v=2026120803" width="180" alt="App store with categories"><br><sub>App store with Arch and Flathub</sub></td>
 </tr>
 <tr>
-<td align="center"><img src="https://plinius.cais.de/images/10_plinius_battery.png?v=2026112102" width="180" alt="Battery page with charging limit"><br><sub>Battery care and consumption</sub></td>
+<td align="center"><img src="https://plinius.cais.de/images/10_plinius_battery-720.webp?v=2026120803" width="180" alt="Battery page with charging limit"><br><sub>Battery care and consumption</sub></td>
 <td align="center" colspan="3"><a href="https://plinius.cais.de/#screens">More on <b>plinius.cais.de</b> →</a></td>
 </tr>
 </table>
@@ -124,7 +124,7 @@ Every app on the smartphone can be used as a desktop app: on a PC or TV, by USB 
 with the phone as touchpad and keyboard. An app menu and settings let the desktop and the
 smartphone work on the same apps together.
 
-<p align="center"><img src="https://plinius.cais.de/images/6_desktop.png" alt="The phone's desktop on a large screen"></p>
+<p align="center"><img src="https://plinius.cais.de/images/6_desktop.webp?v=2026120803" alt="The phone's desktop on a large screen"></p>
 
 ### 🤖 Android apps
 
@@ -132,8 +132,8 @@ Android 16 runs on the phone in a container of its own. Android apps sit in the 
 to the Linux apps, open in windows of their own and use the phone's graphics chip, sensors, GPS,
 NFC and sound. Optional: switch it on in **Settings › Android**.
 
-<p align="center"><img src="https://plinius.cais.de/images/13_plinius_android_home.png?v=2026113001" alt="Android's home screen on the phone" width="300">
-<img src="https://plinius.cais.de/images/12_plinius_android.png?v=2026113001" alt="Android's Settings app on the phone" width="300"></p>
+<p align="center"><img src="https://plinius.cais.de/images/13_plinius_android_home-720.webp?v=2026120803" alt="Android's home screen on the phone" width="300">
+<img src="https://plinius.cais.de/images/12_plinius_android-720.webp?v=2026120803" alt="Android's Settings app on the phone" width="300"></p>
 
 **App Stores:** F-Droid and Aurora Store come with Android; Droid-ify, Obtainium and Accrescent are
 optional under **Settings › Android**, the Play Store once **Google Services** there is set
@@ -152,9 +152,9 @@ to Google.
 PhoneBridge brings Plinius to your Linux PC. It connects over SSH, so there is nothing to
 install on the phone for it.
 
-<p align="center"><img src="https://plinius.cais.de/images/16_plinius_phonebridge.png?v=2026120801" alt="PhoneBridge on a PC: battery, mobile network and Wi-Fi of the phone, music, the last calls, messages and appointments"></p>
-<p align="center"><img src="https://plinius.cais.de/images/17_plinius_phonebridge_messages.png?v=2026120801" alt="PhoneBridge's messages: a conversation open beside the list" width="49%">
-<img src="https://plinius.cais.de/images/18_plinius_phonebridge_contacts.png?v=2026120801" alt="PhoneBridge's contacts: a contact with numbers, email, calls and messages" width="49%"></p>
+<p align="center"><img src="https://plinius.cais.de/images/16_plinius_phonebridge.webp?v=2026120803" alt="PhoneBridge on a PC: battery, mobile network and Wi-Fi of the phone, music, the last calls, messages and appointments"></p>
+<p align="center"><img src="https://plinius.cais.de/images/17_plinius_phonebridge_messages.webp?v=2026120803" alt="PhoneBridge's messages: a conversation open beside the list" width="49%">
+<img src="https://plinius.cais.de/images/18_plinius_phonebridge_contacts.webp?v=2026120803" alt="PhoneBridge's contacts: a contact with numbers, email, calls and messages" width="49%"></p>
 
 - Calls and SMS: dial, take calls, read and answer messages
 - Contacts and appointments: look up, add and change
