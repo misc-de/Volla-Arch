@@ -2,7 +2,7 @@
 
 pkgname=plinius-wakeword
 pkgver=0.2
-pkgrel=1
+pkgrel=2
 pkgdesc="Start the voice assistant with \"Hey Plinius\" or words of your own, while the phone is awake anyway (Silero VAD and NeMo Canary)"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 url="https://github.com/k2-fsa/sherpa-onnx"
@@ -17,7 +17,7 @@ source=(plinius-wakeword.c
 	plinius-wakeword.service
 	org.plinius.wakeword.gschema.xml
 	LICENSE)
-sha256sums=('11fa5279934e30c84bb2f4a05ef6a16be0ce7cd20e021f0b716fab52700072ab'
+sha256sums=('c45914a24e518573c8fefb591201fd32c6e378640c914918d91a7882c7a47efa'
 	'f2e267fbcdcbdda05b8b40b323fd20d0da5fad5a4aa66b7db5106a61426329c9'
 	'74d0ed7adfb57911e3859483e892912f642395a62c6b359c29c350984175ff77'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

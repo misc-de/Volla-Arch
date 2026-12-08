@@ -373,7 +373,8 @@ def test_listens_with_the_screen_on_and_starts_the_assistant(wake):
     r = wake(ON, *phone(), "start", ASSISTANT, "drain", "state", "model", audio=THE_WORD)
     # The phone's microphone, 16 kHz mono float, never a headset's
     assert r.pw == ['--raw --rate 16000 --channels 1 --format f32 --latency 100ms --target hal_input -P '
-                    '{ application.name = "Wake word" node.description = "Wake word" } -']
+                    '{ application.name = "Wake word" node.description = "Wake word" '
+                    'node.dont-reconnect = true } -']
     assert "listening: the screen is on" in r.stderr
     assert "the wake word: HEY PLINIUS" in r.stderr and "Canary (de) loaded in" in r.stderr
     assert "heard the wake word" in r.stderr

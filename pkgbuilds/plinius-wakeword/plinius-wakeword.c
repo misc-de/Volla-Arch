@@ -67,7 +67,11 @@
 // Canary is kept this long after listening stopped
 #define KEEP_MODEL_S 60
 // The phone's microphone: the source audio-hal-bridge makes of the HAL's input. Never a
-// headset's: that would switch it from music to hands-free for as long as the word is listened for
+// headset's: that would switch it from music to hands-free for as long as the word is listened for,
+// and a headset in hands-free sends no play/pause to the players. node.dont-reconnect keeps the
+// stream there: WirePlumber lets a stream linked to the default source follow the default from
+// then on, and a headset that connects makes its microphone the default (new-device-default.lua).
+// Should the microphone go away, pw-record ends and is started again on it
 #define MICROPHONE "hal_input"
 // 100 ms of float samples per read
 #define READ_BYTES (SAMPLE_RATE / 10 * (int)sizeof(float))
@@ -590,7 +594,9 @@ static void start_listening(void)
 	// Raw 16 kHz mono float32 to stdout from the phone's microphone
 	st.recorder = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE, &error, "pw-record", "--raw", "--rate", "16000",
 				       "--channels", "1", "--format", "f32", "--latency", "100ms", "--target",
-				       MICROPHONE, "-P", "{ application.name = \"Wake word\" node.description = \"Wake word\" }",
+				       MICROPHONE, "-P",
+				       "{ application.name = \"Wake word\" node.description = \"Wake word\" "
+				       "node.dont-reconnect = true }",
 				       "-", NULL);
 	if (!st.recorder) {
 		g_warning("pw-record: %s: listening again in %d s", error->message, RESTART_S);
