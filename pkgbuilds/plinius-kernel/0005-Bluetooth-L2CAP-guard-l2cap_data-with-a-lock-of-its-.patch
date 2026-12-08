@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 08:09:31 +0100
+Subject: [PATCH] Bluetooth: L2CAP: guard l2cap_data with a lock of its own for
+ l2cap_disconn_ind
+
+hci_conn::l2cap_data is read without a lock in l2cap_disconn_ind(),
+which runs from hci_conn_timeout() (disc_work) through
+hci_proto_disconn_ind(). l2cap_conn_del() can clear it and free the
+l2cap_conn at the same time, so the disconnect reason is read from
+freed memory. disc_work is cancelled synchronously in hci_conn_del(), so
+it cannot take hci_dev_lock.
+
+Upstream guards the pointer with a new hci_conn::proto_lock
+(2b66c83ff175, "Bluetooth: L2CAP: use proto_lock for l2cap_data to fix
+l2cap_disconn_ind"; 6.6 backport 0fa448369c87). struct hci_conn is part
+of the vendor modules' interface, so this 6.1 variant uses one static
+spinlock in l2cap_core.c for the same three places instead: setting the
+pointer at the end of l2cap_conn_add() (once conn is set up, as
+upstream), clearing it in l2cap_conn_del() before the last reference is
+put, and the read in l2cap_disconn_ind().
+
+For CVE-2026-90256; no 6.1 release has a fix.
+
+No type changes.
+---
+ net/bluetooth/l2cap_core.c | 28 ++++++++++++++++++++++------
+ 1 file changed, 22 insertions(+), 6 deletions(-)
+
+diff --git a/net/bluetooth/l2cap_core.c b/net/bluetooth/l2cap_core.c
+index 6a91798a1..a7f28c82c 100644
+--- a/net/bluetooth/l2cap_core.c
++++ b/net/bluetooth/l2cap_core.c
+@@ -51,6 +51,11 @@ static u32 l2cap_feat_mask = L2CAP_FEAT_FIXED_CHAN | L2CAP_FEAT_UCD;
+ static LIST_HEAD(chan_list);
+ static DEFINE_RWLOCK(chan_list_lock);
+ 
++/* Guards hci_conn::l2cap_data where hdev->lock cannot be taken (the
++ * disconnect work); 6.1's struct hci_conn has no proto_lock for it.
++ */
++static DEFINE_SPINLOCK(l2cap_data_lock);
++
+ static struct sk_buff *l2cap_build_cmd(struct l2cap_conn *conn,
+ 				       u8 code, u8 ident, u16 dlen, void *data);
+ static void l2cap_send_cmd(struct l2cap_conn *conn, u8 ident, u8 code, u16 len,
+@@ -1830,7 +1835,10 @@ static void l2cap_conn_del(struct hci_conn *hcon, int err)
+ 	WRITE_ONCE(conn->hchan, NULL);
+ 	hci_chan_del(hchan);
+ 
++	spin_lock(&l2cap_data_lock);
+ 	hcon->l2cap_data = NULL;
++	spin_unlock(&l2cap_data_lock);
++
+ 	mutex_unlock(&conn->lock);
+ 	l2cap_conn_put(conn);
+ }
+@@ -7183,8 +7191,6 @@ static struct l2cap_conn *l2cap_conn_add(struct hci_conn *hcon)
+ 	}
+ 
+ 	kref_init(&conn->ref);
+-	hcon->l2cap_data = conn;
+-	conn->hcon = hci_conn_get(hcon);
+ 	conn->hchan = hchan;
+ 
+ 	BT_DBG("hcon %p conn %p hchan %p", hcon, conn, hchan);
+@@ -7224,6 +7230,11 @@ static struct l2cap_conn *l2cap_conn_add(struct hci_conn *hcon)
+ 
+ 	conn->disc_reason = HCI_ERROR_REMOTE_USER_TERM;
+ 
++	spin_lock(&l2cap_data_lock);
++	conn->hcon = hci_conn_get(hcon);
++	hcon->l2cap_data = conn;
++	spin_unlock(&l2cap_data_lock);
++
+ 	return conn;
+ }
+ 
+@@ -7619,13 +7630,18 @@ static void l2cap_connect_cfm(struct hci_conn *hcon, u8 status)
+ 
+ int l2cap_disconn_ind(struct hci_conn *hcon)
+ {
+-	struct l2cap_conn *conn = hcon->l2cap_data;
++	struct l2cap_conn *conn;
++	int ret = HCI_ERROR_REMOTE_USER_TERM;
+ 
+ 	BT_DBG("hcon %p", hcon);
+ 
+-	if (!conn)
+-		return HCI_ERROR_REMOTE_USER_TERM;
+-	return conn->disc_reason;
++	spin_lock(&l2cap_data_lock);
++	conn = hcon->l2cap_data;
++	if (conn)
++		ret = conn->disc_reason;
++	spin_unlock(&l2cap_data_lock);
++
++	return ret;
+ }
+ 
+ static void l2cap_disconn_cfm(struct hci_conn *hcon, u8 reason)
+-- 
+2.56.1
+

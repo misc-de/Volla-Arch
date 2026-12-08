@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 08:10:43 +0100
+Subject: [PATCH] Bluetooth: L2CAP: add l2cap_chan_lock_conn() and
+ l2cap_chan_close_unlocked()
+
+conn->lock is ordered before chan->lock, and chan->conn can change
+while neither is held (l2cap_chan_connect() adds the channel to a
+connection). l2cap_chan_lock_conn() takes both in that order and checks
+afterwards that chan->conn is still the connection it locked, retrying
+otherwise; l2cap_chan_unlock_conn() releases them.
+l2cap_chan_close_unlocked() closes a channel with both held.
+
+The helpers as upstream has them (net/bluetooth/l2cap_core.c of
+linux 7.4-rc1), for the two fixes that follow. 6.1 takes the
+connection reference with l2cap_conn_hold_unless_zero(), as the code
+these fixes replace did, and l2cap_chan_unlock_conn() is a function
+instead of a macro for the context analysis 6.1 does not have.
+
+No type changes.
+---
+ include/net/bluetooth/l2cap.h |  3 ++
+ net/bluetooth/l2cap_core.c    | 56 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 59 insertions(+)
+
+diff --git a/include/net/bluetooth/l2cap.h b/include/net/bluetooth/l2cap.h
+index 9989fc88c..f791d9ebe 100644
+--- a/include/net/bluetooth/l2cap.h
++++ b/include/net/bluetooth/l2cap.h
+@@ -982,6 +982,9 @@ int l2cap_add_scid(struct l2cap_chan *chan,  __u16 scid);
+ 
+ struct l2cap_chan *l2cap_chan_create(void);
+ void l2cap_chan_close(struct l2cap_chan *chan, int reason);
++void l2cap_chan_close_unlocked(struct l2cap_chan *chan, int reason);
++bool l2cap_chan_lock_conn(struct l2cap_chan *chan);
++void l2cap_chan_unlock_conn(struct l2cap_chan *chan, bool conn_locked);
+ int l2cap_chan_connect(struct l2cap_chan *chan, __le16 psm, u16 cid,
+ 		       bdaddr_t *dst, u8 dst_type);
+ int l2cap_chan_reconfigure(struct l2cap_chan *chan, __u16 mtu);
+diff --git a/net/bluetooth/l2cap_core.c b/net/bluetooth/l2cap_core.c
+index a7f28c82c..31576c9dd 100644
+--- a/net/bluetooth/l2cap_core.c
++++ b/net/bluetooth/l2cap_core.c
+@@ -891,6 +891,62 @@ void l2cap_chan_close(struct l2cap_chan *chan, int reason)
+ 		break;
+ 	}
+ }
++
++/* Take chan->lock. If chan->conn is set, also take a reference on it and its
++ * lock (conn->lock is ordered before chan->lock) and return true; otherwise
++ * return false. Release with l2cap_chan_unlock_conn().
++ */
++bool l2cap_chan_lock_conn(struct l2cap_chan *chan)
++{
++	/* Handle conn->lock > chan->lock ordering + race on chan->conn */
++	for (;;) {
++		struct l2cap_conn *conn;
++
++		l2cap_chan_lock(chan);
++		conn = l2cap_conn_hold_unless_zero(chan->conn);
++		l2cap_chan_unlock(chan);
++
++		if (conn)
++			mutex_lock(&conn->lock);
++
++		l2cap_chan_lock(chan);
++
++		if (chan->conn != conn) {
++			l2cap_chan_unlock(chan);
++			if (conn) {
++				mutex_unlock(&conn->lock);
++				l2cap_conn_put(conn);
++			}
++			schedule();
++			continue;
++		}
++
++		return conn;
++	}
++}
++
++void l2cap_chan_unlock_conn(struct l2cap_chan *chan, bool conn_locked)
++{
++	struct l2cap_conn *conn = chan->conn;
++
++	l2cap_chan_unlock(chan);
++	if (conn_locked) {
++		mutex_unlock(&conn->lock);
++		l2cap_conn_put(conn);
++	}
++}
++
++/* l2cap_chan_close() for a caller that holds neither chan->lock nor
++ * conn->lock
++ */
++void l2cap_chan_close_unlocked(struct l2cap_chan *chan, int reason)
++{
++	bool have_conn;
++
++	have_conn = l2cap_chan_lock_conn(chan);
++	l2cap_chan_close(chan, reason);
++	l2cap_chan_unlock_conn(chan, have_conn);
++}
+ EXPORT_SYMBOL(l2cap_chan_close);
+ 
+ static inline u8 l2cap_get_auth_type(struct l2cap_chan *chan)
+-- 
+2.56.1
+

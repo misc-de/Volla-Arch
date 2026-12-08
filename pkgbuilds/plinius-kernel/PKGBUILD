@@ -16,15 +16,10 @@
 # Numbered patches (git format-patch) on top of that commit, applied in prepare() in source order:
 # fixes that came after the commit, until the next kernel commit carries them. None may change a
 # type the vendor modules reach (tests/release/test_release_kernel_patches.py).
-# 0001: CVE-2025-68304, the Bluetooth receive path looks up hci_conn and uses it under hdev->lock
-# (upstream 79a2d4678ba9, backported to 6.1: no linux-6.1.y release has it)
-# 0002: l2cap_recv_acldata() puts its l2cap_conn reference on every exit; 6.1.y's backport of the
-# hold (967473b1e8bb) leaked it on each complete frame, upstream fixed the exits in ab4eedb790ca
-# 0003: no read, write or silence into a missing buffer: MediaTek's AFE copy op writes into the
-# buffer its hostless PCMs (Hostless_FM) lack, and a single write from any app of the session
-# restarted the phone; the ADSP PCMs (the speaker) have none either but a copy op of their own
-# 0004-0010: fixes of CVEs with a CVSS of 7 or more that no 6.1 release has, ported to 6.1; each
-# patch names its CVE (0010 is our own 6.1 variant: 6.1 cannot disable a work)
+# 0001-0008: fixes of CVEs with a CVSS of 7 or more that no 6.1 release has, ported to 6.1; each
+# patch names its CVE. 0001 (TCP Fast Open accept) and 0005 (l2cap_data) are our own 6.1 variants:
+# upstream adds a field to struct tcp_sock and to struct hci_conn, which the vendor modules see.
+# 0006 adds the L2CAP locking helpers that 0007 and 0008 use.
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -42,7 +37,7 @@
 pkgname=plinius-kernel
 _kcommit=746b9617c0f195e71366a9db0f641589c7d377bc
 pkgver=6.1.194
-pkgrel=1
+pkgrel=2
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -68,7 +63,15 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         Kbuild
         plinius-backlight.c
         plinius-novt.c
-        plinius-btsuspend.c)
+        plinius-btsuspend.c
+        0001-tcp-take-the-fastopen-lock-for-every-accept.patch
+        0002-fuse-fix-possible-UAF-in-fuse_direntplus_link.patch
+        0003-net-skbuff-uncharge-trimmed-zerocopy-frags-on-error.patch
+        0004-net-skbuff-preserve-fclone-lifetime-when-freeing-sto.patch
+        0005-Bluetooth-L2CAP-guard-l2cap_data-with-a-lock-of-its-.patch
+        0006-Bluetooth-L2CAP-add-l2cap_chan_lock_conn-and-l2cap_c.patch
+        0007-Bluetooth-L2CAP-fix-race-condition-in-l2cap_sock_shu.patch
+        0008-Bluetooth-L2CAP-hold-conn-lock-for-__l2cap_ecred_con.patch)
 sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
@@ -83,7 +86,15 @@ sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             'fe99da3b4e6d5314c7c9d4afd375763c3f6d326eca55adcf4f828de9319178e1'
             '04ca4ad3d4acfd5ec0e7b4a3254aa34c352dd9ebabc5db15e6fed8a48ea4a313'
             '1e635c7d3c6cf779377eca7e08b674dc057960d8d40a2a261375a0950dfcc49f'
-            '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289')
+            '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289'
+            'ab13cd5f0cc7b04693d629b8fa578b61efd117ed2df2ead2dc40f474c38db0db'
+            'bf3cf3357e31bf9c2299026ba2b2760193eb1e9ab743ebebf41a9db5869a9929'
+            '127d67ec7f067da86d50ceea566aabe11840f1293bad2249d4c5cb7af7588634'
+            '02303c838bf1524b0a000c307aaee911e59f932de4be01718d31b5d90004bf06'
+            '27e66a69ca8d78b823be2f11801830f08b3057489403f7626278ecad1d25f771'
+            '4e7f91c1fc4c553808194cd9c0328051cf99771f09aa316f7d0b734eee9e06a1'
+            '78356086e22142bfd7a53d0a169bfb7994462d98cf113ddd155833520a78c736'
+            'c2e8f038b58563e9eecb5ada3d1991596aea535d8dca6799968ae38546ea6e62')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

@@ -27,6 +27,18 @@
 # CVE-2024-56591 (0010): the works of a hci_conn are cancelled once more at the end of its
 # deletion, since 6.1 cannot disable them.
 #
+# 6.1.194-2, patches 0001-0008:
+# CVE-2026-143150 (0001): inet_csk_accept() takes fastopenq.lock for every TCP accept, so it never
+# drops a request_sock that reqsk_fastopen_remove() still uses (6.1 has no syn_fastopen_child).
+# CVE-2026-143604 (0002): fuse_direntplus_link() keeps its own inode reference across
+# d_splice_alias(), which eats one on error.
+# CVE-2026-143210 (0003): a failed zerocopy send gives back the truesize and accounting it added.
+# CVE-2026-143234 (0004): a stolen fclone head goes back through kfree_skbmem().
+# CVE-2026-90256 (0005): hci_conn::l2cap_data is set, cleared and read by l2cap_disconn_ind()
+# under one lock of l2cap_core.c (struct hci_conn has no proto_lock in 6.1).
+# CVE-2026-139085, CVE-2026-139082 (0006-0008): l2cap_sock_shutdown() and the deferred setup of
+# l2cap_sock_recvmsg() take conn->lock before chan->lock through l2cap_chan_lock_conn().
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -577,3 +589,117 @@ def test_hci_error_codes_used_are_defined(trees, path):
     used = set(re.findall(r"\bHCI_ERROR_\w+", (new / path).read_text()))
     assert used <= set(defined), sorted(used - set(defined))
     assert defined.get("HCI_ERROR_UNSUPPORTED_REMOTE_FEATURE") == "0x1a"
+
+
+def test_fastopen_accept_always_takes_the_lock(trees):
+    _, new, _ = trees
+    body = function((new / "net/ipv4/inet_connection_sock.c").read_text(), "inet_csk_accept")
+    check = body.index("if (sk->sk_protocol == IPPROTO_TCP) {")
+    lock = body.index("spin_lock_bh(&queue->fastopenq.lock);")
+    # tfo_listener is only looked at with the lock held
+    assert check < lock < body.index("if (tcp_rsk(req)->tfo_listener) {") < body.index(
+        "spin_unlock_bh(&queue->fastopenq.lock);")
+    assert body.count("tcp_rsk(req)->tfo_listener") == 1
+
+
+def test_fuse_direntplus_link_holds_its_inode_across_the_splice(trees):
+    _, new, _ = trees
+    body = function((new / "fs/fuse/readdir.c").read_text(), "fuse_direntplus_link")
+    hold = body.index("ihold(inode); /* d_splice_alias() eats a reference */")
+    splice = body.index("alias = d_splice_alias(inode, dentry);")
+    error = body.index("if (IS_ERR(dentry)) {", splice)
+    success = body.index("\t\tiput(inode);\n\t}\n", error)
+    assert hold < splice < error
+    # The error path lowers nlookup on the inode it still holds, then lets it go
+    err = body[error:success]
+    assert err.index("fi->nlookup--;") < err.index("iput(inode);") < err.index("return PTR_ERR(dentry);")
+    assert "IS_ERR(inode)" not in body
+    # Without an inode nothing is spliced
+    assert body.index("return -ENOMEM;") < hold
+
+
+def test_zerocopy_error_gives_the_accounting_back(trees):
+    _, new, _ = trees
+    body = function((new / "net/core/skbuff.c").read_text(), "skb_zerocopy_iter_stream")
+    assert "unsigned int orig_truesize = skb->truesize;" in body
+    trim = body.index("if (!___pskb_trim(skb, orig_len)) {")
+    steps = ["skb->truesize -= delta_truesize;", "sk_wmem_queued_add(sk, -delta_truesize);",
+             "if (!skb_zcopy_pure(skb))", "sk_mem_uncharge(sk, delta_truesize);"]
+    pos = [body.index(st) for st in steps]
+    assert trim < pos[0] and pos == sorted(pos)
+    assert pos[-1] < body.index("skb->sk = save_sk;")
+
+
+def test_stolen_heads_free_fclones_by_their_kind(trees):
+    _, new, _ = trees
+    src = (new / "net/core/skbuff.c").read_text()
+    body = function(src, "napi_skb_free_stolen_head")
+    fclone = body.index("if (skb->fclone != SKB_FCLONE_UNAVAILABLE) {")
+    assert fclone < body.index("kfree_skbmem(skb);") < body.index("napi_skb_cache_put(skb);")
+    partial = function(src, "kfree_skb_partial")
+    assert "kmem_cache_free" not in partial and "kfree_skbmem(skb);" in partial
+
+
+def test_l2cap_data_under_its_lock(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/l2cap_core.c").read_text()
+    assert src.count("static DEFINE_SPINLOCK(l2cap_data_lock);") == 1
+    lock, unlock = "spin_lock(&l2cap_data_lock);", "spin_unlock(&l2cap_data_lock);"
+    ind = function(src, "l2cap_disconn_ind")
+    assert ind.index(lock) < ind.index("conn = hcon->l2cap_data;") < ind.index(
+        "ret = conn->disc_reason;") < ind.index(unlock)
+    delete = function(src, "l2cap_conn_del")
+    assert delete.index(lock) < delete.index("hcon->l2cap_data = NULL;") < delete.index(
+        unlock) < delete.index("l2cap_conn_put(conn);")
+    # l2cap_conn_add() publishes conn only once it is set up
+    add = src[src.index("static struct l2cap_conn *l2cap_conn_add(struct hci_conn *hcon)\n{"):]
+    add = add[:add.index("\n}\n")]
+    publish = add.index(lock)
+    assert add.index("conn->disc_reason = HCI_ERROR_REMOTE_USER_TERM;") < publish < add.index(
+        "hcon->l2cap_data = conn;") < add.index(unlock)
+    assert add.count("hcon->l2cap_data = conn;") == 1 and add.count("conn->hcon = hci_conn_get(hcon);") == 1
+
+
+def test_l2cap_lock_conn_takes_conn_before_chan(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/l2cap_core.c").read_text()
+    body = function(src, "l2cap_chan_lock_conn")
+    hold = body.index("conn = l2cap_conn_hold_unless_zero(chan->conn);")
+    mutex = body.index("mutex_lock(&conn->lock);")
+    relock = body.index("l2cap_chan_lock(chan);", mutex)
+    # The connection is checked again with both held, and the attempt repeated if it changed
+    assert hold < body.index("l2cap_chan_unlock(chan);") < mutex < relock < body.index(
+        "if (chan->conn != conn) {") < body.index("continue;")
+    unlock = function(src, "l2cap_chan_unlock_conn")
+    assert unlock.index("l2cap_chan_unlock(chan);") < unlock.index("mutex_unlock(&conn->lock);") < \
+        unlock.index("l2cap_conn_put(conn);")
+    close = function(src, "l2cap_chan_close_unlocked")
+    assert close.index("l2cap_chan_lock_conn(chan)") < close.index("l2cap_chan_close(chan, reason);") < \
+        close.index("l2cap_chan_unlock_conn(chan, have_conn);")
+
+
+def test_l2cap_sock_shutdown_closes_with_conn_locked(trees):
+    _, new, _ = trees
+    body = function((new / "net/bluetooth/l2cap_sock.c").read_text(), "l2cap_sock_shutdown")
+    assert "l2cap_chan_close(chan" not in body and "mutex_lock(" not in body
+    release = body.index("sk->sk_shutdown |= SEND_SHUTDOWN;\n\trelease_sock(sk);")
+    assert release < body.index("l2cap_chan_close_unlocked(chan, 0);") < body.index(
+        "lock_sock(sk);", release)
+
+
+def test_l2cap_deferred_setup_holds_conn_and_chan(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/l2cap_sock.c").read_text()
+    body = function(src, "l2cap_sock_defer")
+    locked = body.index("have_conn = l2cap_chan_lock_conn(chan);")
+    # The socket lock comes last (conn > chan > sk) and is let go before the responses
+    assert locked < body.index("lock_sock(sk);", locked)
+    for rsp in ("__l2cap_ecred_conn_rsp_defer(chan);", "__l2cap_le_connect_rsp_defer(chan);",
+                "__l2cap_connect_rsp_defer(chan);"):
+        at = body.index(rsp)
+        assert locked < body.rindex("release_sock(sk);", 0, at) < at < body.index(
+            "l2cap_chan_unlock_conn(chan, have_conn);")
+    assert body.index("err = -ENOTCONN;") < body.index("l2cap_chan_unlock_conn(chan, have_conn);")
+    recv = function(src, "l2cap_sock_recvmsg")
+    assert "rsp_defer" not in recv
+    assert recv.index("err = l2cap_sock_defer(sk);") < recv.index("bt_sock_recvmsg")

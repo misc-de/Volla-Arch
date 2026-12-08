@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 08:08:04 +0100
+Subject: [PATCH] tcp: take the fastopen lock for every accept()
+
+reqsk_fastopen_remove() clears tfo_listener under fastopenq.lock and
+then still reads req->sk and may append req to the RST list. Since
+e3d95ad7da4f ("inet: avoid fastopen lock for regular accept()"),
+inet_csk_accept() looks at tfo_listener before taking the lock; when it
+sees the flag already cleared it skips the lock and drops the last
+reference to the request_sock while reqsk_fastopen_remove() still uses
+it, a use-after-free that a reused req turns into a write through a
+stale rskq_rst_tail.
+
+Upstream decides on the child instead (62754aad50d0, "tcp: fix
+request_sock use-after-free during Fast Open accept()"), with
+tp->syn_fastopen_child, a field 6.1's struct tcp_sock does not have and
+that the vendor modules' view of it must keep. Take the lock for every
+TCP accept() instead, as before e3d95ad7da4f: an uncontended spinlock
+per accepted connection.
+
+For CVE-2026-143150; no 6.1 release has a fix.
+
+No type changes.
+---
+ net/ipv4/inet_connection_sock.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/net/ipv4/inet_connection_sock.c b/net/ipv4/inet_connection_sock.c
+index 020cbd6de..09e9471d6 100644
+--- a/net/ipv4/inet_connection_sock.c
++++ b/net/ipv4/inet_connection_sock.c
+@@ -692,8 +692,11 @@ struct sock *inet_csk_accept(struct sock *sk, int flags, int *err, bool kern)
+ 	req = reqsk_queue_remove(queue, sk);
+ 	newsk = req->sk;
+ 
+-	if (sk->sk_protocol == IPPROTO_TCP &&
+-	    tcp_rsk(req)->tfo_listener) {
++	/* Always under the lock: reqsk_fastopen_remove() clears tfo_listener
++	 * and then still uses req, so a check of it outside the lock could
++	 * drop the last reference to a req that is still in use.
++	 */
++	if (sk->sk_protocol == IPPROTO_TCP) {
+ 		spin_lock_bh(&queue->fastopenq.lock);
+ 		if (tcp_rsk(req)->tfo_listener) {
+ 			/* We are still waiting for the final ACK from 3WHS
+-- 
+2.56.1
+
