@@ -149,8 +149,8 @@ to Google.
 
 ### 🔗 PhoneBridge: the phone on your PC
 
-PhoneBridge brings Plinius into a window on your Linux PC, over Wi-Fi or USB cable. It connects
-over SSH, so there is nothing to install on the phone.
+PhoneBridge brings Plinius to your Linux PC. It connects over SSH, so there is nothing to
+install on the phone for it.
 
 <p align="center"><img src="https://plinius.cais.de/images/16_plinius_phonebridge.png?v=2026120801" alt="PhoneBridge on a PC: battery, mobile network and Wi-Fi of the phone, music, the last calls, messages and appointments"></p>
 <p align="center"><img src="https://plinius.cais.de/images/17_plinius_phonebridge_messages.png?v=2026120801" alt="PhoneBridge's messages: a conversation open beside the list" width="49%">
