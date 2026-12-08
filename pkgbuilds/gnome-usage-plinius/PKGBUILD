@@ -2,8 +2,8 @@
 
 pkgname=gnome-usage-plinius
 pkgver=48.0
-pkgrel=15
-pkgdesc="GNOME Usage with system services and hidden launchers kept out of the app list, launchers of the same name told apart, storage counted once per file system, Android listed and quit as Waydroid without host user names, apps Android only caches not listed as running, GPU memory charged to apps and the rest of the memory in use listed under System"
+pkgrel=16
+pkgdesc="GNOME Usage with system services and hidden launchers kept out of the app list, launchers of the same name told apart, storage counted once per file system, Android listed and quit as Waydroid without host user names, apps Android only caches not listed as running, GPU memory charged to apps and the rest of the memory in use listed under System, services counted for the app whose launcher names them"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://apps.gnome.org/Usage"
 license=(GPL-3.0-or-later)
@@ -34,6 +34,7 @@ source=(
 	0007-app-item-Show-no-user-for-Waydroid-s-items.patch
 	0008-app-item-Count-the-processes-Android-only-caches-as-.patch
 	0009-memory-Charge-apps-their-GPU-memory-list-the-rest-un.patch
+	0010-app-item-Count-the-services-an-app-s-launcher-names-.patch
 )
 sha256sums=('SKIP'
             '2c51379a85c84cb7579cf98a067bc65ce570a2d9489888407f1e25295a67e1a0'
@@ -44,7 +45,8 @@ sha256sums=('SKIP'
             '23e5b6db1b53ab5223683749b10ed8ffd7cc1edf106f5ed3170f0b12cebd7110'
             'd7cb427a0f4f803d2f4c497421df589b5439173131134abb33bf66d601b8c659'
             '2e49313c1fcbc233787ab864f095ff9f6f87629944f292a31c52122408d115f0'
-            'bf114e40ef918f2f70e58b14ca32c66ea059c7115a7dfb0e35b4a58130f257b0')
+            'bf114e40ef918f2f70e58b14ca32c66ea059c7115a7dfb0e35b4a58130f257b0'
+            '73c5639ad17b7d37f6d0aa90893c059416d3b0bfcafbb8ad518b84a74ab537d8')
 
 prepare() {
 	# Usage takes an app ID from a process's systemd unit. System services are named the
@@ -83,6 +85,11 @@ prepare() {
 	# graphics buffers and the kernel's reserve belong to no process. Each process is charged its
 	# GPU memory (/proc/mtk_mali/gpu_memory), the rest of the memory in use is listed under System
 	patch -d gnome-usage -Np1 -i "$srcdir/0009-memory-Charge-apps-their-GPU-memory-list-the-rest-un.patch"
+	# The voice assistant, its language model and its wake word are user services without an app
+	# ID in their names: the list showed python3, llama-server and plinius-wakewor one by one. A
+	# launcher names its services in X-Usage-Services (plinius-ai's org.plinius.Assistant.desktop),
+	# their processes count for that app, with its name, icon, processor time and memory
+	patch -d gnome-usage -Np1 -i "$srcdir/0010-app-item-Count-the-services-an-app-s-launcher-names-.patch"
 }
 
 build() {

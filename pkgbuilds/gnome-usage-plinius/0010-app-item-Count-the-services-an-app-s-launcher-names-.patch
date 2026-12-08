@@ -1,0 +1,145 @@
+From 63e43dc8f086da124bdaa4a25a2be36689aa749b Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 11:15:42 +0100
+Subject: [PATCH] app-item: Count the services an app's launcher names as the
+ app
+
+An app can run services of its own in the user's session besides its
+windows: a voice assistant with its language model and its wake word,
+each a systemd user service. Their unit names carry no app ID, so the
+process list showed them one by one under their program names
+(python3, llama-server) and nobody could tell what they were.
+
+A launcher names its services in X-Usage-Services, unit names separated
+by semicolons. A process in one of them counts for the app, with the
+app's name and icon, its processor time and memory summed up. Only user
+services are looked at: a system service of the same name is none of
+the app's, and a hidden launcher keeps the services it names.
+---
+ src/app-item.vala     | 12 ++++++++++
+ src/app-services.vala | 56 +++++++++++++++++++++++++++++++++++++++++++
+ src/meson.build       |  1 +
+ 3 files changed, 69 insertions(+)
+ create mode 100644 src/app-services.vala
+
+diff --git a/src/app-item.vala b/src/app-item.vala
+index 8ca97c5..4cc95be 100644
+--- a/src/app-item.vala
++++ b/src/app-item.vala
+@@ -60,6 +60,8 @@ public class Usage.AppItem : Object {
+     private static HashTable<string, AppInfo> appid_map;
+     /* Desktop ID -> the part that tells launchers of the same name apart */
+     private static HashTable<string, string> name_suffix;
++    /* Services an app's launcher names as its own (X-Usage-Services) */
++    private static AppServices services;
+     private AppInfo? app_info = null;
+ 
+     public static void init () {
+@@ -67,6 +69,7 @@ public class Usage.AppItem : Object {
+         apps_info = new HashTable<string, AppInfo> (str_hash, str_equal);
+         appid_map = new HashTable<string, AppInfo> (str_hash, str_equal);
+         name_suffix = new HashTable<string, string> (str_hash, str_equal);
++        services = new AppServices ();
+ 
+         var _apps_info = AppInfo.get_all ();
+         find_name_suffixes (_apps_info);
+@@ -75,6 +78,9 @@ public class Usage.AppItem : Object {
+             GLib.DesktopAppInfo? dai = info as GLib.DesktopAppInfo;
+             string? id = null;
+ 
++            if (dai != null)
++                services.add ((!) dai);
++
+             id = dai?.get_string ("X-Flatpak");
+             if (id != null) {
+                 /* prioritise app infos without nodisplay */
+@@ -236,6 +242,12 @@ public class Usage.AppItem : Object {
+             return app ?? appid_map["system_waydroid"];
+         }
+ 
++        /* A service the app's launcher names as its own counts for the app,
++         * also when the launcher is hidden: it asked for them */
++        info = services.lookup (cgroup);
++        if (info != null)
++            return info;
++
+         /* Only units of a user session can belong to an application: system
+          * services (e.g. cups.service for cupsd) would otherwise be matched to a
+          * launcher of the same name (cups.desktop, "Manage Printing"), including
+diff --git a/src/app-services.vala b/src/app-services.vala
+new file mode 100644
+index 0000000..60be520
+--- /dev/null
++++ b/src/app-services.vala
+@@ -0,0 +1,56 @@
++/* app-services.vala
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
++ */
++
++/* An app can run services of its own in the user's session besides its
++ * windows: a voice assistant with its language model and its wake word, each
++ * a systemd user service (plinius-ai-llm.service). Their unit names carry no
++ * app ID, so Usage listed their processes one by one under their program
++ * names (python3, llama-server) or under System. The app's launcher names
++ * them in X-Usage-Services, unit names separated by semicolons:
++ *
++ *   X-Usage-Services=plinius-ai-assistant.service;plinius-ai-llm.service;
++ *
++ * and their processes count for the app, with its name and icon. */
++public class Usage.AppServices : Object {
++    public const string KEY = "X-Usage-Services";
++
++    /* Unit name -> the app whose launcher names it */
++    private HashTable<string, AppInfo> apps = new HashTable<string, AppInfo> (str_hash, str_equal);
++
++    /* Only services: a scope is an app's own, a slice holds other units.
++     * The first launcher to name a unit keeps it. */
++    public void add (DesktopAppInfo info) {
++        if (!info.has_key (KEY))
++            return;
++        foreach (string unit in info.get_string_list (KEY)) {
++            unit = unit.strip ();
++            if (unit.has_suffix (".service") && unit.length > 8 && !("/" in unit) &&
++                apps[unit] == null)
++                apps.insert (unit, info);
++        }
++    }
++
++    /* The app of a process in one of the services: the cgroup's last part is
++     * the unit, and only user services count
++     * (/user.slice/user-1000.slice/user@1000.service/app.slice/NAME.service);
++     * a system service of the same name is none of the app's. */
++    public AppInfo? lookup (string? cgroup) {
++        if (cgroup == null || !((!) cgroup).has_prefix ("/user.slice/") ||
++            !("/user@" in (!) cgroup))
++            return null;
++        return apps[Path.get_basename ((!) cgroup)];
++    }
++}
+diff --git a/src/meson.build b/src/meson.build
+index ec5e712..0f0f194 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -1,6 +1,7 @@
+ vala_sources = [
+   'app-dialog.vala',
+   'app-item.vala',
++  'app-services.vala',
+   'application.vala',
+   'background-monitor.vala',
+   'cpu-graph.vala',
+-- 
+2.56.1
+
