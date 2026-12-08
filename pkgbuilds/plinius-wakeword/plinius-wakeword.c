@@ -285,10 +285,12 @@ static gboolean load_spotter(void)
 	c.num_trailing_blanks = 1;
 	c.keywords_score = 1.0;
 	c.keywords_threshold = 0.25;
-	c.keywords_file = MODEL_DIR "/keywords.txt";
+	// sherpa-onnx refuses a keywords_buf next to a keywords_file: one of the two
 	if (line) {
 		c.keywords_buf = line;
 		c.keywords_buf_size = strlen(line);
+	} else {
+		c.keywords_file = MODEL_DIR "/keywords.txt";
 	}
 	st.spotter = SherpaOnnxCreateKeywordSpotter(&c);
 	if (!st.spotter) {

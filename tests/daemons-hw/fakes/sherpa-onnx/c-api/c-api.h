@@ -258,6 +258,9 @@ static const SherpaOnnxKeywordSpotter *SherpaOnnxCreateKeywordSpotter(const Sher
 {
 	if (fake_kws_fails)
 		return NULL;
+	// as keyword-spotter.cc Validate(): a keywords_buf and a keywords_file at the same time fail
+	if (c->keywords_buf && c->keywords_buf[0] && c->keywords_file && c->keywords_file[0])
+		return NULL;
 	if (c->keywords_buf)
 		snprintf(fake_spotter.keywords, sizeof fake_spotter.keywords, "buf:%.*s", (int)c->keywords_buf_size,
 			 c->keywords_buf);
