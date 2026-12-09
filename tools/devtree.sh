@@ -32,6 +32,7 @@ if [[ $cmd == rm ]]; then
 fi
 [[ $cmd == setup || -d $tree/upper/build/pkg/src ]] || die "no tree for $pkg, run: tools/devtree.sh $pkg setup"
 mkdir -p "$tree"/{upper,ovl,merged} "$LOCALREPO" "$SRCCACHE"
+[[ $cmd != setup ]] || pkg_copy_excludes "$src" > "$tree/excludes"
 
 # Host files for cp/get go through /host in the chroot
 case $cmd in
@@ -64,7 +65,9 @@ ns_run '
 			echo "SRCDEST=/build/sources" >> "$r/etc/makepkg.conf"
 		fi
 		rm -rf "$r/build/pkg"
-		cp -rL "$src" "$r/build/pkg"
+		mkdir "$r/build/pkg"
+		# As tools/build.sh: links followed, what git ignores left out
+		tar -C "$src" --anchored --no-wildcards --exclude-from="$tree/excludes" -chf - . | tar -C "$r/build/pkg" -xf -
 		in_chroot "$r" chown -R builder:builder /build/pkg
 		in_chroot "$r" pacman -Syu --noconfirm >/dev/null
 		srcinfo=$(in_chroot "$r" su builder -c "cd /build/pkg && makepkg --printsrcinfo")

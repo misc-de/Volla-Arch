@@ -15,7 +15,8 @@
 #
 # The result of the last full run is build/test-pass.json (PLINIUS_TEST_PASS overrides). A
 # directory's fingerprint covers every file git versions or would version (ignored ones such as
-# the bare source mirrors left out), with its path, executable bit and content.
+# the bare source mirrors left out), with its path, executable bit and content; for a symbolic link
+# the link and the content of the file it leads to.
 
 import datetime
 import hashlib
@@ -61,7 +62,14 @@ def fingerprints():
         except FileNotFoundError:  # listed by git but deleted in the tree
             continue
         if stat.S_ISLNK(st.st_mode):
+            # The link and what it leads to: a file shared with another package (build.sh copies
+            # its content) changes this package too
             kind, data = "l", os.readlink(path).encode("utf-8", "surrogateescape")
+            try:
+                with open(path, "rb") as f:
+                    data += b"\0" + hashlib.sha256(f.read()).digest()
+            except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+                data += b"\0dangling"
         elif stat.S_ISREG(st.st_mode):
             kind = "x" if st.st_mode & 0o111 else "f"
             with open(path, "rb") as f:

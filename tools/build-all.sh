@@ -45,32 +45,6 @@ pkg_dirs() {
 	fi
 }
 
-# pkg_info DIR: what the PKGBUILD in DIR says, one item per line:
-#   name NAME (each package it makes), version V, arch A (each), dep NAME (each dependency,
-#   without its version), cross (built for aarch64 in the x86_64 chroot), src FILE (each local
-#   source file). Read in a clean environment; a PKGBUILD that does not load stops the run.
-pkg_info() {
-	(cd "$PKGBUILDS/$1" && env -i PATH=/usr/bin:/bin CARCH="$ARCH" bash -c '
-		set -e
-		source ./PKGBUILD >/dev/null
-		for n in "${pkgname[@]}"; do echo "name $n"; done
-		echo "version ${epoch:+$epoch:}$pkgver-$pkgrel"
-		for a in "${arch[@]}"; do echo "arch $a"; done
-		for d in "${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}"; do echo "dep $d"; done
-		for n in "${pkgname[@]}"; do
-			declare -F "package_$n" >/dev/null || continue
-			declare -f "package_$n" | grep -oE "(^|[^a-z])depends=\([^)]*\)" |
-				sed -E "s/.*depends=\(//; s/\)$//" | tr " " "\n" | tr -d "\"'\''" |
-				grep -v "^$" | sed "s/^/dep /" || true
-		done
-		for s in "${source[@]}"; do
-			[[ $s == *://* || $s == *::*://* ]] && continue
-			echo "src ${s#*::}"
-		done
-		grep -qx "# plinius-build: cross" PKGBUILD && echo cross || true
-	') || die "pkgbuilds/$1/PKGBUILD does not load"
-}
-
 declare -A owner=() version=() first=() deps=() cross=() repo=()
 
 # read_repo: the versions in the local repo into repo[NAME] (read again after each build)

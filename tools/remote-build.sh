@@ -29,9 +29,14 @@ init=0
 repo_rel=${LOCALREPO#"$VOLLA_DIR"/}
 
 msg "Sending the working tree to $remote:$dir"
-# docs/ and site/ are kept local only (each has its own repository) and no build needs them
+# docs/ and site/ are kept local only (each has its own repository) and no build needs them;
+# what makepkg left next to a PKGBUILD (old source archives, bare mirrors) neither: tools/build.sh
+# leaves it out of its copy, and the host's makepkg fetches sources into its own SRCDEST
+excludes=$(mktemp)
+trap 'rm -f "$excludes"' EXIT
+tree_copy_excludes > "$excludes"
 rsync -a --delete --exclude=/build/ --exclude=/.git/ --exclude=/docs/ --exclude=/site/ --exclude=__pycache__ \
-	-e "$rsync_ssh" "$VOLLA_DIR/" "$remote:$dir/"
+	--exclude-from="$excludes" -e "$rsync_ssh" "$VOLLA_DIR/" "$remote:$dir/"
 # Own packages other builds depend on; the host's database is replaced by ours
 mkdir -p "$LOCALREPO"
 "${ssh[@]}" "$remote" "mkdir -p $(printf %q "$dir/$repo_rel")"

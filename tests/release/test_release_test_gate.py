@@ -112,6 +112,30 @@ def test_fingerprint_of_a_symlink_is_its_target(tree):
     assert len({first, after_target, tree.mod.fingerprints()["foo"]}) == 3
 
 
+def test_fingerprint_follows_a_file_shared_from_another_package(tree):
+    tree.package("owner", files={"shared.c": "1"})
+    d = tree.package("user")
+    (d / "shared.c").symlink_to("../owner/shared.c")
+    first = tree.mod.fingerprints()
+    (tree.pkgbuilds / "owner" / "shared.c").write_text("2")
+    after = tree.mod.fingerprints()
+    assert after["user"] != first["user"]
+    assert after["owner"] != first["owner"]
+
+
+def test_fingerprint_of_a_dangling_symlink(tree):
+    d = tree.package("foo")
+    (d / "link").symlink_to("gone")
+    dangling = tree.mod.fingerprints()["foo"]
+    (d / "gone").mkdir()
+    (d / "gone" / "x").write_text("1")
+    to_directory = tree.mod.fingerprints()["foo"]
+    assert dangling != to_directory  # the directory's file counts on its own
+    (d / "gone" / "x").unlink()
+    (d / "gone").rmdir()
+    assert tree.mod.fingerprints()["foo"] == dangling
+
+
 def test_fingerprint_in_a_checkout_leaves_ignored_files_out(tree):
     d = tree.package("foo", files={"a.c": "int a;"})
     (tree.root / ".gitignore").write_text("/pkgbuilds/foo/mirror/\n")

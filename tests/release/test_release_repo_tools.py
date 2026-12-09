@@ -298,6 +298,99 @@ def test_build_jobs(repo, fake_bin, tmp_path, hour, battery, jobs):
 
 # --- publish.sh ---------------------------------------------------------------------------------
 
+def package_checkout(repo, tmp_path):
+    """A checkout with a package whose directory holds what makepkg and caches leave there; the
+    scripts get the real git."""
+    if not (repo.fake_bin.path / "git").exists():
+        (repo.fake_bin.path / "git").symlink_to(shutil.which("git"))
+    top = tmp_path / "checkout"
+    d = top / "pkgbuilds" / "foo"
+    (d / "mirror" / "objects").mkdir(parents=True)
+    (d / "__pycache__").mkdir()
+    (top / ".gitignore").write_text("*.tar.gz\n*.tflite\n__pycache__/\n/pkgbuilds/foo/mirror/\n")
+    (d / "PKGBUILD").write_text(
+        "pkgname=foo\npkgver=1\npkgrel=1\narch=(any)\n"
+        "source=(foo.c model.tflite 'foo-1.tar.gz::https://example.org/foo/1.tar.gz' "
+        "'mirror::git+https://example.org/foo.git')\n")
+    for f in ("foo.c", "model.tflite", "foo-1.tar.gz", "foo-0.tar.gz", "mirror/objects/x",
+              "__pycache__/a.pyc"):
+        (d / f).write_text(f)
+    subprocess.run(["git", "init", "-q", str(top)], check=True)
+    subprocess.run(["git", "-C", str(top), "add", "."], check=True)
+    return d
+
+
+def test_pkg_copy_excludes_leaves_out_what_git_ignores_but_local_sources(repo, tmp_path):
+    d = package_checkout(repo, tmp_path)
+    r = ok(repo.lib(f'pkg_copy_excludes "{d}"'))
+    # The model is ignored but a local source; the archives come again from the source cache
+    assert sorted(r.stdout.split()) == ["./__pycache__", "./foo-0.tar.gz", "./foo-1.tar.gz",
+                                        "./mirror"]
+
+
+def test_pkg_copy_excludes_outside_a_checkout(repo, tmp_path):
+    d = tmp_path / "plain"
+    d.mkdir()
+    (d / "PKGBUILD").write_text("pkgname=foo\npkgver=1\npkgrel=1\n")
+    (d / "foo-1.tar.gz").write_text("x")
+    r = ok(repo.lib(f'pkg_copy_excludes "{d}"', GIT_CEILING_DIRECTORIES=str(tmp_path)))
+    assert r.stdout == ""
+
+
+def test_pkg_copy_excludes_with_a_tar_copy(repo, tmp_path):
+    """As tools/build.sh copies: tar with the list, links followed."""
+    d = package_checkout(repo, tmp_path)
+    (d / "LICENSE").symlink_to("../../.gitignore")
+    out = tmp_path / "copy"
+    out.mkdir()
+    ok(repo.lib(f'pkg_copy_excludes "{d}" > "{tmp_path}/ex"\n'
+                f'tar -C "{d}" --anchored --no-wildcards --exclude-from="{tmp_path}/ex" -chf - . '
+                f'| tar -C "{out}" -xf -'))
+    assert sorted(p.name for p in out.iterdir()) == ["LICENSE", "PKGBUILD", "foo.c", "model.tflite"]
+    assert not (out / "LICENSE").is_symlink()
+
+
+def test_tree_copy_excludes_for_rsync(repo, tmp_path):
+    """As tools/remote-build.sh sends the tree: per package what pkg_copy_excludes leaves out,
+    anchored at the tree; a directory git ignores as a whole goes whole."""
+    d = package_checkout(repo, tmp_path)
+    top = d.parent.parent
+    (top / "pkgbuilds" / "bar").mkdir()
+    (top / "pkgbuilds" / "bar" / "PKGBUILD").write_text("pkgname=bar\npkgver=1\npkgrel=1\n")
+    (top / "pkgbuilds" / "old" / "src").mkdir(parents=True)
+    (top / "pkgbuilds" / "old" / "src" / "x.o").write_text("x")
+    with open(top / ".gitignore", "a") as f:
+        f.write("/pkgbuilds/old/\n")
+    r = ok(repo.lib(f'PKGBUILDS="{top}/pkgbuilds"\ntree_copy_excludes'))
+    assert sorted(r.stdout.split()) == ["/pkgbuilds/foo/__pycache__", "/pkgbuilds/foo/foo-0.tar.gz",
+                                        "/pkgbuilds/foo/foo-1.tar.gz", "/pkgbuilds/foo/mirror",
+                                        "/pkgbuilds/old/"]
+    # rsync with that list: the local source that git ignores goes along
+    if shutil.which("rsync"):
+        out = tmp_path / "remote"
+        ok(repo.lib(f'PKGBUILDS="{top}/pkgbuilds"\ntree_copy_excludes > "{tmp_path}/ex"\n'
+                    f'{shutil.which("rsync")} -a --exclude-from="{tmp_path}/ex" "{top}/" "{out}/"'))
+        assert sorted(p.name for p in (out / "pkgbuilds" / "foo").iterdir()) == ["PKGBUILD", "foo.c",
+                                                                                "model.tflite"]
+        assert sorted(p.name for p in (out / "pkgbuilds").iterdir()) == ["bar", "foo"]
+
+
+def test_tree_copy_excludes_outside_a_checkout(repo, tmp_path):
+    (tmp_path / "plain" / "foo").mkdir(parents=True)
+    (tmp_path / "plain" / "foo" / "foo-1.tar.gz").write_text("x")
+    r = ok(repo.lib(f'PKGBUILDS="{tmp_path}/plain"\ntree_copy_excludes',
+                    GIT_CEILING_DIRECTORIES=str(tmp_path)))
+    assert r.stdout == ""
+
+
+def test_pkg_info_takes_a_path(repo, tmp_path):
+    d = package_checkout(repo, tmp_path)
+    r = ok(repo.lib(f'pkg_info "{d}"'))
+    assert "name foo" in r.stdout.splitlines() and "src model.tflite" in r.stdout.splitlines()
+    (d / "PKGBUILD").write_text("exit 3\n")
+    fails(repo.lib(f'pkg_info "{d}"'), "pkgbuilds/foo/PKGBUILD does not load")
+
+
 def test_publish_usage(repo):
     fails(repo.run("publish.sh", "--beta"), "usage: tools/publish.sh [--stable] [--force] [--untested] [--no-android]")
 

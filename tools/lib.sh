@@ -234,3 +234,66 @@ ns_run() {
 ns_rm() {
 	unshare --map-auto --map-root-user rm -rf -- "$@"
 }
+
+# pkg_info DIR: what the PKGBUILD in pkgbuilds/DIR (or in DIR, a path with a slash) says, one item
+# per line:
+#   name NAME (each package it makes), version V, arch A (each), dep NAME (each dependency,
+#   without its version), cross (built for aarch64 in the x86_64 chroot), src FILE (each local
+#   source file). Read in a clean environment; a PKGBUILD that does not load stops the run.
+pkg_info() {
+	local dir=$1
+	[[ $dir == */* ]] || dir=$PKGBUILDS/$dir
+	(cd "$dir" && env -i PATH=/usr/bin:/bin CARCH="$ARCH" bash -c '
+		set -e
+		source ./PKGBUILD >/dev/null
+		for n in "${pkgname[@]}"; do echo "name $n"; done
+		echo "version ${epoch:+$epoch:}$pkgver-$pkgrel"
+		for a in "${arch[@]}"; do echo "arch $a"; done
+		for d in "${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}"; do echo "dep $d"; done
+		for n in "${pkgname[@]}"; do
+			declare -F "package_$n" >/dev/null || continue
+			declare -f "package_$n" | grep -oE "(^|[^a-z])depends=\([^)]*\)" |
+				sed -E "s/.*depends=\(//; s/\)$//" | tr " " "\n" | tr -d "\"'\''" |
+				grep -v "^$" | sed "s/^/dep /" || true
+		done
+		for s in "${source[@]}"; do
+			[[ $s == *://* || $s == *::*://* ]] && continue
+			echo "src ${s#*::}"
+		done
+		grep -qx "# plinius-build: cross" PKGBUILD && echo cross || true
+	') || die "${dir#"$VOLLA_DIR/"}/PKGBUILD does not load"
+}
+
+# pkg_copy_excludes DIR: the files and directories git ignores in DIR (downloaded sources, bare
+# source mirrors, caches), one "./PATH" a line for tar --exclude-from, without those the PKGBUILD
+# names as local sources. makepkg fetches the others into SRCDEST again; copied along, they made
+# every build of plinius-kernel copy gigabytes of old source archives. Nothing outside a checkout.
+pkg_copy_excludes() {
+	local dir=$1 f
+	local -A keep=()
+	git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+	while read -r f; do keep[$f]=1; done < <(pkg_info "$dir" | awk '$1 == "src" { print $2 }')
+	while IFS= read -r -d '' f; do
+		f=${f%/}
+		[[ -n ${keep[$f]:-} ]] || printf './%s\n' "$f"
+	done < <(git -C "$dir" ls-files -z --others --ignored --exclude-standard --directory -- .)
+}
+
+# tree_copy_excludes: pkg_copy_excludes of every package with such files, as "/pkgbuilds/PKG/PATH"
+# a line for rsync --exclude-from (anchored at the tree); a directory below pkgbuilds/ that git
+# ignores as a whole is left out whole. Nothing outside a checkout.
+tree_copy_excludes() {
+	local f pkg
+	local -A seen=()
+	git -C "$PKGBUILDS" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+	while IFS= read -r -d '' f; do
+		pkg=${f%%/*}
+		[[ -z ${seen[$pkg]:-} ]] || continue
+		seen[$pkg]=1
+		if [[ $f == "$pkg/" || ! -f $PKGBUILDS/$pkg/PKGBUILD ]]; then
+			printf '/pkgbuilds/%s/\n' "$pkg"
+		else
+			pkg_copy_excludes "$PKGBUILDS/$pkg" | sed "s|^\./|/pkgbuilds/$pkg/|"
+		fi
+	done < <(git -C "$PKGBUILDS" ls-files -z --others --ignored --exclude-standard --directory -- .)
+}

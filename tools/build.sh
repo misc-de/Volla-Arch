@@ -33,10 +33,11 @@ mkdir -p "$out" "$SRCCACHE"
 work=$(mktemp -d "$BUILD/work-$pkg.XXXXXX")
 trap 'ns_rm "$work"' EXIT
 mkdir -p "$work"/{upper,ovl,merged}
+pkg_copy_excludes "$src" > "$work/excludes"
 
 msg "Building $pkg"
 ns_run '
-	lower=$1 work=$2 src=$3 repo=$4 jobs=$5 arch=$6 srccache=$7 cross=$8
+	lower=$1 work=$2 src=$3 repo=$4 jobs=$5 arch=$6 srccache=$7 cross=$8 excludes=$9
 	r=$work/merged
 	# userxattr: without it, rmdir on a directory of the lower layer fails with EIO in an unprivileged
 	# overlay (kernel 7.2), and pacman leaves half-removed entries in its database
@@ -62,8 +63,10 @@ ns_run '
 	mount --bind "$srccache" "$r/build/sources"
 	echo "SRCDEST=/build/sources" >> "$r/etc/makepkg.conf"
 
-	# -L: own packages link LICENSE to the one at the top of the repository
-	cp -rL "$src" "$r/build/pkg"
+	# -h: own packages link LICENSE to the one at the top of the repository and share files
+	# with each other through links; what git ignores stays out (pkg_copy_excludes)
+	mkdir "$r/build/pkg"
+	tar -C "$src" --anchored --exclude-from="$excludes" -chf - . | tar -C "$r/build/pkg" -xf -
 	in_chroot "$r" chown -R builder:builder /build
 	# Full upgrade to the current mirror state, not just the dependencies: -Sy followed by -S
 	# only upgrades the named packages, the rest (glibc, glib2 ...) would stay at the state of
@@ -95,7 +98,7 @@ ns_run '
 		in_chroot "$r" repo-add -q /repo/plinius-local.db.tar.gz "/repo/${f##*/}"
 		echo "  -> ${f##*/}"
 	done
-' "$CHROOT" "$work" "$src" "$out" "$(build_jobs)" "$ARCH" "$SRCCACHE" "$cross"
+' "$CHROOT" "$work" "$src" "$out" "$(build_jobs)" "$ARCH" "$SRCCACHE" "$cross" "$work/excludes"
 
 msg "Done: $pkg (repo: $out)"
 # A package outside the local repo is no part of the approval
