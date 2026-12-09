@@ -203,7 +203,7 @@ int main(int argc, char **argv)
 			flush_log();
 		} else if (!strcmp(a[0], "watch")) {
 			watch = android_watch();
-			printf("watch=%s node=%s\n", watch ? "set" : "none", self.node);
+			printf("watch=%s node=%s\n", watch ? "set" : "none", android_node);
 		} else if (!strcmp(a[0], "node")) {
 			int fd = open(ANDROID_DEVICE, O_CREAT | O_WRONLY, 0600);
 			if (fd >= 0)

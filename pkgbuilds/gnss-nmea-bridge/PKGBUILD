@@ -2,7 +2,7 @@
 
 pkgname=gnss-nmea-bridge
 pkgver=0.5
-pkgrel=5
+pkgrel=6
 pkgdesc="Android GNSS HAL (AIDL IGnss over binder) to an NMEA socket for geoclue, and to Android apps in the Waydroid container"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -10,13 +10,15 @@ depends=(glib2 libgbinder geoclue)
 backup=(etc/geoclue/conf.d/90-gnss-nmea-bridge.conf
 	etc/geoclue/conf.d/91-gps-only.conf)
 source=(gnss-nmea-bridge.c
+	android-service.h
 	gnss-nmea-bridge.service
 	gnss-nmea-bridge.sysusers
 	90-gnss-nmea-bridge.conf
 	91-gps-only.conf
 	gnss-nmea-bridge.dbus.conf
 	LICENSE)
-sha256sums=('d6d1aa569d8dc08ba67bf681890cf747d21f9f2a103f945c181b2babfeda377a'
+sha256sums=('adb2c0fd0bec79cd936852aefb7d67f66544498af70c835c505493a6561857e3'
+	'e3a052a49ff36d785ccf9e337021c4479ba0b25e0a0d5b9eb2bb189775b89a53'
 	'a1f7c4c28097adc39cff7139edf7aaf443dd678824d48a520cd47b44b2c60da9'
 	'64b149e1c3ee9e058ae7cad1882458ab6485e2214804d2ba2c49a21d237dd863'
 	'2a603425d3425624c12a004c151dfb77d60ea5609967a4d31afb7b62dd2acdd4'

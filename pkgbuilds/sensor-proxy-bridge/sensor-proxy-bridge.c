@@ -76,12 +76,16 @@ enum { EX_NONE = 0, EX_SECURITY = -1, EX_ILLEGAL_ARGUMENT = -3, EX_UNSUPPORTED_O
 #define AID_ROOT 0
 #define AID_SYSTEM 1000
 #define ANDROID_CALLERS(uid) ((uid) == AID_ROOT || (uid) == AID_SYSTEM)
+#define ANDROID_WHAT "a sensors"
 /* Event flag bits of the queues (ISensors.aidl) */
 enum { EVENT_QUEUE_READ_AND_PROCESS = 1, EVENT_QUEUE_EVENTS_READ = 2, WAKE_LOCK_QUEUE_DATA_WRITTEN = 1 };
 
 /* What Android in the Waydroid container gets: ISensors version 1, the version its framework
  * (Android 13 and later) is built against; the hash is that of the frozen version 1 */
 #define ANDROID_DEVICE "/dev/anbox-binder"
+
+#include "android-service.h"
+
 /* Android's shared memory, if not a memfd: an ashmem region, whose size an ioctl tells */
 #define ASHMEM_DEVICE "/dev/ashmem"
 #define ASHMEM_GET_SIZE _IO(0x77, 4)
@@ -175,7 +179,6 @@ static struct {
 	guint resume_id; /* the check whether Android reads again, while its sensors pause */
 	GBinderRemoteObject *callback;
 	gulong death_id;
-	char *node; /* name of the device node in its directory */
 } android;
 
 static struct {
@@ -1131,19 +1134,6 @@ static gint32 android_flush(const struct hal_sensor_info *info)
 	return ok ? EX_NONE : EX_ILLEGAL_ARGUMENT;
 }
 
-/* FALSE for a caller that is not ANDROID_CALLERS, told once per uid in a row */
-static gboolean android_caller_allowed(GBinderRemoteRequest *req)
-{
-	static uid_t refused = (uid_t)-1;
-	uid_t uid = gbinder_remote_request_sender_euid(req);
-	if (ANDROID_CALLERS(uid))
-		return TRUE;
-	if (uid != refused)
-		g_warning("Refused a sensors call from uid %u", (unsigned)uid);
-	refused = uid;
-	return FALSE;
-}
-
 static GBinderLocalReply *on_android_call(GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
 					  guint flags, int *status, void *user_data)
 {
@@ -1260,29 +1250,6 @@ static void android_start(void)
 	gbinder_local_object_set_stability(android.service, GBINDER_STABILITY_VINTF);
 	android.presence_id = gbinder_servicemanager_add_presence_handler(android.sm, on_android_presence, NULL);
 	android_register();
-}
-
-static void on_android_node(GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEvent event,
-			    gpointer user_data)
-{
-	g_autofree char *base = g_file_get_basename(file);
-	if (event != G_FILE_MONITOR_EVENT_DELETED && g_strcmp0(base, android.node) == 0)
-		android_start();
-}
-
-/* The kernel creates the node at boot, but only the start of the container opens it to users other
- * than root: watch its directory (binderfs reports chmod) instead of polling */
-static GFileMonitor *android_watch(void)
-{
-	g_autofree char *path = realpath(ANDROID_DEVICE, NULL);
-	g_autoptr(GFile) node = g_file_new_for_path(path ? path : ANDROID_DEVICE);
-	g_autoptr(GFile) dir = g_file_get_parent(node);
-	GFileMonitor *monitor = g_file_monitor_directory(dir, G_FILE_MONITOR_NONE, NULL, NULL);
-	g_free(android.node);
-	android.node = g_file_get_basename(node);
-	if (monitor)
-		g_signal_connect(monitor, "changed", G_CALLBACK(on_android_node), NULL);
-	return monitor;
 }
 
 /* ---- D-Bus ---- */

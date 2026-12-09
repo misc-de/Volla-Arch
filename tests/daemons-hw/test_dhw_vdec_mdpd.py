@@ -182,9 +182,10 @@ def dst_bytes(pitch, height):
 @pytest.fixture(scope="module")
 def daemon_exe(tmp_path_factory):
     d = tmp_path_factory.mktemp("mdpd")
-    # The idle exit after 1 s instead of a minute; the daemon only reads /proc/self/fd
+    # The idle exit after 1 s instead of a minute; the daemon only reads /proc/self/fd. Its
+    # socket path in mdp-proto.h stays: every test hands it one in tmp (--listen, activation)
     sandboxed_source(VDEC / "mdpd.c", d, [("#define IDLE_EXIT   60 /* s */", "#define IDLE_EXIT   1 /* s */")],
-                     allow=("/proc/self/fd/",))
+                     allow=("/proc/self/fd/", "/run/plinius-vdec-mdp.socket"))
     return build_harness(d, "mdpd", HARNESS, flags=[f"-I{VDEC}", "-Wno-unused-parameter"], pkgs=("gio-2.0",))
 
 

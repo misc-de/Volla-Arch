@@ -341,7 +341,7 @@ int main(int argc, char **argv)
 			android_start();
 		} else if (!strcmp(a[0], "awatch")) {
 			watch = android_watch();
-			printf("watch=%s node=%s\n", watch ? "set" : "none", android.node);
+			printf("watch=%s node=%s\n", watch ? "set" : "none", android_node);
 		} else if (!strcmp(a[0], "anode")) {
 			/* anode|mode: create or chmod the device node (octal mode), - removes it */
 			if (*a[1] == '-') {

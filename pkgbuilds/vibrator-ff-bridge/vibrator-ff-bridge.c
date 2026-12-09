@@ -78,7 +78,10 @@ enum {
 #define AID_ROOT   0
 #define AID_SYSTEM 1000
 #define ANDROID_CALLERS(uid) ((uid) == AID_ROOT || (uid) == AID_SYSTEM)
-#define ANDROID_WHAT "vibrator"
+#define ANDROID_WHAT "a vibrator"
+
+#include "android-service.h"
+
 /* Effect values (android.hardware.vibrator.Effect) Android gets as short pulses */
 enum {
   EFFECT_CLICK = 0,
@@ -113,7 +116,6 @@ typedef struct {
   GBinderServiceManager *sm;
   GBinderLocalObject    *service;
   gulong                 presence_id;
-  char                  *node;      /* name of the device node in its directory */
   double                 amplitude; /* of setAmplitude(), 0..1 */
   gint64                 end;       /* monotonic µs when Android's on() ends, 0: none */
   double                 click;     /* strength of the pending second click */
@@ -565,21 +567,6 @@ write_exception (GBinderWriter *w, gint32 code)
   }
 }
 
-/* FALSE for a caller that is not ANDROID_CALLERS, told once per uid in a row */
-static gboolean
-android_caller_allowed (GBinderRemoteRequest *req)
-{
-  static uid_t refused = (uid_t) -1;
-  uid_t uid = gbinder_remote_request_sender_euid (req);
-
-  if (ANDROID_CALLERS (uid))
-    return TRUE;
-  if (uid != refused)
-    g_warning ("Refused a %s call from uid %u", ANDROID_WHAT, (unsigned) uid);
-  refused = uid;
-  return FALSE;
-}
-
 static GBinderLocalReply *
 on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code, guint flags,
                  int *status, void *user_data)
@@ -701,33 +688,6 @@ android_start (void)
   android.presence_id = gbinder_servicemanager_add_presence_handler (android.sm,
                                                                      on_android_presence, NULL);
   android_register ();
-}
-
-static void
-on_android_node (GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEvent event,
-                 gpointer user_data)
-{
-  g_autofree char *base = g_file_get_basename (file);
-
-  if (event != G_FILE_MONITOR_EVENT_DELETED && g_strcmp0 (base, android.node) == 0)
-    android_start ();
-}
-
-/* The kernel creates the node at boot, but only the start of the container opens it to users
- * other than root: watch its directory (binderfs reports chmod) instead of polling */
-static GFileMonitor *
-android_watch (void)
-{
-  g_autofree char *path = realpath (ANDROID_DEVICE, NULL);
-  g_autoptr (GFile) node = g_file_new_for_path (path ? path : ANDROID_DEVICE);
-  g_autoptr (GFile) dir = g_file_get_parent (node);
-  GFileMonitor *monitor = g_file_monitor_directory (dir, G_FILE_MONITOR_NONE, NULL, NULL);
-
-  g_free (android.node);
-  android.node = g_file_get_basename (node);
-  if (monitor)
-    g_signal_connect (monitor, "changed", G_CALLBACK (on_android_node), NULL);
-  return monitor;
 }
 
 static gboolean

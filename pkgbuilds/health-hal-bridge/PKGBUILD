@@ -2,16 +2,18 @@
 
 pkgname=health-hal-bridge
 pkgver=0.1
-pkgrel=6
+pkgrel=7
 pkgdesc="The phone's health HAL (AIDL IHealth over binder) for Android apps in the Waydroid container"
 arch=(aarch64 x86_64)
 license=(MIT)
 # aid_system: the user of Android's system (device-volla-ansuz)
 depends=(glib2 libgbinder device-volla-ansuz)
 source=(health-hal-bridge.c
+	android-service.h
 	health-hal-bridge.service
 	LICENSE)
-sha256sums=('a98d414b6e729ed8ef60cb4e5baefbbbf2047f3e6832ff00c8de3d958ceef89c'
+sha256sums=('edefbf78086fe169130c4d9ce62f803e76ce886ed912c284e69393c60ca9c53f'
+	'e3a052a49ff36d785ccf9e337021c4479ba0b25e0a0d5b9eb2bb189775b89a53'
 	'1f0315ab03c7b8481bbed6735d1d924d69db98d1eac10130ca7f3ffd61573a27'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 

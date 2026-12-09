@@ -365,7 +365,7 @@ int main(int argc, char **argv)
 			android_start();
 		} else if (!strcmp(c, "awatch")) {
 			watch = android_watch();
-			printf("watch=%s node=%s\n", watch ? "set" : "none", android.node);
+			printf("watch=%s node=%s\n", watch ? "set" : "none", android_node);
 		} else if (!strcmp(c, "anode")) {
 			/* anode:<octal mode>: the container's binder node */
 			int fd = open(ANDROID_DEVICE, O_CREAT | O_WRONLY, 0600);

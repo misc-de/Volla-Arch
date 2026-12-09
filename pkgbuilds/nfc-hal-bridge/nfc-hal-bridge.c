@@ -65,6 +65,9 @@
 #define AID_ROOT 0
 #define AID_NFC  1027
 #define ANDROID_CALLERS(uid) ((uid) == AID_ROOT || (uid) == AID_NFC)
+#define ANDROID_WHAT "an NFC"
+
+#include "android-service.h"
 
 /* INfc */
 enum {
@@ -96,7 +99,6 @@ static struct {
   GBinderServiceManager *android_sm;
   GBinderLocalObject    *service;
   gulong                 presence_id;
-  char                  *node;      /* name of the device node in its directory */
   GBinderRemoteObject   *android_remote;  /* Android's callback while it has the HAL open */
   GBinderClient         *android_cb;
   gulong                 android_death_id;
@@ -120,18 +122,6 @@ write_exception (GBinderWriter *w, gint32 code)
                                        : "NFC HAL unavailable");
     gbinder_writer_append_int32 (w, 0); /* no remote stack trace */
   }
-}
-
-/* Copies the rest of a parcel (after what reader has read) into w */
-static void
-append_rest (GBinderWriter *w, const GBinderReader *reader)
-{
-  gsize size = 0;
-  const guint8 *data = gbinder_reader_get_data (reader, &size);
-  gsize rest = gbinder_reader_bytes_remaining (reader);
-
-  if (data && rest <= size)
-    gbinder_writer_append_bytes (w, data + size - rest, rest);
 }
 
 /* ---- The vendor HAL ---- */
@@ -344,21 +334,6 @@ android_give (void)
   gbinder_local_request_unref (req);
 }
 
-/* FALSE for a caller that is not ANDROID_CALLERS, told once per uid in a row */
-static gboolean
-android_caller_allowed (GBinderRemoteRequest *req)
-{
-  static uid_t refused = (uid_t) -1;
-  uid_t uid = gbinder_remote_request_sender_euid (req);
-
-  if (ANDROID_CALLERS (uid))
-    return TRUE;
-  if (uid != refused)
-    g_warning ("Refused an NFC call from uid %u", (unsigned) uid);
-  refused = uid;
-  return FALSE;
-}
-
 static GBinderLocalReply *
 on_android_call (GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code, guint flags,
                  int *status, void *user_data)
@@ -537,33 +512,6 @@ android_start (void)
   self.presence_id = gbinder_servicemanager_add_presence_handler (self.android_sm,
                                                                   on_android_presence, NULL);
   android_register ();
-}
-
-static void
-on_android_node (GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEvent event,
-                 gpointer user_data)
-{
-  g_autofree char *base = g_file_get_basename (file);
-
-  if (event != G_FILE_MONITOR_EVENT_DELETED && g_strcmp0 (base, self.node) == 0)
-    android_start ();
-}
-
-/* The kernel creates the node at boot, but only the start of the container opens it to users
- * other than root: watch its directory (binderfs reports chmod) instead of polling */
-static GFileMonitor *
-android_watch (void)
-{
-  g_autofree char *path = realpath (ANDROID_DEVICE, NULL);
-  g_autoptr (GFile) node = g_file_new_for_path (path ? path : ANDROID_DEVICE);
-  g_autoptr (GFile) dir = g_file_get_parent (node);
-  GFileMonitor *monitor = g_file_monitor_directory (dir, G_FILE_MONITOR_NONE, NULL, NULL);
-
-  g_free (self.node);
-  self.node = g_file_get_basename (node);
-  if (monitor)
-    g_signal_connect (monitor, "changed", G_CALLBACK (on_android_node), NULL);
-  return monitor;
 }
 
 /* nfcd's setting now and from then on; without nfcd (or bus) Linux is taken to want NFC, so

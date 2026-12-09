@@ -2,16 +2,18 @@
 
 pkgname=nfc-hal-bridge
 pkgver=0.1
-pkgrel=7
+pkgrel=8
 pkgdesc="The phone's NFC HAL (AIDL INfc over binder) for Android apps in the Waydroid container, while NFC is off for Linux"
 arch=(aarch64 x86_64)
 license=(MIT)
 depends=(glib2 libgbinder)
 source=(nfc-hal-bridge.c
+	android-service.h
 	nfc-hal-bridge.service
 	nfc-hal-bridge.sysusers
 	LICENSE)
-sha256sums=('fcc20b545169da379bd07a48eddc9be0ef23e738c23ec77a50a233d0a7aeea73'
+sha256sums=('e4747d2ad7c3cb0f1cfe3233113d93502411009278fc88888ddf44428b91216a'
+	'e3a052a49ff36d785ccf9e337021c4479ba0b25e0a0d5b9eb2bb189775b89a53'
 	'88e5bff5ad2b0e3846e69a70bf2f7f01616602149a6d8af5f39e1080a3ef5aa0'
 	'da9900e0b68ebf9f444cd445d5c45e9bb757ffeec7813b2fa23ceacd3d1fb132'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

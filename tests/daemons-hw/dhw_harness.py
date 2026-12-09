@@ -19,6 +19,17 @@ FAKES = HERE / "fakes"
 SANITIZE = ("-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=undefined")
 SYSTEM_PREFIXES = ("/sys/", "/dev/", "/proc/", "/run/", "/var/", "/etc/", "/usr/lib/", "/usr/share/")
 STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+LOCAL_INCLUDE = re.compile(r'^#include "([^"/]+\.h)"', re.M)
+
+
+def check_no_system_paths(src, text, out_dir, allow):
+    for m in STRING_LITERAL.finditer(text):
+        lit = m.group(1)
+        if lit.startswith(str(out_dir)):
+            continue
+        for p in SYSTEM_PREFIXES:
+            if lit.startswith(p) and not any(lit.startswith(a) for a in allow):
+                raise AssertionError(f"{src}: system path {lit!r} left in the test copy")
 
 
 def sandboxed_source(src, out_dir, replacements, allow=()):
@@ -29,13 +40,16 @@ def sandboxed_source(src, out_dir, replacements, allow=()):
         assert old in text, f"{old!r} not in {src}: the source changed, update the test"
         text = text.replace(old, str(new))
     out_dir = Path(out_dir)
-    for m in STRING_LITERAL.finditer(text):
-        lit = m.group(1)
-        if lit.startswith(str(out_dir)):
+    check_no_system_paths(src, text, out_dir, allow)
+    # Headers next to the source that it includes as "name.h" (a header of its own, or one
+    # shared from another package through a link) come along, checked the same way
+    for name in LOCAL_INCLUDE.findall(text):
+        header = Path(src).parent / name
+        if not header.is_file() or (out_dir / name).exists():
             continue
-        for p in SYSTEM_PREFIXES:
-            if lit.startswith(p) and not any(lit.startswith(a) for a in allow):
-                raise AssertionError(f"{src}: system path {lit!r} left in the test copy")
+        header_text = header.read_text()
+        check_no_system_paths(header, header_text, out_dir, allow)
+        (out_dir / name).write_text(f'#line 1 "{header.resolve()}"\n' + header_text)
     dst = out_dir / Path(src).name
     # The copy's lines are the source's when no replacement added or removed a line: gcov (and
     # compiler messages) then name the file in pkgbuilds/, so its coverage counts for it
