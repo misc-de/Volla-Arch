@@ -139,10 +139,7 @@ image to download yet.
   mobile data, screen time and battery use per app; alarms set, listed, snoozed and stopped (GNOME
   Clocks, ringing from suspend too); the weather from Open-Meteo once switched on as an online
   source; a word or sentence translated by the local model and spoken with that language's voice;
-  files and photos found in the own folders and opened; "Hey Plinius" (or words of one's own) starts it as
-  the button does, if switched on, and listens only while the phone is awake anyway (screen on, charging, a car kit
-  connected; Silero VAD picks out short utterances, NeMo Canary writes them down in the assistant's language and
-  they are compared with the words by sound, plinius-wakeword);
+  files and photos found in the own folders and opened;
   in Emilia music by name or genre, stations (one not saved from the station directory), the newest or
   an earlier podcast episode, a song from YouTube, what is new in the subscriptions and voice memos,
   ended with the assistant button (plinius-ai, prototype); thanks or a goodbye end the conversation;
