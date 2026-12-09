@@ -26,7 +26,9 @@
 // Alarms: plinius-alarm-wake (gnome-clocks-plinius) writes $XDG_RUNTIME_DIR/plinius-alarms, a
 // line "START END" (seconds since the epoch) per active alarm of GNOME Clocks. An alarm timer
 // wakes the phone ALARM_WAKE_BEFORE_S before the next START, and from then until END (or until
-// the line changes: stopped, snoozed) it does not suspend, so that Clocks rings in full.
+// the line changes: stopped, snoozed) it does not suspend, so that Clocks rings in full. The
+// file is the user's: it is read only as a regular file of the owner of its /run/user/<uid>
+// directory, without following a link or waiting (a FIFO), and only up to ALARMS_MAX bytes.
 //
 // Time sync: the kernel fires every TFD_TIMER_CANCEL_ON_SET timer at each resume, which
 // systemd-timesyncd takes for a clock jump, so it asks its server at every wake-up, hundreds of
@@ -39,6 +41,7 @@
 #include <fcntl.h>
 #include <gio/gio.h>
 #include <glob.h>
+#include <sys/stat.h>
 #include <sys/timerfd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,6 +61,8 @@
 #define AOD_WAKE_AFTER_MINUTE_MS 300
 // Written by plinius-alarm-wake: "START END" per active alarm of GNOME Clocks
 #define ALARMS_FILE "/run/user/*/plinius-alarms"
+// Far more than the lines of every alarm Clocks can have (about 22 bytes each)
+#define ALARMS_MAX 4096
 // Wake this long before an alarm rings: Clocks looks at the wall clock each second, and the
 // phone stays awake from then on
 #define ALARM_WAKE_BEFORE_S 20
@@ -291,6 +296,40 @@ static void timesync_start(void)
 		timesync_call("StartUnit");
 }
 
+// A user's alarms file as text, NULL when it is not a regular file of the owner of its directory
+// (a link, a FIFO, another user's file) or larger than ALARMS_MAX. Read as root from a directory
+// the user writes to: never follow a link (to /dev/zero, to a huge file), never block.
+static char *read_alarms(const char *path)
+{
+	g_autofree char *dir = g_path_get_dirname(path);
+	struct stat ds, fs;
+	char *text = NULL;
+	size_t len = 0;
+
+	if (lstat(dir, &ds) < 0 || !S_ISDIR(ds.st_mode))
+		return NULL;
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return NULL;
+	if (fstat(fd, &fs) == 0 && S_ISREG(fs.st_mode) && fs.st_uid == ds.st_uid && fs.st_size <= ALARMS_MAX) {
+		text = g_malloc(ALARMS_MAX + 1);
+		ssize_t n;
+		while (len < ALARMS_MAX && (n = read(fd, text + len, ALARMS_MAX - len)) != 0) {
+			if (n < 0 && errno == EINTR)
+				continue;
+			if (n < 0) {
+				g_clear_pointer(&text, g_free);
+				break;
+			}
+			len += n;
+		}
+		if (text)
+			text[len] = '\0';
+	}
+	close(fd);
+	return text;
+}
+
 // The users' alarms at the wall clock time now (seconds): *next the earliest wake-up still
 // ahead (START minus ALARM_WAKE_BEFORE_S, 0: none), and the return value the END of an alarm
 // ringing now or about to (0: none)
@@ -301,8 +340,8 @@ static gint64 alarms_at(gint64 now, gint64 *next)
 	*next = 0;
 	int found = glob(ALARMS_FILE, GLOB_NOSORT, NULL, &g);
 	for (size_t i = 0; found == 0 && i < g.gl_pathc; i++) {
-		g_autofree char *text = NULL;
-		if (!g_file_get_contents(g.gl_pathv[i], &text, NULL, NULL))
+		g_autofree char *text = read_alarms(g.gl_pathv[i]);
+		if (!text)
 			continue;
 		g_auto(GStrv) lines = g_strsplit(text, "\n", -1);
 		for (char **l = lines; *l; l++) {

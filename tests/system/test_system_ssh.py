@@ -17,6 +17,7 @@ SRC = PKG / "plinius-ssh" / "plinius-ssh-set"
 HOSTKEYS = PKG / "plinius-ssh" / "plinius-ssh-hostkeys"
 SHIPPED_CONF = (PKG / "plinius-ssh" / "plinius-ssh.conf").read_text()
 HOSTKEYS_CONF = (PKG / "plinius-ssh" / "30-plinius-hostkeys.conf").read_text()
+CRYPTO_CONF = (PKG / "plinius-ssh" / "20-plinius-crypto.conf").read_text()
 DEVICE_CONF = (PKG / "device-volla-ansuz" / "50-plinius.conf").read_text()
 # /etc/pam.d/sshd and /etc/ssh/sshd_config.d/99-archlinux.conf as openssh ships them
 ARCH_PAM = ("#%PAM-1.0\n\nauth      include   system-remote-login\n"
@@ -391,6 +392,7 @@ def real_sshd(ssh, tmp_path, fake_bin):
     if keys.run().returncode != 0:
         pytest.skip("ssh-keygen of the host cannot make both host keys")
     d = ssh.sshd_conf.parent
+    (d / "20-plinius-crypto.conf").write_text(CRYPTO_CONF)
     (d / "30-plinius-hostkeys.conf").write_text(HOSTKEYS_CONF.replace("/etc/ssh/", f"{keys.dir}/"))
     (d / "50-plinius.conf").write_text(DEVICE_CONF)
     (d / "99-archlinux.conf").write_text(ARCH_99)
@@ -441,6 +443,39 @@ def test_real_sshd_offers_neither_rsa_nor_ecdsa(ssh, real_sshd):
         # Key exchange only with a post-quantum part, ML-KEM first
         assert t["kexalgorithms"] == [
             "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com"]
+
+
+def test_real_sshd_keeps_the_algorithms_when_the_host_key_file_was_changed(ssh, real_sshd):
+    # The host key file is the user's (a backup file): even weakened by hand, the algorithms of
+    # 20-plinius-crypto.conf come first and win
+    hostkeys = real_sshd / "sshd_config.d" / "30-plinius-hostkeys.conf"
+    hostkeys.write_text(hostkeys.read_text().replace("HostKey ", "#HostKey ", 1)
+                        + "KexAlgorithms curve25519-sha256\nHostKeyAlgorithms ssh-ed25519,rsa-sha2-512\n"
+                        "PubkeyAcceptedAlgorithms +rsa-sha2-512,ecdsa-sha2-nistp256\n")
+    assert ssh.run("apply").returncode == 0
+    t = sshd_for(real_sshd, **USB)
+    assert [p.rsplit("/", 1)[1] for p in t["hostkey"]] == ["ssh_host_mldsa44_ed25519_key"]
+    assert t["kexalgorithms"] == [
+        "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com"]
+    assert t["hostkeyalgorithms"] == ["ssh-ed25519,ssh-mldsa44-ed25519"]
+    assert t["pubkeyacceptedalgorithms"] == ["ssh-ed25519,sk-ssh-ed25519@openssh.com,ssh-mldsa44-ed25519"]
+
+
+def test_the_algorithms_are_no_backup_file_and_come_first():
+    import re
+    pkgbuild = (PKG / "plinius-ssh" / "PKGBUILD").read_text()
+    backup = re.search(r"^backup=\(([^)]*)\)", pkgbuild, re.M).group(1).split()
+    assert "etc/ssh/sshd_config.d/30-plinius-hostkeys.conf" in backup
+    assert not [f for f in backup if "crypto" in f]
+    assert re.search(r"install -Dm644 20-plinius-crypto\.conf .*-t \"\$pkgdir/etc/ssh/sshd_config\.d\"", pkgbuild)
+    # sshd reads the drop-ins in the order of their names; the first value of a keyword counts
+    others = ["30-plinius-hostkeys.conf", "40-plinius-ssh.conf", "50-plinius.conf", "99-archlinux.conf"]
+    assert sorted(others + ["20-plinius-crypto.conf"])[0] == "20-plinius-crypto.conf"
+    keywords = {line.split()[0] for line in CRYPTO_CONF.splitlines() if line and not line.startswith("#")}
+    assert keywords == {"HostKeyAlgorithms", "PubkeyAcceptedAlgorithms", "KexAlgorithms"}
+    # The host key file names only the keys, nothing the user could weaken there that counts
+    assert {line.split()[0] for line in HOSTKEYS_CONF.splitlines() if line and not line.startswith("#")} == {
+        "HostKey"}
 
 
 # --- host keys ---

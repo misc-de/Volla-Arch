@@ -30,8 +30,10 @@
 // - "Enabled" off (GNOME Settings › USB, the first switch): only charging. Nothing is offered to
 //   a computer, the presets do not apply, and the kernel takes no device newly plugged into the
 //   phone (usbcore's authorized_default for host controllers created later, the root hubs' for
-//   those there now); a device in use stays until it is unplugged. Back on, the devices refused
-//   meanwhile are taken. Both ways need the unlocked user or root.
+//   those there now); a device in use stays until it is unplugged (taking it away could lose
+//   what is being written to a stick). Starting with USB off, the devices plugged in already
+//   are refused too: nobody chose them in this boot. Back on, the devices refused meanwhile are
+//   taken. Both ways need the unlocked user or root.
 // - Preset "NetworkOnConnect": NCM on every plug-in, without unlocking (SSH during development,
 //   on by default for now).
 // - Powering the device counts as switching something on: only the unlocked user or root, and
@@ -1702,8 +1704,9 @@ static void power_set_role(const char *sender, const char *role, GDBusMethodInvo
 
 /* Devices plugged into the phone. Off: host controllers created later take usbcore's default (the
  * phone's appears only when something is plugged in), the root hubs there now get it too; a
- * device in use stays until it is unplugged. On: what was refused meanwhile is taken. */
-static void host_devices_allow(gboolean allow)
+ * device in use stays until it is unplugged, unless PRESENT_TOO (at the start: whatever was
+ * plugged in at boot was never allowed in this boot). On: what was refused meanwhile is taken. */
+static void host_devices_allow(gboolean allow, gboolean present_too)
 {
 	g_autoptr(GDir) dir = NULL;
 	const char *name;
@@ -1720,12 +1723,15 @@ static void host_devices_allow(gboolean allow)
 			write_file(path, allow ? "1" : "0");
 			continue;
 		}
-		if (!allow || strchr(name, ':'))
+		if (strchr(name, ':') || (!allow && !present_too))
 			continue;
 		path = g_build_filename(USB_DEVICES, name, "authorized", NULL);
+		/* Gone already: a hub refused before took the devices behind it along */
 		authorized = read_file(path);
-		if (!g_strcmp0(authorized, "0"))
+		if (allow && !g_strcmp0(authorized, "0"))
 			write_file(path, "1");
+		else if (!allow && !g_strcmp0(authorized, "1"))
+			write_file(path, "0");
 	}
 	g_message("Devices plugged into the phone: %s", allow ? "allowed" : "refused");
 }
@@ -1991,7 +1997,7 @@ static gboolean on_set_property(GDBusConnection *bus, const char *sender, const 
 		save_settings();
 		if (!on && self.functions)
 			apply(0, 0, NULL);
-		host_devices_allow(on);
+		host_devices_allow(on, FALSE);
 		emit_changed(property, g_variant_new_boolean(on));
 		/* On again with a computer attached: the preset as at plug-in */
 		if (on && self.connected && self.network_on_connect)
@@ -2062,7 +2068,7 @@ int main(void)
 	self.connected = read_connected();
 	g_message("Computer %s", self.connected ? "attached" : "not attached");
 	if (!self.enabled)
-		host_devices_allow(FALSE);
+		host_devices_allow(FALSE, TRUE);
 	else if (self.connected && self.network_on_connect)
 		apply(FN_NCM, 0, NULL);
 	pogo_init();

@@ -2,7 +2,7 @@
 
 pkgname=plinius-ssh
 pkgver=0.1
-pkgrel=6
+pkgrel=7
 pkgdesc="Networks the SSH server answers on (USB, local networks or all, with firewall rules), password login, host and user keys without RSA and ECDSA, post-quantum key exchange only, a key for every user"
 arch=(any)
 license=(MIT)
@@ -20,6 +20,7 @@ source=(plinius-ssh-set
 	plinius-ssh-userkey.service
 	plinius-ssh.service
 	sshdgenkeys.conf
+	20-plinius-crypto.conf
 	30-plinius-hostkeys.conf
 	plinius-ssh.conf
 	org.plinius.ssh.policy
@@ -30,7 +31,8 @@ sha256sums=('96cd0491b12143cb2ea2f038012acf91da05bf1e57790b27b612da059e2b02a0'
 	'0446ae4816ec485d4fcebcc91782d970157e2d1b63c4cac033850b5d89ee3a73'
 	'8447f2a8d909d3162a3e49e573c950aab85a8debace5f3d4cd1addef799d8b42'
 	'a518dc65d12928b58fc21e2cb5b9c5d7a6921ab83b5f39767726d96d6271e8ef'
-	'0adcea58448bde1d66f8d0a54b0b35b64cab1cc1d47eeb73d84557cb8cd71af0'
+	'16ae3ea6eacb9e697b0e7cf2b4e82998512ec8215be91e45a4dbe99bc2e9bebf'
+	'198248e89ba10eea1ea6686f4f68e3e59d432ed3175c39f4575d73908d514227'
 	'3be5f2b70f382a42c40fbccac7ba40f75d91d123eaabdc84f048e3c467e60ce5'
 	'f5d2ce50a2e4900a438bfef5a9bcf3a9d07b065c0c06066c43612354d84c7863'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
@@ -44,7 +46,8 @@ package() {
 	ln -s ../plinius-ssh-userkey.service "$pkgdir/usr/lib/systemd/user/default.target.wants/"
 	# Host keys: Ed25519 and ML-DSA-44 + Ed25519, neither RSA nor ECDSA (instead of ssh-keygen -A)
 	install -Dm644 sshdgenkeys.conf "$pkgdir/usr/lib/systemd/system/sshdgenkeys.service.d/plinius-ssh.conf"
-	install -Dm644 30-plinius-hostkeys.conf -t "$pkgdir/etc/ssh/sshd_config.d"
+	# The algorithms: no backup file, so an update always brings them (first value counts in sshd)
+	install -Dm644 20-plinius-crypto.conf 30-plinius-hostkeys.conf -t "$pkgdir/etc/ssh/sshd_config.d"
 	install -Dm644 plinius-ssh.service -t "$pkgdir/usr/lib/systemd/system"
 	# Enabled by the package: without it, a reboot would leave SSH without firewall rules
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"

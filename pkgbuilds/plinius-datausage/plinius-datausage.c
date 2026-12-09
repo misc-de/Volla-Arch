@@ -32,7 +32,10 @@
 //
 // org.plinius.DataUsage on the system bus (the methods take the SIM's ICCID, as GNOME Settings
 // knows it from ModemManager): GetUsage, SetPlan (root or the user of the unlocked phone),
-// Resume (the same).
+// Resume (the same). GetUsage is open to everybody but gives the list of apps only to those who
+// may set the plan, and it never makes an entry: a SIM it does not know answers with zeros. Only
+// a SIM that carried data or got a plan is kept, at most MAX_SIMS of them; the one used longest
+// ago goes first.
 #include <errno.h>
 #include <fcntl.h>
 #include <net/if.h>
@@ -84,6 +87,9 @@
 #define CGROUP_ROOT "/sys/fs/cgroup"
 /* Apps kept per SIM and period; the bytes of any further one count as "other" */
 #define MAX_APPS 300
+/* SIM cards kept; a further one replaces the one used longest ago (not the one with data now, nor
+ * one the limit paused) */
+#define MAX_SIMS 16
 /* Forwarded traffic: the interface and what it counts for */
 static const struct {
 	const char *iface, *key;
@@ -102,6 +108,7 @@ typedef struct {
 	gint64 prev_start;	 /* the period before: when it began, 0: none */
 	guint64 prev_rx, prev_tx;
 	gboolean warned, cut;	 /* warning sent, limit reached (this period) */
+	gint64 last_used;	 /* Unix time it last carried data or got a plan, 0: never since 0.1-3 */
 	char *paused_connection; /* the limit paused mobile data: the connection and its device */
 	char *paused_device;
 	GHashTable *apps;	 /* key -> guint64[2], bytes received and sent this period */
@@ -205,15 +212,51 @@ static void sim_free(gpointer data)
 	g_free(sim);
 }
 
+static Sim *sim_new(const char *key)
+{
+	Sim *sim = g_new0(Sim, 1);
+
+	sim->key = g_strdup(key);
+	sim->cycle_day = 1;
+	sim->apps = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	return sim;
+}
+
+/* Room for one more SIM: the one used longest ago goes, unless it carries data now or the limit
+ * paused it (then there is no room to make, and the table grows by one) */
+static void sim_make_room(void)
+{
+	GHashTableIter it;
+	gpointer value;
+	Sim *oldest = NULL;
+
+	if (g_hash_table_size(self.sims) < MAX_SIMS)
+		return;
+	g_hash_table_iter_init(&it, self.sims);
+	while (g_hash_table_iter_next(&it, NULL, &value)) {
+		Sim *sim = value;
+
+		if (!g_strcmp0(sim->key, self.sim) || sim->paused_connection)
+			continue;
+		if (!oldest || sim->last_used < oldest->last_used ||
+		    (sim->last_used == oldest->last_used && strcmp(sim->key, oldest->key) < 0))
+			oldest = sim;
+	}
+	if (!oldest)
+		return;
+	g_message("%s: forgotten, more than %d SIM cards", oldest->key, MAX_SIMS);
+	g_hash_table_remove(self.sims, oldest->key);
+	self.dirty = TRUE;
+}
+
+/* The SIM's entry, made if there is none: only for a SIM that carries data or gets a plan */
 static Sim *sim_get(const char *key)
 {
 	Sim *sim = g_hash_table_lookup(self.sims, key);
 
 	if (!sim) {
-		sim = g_new0(Sim, 1);
-		sim->key = g_strdup(key);
-		sim->cycle_day = 1;
-		sim->apps = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+		sim_make_room();
+		sim = sim_new(key);
 		g_hash_table_insert(self.sims, sim->key, sim);
 	}
 	return sim;
@@ -341,6 +384,7 @@ static void load_state(void)
 		sim->prev_tx = g_key_file_get_uint64(kf, *g, "previous-sent", NULL);
 		sim->warned = g_key_file_get_boolean(kf, *g, "warned", NULL);
 		sim->cut = g_key_file_get_boolean(kf, *g, "limit-reached", NULL);
+		sim->last_used = g_key_file_get_int64(kf, *g, "last-used", NULL);
 		sim->paused_connection = g_key_file_get_string(kf, *g, "paused-connection", NULL);
 		sim->paused_device = g_key_file_get_string(kf, *g, "paused-device", NULL);
 		if (!sim->paused_connection || !sim->paused_device) {
@@ -389,6 +433,7 @@ static void save_state(void)
 		g_key_file_set_uint64(kf, g, "previous-sent", sim->prev_tx);
 		g_key_file_set_boolean(kf, g, "warned", sim->warned);
 		g_key_file_set_boolean(kf, g, "limit-reached", sim->cut);
+		g_key_file_set_int64(kf, g, "last-used", sim->last_used);
 		if (sim->paused_connection) {
 			g_key_file_set_string(kf, g, "paused-connection", sim->paused_connection);
 			g_key_file_set_string(kf, g, "paused-device", sim->paused_device);
@@ -799,6 +844,7 @@ static void sample(void)
 		return;
 	}
 	sim = sim_get(self.sim);
+	sim->last_used = now_s();
 	roll(sim);
 	sim->rx += drx;
 	sim->tx += dtx;
@@ -1086,7 +1132,8 @@ static GVariant *apps_variant(Sim *sim)
 	return g_variant_builder_end(&b);
 }
 
-static GVariant *usage_variant(Sim *sim)
+/* WITH_APPS: the list of apps too, only for those who may set the plan */
+static GVariant *usage_variant(Sim *sim, gboolean with_apps)
 {
 	GVariantBuilder b;
 
@@ -1104,7 +1151,8 @@ static GVariant *usage_variant(Sim *sim)
 	g_variant_builder_add(&b, "{sv}", "limit-reached", g_variant_new_boolean(sim->cut));
 	g_variant_builder_add(&b, "{sv}", "paused", g_variant_new_boolean(sim->paused_connection != NULL));
 	g_variant_builder_add(&b, "{sv}", "active", g_variant_new_boolean(!g_strcmp0(sim->key, self.sim)));
-	g_variant_builder_add(&b, "{sv}", "apps", apps_variant(sim));
+	if (with_apps)
+		g_variant_builder_add(&b, "{sv}", "apps", apps_variant(sim));
 	return g_variant_new("(@a{sv})", g_variant_builder_end(&b));
 }
 
@@ -1119,12 +1167,27 @@ static void on_method_call(GDBusConnection *bus, const char *sender, const char 
 	g_variant_get_child(params, 0, "&s", &iccid);
 	key = sim_key(iccid);
 	if (g_str_equal(method, "GetUsage")) {
+		g_autoptr(GError) denied = NULL;
+		Sim *unknown = NULL;
+
 		/* Up to now, for the SIM that carries data */
 		if (!g_strcmp0(key, self.sim))
 			sample();
-		sim = sim_get(key);
-		roll(sim);
-		g_dbus_method_invocation_return_value(inv, usage_variant(sim));
+		sim = g_hash_table_lookup(self.sims, key);
+		if (sim) {
+			roll(sim);
+		} else {
+			/* Zeros in the period of the default day, without keeping anything */
+			sim = unknown = sim_new(key);
+			sim->cycle_start = period_start(now_s(), sim->cycle_day);
+		}
+		/* Which apps went online is for the user of the unlocked phone only; the question is
+		 * only asked when there is something to tell */
+		g_dbus_method_invocation_return_value(
+			inv, usage_variant(sim, g_hash_table_size(sim->apps) &&
+						    caller_allowed(g_dbus_method_invocation_get_sender(inv), &denied)));
+		if (unknown)
+			sim_free(unknown);
 	} else if (!caller_allowed(g_dbus_method_invocation_get_sender(inv), &error)) {
 		g_dbus_method_invocation_return_gerror(inv, error);
 		return;
@@ -1141,6 +1204,7 @@ static void on_method_call(GDBusConnection *bus, const char *sender, const char 
 		if (!g_strcmp0(key, self.sim))
 			sample();
 		sim = sim_get(key);
+		sim->last_used = now_s();
 		roll(sim);
 		if (sim->cycle_day != day) {
 			sim->cycle_day = day;
@@ -1164,8 +1228,8 @@ static void on_method_call(GDBusConnection *bus, const char *sender, const char 
 		save_state();
 		g_dbus_method_invocation_return_value(inv, g_variant_new("()"));
 	} else if (g_str_equal(method, "Resume")) {
-		sim = sim_get(key);
-		if (!sim->paused_connection) {
+		sim = g_hash_table_lookup(self.sims, key);
+		if (!sim || !sim->paused_connection) {
 			g_dbus_method_invocation_return_error(inv, G_DBUS_ERROR, G_DBUS_ERROR_FAILED,
 							      "Mobile data of this SIM is not paused by its limit");
 			return;

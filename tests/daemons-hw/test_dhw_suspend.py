@@ -842,3 +842,43 @@ def test_service_suspends_once_the_alarm_was_stopped(service):
     r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, ON_AT_START, "start", "display:off", "run:100",
                f"write:{alarms}={now + 86390} {now + 86690}\n", "timer", "wait-attempt:1", "state")
     assert state_lines(r.stdout)[-1]["suspends"] == "1"
+
+
+# The alarms file is the user's, read as root: never through a link, never a FIFO, never large
+@pytest.mark.parametrize("kind", ["symlink", "fifo", "large", "dir-link"])
+def test_service_reads_only_the_user_s_own_small_alarms_file(service, kind, tmp_path):
+    import os
+    import time
+    d, binary = service
+    now = int(time.time())
+    ringing = f"{now - 10} {now + 290}\n"
+    alarms = d / "run-user/1000/plinius-alarms"
+    if kind == "symlink":
+        # A link to a file that would keep the phone awake (it could as well be /dev/zero)
+        (tmp_path / "elsewhere").write_text(ringing)
+        alarms.symlink_to(tmp_path / "elsewhere")
+    elif kind == "fifo":
+        # Nobody writes to it: opened without O_NONBLOCK this would never return
+        os.mkfifo(alarms)
+    elif kind == "large":
+        alarms.write_text(ringing + "#" * 4096 + "\n")
+    else:
+        # The user's directory itself a link to another one
+        other = tmp_path / "other"
+        other.mkdir()
+        (other / "plinius-alarms").write_text(ringing)
+        (d / "run-user/1001").symlink_to(other)
+    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, ON_AT_START, "start", "display:off",
+               "wait-attempt:1", "state")
+    assert state_lines(r.stdout)[-1]["suspends"] == "1"
+
+
+def test_service_reads_an_alarms_file_of_the_largest_size(service):
+    import time
+    d, binary = service
+    now = int(time.time())
+    line = f"{now - 10} {now + 290}\n"
+    # Exactly ALARMS_MAX bytes, the ringing alarm last
+    (d / "run-user/1000/plinius-alarms").write_text("#" * (4096 - len(line) - 1) + "\n" + line)
+    r = binary("--off-delay=0", "--", LOGIND_OK, ON_AT_START, "start", "display:off", "run:100", "state")
+    assert state_lines(r.stdout)[-1]["suspends"] == "0"

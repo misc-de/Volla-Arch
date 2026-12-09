@@ -708,6 +708,15 @@ def test_get_usage_of_an_unknown_sim_gives_the_defaults(du):
         assert usage_value(reply, name) == "0", name
     for name in ("limit-reached", "paused", "active"):
         assert usage_value(reply, name) == "false", name
+    # Nothing is kept for it: any ICCID a caller makes up would fill memory and the state file
+    assert "'apps'" not in reply
+
+
+def test_get_usage_never_makes_an_entry(du):
+    out = du(*(f"method|{i}|:1.9|GetUsage|('89490000000000{i:05}',)" for i in range(40)), "dump", "sigterm").stdout
+    assert len(lines(out, "reply[")) == 40
+    assert [k for k in sims(out) if k != "now"] == []
+    assert not [g for g in state_file(du).sections() if g.startswith("sim-")]
 
 
 def test_get_usage_counts_up_to_now_for_the_sim_with_data(du):
@@ -1004,6 +1013,70 @@ def test_get_usage_needs_no_permission(du):
     assert lines(out, "reply[1]=")[0].startswith("({'cycle-day': <uint32 1>")
 
 
+def test_resume_of_an_unknown_sim_makes_no_entry(du):
+    out = du(f"method|8|:1.9|Resume|('{OTHER_ICCID}',)", "dump", pre=ROOT).stdout
+    assert lines(out, "error[8]=")[0].endswith("not paused by its limit")
+    assert [k for k in sims(out) if k != "now"] == []
+
+
+def iccid(n):
+    return f"894900000000001{n:04}"
+
+
+def sim_key_of(n):
+    return "sim-" + hashlib.sha256(iccid(n).encode()).hexdigest()[:16]
+
+
+def test_at_most_sixteen_sims_the_one_used_longest_ago_goes(du):
+    # Seventeen plans one hour apart: the first SIM is the one used longest ago
+    events = []
+    for n in range(17):
+        events += [f"now|{JAN15 + n * 3600}", plan(warning=n + 1, iccid=iccid(n), mid=100 + n)]
+    r = du(*events, "dump", "sigterm", pre=ROOT)
+    kept = [k for k in sims(r.stdout) if k != "now"]
+    assert len(kept) == 16
+    assert sim_key_of(0) not in kept and sim_key_of(1) in kept and sim_key_of(16) in kept
+    assert f"{sim_key_of(0)}: forgotten, more than 16 SIM cards" in r.stderr
+    st = state_file(du)
+    assert sim_key_of(0) not in st and st[sim_key_of(16)]["last-used"] == str(JAN15 + 16 * 3600)
+
+
+def test_the_sim_with_data_and_a_paused_one_are_never_forgotten(du):
+    # Fifteen older SIMs from the state file, one of them paused by its limit, the oldest of all
+    # the one that carries data now
+    text = f"[{KEY}]\nlast-used=1\n[{sim_key_of(0)}]\nlast-used=2\npaused-connection=/nm/set/5\npaused-device=/nm/2\n"
+    text += "".join(f"[{sim_key_of(n)}]\nlast-used={100 + n}\n" for n in range(1, 15))
+    write_state(du, text)
+    du.counters("ccmni1", 0, 0)
+    out = du("nm-up", plan(iccid=iccid(20), mid=7), plan(iccid=iccid(21), mid=8), "dump",
+             pre=MOBILE + ROOT).stdout
+    kept = [k for k in sims(out) if k != "now"]
+    assert len(kept) == 16
+    assert KEY in kept and sim_key_of(0) in kept
+    # The two used longest ago of the others made room, the new ones stay
+    assert sim_key_of(1) not in kept and sim_key_of(2) not in kept
+    assert sim_key_of(3) in kept and sim_key_of(20) in kept and sim_key_of(21) in kept
+
+
+def test_no_room_to_make_when_every_sim_is_paused(du):
+    text = "".join(f"[{sim_key_of(n)}]\npaused-connection=/nm/set/{n}\npaused-device=/nm/2\n" for n in range(16))
+    write_state(du, text)
+    out = du(plan(iccid=iccid(30)), "dump", pre=ROOT).stdout
+    assert len([k for k in sims(out) if k != "now"]) == 17
+
+
+def test_the_apps_only_for_the_user_of_the_unlocked_phone(du):
+    app, = cgroups(du, APP)
+    du.counters("ccmni1", 0, 0)
+    du("nm-up", f"usage|{app}|100|100", "counters|ccmni1|100|100", "fire|10000", pre=MOBILE + [PRIMARY_GSM])
+    for who, shown in ((ROOT, True), (owner(), True), (owner(locked=True), False), (owner(uid=1001), False),
+                       ([], False)):
+        _, reply = get_usage(du, ICCID, pre=who)
+        # The totals for everybody, which app went online only for those who may set the plan
+        assert usage_value(reply, "received") == "100"
+        assert ("'apps': <[('app/org.gnome.Epiphany', uint64 100, uint64 100)]>" in reply) == shown, who
+
+
 def test_sigterm_counts_the_last_bytes(du):
     du.counters("ccmni1", 100, 0)
     out = du("nm-up", "sigterm", pre=MOBILE).stdout
@@ -1189,7 +1262,7 @@ def test_apps_are_kept_and_given_out_largest_first(du):
     st = state_file(du)
     assert dict(st[f"{KEY} apps"]) == {"app/org.gnome.Epiphany": "100 100",
                                        "system/systemd-resolved.service": "5000 0"}
-    out, reply = get_usage(du, ICCID)
+    out, reply = get_usage(du, ICCID, pre=ROOT)
     assert ("'apps': <[('system/systemd-resolved.service', uint64 5000, uint64 0), "
             "('app/org.gnome.Epiphany', 100, 100)]>") in reply
     assert apps_of(du("dump").stdout) == {"app/org.gnome.Epiphany": (100, 100),

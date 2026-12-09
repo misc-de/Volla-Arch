@@ -160,6 +160,15 @@ def test_start_with_usb_switched_off(phone, start, client):
     # plugged into the phone stay refused
     phone.computer()
     phone.put("var/settings", "[usb]\nenabled=false\nnetwork-on-connect=true\n")
+    # Plugged in at boot: a hub (1-1) with a keyboard behind it (1-1.2), its interface, one
+    # refused already (1-2), and a device the refused hub took along (1-1.3, no file left)
+    phone.put("usbbus/usb1/authorized_default", "1\n")
+    phone.put("usbbus/usb1/authorized", "1\n")
+    phone.put("usbbus/1-1/authorized", "1\n")
+    phone.put("usbbus/1-1.2/authorized", "1\n")
+    phone.put("usbbus/1-1.2:1.0/authorized", "1\n")
+    phone.put("usbbus/1-2/authorized", "0\n")
+    (phone.d / "usbbus/1-1.3").mkdir()
     d = start()
     d.command("state")
     assert get(client, "Enabled") is False
@@ -168,6 +177,13 @@ def test_start_with_usb_switched_off(phone, start, client):
     assert not phone.gadget("UDC").exists()
     assert phone.get("module/authorized_default") == "0"
     assert "Devices plugged into the phone: refused" in d.stderr
+    # Nobody allowed them in this boot: the devices there already are refused as well; the root
+    # hub only takes no new ones, interfaces are no devices of their own
+    assert [phone.get(f"usbbus/{n}") for n in ("usb1/authorized_default", "usb1/authorized", "1-1/authorized",
+                                                 "1-1.2/authorized", "1-1.2:1.0/authorized", "1-2/authorized")] == [
+        "0", "1\n", "0", "0", "1\n", "0\n"]
+    assert not (phone.d / "usbbus/1-1.3/authorized").exists()
+    assert "Cannot write" not in d.stderr
     d.command("quit")
     assert d.finish() == 0
 

@@ -2,7 +2,7 @@
 
 pkgname=plinius-datausage
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 pkgdesc="Mobile data usage per SIM card, billing period and app, with a data warning and a data limit that pauses mobile data"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT GPL-2.0-only)
@@ -24,7 +24,7 @@ source=(plinius-datausage.c
 	org.plinius.DataUsage.conf
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('9bbafed094c8d8ece5b1e3825380ed6c63b9a9f3863a8abe626180743b9f5565'
+sha256sums=('5eb72fcaee07b8115e6b6194848c4092607315f6b4b49691dc40bcb033455ca8'
 	'3edb9703a08b597a5d57a21859f390ccafbed34dd8c2e6dfd4f0e1e9d04a5182'
 	'c8a8a87b8f227a7ccb37d7ede8e38c640b91a370b356b1052fb89d4f16fb76e8'
 	'94552d2456f184a5d4a3f12cec2d2c2e8c7a1f5788fe739e14e970f4725e2122'

@@ -216,7 +216,7 @@ while getopts a:Vk:Pr:s:o: opt; do
 	esac
 done
 [[ -z $ssh_key || -f $ssh_key ]] || die "SSH key $ssh_key missing (-k)"
-# sshd on the phone takes neither RSA nor ECDSA keys (30-plinius-hostkeys.conf of plinius-ssh):
+# sshd on the phone takes neither RSA nor ECDSA keys (20-plinius-crypto.conf of plinius-ssh):
 # with one of them nobody could log in to the image
 if [[ -n $ssh_key ]]; then
 	while read -r type _; do
