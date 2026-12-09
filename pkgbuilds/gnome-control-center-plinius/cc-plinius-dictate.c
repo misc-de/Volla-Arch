@@ -26,9 +26,7 @@
 #define G_LOG_DOMAIN "cc-plinius-dictate"
 
 #include "cc-plinius-dictate.h"
-
-#include <glib/gstdio.h>
-#include <string.h>
+#include "cc-plinius-pkg.h"
 
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
@@ -38,15 +36,6 @@
 #define MODEL_FILE "/usr/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx"
 #define PKG_TOOL "/usr/lib/plinius-software/plinius-pkg"
 #define PACMAN_CACHE "/var/cache/pacman/pkg"
-
-/* Exit codes of plinius-pkg (see the top of the script) and of pkexec */
-enum {
-    EXIT_DB_NEWER         = 3,
-    EXIT_FILE_GONE        = 4,
-    EXIT_BUSY             = 9,
-    EXIT_PKEXEC_DISMISSED = 126,
-    EXIT_PKEXEC_DENIED    = 127,
-};
 
 /* Kept on the group; callbacks hold a reference to the group */
 typedef struct {
@@ -96,64 +85,13 @@ sync_state (Dictate *self)
     gtk_widget_set_visible (GTK_WIDGET (self->remove_row), installed && !enabled && !self->busy);
 }
 
-/* An error the user should see, unless they just closed the authentication dialog */
-static void
-show_error (Dictate *self, int status, const char *heading)
-{
-    const char *message;
-    AdwDialog *alert;
-
-    if (status == EXIT_PKEXEC_DISMISSED || status == EXIT_PKEXEC_DENIED)
-        return;
-
-    switch (status) {
-    case EXIT_DB_NEWER:
-    case EXIT_FILE_GONE:
-        message = P_("Update the system in Software first, then try again.");
-        break;
-    case EXIT_BUSY:
-        message = P_("Another software installation is running. Try again when it is done.");
-        break;
-    default:
-        message = P_("Check the internet connection and try again.");
-        break;
-    }
-    alert = adw_alert_dialog_new (heading, message);
-    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (alert), "close", P_("_Close"));
-    adw_dialog_present (alert, GTK_WIDGET (self->group));
-}
-
 /* ----- Download progress ----- */
-
-/* Size of the model package file in pacman's cache, complete or still downloading */
-static guint64
-cached_size (void)
-{
-    g_autoptr(GDir) dir = g_dir_open (PACMAN_CACHE, 0, NULL);
-    const char *name;
-    guint64 size = 0;
-
-    if (dir == NULL)
-        return 0;
-    while ((name = g_dir_read_name (dir))) {
-        g_autofree char *path = NULL;
-        GStatBuf st;
-
-        if (!g_str_has_prefix (name, MODEL_PKG "-") || g_str_has_suffix (name, ".sig") ||
-            g_str_has_suffix (name, ".sig.part"))
-            continue;
-        path = g_build_filename (PACMAN_CACHE, name, NULL);
-        if (g_stat (path, &st) == 0)
-            size = MAX (size, (guint64) st.st_size);
-    }
-    return size;
-}
 
 static gboolean
 poll_progress (gpointer data)
 {
     Dictate *self = data;
-    guint64 size = cached_size ();
+    guint64 size = cc_plinius_pkg_cached_size (PACMAN_CACHE, MODEL_PKG);
 
     /* Nothing in the cache yet: still waiting (below), not 0 bytes downloaded */
     if (self->total > 0 && size > 0 && size < self->total) {
@@ -194,25 +132,14 @@ pkg_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
     PkgCall *call = user_data;
     g_autoptr(AdwPreferencesGroup) group = call->group;
     PkgDone done = call->done;
-    g_autoptr(GError) error = NULL;
-    g_autofree char *out = NULL;
+    gboolean cancelled;
     Dictate *self;
     int status;
 
     g_free (call);
-    if (!g_subprocess_communicate_utf8_finish (G_SUBPROCESS (source), result, &out, NULL, &error)) {
-        if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
-            return;
-        status = 1;
-    } else {
-        status = g_subprocess_get_if_exited (G_SUBPROCESS (source)) ?
-            g_subprocess_get_exit_status (G_SUBPROCESS (source)) : 1;
-    }
-    if (status != 0 && out && *g_strstrip (out))
-        g_warning ("plinius-pkg ended with %d: %s", status, out);
-    else if (status != 0 && out)
-        g_warning ("plinius-pkg ended with %d", status);
-
+    status = cc_plinius_pkg_finish (G_SUBPROCESS (source), result, &cancelled);
+    if (cancelled)
+        return;
     self = g_object_get_data (G_OBJECT (group), "plinius-dictate");
     if (self == NULL)
         return;
@@ -252,7 +179,7 @@ install_done (Dictate *self, int status)
         g_settings_set_boolean (self->settings, "enabled", TRUE);
     sync_state (self);
     if (status != 0)
-        show_error (self, status, P_("Speech Model Not Installed"));
+        cc_plinius_pkg_show_error (GTK_WIDGET (self->group), status, P_("Speech Model Not Installed"));
 }
 
 static void
@@ -273,33 +200,6 @@ download_response_cb (AdwAlertDialog *alert, const char *response, Dictate *self
         start_download (self);
 }
 
-/* "Download Size : 487.21 MiB" from pacman -Si, in bytes; 0 if not found */
-static guint64
-parse_download_size (const char *out)
-{
-    g_auto(GStrv) lines = g_strsplit (out, "\n", -1);
-
-    for (char **l = lines; *l; l++) {
-        const char *colon;
-        char *end;
-        double value;
-
-        if (!g_str_has_prefix (*l, "Download Size") || !(colon = strchr (*l, ':')))
-            continue;
-        value = g_ascii_strtod (colon + 1, &end);
-        while (*end == ' ')
-            end++;
-        if (g_str_has_prefix (end, "GiB"))
-            value *= 1024.0 * 1024.0 * 1024.0;
-        else if (g_str_has_prefix (end, "MiB"))
-            value *= 1024.0 * 1024.0;
-        else if (g_str_has_prefix (end, "KiB"))
-            value *= 1024.0;
-        return (guint64) value;
-    }
-    return 0;
-}
-
 static void
 size_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
@@ -313,7 +213,7 @@ size_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
     if (!g_subprocess_communicate_utf8_finish (G_SUBPROCESS (source), result, &out, NULL, NULL) || self == NULL)
         return;
 
-    self->total = out ? parse_download_size (out) : 0;
+    self->total = out ? cc_plinius_pkg_download_size (out) : 0;
     if (self->total == 0) {
         /* Not in the package database the system was last updated with */
         alert = adw_alert_dialog_new (P_("Speech Model Not Available"),
@@ -344,16 +244,10 @@ size_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 static void
 ask_download (Dictate *self)
 {
-    g_autoptr(GSubprocessLauncher) launcher = NULL;
-    g_autoptr(GSubprocess) process = NULL;
+    AdwPreferencesGroup *group = g_object_ref (self->group);
 
-    launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
-    /* English field names and units, whatever the system language */
-    g_subprocess_launcher_setenv (launcher, "LC_ALL", "C", TRUE);
-    process = g_subprocess_launcher_spawn (launcher, NULL, "pacman", "-Si", MODEL_PKG, NULL);
-    if (process)
-        g_subprocess_communicate_utf8_async (process, NULL, self->cancellable, size_done_cb,
-                                             g_object_ref (self->group));
+    if (!cc_plinius_pkg_query_size (MODEL_PKG, self->cancellable, size_done_cb, group))
+        g_object_unref (group);
 }
 
 static void
@@ -361,7 +255,7 @@ remove_done (Dictate *self, int status)
 {
     sync_state (self);
     if (status != 0)
-        show_error (self, status, P_("Speech Model Not Removed"));
+        cc_plinius_pkg_show_error (GTK_WIDGET (self->group), status, P_("Speech Model Not Removed"));
 }
 
 static gboolean

@@ -5504,8 +5504,8 @@ msgid "Wi-Fi Hotspot"
 msgstr "WiFi-Hotspot"
 
 #: cc-ai-panel.c
-msgid "AI"
-msgstr "KI"
+msgid "Assistant"
+msgstr "Assistent"
 
 msgid "Voice Assistant"
 msgstr "Sprachassistent"
@@ -5562,38 +5562,48 @@ msgstr "Uhrzeit, Timer, Taschenlampe und Musik auch bei gesperrtem Telefon; Kont
 msgid "Mexico"
 msgstr "Mexiko"
 
-#, c-format
-msgid "The Pocket TTS voices are downloaded now (%1$s, %2$s once installed). They speak without an internet connection."
-msgstr "Die Pocket-TTS-Stimmen werden jetzt heruntergeladen (%1$s, installiert %2$s). Sie sprechen ohne Internetverbindung."
-
-#, c-format
-msgid "The voice %1$s is downloaded now from Hugging Face (%2$s). Phonon voices by Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an internet connection."
-msgstr "Die Stimme %1$s wird jetzt von Hugging Face heruntergeladen (%2$s). Phonon-Stimmen von Gradium sind nur für den privaten Gebrauch frei (CC BY-NC 4.0), nicht für kommerzielle Zwecke. Sie sprechen ohne Internetverbindung."
-
-msgid "Remove the Pocket TTS Voices?"
-msgstr "Die Pocket-TTS-Stimmen entfernen?"
-
-#, c-format
-msgid "All Pocket TTS voices of this language are removed. This frees %s. They can be downloaded again later."
-msgstr "Alle Pocket-TTS-Stimmen dieser Sprache werden entfernt. Das gibt %s frei. Sie lassen sich später wieder herunterladen."
-
-msgid "Pocket TTS"
-msgstr "Pocket TTS"
-
 msgid "Phonon, for personal use only"
 msgstr "Phonon, nur für den privaten Gebrauch"
-
-msgid "Natural Voices"
-msgstr "Natürliche Stimmen"
-
-msgid "Pocket TTS by Kyutai: natural voices that are computed on the phone. One download brings all of them."
-msgstr "Pocket TTS von Kyutai: natürliche Stimmen, die auf dem Telefon berechnet werden. Ein Download bringt alle mit."
 
 msgid "Phonon Voices"
 msgstr "Phonon-Stimmen"
 
-msgid "Natural voices by Gradium, free for personal use only. The first one brings the model along."
-msgstr "Natürliche Stimmen von Gradium, nur für den privaten Gebrauch frei. Die erste bringt das Modell mit."
+msgid "Natural voices by Gradium, free for personal use only. One download brings all voices of this language."
+msgstr "Natürliche Stimmen von Gradium, nur für den privaten Gebrauch frei. Ein Download bringt alle Stimmen dieser Sprache."
+
+#, c-format
+msgid "All Phonon voices of this language are downloaded now from Hugging Face (%s). Phonon voices by Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an internet connection."
+msgstr "Alle Phonon-Stimmen dieser Sprache werden jetzt von Hugging Face heruntergeladen (%s). Phonon-Stimmen von Gradium sind nur für den privaten Gebrauch frei (CC BY-NC 4.0), nicht für kommerzielle Zwecke. Sie sprechen ohne Internetverbindung."
+
+msgid "Download Phonon Voices?"
+msgstr "Phonon-Stimmen herunterladen?"
+
+msgid "Downloading Voices…"
+msgstr "Stimmen werden heruntergeladen …"
+
+msgid "Voices Not Installed"
+msgstr "Stimmen nicht installiert"
+
+msgid "Remove the Phonon Voices?"
+msgstr "Die Phonon-Stimmen entfernen?"
+
+#, c-format
+msgid "This frees %s. The voices can be downloaded again later."
+msgstr "Das gibt %s frei. Die Stimmen lassen sich später wieder herunterladen."
+
+#, c-format
+msgid "Download size: %s"
+msgstr "Downloadgröße: %s"
+
+#, c-format
+msgid "Installed, %s"
+msgstr "Installiert, %s"
+
+#, c-format
+msgid "%u Voice"
+msgid_plural "%u Voices"
+msgstr[0] "%u Stimme"
+msgstr[1] "%u Stimmen"
 
 msgid "Access to Your Data"
 msgstr "Zugriff auf deine Daten"

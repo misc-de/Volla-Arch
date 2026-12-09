@@ -50,6 +50,8 @@ SYSTEM_PREFIXES = ("/sys/", "/dev/", "/proc/", "/run/", "/var/", "/etc/", "/usr/
                    "/root/", "/boot/", "/opt/", "/srv/", "/mnt/", "/media/", "/lib/", "/bin/",
                    "/data/")
 STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+# Our files in panels/common that several panel files use (build_panel adds them)
+SHARED = ("cc-plinius-pkg.c", "cc-plinius-widgets.c")
 
 
 class Unavailable(Exception):
@@ -342,6 +344,13 @@ def build_panel(session, out_dir, name, files, glue, *, replacements=None, allow
     glue_c.write_text(glue)
     sources.append(glue_c)
     include = [STUBS, CDIR, build, session.base, tree, tree / "shell", tree / "panels" / "common"]
+    # Our files several pages share come along when a file includes their header
+    files = list(files)
+    for f in list(files):
+        text = (GCC / f).read_text()
+        for shared in SHARED:
+            if shared not in files and f'#include "{shared[:-2]}.h"' in text:
+                files.append(shared)
     for f in files:
         reps = [(old, new.format(root=root)) for old, new in replacements.get(f, ())]
         sources.append(sandboxed_copy(GCC / f, build, reps, allow))

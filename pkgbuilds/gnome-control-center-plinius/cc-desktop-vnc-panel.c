@@ -47,6 +47,7 @@
 #include <glib/gi18n.h>
 
 #include "cc-desktop-vnc-panel.h"
+#include "cc-plinius-widgets.h"
 #include "cc-hostname.h"
 #include "cc-list-row.h"
 #include "cc-plinius-file-sharing.h"
@@ -394,17 +395,6 @@ on_ssh_switched (CcDesktopVncPanel *self, GParamSpec *pspec, AdwSwitchRow *row)
     cc_secure_shell_set_enabled (cc_panel_get_cancellable (CC_PANEL (self)), row);
 }
 
-/* A page of the navigation with a header bar around @content */
-static AdwNavigationPage *
-subpage_new (GtkWidget *content, const char *title, const char *tag)
-{
-    GtkWidget *toolbar = adw_toolbar_view_new ();
-
-    adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
-    adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), content);
-    return adw_navigation_page_new_with_tag (toolbar, title, tag);
-}
-
 /* A row of the overview that opens the page @tag */
 static GtkWidget *
 nav_row_new (AdwPreferencesGroup *group, const char *title, const char *subtitle, const char *tag)
@@ -549,7 +539,7 @@ cc_desktop_vnc_panel_init (CcDesktopVncPanel *self)
     overlay = adw_toast_overlay_new ();
     self->toast_overlay = ADW_TOAST_OVERLAY (overlay);
     adw_toast_overlay_set_child (self->toast_overlay, GTK_WIDGET (prefs));
-    cc_panel_add_subpage (CC_PANEL (self), TAG_SSH, subpage_new (overlay, _("Secure Shell"), TAG_SSH));
+    cc_panel_add_subpage (CC_PANEL (self), TAG_SSH, cc_plinius_subpage_new (overlay, _("Secure Shell"), TAG_SSH));
 
     /* Desktop over VNC */
     prefs = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
@@ -575,7 +565,7 @@ cc_desktop_vnc_panel_init (CcDesktopVncPanel *self)
     self->net_rows[NET_LOCAL] = add_switch_row (group, P_("Local Networks"),
                                                 P_("Wi-Fi, hotspot and Ethernet, from local addresses only"));
     /* Also without plinius-desktop: the rows stay, only the overview's row goes */
-    page = subpage_new (GTK_WIDGET (prefs), P_("Desktop over VNC"), TAG_VNC);
+    page = cc_plinius_subpage_new (GTK_WIDGET (prefs), P_("Desktop over VNC"), TAG_VNC);
     cc_panel_add_subpage (CC_PANEL (self), TAG_VNC, page);
 
     /* The overview: one row each, saying whether it is on */

@@ -1570,7 +1570,9 @@ main (int argc, char **argv)
             explicit_setup = TRUE;
 
     adw_init ();
-    g_object_set (gtk_settings_get_default (), "gtk-enable-animations", FALSE, NULL);
+    /* A blinking text cursor redraws on every frame until gtk-cursor-blink-timeout (10 s): a
+     * focused entry kept settle () from ever seeing a quiet main loop */
+    g_object_set (gtk_settings_get_default (), "gtk-enable-animations", FALSE, "gtk-cursor-blink", FALSE, NULL);
     broadway_flat_surfaces ();
     g_timeout_add_seconds (json_object_has_member (script, "timeout")
                                ? json_object_get_int_member (script, "timeout") : 60,

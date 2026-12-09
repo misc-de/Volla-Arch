@@ -53,6 +53,7 @@
 #include <sys/utsname.h>
 
 #include "cc-plinius-security.h"
+#include "cc-plinius-widgets.h"
 
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
@@ -107,6 +108,8 @@ typedef struct {
     AdwSwitchRow      *forward_row;
     gboolean           forward_busy;     /* a pkexec call (and its PIN prompt) is running */
     gboolean           forward_syncing;  /* the switch is set from the file, no pkexec */
+    char              *crypt_state;      /* plinius-encrypt --status, NULL until read once */
+    gboolean           crypt_reading;    /* an update of it is on the way */
     /* Connections */
     AdwNavigationPage *connections_page;
     AdwPreferencesPage *connections_prefs;
@@ -140,6 +143,7 @@ security_page_free (SecurityPage *sp)
     g_clear_pointer (&sp->vulnerability_groups, g_ptr_array_unref);
     g_clear_pointer (&sp->boot_groups, g_ptr_array_unref);
     g_clear_pointer (&sp->mac_groups, g_ptr_array_unref);
+    g_free (sp->crypt_state);
     g_free (sp);
 }
 
@@ -319,13 +323,38 @@ check_screen_lock (Check *c)
     }
 }
 
-static void
-check_encryption (Check *c)
+/* The one word of "plinius-encrypt --status"; "" if it cannot tell */
+static GSubprocess *
+crypt_status_process (void)
 {
-    g_autoptr(GSubprocess) process = NULL;
-    g_autoptr(GHashTable) strength = NULL;
+    if (!g_file_test (CRYPT_TOOL, G_FILE_TEST_IS_EXECUTABLE))
+        return NULL;
+    return g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
+                             CRYPT_TOOL, "--status", NULL);
+}
+
+static char *
+crypt_status_word (char *out)
+{
+    return g_strdup (out ? g_strstrip (out) : "");
+}
+
+static char *
+crypt_status_read (void)
+{
+    g_autoptr(GSubprocess) process = crypt_status_process ();
     g_autofree char *out = NULL;
-    const char *state = "", *level;
+
+    if (process == NULL || !g_subprocess_communicate_utf8 (process, NULL, NULL, &out, NULL, NULL))
+        return g_strdup ("");
+    return crypt_status_word (out);
+}
+
+static void
+check_encryption (Check *c, const char *state)
+{
+    g_autoptr(GHashTable) strength = NULL;
+    const char *level;
 
     c->title = P_("Encryption");
     if (!g_file_test (CRYPT_TOOL, G_FILE_TEST_IS_EXECUTABLE)) {
@@ -334,10 +363,6 @@ check_encryption (Check *c)
         return;
     }
     c->page_tag = "encryption";
-    process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
-                                CRYPT_TOOL, "--status", NULL);
-    if (process && g_subprocess_communicate_utf8 (process, NULL, NULL, &out, NULL, NULL) && out)
-        state = g_strstrip (out);
 
     if (g_str_equal (state, "off")) {
         c->level = LEVEL_BAD;
@@ -1579,17 +1604,6 @@ static void update_main_page (SecurityPage *sp);
 static void forward_sync (SecurityPage *sp);
 static AdwNavigationPage *navigation_page_new (GtkWidget *content, const char *title, const char *tag);
 
-static GtkWidget *
-text_row_new (const char *title, const char *subtitle)
-{
-    GtkWidget *row = adw_action_row_new ();
-
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
-    adw_action_row_set_subtitle_lines (ADW_ACTION_ROW (row), 0);
-    return row;
-}
-
 static void
 accept_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
@@ -1669,13 +1683,11 @@ update_boot_page (SecurityPage *sp)
     group = add_group (sp->boot_prefs, sp->boot_groups, NULL, NULL);
     icon = gtk_image_new ();
     if (changes) {
-        row = text_row_new (P_("Tampering Detected"),
-                            P_("At this start, parts of the start system differ from the last accepted state. "
+        row = cc_plinius_text_row_new (P_("Tampering Detected"), P_("At this start, parts of the start system differ from the last accepted state. "
                                "The phone has already started with them."));
         set_level_icon (GTK_IMAGE (icon), LEVEL_BAD);
     } else {
-        row = text_row_new (P_("No Changes"),
-                            P_("Bootloader, kernel and ramdisk are unchanged since the last accepted state."));
+        row = cc_plinius_text_row_new (P_("No Changes"), P_("Bootloader, kernel and ramdisk are unchanged since the last accepted state."));
         set_level_icon (GTK_IMAGE (icon), LEVEL_GOOD);
     }
     gtk_image_set_pixel_size (GTK_IMAGE (icon), 32);
@@ -1688,17 +1700,15 @@ update_boot_page (SecurityPage *sp)
     for (guint i = 0; changes[i]; i++) {
         g_autofree char *name = boot_part_name (changes[i]);
 
-        row = text_row_new (name, changes[i]);
+        row = cc_plinius_text_row_new (name, changes[i]);
         adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
         adw_preferences_group_add (group, row);
     }
 
     group = add_group (sp->boot_prefs, sp->boot_groups, P_("What to Do"), NULL);
-    adw_preferences_group_add (group, text_row_new (P_("You Changed It"),
-        P_("A kernel or ramdisk update, a new boot menu entry or an update of Volla OS that you installed "
+    adw_preferences_group_add (group, cc_plinius_text_row_new (P_("You Changed It"), P_("A kernel or ramdisk update, a new boot menu entry or an update of Volla OS that you installed "
            "yourself explains the change. Then accept it below.")));
-    adw_preferences_group_add (group, text_row_new (P_("You Did Not"),
-        P_("Someone may have had the phone and may know your encryption password. Do not accept the change "
+    adw_preferences_group_add (group, cc_plinius_text_row_new (P_("You Did Not"), P_("Someone may have had the phone and may know your encryption password. Do not accept the change "
            "and enter no more passwords: restore the start system from a backup, then change the encryption password.")));
 
     /* last, below the explanation */
@@ -1751,7 +1761,7 @@ update_mac_page (SecurityPage *sp)
         what = P_("AppArmor");
     else
         what = P_("None");
-    adw_preferences_group_add (group, text_row_new (P_("In the Kernel"), what));
+    adw_preferences_group_add (group, cc_plinius_text_row_new (P_("In the Kernel"), what));
 
     if (m.kind == MAC_APPARMOR && m.expected && m.expected[0]) {
         group = add_group (sp->mac_prefs, sp->mac_groups, P_("Profiles"),
@@ -1764,8 +1774,7 @@ update_mac_page (SecurityPage *sp)
             if (!**e)
                 continue;
             mode = g_hash_table_lookup (m.modes, *e);
-            row = text_row_new (profile_short_name (*e),
-                                !mode ? P_("Not loaded")
+            row = cc_plinius_text_row_new (profile_short_name (*e), !mode ? P_("Not loaded")
                                 : g_str_equal (mode, "enforce") ? P_("Enforced")
                                 : g_str_equal (mode, "complain") ? P_("Logging only")
                                 : mode);
@@ -1789,6 +1798,45 @@ build_mac_page (SecurityPage *sp)
 /* ----- Device Security ----- */
 
 static void
+crypt_status_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    g_autofree char *out = NULL;
+    g_autoptr(GError) error = NULL;
+    g_autofree char *state = NULL;
+    SecurityPage *sp = user_data;
+
+    if (!g_subprocess_communicate_utf8_finish (G_SUBPROCESS (source), result, &out, NULL, &error) &&
+        g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        return; /* the panel went away */
+    sp->crypt_reading = FALSE;
+    state = crypt_status_word (out);
+    if (g_strcmp0 (state, sp->crypt_state) == 0)
+        return;
+    g_free (sp->crypt_state);
+    sp->crypt_state = g_steal_pointer (&state);
+    update_main_page (sp);
+}
+
+/* The encryption state: read once when the page is first shown (no other state flashes up),
+ * then known; each later showing asks again without waiting and shows a change when it comes.
+ * It changes in a dialog of this panel, or at the restart that encrypts */
+static const char *
+crypt_state (SecurityPage *sp)
+{
+    g_autoptr(GSubprocess) process = NULL;
+
+    if (sp->crypt_state == NULL) {
+        sp->crypt_state = crypt_status_read ();
+        return sp->crypt_state;
+    }
+    if (!sp->crypt_reading && (process = crypt_status_process ())) {
+        sp->crypt_reading = TRUE;
+        g_subprocess_communicate_utf8_async (process, NULL, sp->cancellable, crypt_status_cb, sp);
+    }
+    return sp->crypt_state;
+}
+
+static void
 update_main_page (SecurityPage *sp)
 {
     Check checks[8] = { 0 };
@@ -1798,7 +1846,7 @@ update_main_page (SecurityPage *sp)
     const char *title, *subtitle;
 
     check_screen_lock (&checks[n++]);
-    check_encryption (&checks[n++]);
+    check_encryption (&checks[n++], crypt_state (sp));
     if (check_boot_chain (&checks[n]))
         n++;
     check_packages (&checks[n++]);

@@ -1,4 +1,4 @@
-# The AI panel (cc-ai-panel.c): the voice assistant of plinius-ai on and off (its user unit through a
+# The Assistant panel (cc-ai-panel.c): the voice assistant of plinius-ai on and off (its user unit through a
 # fake systemctl that makes or removes the link "systemctl enable" makes), the language model's
 # page (the catalog, downloads through a fake curl that serves fetched(url), the link
 # assistant.gguf in the test's home), how it talks and which data it may use: the settings
@@ -749,3 +749,15 @@ def test_a_model_too_big_for_the_storage(program, gcc_world, phone):
     assert re.fullmatch(r"Qwen3\.5 4B needs 1\.0\xa0PB of free storage, .* are free\. Remove files or apps first\.",
                         alert["subtitle"])
     assert gcc_world.fake_bin.calls("curl") == []
+
+
+def test_the_panel_is_called_assistant():
+    """In the sidebar as "Assistant" in every language of the phone; the old name stays a search word"""
+    desktop = (REPO / "pkgbuilds/gnome-control-center-plinius/gnome-ai-panel.desktop").read_text()
+    keys = dict(line.split("=", 1) for line in desktop.splitlines() if "=" in line)
+    names = {k[5:-1]: v for k, v in keys.items() if k.startswith("Name[")}
+    assert keys["Name"] == "Assistant"
+    assert names == {"de": "Assistent", "fr": "Assistant", "es": "Asistente", "it": "Assistente",
+                     "pt": "Assistente", "nl": "Assistent", "pl": "Asystent", "ru": "Ассистент"}
+    assert keys["Keywords"].startswith("AI;") and keys["Keywords[de]"].startswith("KI;")
+    assert 'P_("Assistant")' in SRC.read_text()

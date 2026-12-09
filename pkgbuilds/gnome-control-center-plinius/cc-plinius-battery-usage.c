@@ -19,6 +19,7 @@
 
 #include "cc-list-row.h"
 #include "cc-plinius-battery-usage.h"
+#include "cc-plinius-widgets.h"
 
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
@@ -512,31 +513,6 @@ on_hidden (UsagePage *self)
 
 /* ----- Pages ----- */
 
-static AdwActionRow *
-value_row_new (AdwPreferencesGroup *group, const char *title, GtkLabel **value)
-{
-    GtkWidget *row = adw_action_row_new ();
-    GtkWidget *label = gtk_label_new (NULL);
-
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    gtk_widget_add_css_class (label, "dim-label");
-    gtk_widget_add_css_class (label, "numeric");
-    adw_action_row_add_suffix (ADW_ACTION_ROW (row), label);
-    adw_preferences_group_add (group, row);
-    *value = GTK_LABEL (label);
-    return ADW_ACTION_ROW (row);
-}
-
-static GtkWidget *
-subpage_new (GtkWidget *content, const char *title, const char *tag)
-{
-    GtkWidget *toolbar = adw_toolbar_view_new ();
-
-    adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
-    adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), content);
-    return GTK_WIDGET (adw_navigation_page_new_with_tag (toolbar, title, tag));
-}
-
 static GtkWidget *
 usage_page_new (GtkWidget *condition_group)
 {
@@ -572,9 +548,9 @@ usage_page_new (GtkWidget *condition_group)
                                  P_("The record starts with the phone, usage shows here within a minute."));
     adw_preferences_group_add (self->summary_group, row);
     self->empty_row = ADW_ACTION_ROW (row);
-    self->screen_row = value_row_new (self->summary_group, P_("Screen On"), &self->screen_value);
-    self->battery_row = value_row_new (self->summary_group, P_("Battery Used"), &self->battery_value);
-    self->processor_row = value_row_new (self->summary_group, P_("Processor"), &self->processor_value);
+    self->screen_value = cc_plinius_value_row_new (self->summary_group, P_("Screen On"), NULL, &self->screen_row);
+    self->battery_value = cc_plinius_value_row_new (self->summary_group, P_("Battery Used"), NULL, &self->battery_row);
+    self->processor_value = cc_plinius_value_row_new (self->summary_group, P_("Processor"), NULL, &self->processor_row);
     adw_action_row_set_subtitle (self->processor_row, P_("Estimated, all apps and services together"));
 
     self->apps_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
@@ -592,7 +568,7 @@ usage_page_new (GtkWidget *condition_group)
                   "come to less than the battery used."));
     adw_preferences_page_add (prefs, group);
 
-    self->page = ADW_NAVIGATION_PAGE (subpage_new (GTK_WIDGET (prefs), P_("Battery Usage"), USAGE_TAG));
+    self->page = cc_plinius_subpage_new (GTK_WIDGET (prefs), P_("Battery Usage"), USAGE_TAG);
     g_object_set_data_full (G_OBJECT (self->page), USAGE_TAG, self, (GDestroyNotify) usage_page_free);
     g_signal_connect_swapped (self->page, "showing", G_CALLBACK (on_showing), self);
     g_signal_connect_swapped (self->page, "hidden", G_CALLBACK (on_hidden), self);
@@ -630,7 +606,7 @@ cc_plinius_battery_pages_new (CcPanel *panel, GtkWidget *condition_group)
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (condition_group), "");
     adw_preferences_page_add (prefs, ADW_PREFERENCES_GROUP (condition_group));
     cc_panel_add_subpage (panel, CONDITION_TAG,
-                          ADW_NAVIGATION_PAGE (subpage_new (GTK_WIDGET (prefs), P_("Battery Condition"), CONDITION_TAG)));
+                          cc_plinius_subpage_new (GTK_WIDGET (prefs), P_("Battery Condition"), CONDITION_TAG));
     row = nav_row_new (P_("Battery _Condition"), P_("Health, charge cycles, temperature"), "battery-level-80-symbolic",
                        CONDITION_TAG);
     /* Only with a battery, like the group itself */

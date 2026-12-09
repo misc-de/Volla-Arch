@@ -52,6 +52,7 @@
 #include <stdio.h>
 
 #include "cc-android-panel.h"
+#include "cc-plinius-widgets.h"
 #include "shell/cc-application.h"
 #include "shell/cc-shell-model.h"
 
@@ -268,30 +269,6 @@ value_row (AdwPreferencesGroup *group, const char *title)
 
     g_object_set_data (G_OBJECT (row), "plinius-value", label);
     return row;
-}
-
-static GtkWidget *
-pill (const char *label, const char *style)
-{
-    GtkWidget *button = gtk_button_new_with_label (label);
-
-    gtk_widget_set_halign (button, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class (button, "pill");
-    if (style)
-        gtk_widget_add_css_class (button, style);
-    return button;
-}
-
-static GtkWidget *
-wrapped_label (const char *text, const char *style)
-{
-    GtkWidget *label = gtk_label_new (text);
-
-    gtk_label_set_wrap (GTK_LABEL (label), TRUE);
-    gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_CENTER);
-    if (style)
-        gtk_widget_add_css_class (label, style);
-    return label;
 }
 
 static AdwNavigationPage *
@@ -1137,7 +1114,7 @@ job_done_clicked (Job *job)
 static void
 job_finish (Job *job, gboolean ok, const char *title, const char *text)
 {
-    GtkWidget *done = pill (P_("Done"), ok ? "suggested-action" : NULL);
+    GtkWidget *done = cc_plinius_pill_new (P_("Done"), ok ? "suggested-action" : NULL);
 
     g_clear_handle_id (&job->pulse_id, g_source_remove);
     adw_navigation_page_set_can_pop (job->page, TRUE);
@@ -1403,8 +1380,8 @@ job_new_full (CcAndroidPanel *self, JobKind kind, const Step *steps, const char 
     gtk_image_set_pixel_size (GTK_IMAGE (job->icon), 64);
     gtk_widget_set_margin_top (job->icon, 24);
     gtk_widget_add_css_class (job->icon, "dim-label");
-    job->title = wrapped_label (title, "title-2");
-    job->text = wrapped_label ("", NULL);
+    job->title = cc_plinius_wrapped_label_new (title, "title-2");
+    job->text = cc_plinius_wrapped_label_new ("", NULL);
     gtk_widget_set_visible (job->text, FALSE);
 
     /* The steps, all of them from the start */
@@ -1428,7 +1405,7 @@ job_new_full (CcAndroidPanel *self, JobKind kind, const Step *steps, const char 
 
     job->bar = gtk_progress_bar_new ();
     gtk_widget_set_margin_top (job->bar, 6);
-    job->detail = wrapped_label ("", "dim-label");
+    job->detail = cc_plinius_wrapped_label_new ("", "dim-label");
     gtk_widget_add_css_class (job->detail, "caption");
     gtk_widget_set_visible (job->detail, FALSE);
     job->buttons = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
@@ -1884,7 +1861,7 @@ cc_android_panel_init (CcAndroidPanel *self)
     self->image_row = ADW_ACTION_ROW (adw_action_row_new ());
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->image_row), P_("Android Image"));
     adw_preferences_group_add (self->setup_group, GTK_WIDGET (self->image_row));
-    self->setup_button = pill (P_("Set Up Android"), "suggested-action");
+    self->setup_button = cc_plinius_pill_new (P_("Set Up Android"), "suggested-action");
     gtk_widget_set_margin_top (self->setup_button, 24);
     gtk_widget_set_sensitive (self->setup_button, FALSE);
     g_signal_connect_swapped (self->setup_button, "clicked", G_CALLBACK (on_setup_clicked), self);

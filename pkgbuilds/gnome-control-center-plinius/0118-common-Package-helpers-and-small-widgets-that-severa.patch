@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 12:00:00 +0100
+Subject: [PATCH] common: Package helpers and small widgets that several pages
+ share
+
+---
+--- a/panels/common/meson.build
++++ b/panels/common/meson.build
+@@ -85,6 +85,8 @@
+   'cc-plinius-buttons.c',
+   'cc-plinius-device.c',
+   'cc-plinius-display.c',
++  'cc-plinius-pkg.c',
++  'cc-plinius-widgets.c',
+   'cc-split-row.c',
+   'cc-texture-utils.c',
+   'cc-content-row.c',
+-- 
+2.56.1
+

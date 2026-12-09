@@ -1460,15 +1460,15 @@ msgstr ""
 msgid "A microphone key next to the space bar of the on-screen keyboard types what you say into the text field. Speech is recognized on the phone; nothing is stored or sent. Needs about 1 GB of memory while you dictate."
 msgstr ""
 
-#: cc-plinius-dictate.c
+#: cc-plinius-dictate.c cc-plinius-pkg.c cc-speech-panel.c
 msgid "Update the system in Software first, then try again."
 msgstr ""
 
-#: cc-plinius-dictate.c
+#: cc-plinius-pkg.c
 msgid "Another software installation is running. Try again when it is done."
 msgstr ""
 
-#: cc-plinius-dictate.c
+#: cc-plinius-pkg.c
 msgid "Check the internet connection and try again."
 msgstr ""
 
@@ -5912,7 +5912,7 @@ msgid "Wi-Fi Hotspot"
 msgstr ""
 
 #: cc-ai-panel.c
-msgid "AI"
+msgid "Assistant"
 msgstr ""
 
 msgid "Voice Assistant"
@@ -5972,38 +5972,7 @@ msgid "Mexico"
 msgstr ""
 
 #: cc-speech-panel.c
-#, c-format
-msgid "The Pocket TTS voices are downloaded now (%1$s, %2$s once installed). They speak without an internet connection."
-msgstr ""
-
-#: cc-speech-panel.c
-#, c-format
-msgid "The voice %1$s is downloaded now from Hugging Face (%2$s). Phonon voices by Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an internet connection."
-msgstr ""
-
-#: cc-speech-panel.c
-msgid "Remove the Pocket TTS Voices?"
-msgstr ""
-
-#: cc-speech-panel.c
-#, c-format
-msgid "All Pocket TTS voices of this language are removed. This frees %s. They can be downloaded again later."
-msgstr ""
-
-#: cc-speech-panel.c
-msgid "Pocket TTS"
-msgstr ""
-
-#: cc-speech-panel.c
 msgid "Phonon, for personal use only"
-msgstr ""
-
-#: cc-speech-panel.c
-msgid "Natural Voices"
-msgstr ""
-
-#: cc-speech-panel.c
-msgid "Pocket TTS by Kyutai: natural voices that are computed on the phone. One download brings all of them."
 msgstr ""
 
 #: cc-speech-panel.c
@@ -6011,8 +5980,56 @@ msgid "Phonon Voices"
 msgstr ""
 
 #: cc-speech-panel.c
-msgid "Natural voices by Gradium, free for personal use only. The first one brings the model along."
+msgid "Natural voices by Gradium, free for personal use only. One download brings all voices of this language."
 msgstr ""
+
+#. TRANSLATORS: %s is the download size, e.g. "78.6 MB"
+#: cc-speech-panel.c
+#, c-format
+msgid "All Phonon voices of this language are downloaded now from Hugging Face (%s). Phonon voices by Gradium are free for personal use only (CC BY-NC 4.0), not for any commercial use. They speak without an internet connection."
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Download Phonon Voices?"
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Downloading Voices…"
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Voices Not Installed"
+msgstr ""
+
+#: cc-speech-panel.c
+msgid "Remove the Phonon Voices?"
+msgstr ""
+
+#. TRANSLATORS: %s is a size, e.g. "78.6 MB"
+#: cc-speech-panel.c
+#, c-format
+msgid "This frees %s. The voices can be downloaded again later."
+msgstr ""
+
+#. TRANSLATORS: what the Phonon voices still to download come to, e.g. "Download size: 78.6 MB"
+#: cc-speech-panel.c
+#, c-format
+msgid "Download size: %s"
+msgstr ""
+
+#. TRANSLATORS: the Phonon voices are installed and take this much space, e.g. "Installed, 78.6 MB"
+#: cc-speech-panel.c
+#, c-format
+msgid "Installed, %s"
+msgstr ""
+
+#. TRANSLATORS: the number of Phonon voices of the phone's language, e.g. "13 Voices"
+#: cc-speech-panel.c
+#, c-format
+msgid "%u Voice"
+msgid_plural "%u Voices"
+msgstr[0] ""
+msgstr[1] ""
 
 #: cc-ai-panel.c
 msgid "Access to Your Data"

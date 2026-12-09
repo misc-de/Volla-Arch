@@ -59,6 +59,7 @@
 #include <unistd.h>
 
 #include "cc-plinius-software.h"
+#include "cc-plinius-widgets.h"
 #include "cc-plinius-webapps.h"
 #include "shell/cc-application.h"
 #include "shell/cc-shell-model.h"
@@ -288,30 +289,6 @@ plain_row (const char *title, const char *subtitle)
     if (subtitle && *subtitle)
         adw_action_row_set_subtitle (row, subtitle);
     return row;
-}
-
-static GtkWidget *
-pill (const char *label, const char *style)
-{
-    GtkWidget *button = gtk_button_new_with_label (label);
-
-    gtk_widget_set_halign (button, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class (button, "pill");
-    if (style)
-        gtk_widget_add_css_class (button, style);
-    return button;
-}
-
-static GtkWidget *
-wrapped_label (const char *text, const char *style)
-{
-    GtkWidget *label = gtk_label_new (text);
-
-    gtk_label_set_wrap (GTK_LABEL (label), TRUE);
-    gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_CENTER);
-    if (style)
-        gtk_widget_add_css_class (label, style);
-    return label;
 }
 
 /* @child centered at a phone-friendly maximum width, scrolling vertically */
@@ -710,9 +687,9 @@ read_package_state (gboolean flathub)
     /* apps.conf: "ID rating [note]"; invalid lines are skipped */
     if (g_file_get_contents (RATINGS_FILE, &conf, NULL, NULL)) {
         g_auto(GStrv) lines = g_strsplit (conf, "\n", -1);
+        g_autoptr(GRegex) regex = g_regex_new ("^(\\S+)\\s+(\\S+)\\s*(.*)$", 0, 0, NULL);
 
         for (char **l = lines; *l; l++) {
-            g_autoptr(GRegex) regex = g_regex_new ("^(\\S+)\\s+(\\S+)\\s*(.*)$", 0, 0, NULL);
             g_autoptr(GMatchInfo) match = NULL;
 
             if (**l == '#' || !g_regex_match (regex, *l, 0, &match))
@@ -1369,7 +1346,7 @@ go_home (Operation *op)
 static void
 operation_add_button (Operation *op, const char *label, const char *style, GCallback callback, gpointer data)
 {
-    GtkWidget *button = pill (label, style);
+    GtkWidget *button = cc_plinius_pill_new (label, style);
 
     g_signal_connect_swapped (button, "clicked", callback, data);
     gtk_box_append (GTK_BOX (op->buttons), button);
@@ -1593,11 +1570,11 @@ operation_new (CcPanel *panel, const char *title, const Step *const *steps)
     gtk_image_set_pixel_size (GTK_IMAGE (op->icon), 64);
     gtk_widget_set_margin_top (op->icon, 24);
     gtk_widget_add_css_class (op->icon, "dim-label");
-    op->status = wrapped_label (title, "title-2");
-    op->step = wrapped_label (P_("Preparing…"), NULL);
+    op->status = cc_plinius_wrapped_label_new (title, "title-2");
+    op->step = cc_plinius_wrapped_label_new (P_("Preparing…"), NULL);
     op->bar = gtk_progress_bar_new ();
     gtk_widget_set_margin_top (op->bar, 6);
-    op->detail = wrapped_label ("", "dim-label");
+    op->detail = cc_plinius_wrapped_label_new ("", "dim-label");
     gtk_widget_add_css_class (op->detail, "caption");
     op->buttons = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
     gtk_widget_set_margin_top (op->buttons, 12);
@@ -2233,12 +2210,12 @@ push_detail_page (Software *sw, CcpApp *app)
     gtk_image_set_pixel_size (GTK_IMAGE (icon), 96);
     set_app_icon (GTK_IMAGE (icon), app, 128);
     gtk_box_append (GTK_BOX (head), icon);
-    gtk_box_append (GTK_BOX (head), wrapped_label (app->name, "title-1"));
-    gtk_box_append (GTK_BOX (head), wrapped_label (app->summary, "dim-label"));
+    gtk_box_append (GTK_BOX (head), cc_plinius_wrapped_label_new (app->name, "title-1"));
+    gtk_box_append (GTK_BOX (head), cc_plinius_wrapped_label_new (app->summary, "dim-label"));
     gtk_box_append (GTK_BOX (box), head);
 
     if (!app->installed) {
-        GtkWidget *button = pill (P_("Install"), "suggested-action");
+        GtkWidget *button = cc_plinius_pill_new (P_("Install"), "suggested-action");
 
         g_object_set_data (G_OBJECT (button), "plinius-panel", sw->panel);
         g_signal_connect_data (button, "clicked", G_CALLBACK (detail_install), g_object_ref (app),
@@ -2246,21 +2223,21 @@ push_detail_page (Software *sw, CcpApp *app)
         gtk_box_append (GTK_BOX (actions), button);
     } else {
         if (app->desktop_id || app->source == SOURCE_FLATPAK) {
-            GtkWidget *button = pill (P_("Open"), "suggested-action");
+            GtkWidget *button = cc_plinius_pill_new (P_("Open"), "suggested-action");
 
             g_signal_connect_data (button, "clicked", G_CALLBACK (detail_open), g_object_ref (app),
                                    (GClosureNotify) (void (*) (void)) g_object_unref, 0);
             gtk_box_append (GTK_BOX (actions), button);
         }
         if (app->removal) {
-            GtkWidget *button = pill (P_("Remove"), "destructive-action");
+            GtkWidget *button = cc_plinius_pill_new (P_("Remove"), "destructive-action");
 
             g_object_set_data (G_OBJECT (button), "plinius-panel", sw->panel);
             g_signal_connect_data (button, "clicked", G_CALLBACK (detail_remove), g_object_ref (app),
                                    (GClosureNotify) (void (*) (void)) g_object_unref, 0);
             gtk_box_append (GTK_BOX (actions), button);
         } else {
-            GtkWidget *hint = wrapped_label (P_("Part of the system (Phosh, phone) and cannot be removed."), "dim-label");
+            GtkWidget *hint = cc_plinius_wrapped_label_new (P_("Part of the system (Phosh, phone) and cannot be removed."), "dim-label");
 
             gtk_widget_add_css_class (hint, "caption");
             gtk_box_append (GTK_BOX (actions), hint);
@@ -3168,7 +3145,7 @@ cc_plinius_software_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *
         g_signal_connect_swapped (sw->remove_button, "clicked", G_CALLBACK (app_remove_clicked), sw);
         if (ADW_IS_WRAP_BOX (wrap))
             adw_wrap_box_append (ADW_WRAP_BOX (wrap), sw->remove_button);
-        sw->system_hint = wrapped_label (P_("Part of the system (Phosh, phone) and cannot be removed."), "dim-label");
+        sw->system_hint = cc_plinius_wrapped_label_new (P_("Part of the system (Phosh, phone) and cannot be removed."), "dim-label");
         gtk_widget_add_css_class (sw->system_hint, "caption");
         gtk_widget_set_margin_bottom (sw->system_hint, 12);
         if (GTK_IS_BOX (head))
@@ -4075,18 +4052,18 @@ cc_updates_panel_init (CcUpdatesPanel *self)
     gtk_widget_set_margin_top (self->icon, 24);
     gtk_widget_set_margin_bottom (self->icon, 12);
     gtk_widget_add_css_class (self->icon, "dim-label");
-    self->title = wrapped_label (P_("Checking for updates…"), "title-2");
-    self->description = wrapped_label ("", NULL);
+    self->title = cc_plinius_wrapped_label_new (P_("Checking for updates…"), "title-2");
+    self->description = cc_plinius_wrapped_label_new ("", NULL);
     gtk_widget_set_visible (self->description, FALSE);
     self->spinner = adw_spinner_new ();
     gtk_widget_set_size_request (self->spinner, 32, 32);
     gtk_widget_set_halign (self->spinner, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_top (self->spinner, 12);
     gtk_widget_set_visible (self->spinner, FALSE);
-    self->upgrade_button = pill (P_("Update Now"), "suggested-action");
+    self->upgrade_button = cc_plinius_pill_new (P_("Update Now"), "suggested-action");
     gtk_widget_set_visible (self->upgrade_button, FALSE);
     g_signal_connect_swapped (self->upgrade_button, "clicked", G_CALLBACK (upgrade_clicked), self);
-    self->check_button = pill (P_("Check Again"), NULL);
+    self->check_button = cc_plinius_pill_new (P_("Check Again"), NULL);
     /* One empty line above it, so that it does not read as part of the status */
     gtk_widget_set_margin_top (self->check_button, 24);
     g_signal_connect_swapped (self->check_button, "clicked", G_CALLBACK (updates_check), self);

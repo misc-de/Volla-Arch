@@ -1,7 +1,7 @@
 /*
  * cc-ai-panel.c
  *
- * Plinius: "AI", a panel of its own in the sidebar below Android, for plinius-ai (docs/PLAN-KI.md):
+ * Plinius: "Assistant", a panel of its own in the sidebar below Android, for plinius-ai (docs/PLAN-KI.md):
  * - Voice Assistant: the switch enables the user unit plinius-ai-assistant.service and starts it
  *   ("systemctl --user enable --now"), off disables and stops it; the language model server
  *   (plinius-ai-llm.service, PartOf= the assistant) goes with it. Whether it is on is the link
@@ -1165,7 +1165,7 @@ cc_ai_panel_init (CcAiPanel *self)
     const char *language_labels[] = { P_("Automatic"), "Deutsch", "English", "Français", "Español", NULL };
     const char *read_labels[] = { P_("Off"), P_("Only with a Headset"), P_("Always"), NULL };
 
-    adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), P_("AI"));
+    adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), P_("Assistant"));
     adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
     adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), page);
     adw_navigation_page_set_child (ADW_NAVIGATION_PAGE (self), toolbar);

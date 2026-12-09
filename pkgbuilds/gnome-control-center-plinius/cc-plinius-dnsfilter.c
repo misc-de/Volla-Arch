@@ -34,6 +34,7 @@
 
 #include "cc-list-row.h"
 #include "cc-plinius-dnsfilter.h"
+#include "cc-plinius-widgets.h"
 
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
@@ -373,16 +374,6 @@ set_prop (DnsFilter *f, const char *name, GVariant *value)
 /* ----- Small helpers ----- */
 
 static GtkWidget *
-subpage_new (GtkWidget *content, const char *title, const char *tag)
-{
-    GtkWidget *toolbar = adw_toolbar_view_new ();
-
-    adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
-    adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), content);
-    return GTK_WIDGET (adw_navigation_page_new_with_tag (toolbar, title, tag));
-}
-
-static GtkWidget *
 nav_row_new (const char *title, const char *icon, const char *tag)
 {
     GtkWidget *row = g_object_new (CC_TYPE_LIST_ROW, "show-arrow", TRUE, "use-underline", TRUE, "action-name",
@@ -393,20 +384,6 @@ nav_row_new (const char *title, const char *icon, const char *tag)
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
     gtk_actionable_set_action_target (GTK_ACTIONABLE (row), "s", tag);
     return row;
-}
-
-static GtkLabel *
-value_row_new (AdwPreferencesGroup *group, const char *title)
-{
-    GtkWidget *row = adw_action_row_new ();
-    GtkWidget *label = gtk_label_new ("–");
-
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    gtk_widget_add_css_class (label, "dim-label");
-    gtk_widget_add_css_class (label, "numeric");
-    adw_action_row_add_suffix (ADW_ACTION_ROW (row), label);
-    adw_preferences_group_add (group, row);
-    return GTK_LABEL (label);
 }
 
 static GtkWidget *
@@ -1083,9 +1060,9 @@ main_page_new (DnsFilter *f)
     f->chart_data[1] = f->chart_blocked;
     f->chart = chart_new (f->chart_data);
     adw_preferences_group_add (group, chart_row_new (f->chart));
-    f->queries_value = value_row_new (group, P_("Queries"));
-    f->blocked_value = value_row_new (group, P_("Blocked"));
-    f->average_value = value_row_new (group, P_("Average Response Time"));
+    f->queries_value = cc_plinius_value_row_new (group, P_("Queries"), "–", NULL);
+    f->blocked_value = cc_plinius_value_row_new (group, P_("Blocked"), "–", NULL);
+    f->average_value = cc_plinius_value_row_new (group, P_("Average Response Time"), "–", NULL);
     adw_preferences_page_add (page, group);
 
     group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
@@ -1107,7 +1084,7 @@ main_page_new (DnsFilter *f)
     adw_preferences_group_add (group, row);
     adw_preferences_page_add (page, group);
 
-    navpage = subpage_new (GTK_WIDGET (page), P_("DNS Filter"), TAG_MAIN);
+    navpage = GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("DNS Filter"), TAG_MAIN));
     gtk_widget_insert_action_group (navpage, "dnsfilter", G_ACTION_GROUP (actions));
     return navpage;
 }
@@ -1879,7 +1856,7 @@ detail_page_new (DnsFilter *f)
     adw_preferences_group_add (group, f->detail_more);
     adw_preferences_page_add (page, group);
 
-    f->detail_page = subpage_new (GTK_WIDGET (page), P_("Queries"), TAG_NAME);
+    f->detail_page = GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("Queries"), TAG_NAME));
     return f->detail_page;
 }
 
@@ -1976,7 +1953,7 @@ log_page_new (DnsFilter *f)
 
     g_signal_connect_swapped (f->log_search, "search-changed", G_CALLBACK (reload_log), f);
     g_signal_connect_swapped (f->log_filter, "notify::active", G_CALLBACK (reload_log), f);
-    f->log_page = subpage_new (GTK_WIDGET (page), P_("Query Log"), TAG_LOG);
+    f->log_page = GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("Query Log"), TAG_LOG));
     return f->log_page;
 }
 
@@ -2248,7 +2225,7 @@ who_page_new (DnsFilter *f)
     f->who_allowed_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_group_set_title (f->who_allowed_group, P_("Allowed"));
     adw_preferences_page_add (page, f->who_allowed_group);
-    f->who_page = subpage_new (GTK_WIDGET (page), P_("Apps"), TAG_STATS_WHO);
+    f->who_page = GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("Apps"), TAG_STATS_WHO));
     return f->who_page;
 }
 
@@ -2409,7 +2386,7 @@ stats_list_page_new (const char *title, const char *tag, AdwPreferencesGroup **g
 
     *group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_page_add (page, *group);
-    return subpage_new (GTK_WIDGET (page), title, tag);
+    return GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), title, tag));
 }
 
 static GtkWidget *
@@ -2446,11 +2423,11 @@ stats_page_new (DnsFilter *f)
     f->stats_data[1] = f->stats_blocked;
     f->stats_chart = chart_new (f->stats_data);
     adw_preferences_group_add (group, chart_row_new (f->stats_chart));
-    f->s_queries = value_row_new (group, P_("Queries"));
-    f->s_blocked = value_row_new (group, P_("Blocked"));
-    f->s_cached = value_row_new (group, P_("Answered from the Cache"));
-    f->s_average = value_row_new (group, P_("Average Response Time"));
-    f->s_rules = value_row_new (group, P_("Rules of the Lists"));
+    f->s_queries = cc_plinius_value_row_new (group, P_("Queries"), "–", NULL);
+    f->s_blocked = cc_plinius_value_row_new (group, P_("Blocked"), "–", NULL);
+    f->s_cached = cc_plinius_value_row_new (group, P_("Answered from the Cache"), "–", NULL);
+    f->s_average = cc_plinius_value_row_new (group, P_("Average Response Time"), "–", NULL);
+    f->s_rules = cc_plinius_value_row_new (group, P_("Rules of the Lists"), "–", NULL);
     adw_preferences_page_add (page, group);
 
     /* The lists on pages of their own, the top entry below each */
@@ -2471,7 +2448,7 @@ stats_page_new (DnsFilter *f)
     adw_preferences_page_add (page, group);
 
     g_signal_connect_swapped (f->stats_range, "notify::active", G_CALLBACK (refresh_stats), f);
-    return subpage_new (GTK_WIDGET (page), P_("Statistics"), TAG_STATS);
+    return GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("Statistics"), TAG_STATS));
 }
 
 /* ----- Blocklists ----- */
@@ -2620,7 +2597,7 @@ lists_page_new (DnsFilter *f)
     adw_preferences_page_add (page, group);
 
     g_signal_connect_swapped (f->interval_row, "notify::selected", G_CALLBACK (on_interval), f);
-    return subpage_new (GTK_WIDGET (page), P_("Blocklists"), TAG_LISTS);
+    return GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("Blocklists"), TAG_LISTS));
 }
 
 /* Add List: suggestions and an own address */
@@ -2745,7 +2722,7 @@ add_list_page_new (DnsFilter *f)
                       "pages (element hiding) are skipped."));
         adw_preferences_page_add (page, group);
     }
-    return subpage_new (GTK_WIDGET (page), P_("Add List"), TAG_ADD_LIST);
+    return GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("Add List"), TAG_ADD_LIST));
 }
 
 /* ----- Own rules ----- */
@@ -2919,7 +2896,7 @@ rules_page_new (DnsFilter *f)
             group, P_("Your rules come before the lists: an allowed domain is never blocked by a list."));
         adw_preferences_page_add (page, group);
     }
-    return subpage_new (GTK_WIDGET (page), P_("Own Rules"), TAG_RULES);
+    return GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("Own Rules"), TAG_RULES));
 }
 
 /* ----- DNS servers ----- */
@@ -3167,7 +3144,7 @@ servers_page_new (DnsFilter *f)
 
     g_signal_connect_swapped (f->custom_check, "notify::active", G_CALLBACK (on_source), f);
     g_signal_connect_swapped (f->local_row, "notify::active", G_CALLBACK (on_local), f);
-    return subpage_new (GTK_WIDGET (page), P_("DNS Servers"), TAG_SERVERS);
+    return GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("DNS Servers"), TAG_SERVERS));
 }
 
 /* ----- Settings ----- */
@@ -3315,7 +3292,7 @@ settings_page_new (DnsFilter *f)
     f->stats_days_row = setting_combo_new (f, group, P_("Keep For"), days);
     adw_preferences_page_add (page, group);
 
-    return subpage_new (GTK_WIDGET (page), P_("Settings"), TAG_SETTINGS);
+    return GTK_WIDGET (cc_plinius_subpage_new (GTK_WIDGET (page), P_("Settings"), TAG_SETTINGS));
 }
 
 /* ----- Wiring ----- */

@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "cc-plinius-selftest.h"
+#include "cc-plinius-widgets.h"
 
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
@@ -116,18 +117,6 @@ add_group (SelfTestPage *sp, const char *title, const char *description)
     adw_preferences_page_add (sp->prefs, ADW_PREFERENCES_GROUP (group));
     g_ptr_array_add (sp->groups, group);
     return group;
-}
-
-static GtkWidget *
-text_row_new (const char *title, const char *subtitle)
-{
-    GtkWidget *row = adw_action_row_new ();
-
-    adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
-    adw_action_row_set_subtitle_lines (ADW_ACTION_ROW (row), 0);
-    return row;
 }
 
 static GtkWidget *
@@ -221,7 +210,7 @@ add_check_row (GtkWidget *group, const char *name, State state, const char *mess
             subtitle = g_strdup (failed ? failed : message);
     }
 
-    row = text_row_new (title, subtitle);
+    row = cc_plinius_text_row_new (title, subtitle);
     adw_action_row_add_suffix (ADW_ACTION_ROW (row), state_icon_new (state, 16));
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), row);
 }
@@ -508,15 +497,14 @@ update_page (SelfTestPage *sp)
         sp->result = g_steal_pointer (&result);
         if (failed) {
             g_autofree char *text = g_strdup_printf (NP_("One check failed.", "%u checks failed.", failed), failed);
-            row = text_row_new (P_("Problem Found"), text);
+            row = cc_plinius_text_row_new (P_("Problem Found"), text);
         } else {
-            row = text_row_new (P_("Everything Works"), P_("All checks after the start were fine."));
+            row = cc_plinius_text_row_new (P_("Everything Works"), P_("All checks after the start were fine."));
         }
         adw_action_row_add_prefix (ADW_ACTION_ROW (row), state_icon_new (failed ? STATE_FAIL : STATE_OK, 32));
     } else {
         failed = 0;
-        row = text_row_new (sp->checking ? P_("Checking…") : P_("Not Checked Yet"),
-                            P_("The self-test runs a few minutes after the phone starts."));
+        row = cc_plinius_text_row_new (sp->checking ? P_("Checking…") : P_("Not Checked Yet"), P_("The self-test runs a few minutes after the phone starts."));
         adw_action_row_add_prefix (ADW_ACTION_ROW (row), state_icon_new (STATE_SKIP, 32));
     }
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (status_group), row);
