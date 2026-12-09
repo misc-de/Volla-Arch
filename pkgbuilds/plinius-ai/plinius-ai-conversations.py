@@ -9,7 +9,7 @@ what was heard on the right, what the assistant said on the left, a command it c
 a word as a small mark. The current conversation (its last turn less than ten minutes ago, the
 same gap the assistant uses) follows live, with the assistant's state (listening, thinking) at its
 end, as the light at the camera shows it. Conversations can be deleted here, one or all; how long
-they are kept is the assistant's history-days (org.plinius.ai, GNOME Settings > AI).
+they are kept is the assistant's history-days (org.plinius.ai, GNOME Settings > Assistant).
 """
 
 import contextlib
@@ -281,12 +281,12 @@ class Window(Adw.ApplicationWindow):
         """No conversation: the assistant is off, keeps nothing, or nothing was said yet."""
         if not assistant_on(self.bus):
             self.empty.set_title(_("The Assistant Is Off"))
-            self.empty.set_description(_("Switch it on in Settings under AI, then press the assistant button and "
-                                         "speak."))
+            self.empty.set_description(_("Switch it on in Settings under Assistant, then press the assistant button "
+                                         "and speak."))
             self.empty_button.set_visible(True)
         elif history_days() == 0:
             self.empty.set_title(_("Conversations Are Not Kept"))
-            self.empty.set_description(_("Set how long they are kept in Settings under AI."))
+            self.empty.set_description(_("Set how long they are kept in Settings under Assistant."))
             self.empty_button.set_visible(True)
         else:
             self.empty.set_title(_("No Conversations Yet"))

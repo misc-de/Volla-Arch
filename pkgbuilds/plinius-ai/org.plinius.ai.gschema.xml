@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- plinius-ai: how the voice assistant talks, set in GNOME Settings > AI. The assistant reads
+<!-- plinius-ai: how the voice assistant talks, set in GNOME Settings > Assistant. The assistant reads
      these at every press of the button; switching it on and off is its user unit
      (plinius-ai-assistant.service), not a key here. -->
 <schemalist>

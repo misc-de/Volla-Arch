@@ -2,13 +2,13 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=21
+pkgrel=22
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
 # Off by default and not in the image; no model in the package. To try it:
 #   link the model to ~/.local/share/plinius-ai/models/assistant.gguf (Gemma 4 E2B as measured)
-#   switch it on in GNOME Settings > AI (systemctl --user enable --now plinius-ai-assistant.service)
+#   switch it on in GNOME Settings > Assistant (systemctl --user enable --now plinius-ai-assistant.service)
 # How it talks (follow-up listening, form of address, language, lock screen): org.plinius.ai, set there.
 # Its state (idle, listening, working) and the microphone's loudness on the session bus as
 # org.plinius.Assistant1: Phosh lights the notch. Answers are spoken; the Assistant app
@@ -58,24 +58,24 @@ source=(plinius-ai-assistant.py
 	org.plinius.Assistant-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}")
-sha256sums=('3a8b1011636ced04bf967cba9e6baf7b96e2d203a53d8167c6634f9a6939d826'
+sha256sums=('e2edc89bd1c24013658dd34dd5c079e8ab66c1428942559dde485e7f1b5dda8a'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'c0e932ff5a38a5e99df597b224763f9ee4be7130ffef1cb9ec4cb0f5db4ea414'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'
-	'007fe1b38b95dae3fc8024bdf8b2aae9729b5adec4e47849a3bfb3bf84d50ecc'
-	'2258ba7e5c59c6a59b68f4884c160ca176ff88d4bad9bd7559d7d662d817a0f7'
+	'd77b982918af03fe531041d404a444a32b952cfa190025606cbe440756e149b9'
+	'7ba208c1ee12b35bb456ea25513569dff4f7cd1beecce606df4e0539dc854f9a'
 	'50322b5297f8dfd5b2d74588103da85918aa3fc4c29685352b6efca322bd00c0'
 	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'
 	'452abda2b8eab4af3d0221b87c3b275cd005f59461a9dd35da9b2d1d7fedc015'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'596bc167247313c372dd31ae2e391e4cc81581dfaa6c85c12e88a4ac9bcaeec3'
-	'5568d345951d4ca0441dbcc880456324eaedf74bce952d18d90416ac550525b9'
-	'9c7a9a3984e7a2ed85f5155fb726e715cfdd8254f327f2bd7d38a62150952944'
-	'38551a92ae2c9535bde907682d8671361db3bb617f10f305b207e4491901b5b5'
-	'80fb3a697d92558d0af37d2a821bdf134dac6c51da3004d2fdf1a1e83c16f1ba'
-	'1ae7a94cc6f43554e49b53b41f399dde03baa3354f6751af86ca4cef6f8c35c4'
-	'c8e525bab5082327164f3eeffae77df0afdf0e274c50ffe679b485632d3b8ec2'
-	'7b1da3b941e0e56b821e82bee16de701da64bfb9c24cedc8c58c47e76a8360ba')
+	'4a45570a759e3c0418abb18a29aff16f55594068088212af25994faa8025ded2'
+	'e023bcc5f0752b92ccb6fea250f4e5cede1d68823d01ba8ad14113aba8bcad76'
+	'4305859e4edf0463570f91d0ce1807eca5e9f42e05d17eebe5eb3dad5a006f29'
+	'4e80cfded882bf6acc0fa31796c64061cb74636730a1ec429ded101ac37764fe'
+	'8fa229c2ab944cf5666ecbf960af05657b40ac80f848254dbca39ba117e1417b'
+	'6439847448b143db51a7b5474623300151394294d354aec304460ce6c788a056'
+	'e407778a4e639ada7c15665d16cadecbea6bd473c46c4ffbd7b95d8ef9bc6a6a'
+	'1b44b7f387549b03154d3930836a102d98a7e032797291c4172f30645d6ee27e')
 
 build() {
 	for l in "${_langs[@]}"; do

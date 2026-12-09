@@ -72,16 +72,16 @@ msgid "The Assistant Is Off"
 msgstr "O assistente está desligado"
 
 #: plinius-ai-conversations.py:284
-msgid "Switch it on in Settings under AI, then press the assistant button and speak."
-msgstr "Ligue-o em Definições, em IA, depois prima o botão do assistente e fale."
+msgid "Switch it on in Settings under Assistant, then press the assistant button and speak."
+msgstr "Ligue-o em Definições, em Assistente, depois prima o botão do assistente e fale."
 
 #: plinius-ai-conversations.py:288
 msgid "Conversations Are Not Kept"
 msgstr "As conversas não são guardadas"
 
 #: plinius-ai-conversations.py:289
-msgid "Set how long they are kept in Settings under AI."
-msgstr "Escolha durante quanto tempo são guardadas em Definições, em IA."
+msgid "Set how long they are kept in Settings under Assistant."
+msgstr "Escolha durante quanto tempo são guardadas em Definições, em Assistente."
 
 #: plinius-ai-conversations.py:292
 msgid "No Conversations Yet"

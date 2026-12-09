@@ -1075,7 +1075,7 @@ def test_button_when_the_microphone_cannot_start(ai, dialog, monkeypatch):
 
 
 
-# --- GNOME Settings > AI (org.plinius.ai) ------------------------------------------------------------------
+# --- GNOME Settings > Assistant (org.plinius.ai) ------------------------------------------------------------------
 class FakeSettings:
     values = {}
 
@@ -1519,27 +1519,29 @@ def voice_dirs(tmp_path, monkeypatch, ai, chosen=None):
     return system, user, put
 
 
-def test_voices_of_piper_and_pocket_tts(ai, tmp_path, monkeypatch):
+def test_voices_of_piper_and_phonon(ai, tmp_path, monkeypatch):
     system, user, put = voice_dirs(tmp_path, monkeypatch, ai)
-    # As plinius-speech installs them: Piper one voice per folder, Pocket TTS a list per language
+    # As plinius-speech finds them: Piper one voice per folder, Phonon a list per language
     put(system, "de_DE-thorsten-medium", {"id": "de_DE-thorsten-medium", "language": "de", "default": True})
     put(system, "en_US-joe-medium", {"id": "en_US-joe-medium", "language": "en", "default": True})
-    put(system, "pocket-fr", {"engine": "pocket", "language": "fr", "voices": [
-        {"id": "pocket-fr-a", "file": "voices/a.safetensors"},
-        {"id": "pocket-fr-b", "file": "voices/b.safetensors", "default": True}]})
-    assert ai.voices() == {"de": "de_DE-thorsten-medium", "en": "en_US-joe-medium", "fr": "pocket-fr-b"}
+    put(user, "phonon-fr", {"engine": "phonon", "language": "fr", "voices": [
+        {"id": "phonon-fr-a", "voice": "a"}, {"id": "phonon-fr-b", "voice": "b", "default": True}]})
+    # Pocket TTS is gone from the service: a folder of it left behind names no voice
+    put(system, "pocket-es", {"engine": "pocket", "language": "es", "voices": [
+        {"id": "pocket-es-a", "file": "voices/a.safetensors", "default": True}]})
+    assert ai.voices() == {"de": "de_DE-thorsten-medium", "en": "en_US-joe-medium", "fr": "phonon-fr-b"}
 
 
 def test_voices_the_one_chosen_in_settings(ai, tmp_path, monkeypatch):
     system, user, put = voice_dirs(tmp_path, monkeypatch, ai,
-                                   chosen={"de": "pocket-de-juergen", "en": "gone", "fr": "phonon-fr-x"})
+                                   chosen={"de": "phonon-de-henrik", "en": "gone", "fr": "phonon-fr-x"})
     put(system, "de_DE-thorsten-medium", {"id": "de_DE-thorsten-medium", "language": "de", "default": True})
-    put(system, "pocket-de", {"language": "de", "voices": [{"id": "pocket-de-juergen", "default": True}]})
+    put(user, "phonon-de", {"engine": "phonon", "language": "de", "voices": [{"id": "phonon-de-henrik"}]})
     put(system, "en_US-joe-medium", {"id": "en_US-joe-medium", "language": "en"})
     # Phonon voices downloaded into the user's folder count too
     put(user, "phonon-fr", {"engine": "phonon", "language": "fr", "voices": [{"id": "phonon-fr-x", "voice": "x"}]})
     # A chosen voice that is no longer installed is not asked for: plinius-speech would refuse it
-    assert ai.voices() == {"de": "pocket-de-juergen", "en": "en_US-joe-medium", "fr": "phonon-fr-x"}
+    assert ai.voices() == {"de": "phonon-de-henrik", "en": "en_US-joe-medium", "fr": "phonon-fr-x"}
 
 
 def test_voices_without_a_default_the_first(ai, tmp_path, monkeypatch):
@@ -1578,9 +1580,9 @@ def test_chosen_voices_from_the_settings(ai, monkeypatch):
     class Settings:
         @staticmethod
         def new(schema):
-            return types.SimpleNamespace(get_value=lambda key: GLib.Variant("a{ss}", {"de": "pocket-de-juergen"}))
+            return types.SimpleNamespace(get_value=lambda key: GLib.Variant("a{ss}", {"de": "phonon-de-henrik"}))
 
-    for source, chosen in ((None, {}), (Source(False), {}), (Source(True), {"de": "pocket-de-juergen"})):
+    for source, chosen in ((None, {}), (Source(False), {}), (Source(True), {"de": "phonon-de-henrik"})):
         gio = Proxy(Gio, SettingsSchemaSource=types.SimpleNamespace(get_default=lambda: source), Settings=Settings)
         monkeypatch.setattr(ai, "Gio", gio)
         assert ai.chosen_voices() == chosen
@@ -4293,7 +4295,7 @@ def test_the_weather_of_a_place_named(ai, weather):
 def test_the_weather_off_unless_switched_on(ai, weather, monkeypatch):
     monkeypatch.setattr(ai, "ONLINE", set())
     assert weather.ask("Wie wird das Wetter?", f=True) == \
-        "Das Wetter ist aus. Sie schalten es unter Einstellungen, KI, Online-Quellen ein."
+        "Das Wetter ist aus. Sie schalten es unter Einstellungen, Assistent, Online-Quellen ein."
     assert weather.asked == []
 
 

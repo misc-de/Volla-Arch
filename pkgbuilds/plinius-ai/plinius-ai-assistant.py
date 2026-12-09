@@ -17,7 +17,7 @@ station tagged with it), the newest or an earlier episode of a subscribed podcas
 the first YouTube hit for a song, tells what is new in the subscriptions (episodes not started, videos not
 played, from the last week) and records a voice memo: announced first, then recorded until the assistant
 button (any press set for the assistant, or a long press at "Nothing") ends and saves it.
-Which data it may use is set in GNOME Settings > AI > Access to Your Data (data-access in org.plinius.ai): contacts,
+Which data it may use is set in GNOME Settings > Assistant > Access to Your Data (data-access in org.plinius.ai): contacts,
 calls, messages, email, calendar, notifications, music (Emilia) and files and photos. A request into an area switched off there
 reads nothing of it and says so; "Gibt's was Neues?" names only what is open.
 Mail and SMS are written by the model, read out and sent after "ja": mail through the online account's server
@@ -385,10 +385,10 @@ def gset(schema, key, value=None):
 
 
 AI_SCHEMA = "org.plinius.ai"
-# GNOME Settings > AI > Access to Your Data (data-access): the areas whose data the assistant may read and in which
+# GNOME Settings > Assistant > Access to Your Data (data-access): the areas whose data the assistant may read and in which
 # it may act. A request into an area switched off reads nothing of it and says where it is switched off.
 AREAS = ("contacts", "calls", "messages", "email", "calendar", "notifications", "media", "files")
-SOURCES = ("weather",)  # GNOME Settings > AI > Online Sources (online-sources): services on the internet, off by default
+SOURCES = ("weather",)  # GNOME Settings > Assistant > Online Sources (online-sources): services on the internet, off by default
 PREFS = {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True, "history-days": 30,
          "data-access": list(AREAS), "online-sources": []}
 ACCESS = set(AREAS)  # the areas of this request, from data-access at every press
@@ -412,7 +412,7 @@ AREA_NAMES = {"de": {"contacts": "Kontakte", "calls": "Anrufe", "messages": "Nac
 
 
 def prefs():
-    """GNOME Settings > AI (org.plinius.ai), read at every press; the defaults without the schema."""
+    """GNOME Settings > Assistant (org.plinius.ai), read at every press; the defaults without the schema."""
     source = Gio.SettingsSchemaSource.get_default()
     if source is None or source.lookup(AI_SCHEMA, True) is None:
         return dict(PREFS)
@@ -425,7 +425,7 @@ def prefs():
 
 
 def no_access(area, f, lang):
-    """The reply to a request into an area switched off in GNOME Settings > AI."""
+    """The reply to a request into an area switched off in GNOME Settings > Assistant."""
     what = AREA_NAMES.get(lang, AREA_NAMES["en"])[area]
     return P(lang, f, de=f"Kein Zugriff auf {what} erlaubt.", en=f"No access to {what} allowed.",
              fr=f"Accès {what} non autorisé.", es=f"No tengo permitido el acceso {what}.")
@@ -1046,7 +1046,7 @@ def follow_alarms(ctx, text, f, lang, rnd):
     return ctx.resume(ctx.items[i], rnd)
 
 
-# --- the weather: Open-Meteo, only when switched on in GNOME Settings > AI > Online Sources -----------------------
+# --- the weather: Open-Meteo, only when switched on in GNOME Settings > Assistant > Online Sources -----------------------
 # Nothing leaves the phone otherwise. Asked with the place named (Open-Meteo's geocoding) or with the phone's location
 # from GeoClue rounded to two decimal places (about a kilometer); no key, no account.
 WEATHER = re.compile(r"\b(wetter\w*|regnet|regen\w*|schnee\w*|schneit|gewitter\w*|sonnig|wie (warm|kalt|heiß)|temperatur\w*|"
@@ -1138,12 +1138,12 @@ def degrees(t, lang):
 
 def do_weather(text, f, lang, rnd):
     if "weather" not in ONLINE:
-        return P(lang, f, de=("Das Wetter ist aus. Sie schalten es unter Einstellungen, KI, Online-Quellen ein.",
-                              "Das Wetter ist aus. Du schaltest es unter Einstellungen, KI, Online-Quellen ein."),
-                 en="The weather is off. Switch it on in Settings, AI, Online Sources.",
-                 fr="La météo est désactivée. Activez-la dans Paramètres, IA, Sources en ligne.",
-                 es=("El tiempo está desactivado. Actívelo en Ajustes, IA, Fuentes en línea.",
-                     "El tiempo está desactivado. Actívalo en Ajustes, IA, Fuentes en línea."))
+        return P(lang, f, de=("Das Wetter ist aus. Sie schalten es unter Einstellungen, Assistent, Online-Quellen ein.",
+                              "Das Wetter ist aus. Du schaltest es unter Einstellungen, Assistent, Online-Quellen ein."),
+                 en="The weather is off. Switch it on in Settings, Assistant, Online Sources.",
+                 fr="La météo est désactivée. Activez-la dans Paramètres, Assistant, Sources en ligne.",
+                 es=("El tiempo está desactivado. Actívelo en Ajustes, Asistente, Fuentes en línea.",
+                     "El tiempo está desactivado. Actívalo en Ajustes, Asistente, Fuentes en línea."))
     today = clock_now().date()
     day = parse_day(text, today)
     offset = (day[0] - today).days if day else 0
@@ -3696,7 +3696,7 @@ READ_ALOUD = {"last": None}  # the newest message id seen
 
 
 def read_messages_mode():
-    """GNOME Settings > AI, "Read new messages aloud": off, headset (only with a Bluetooth headset or car kit as the
+    """GNOME Settings > Assistant, "Read new messages aloud": off, headset (only with a Bluetooth headset or car kit as the
     output) or always; headset without the key."""
     source = Gio.SettingsSchemaSource.get_default()
     schema = source.lookup(AI_SCHEMA, True) if source is not None else None
@@ -4993,7 +4993,8 @@ def chosen_voices():
 
 def voices():
     """Voice id per language, as plinius-speech finds them: a voice.json per folder, with one voice (Piper) or a
-    list of them (Pocket TTS, Phonon); the one chosen in Settings, else a default one, else the first."""
+    list of them (Phonon), other engines left out as the service does; the one chosen in Settings, else a default
+    one, else the first."""
     out, defaults, installed = {}, set(), set()
     for fn in sorted(f for d in SPEECH_VOICES for f in glob.glob(os.path.join(d, "*", "voice.json"))):
         try:
@@ -5001,7 +5002,7 @@ def voices():
                 v = json.load(f)
         except (OSError, ValueError):
             continue
-        lang = v.get("language") if isinstance(v, dict) else None
+        lang = v.get("language") if isinstance(v, dict) and v.get("engine", "piper") in ("piper", "phonon") else None
         entries = v.get("voices") if isinstance(v, dict) and isinstance(v.get("voices"), list) else [v]
         for e in entries:
             vid = e.get("id") if isinstance(e, dict) else None

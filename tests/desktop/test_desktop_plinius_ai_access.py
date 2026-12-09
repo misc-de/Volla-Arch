@@ -1,4 +1,4 @@
-# plinius-ai: the data the assistant may use, set in GNOME Settings > AI > Access to Your Data (data-access in
+# plinius-ai: the data the assistant may use, set in GNOME Settings > Assistant > Access to Your Data (data-access in
 # org.plinius.ai). An area switched off is neither read nor used: the request says where it is switched off,
 # "Gibt's was Neues?" names only what is open, a follow-up into an area closed since is a new request. The
 # Evolution namespaces, the session bus, the language model and the databases are faked.

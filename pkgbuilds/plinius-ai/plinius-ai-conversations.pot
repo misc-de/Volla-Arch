@@ -78,7 +78,7 @@ msgstr ""
 
 #: plinius-ai-conversations.py:284
 msgid ""
-"Switch it on in Settings under AI, then press the assistant button and speak."
+"Switch it on in Settings under Assistant, then press the assistant button and speak."
 msgstr ""
 
 #: plinius-ai-conversations.py:288
@@ -86,7 +86,7 @@ msgid "Conversations Are Not Kept"
 msgstr ""
 
 #: plinius-ai-conversations.py:289
-msgid "Set how long they are kept in Settings under AI."
+msgid "Set how long they are kept in Settings under Assistant."
 msgstr ""
 
 #: plinius-ai-conversations.py:292
