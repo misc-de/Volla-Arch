@@ -131,8 +131,8 @@ msgid "With a password of its own"
 msgstr "Mit einem eigenen Passwort"
 
 #: plinius-greeter:1387
-msgid "Asked once after each start."
-msgstr "Wird nach jedem Start einmal abgefragt."
+msgid "Asked once after each start. Safer if copies of your files leave the phone."
+msgstr "Wird nach jedem Start einmal abgefragt. Sicherer, wenn Kopien deiner Dateien das Telefon verlassen."
 
 #: plinius-greeter:1429
 msgid "Nothing found"

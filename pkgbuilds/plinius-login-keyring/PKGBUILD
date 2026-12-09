@@ -2,7 +2,7 @@
 
 pkgname=plinius-login-keyring
 pkgver=0.2
-pkgrel=1
+pkgrel=2
 pkgdesc="The login keyring (Password Store) opens with the lock screen's PIN or a password of the user's own"
 arch=(any)
 license=(MIT)
@@ -24,7 +24,7 @@ source=(plinius-login-keyring
 	plinius-login-keyring.service
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('274fd82328b8b66c1be0cfa4d2dbbef1e5d3dd0a446e97400f8e56b67575afdb'
+sha256sums=('3961baf30f1a4426b39b6a9a29ac236a19c3abe0a735536ad9ba57055e64a47d'
             '82ffbd92a084f3e0ad08eca5c5eb59fe6dc93da231367c829f3080b9d82a4bc8'
             '89a4e84dacdec7e021492499670c75e302400d439c18a8b7d789c091a8754bc1'
             '355189c8efe1e0b72712cf473b409f0d8f257987ccc27111e2802e1cdaa0e87f'

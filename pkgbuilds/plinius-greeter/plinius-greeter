@@ -1387,7 +1387,8 @@ class Greeter(Adw.ApplicationWindow):
                                            _("Opens when you unlock the phone, and follows a new password."),
                                            wrap=True))
             rows.append(self.setup_row("own", _("With a password of its own"),
-                                       _("Asked once after each start."), wrap=True))
+                                       _("Asked once after each start. Safer if copies of your files "
+                                         "leave the phone."), wrap=True))
         elif step == "language":
             for entry in LANGUAGES:
                 # The own name, below it the name in the language shown now if that differs

@@ -39,6 +39,8 @@ def private_paths(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "MODE_FILE", str(tmp_path / "config" / "mode"))
     monkeypatch.setattr(mod, "SETUP_ROOT", str(tmp_path / "setup"))
     monkeypatch.setattr(mod, "KEY_DIR", str(tmp_path / "keys"))
+    # The keyring files' folder too: no test reads the real one
+    monkeypatch.setattr(mod, "KEYRING_DIR", str(tmp_path / "keyrings"))
     monkeypatch.setattr(mod, "PINGUARD_CHECK", str(tmp_path / "no-pinguard"))
     monkeypatch.setattr(mod, "UNIX_CHKPWD", str(tmp_path / "no-chkpwd"))
     monkeypatch.setattr(mod, "tell", lambda title, body: TOLD.append((title, body)))
@@ -916,6 +918,62 @@ def test_lock_screen_own_password_is_left_to_its_prompt(mod, lock):
     mod.write_mode("own")
     code, s = lock({BASE + "login": login(password=b"Seven Seas")})
     assert code == 0 and s.log == [] and not mod.has_marker("hold")
+
+
+def keyring_file(tmp_path, hash_byte, name="login.keyring"):
+    """A keyring file's start: header, major, minor, crypto, hash byte, then dummy bytes."""
+    d = tmp_path / "keyrings"
+    d.mkdir(exist_ok=True)
+    (d / name).write_bytes(b"GnomeKeyring\n\r\0\n" + bytes([0, 0, 0, hash_byte]) + b"x" * 40)
+    return d / name
+
+
+def test_lock_screen_writes_an_old_keyring_anew_with_scrypt(mod, lock, tmp_path):
+    """A keyring file with SHA-256 rounds gets the same PIN once more: gnome-keyring writes it
+    anew, with scrypt (gnome-keyring-plinius 0003)."""
+    keyring_file(tmp_path, 0)
+    code, s = lock({BASE + "login": login(password=PIN)})
+    assert code == 0 and ("change", BASE + "login", PIN, PIN) in s.log
+    assert s.cols[BASE + "login"]["password"] == PIN
+
+
+@pytest.mark.parametrize("content", ["scrypt", "short", "other", "missing", "link", "dir"])
+def test_lock_screen_leaves_other_files_alone(mod, lock, tmp_path, content):
+    """Already scrypt, not a keyring file, too short, missing, a link or a folder: no change."""
+    d = tmp_path / "keyrings"
+    if content == "scrypt":
+        keyring_file(tmp_path, 1)
+    elif content == "short":
+        d.mkdir()
+        (d / "login.keyring").write_bytes(b"GnomeKeyring\n\r\0\n\0\0\0")
+    elif content == "other":
+        d.mkdir()
+        (d / "login.keyring").write_bytes(b"[keyring]\ndisplay-name=login\n" + b"\0" * 20)
+    elif content == "link":
+        target = keyring_file(tmp_path, 0, "elsewhere.keyring")
+        (d / "login.keyring").symlink_to(target)
+    elif content == "dir":
+        (d / "login.keyring").mkdir(parents=True)
+    code, s = lock({BASE + "login": login(password=PIN)})
+    assert code == 0 and not any(entry[0] == "change" for entry in s.log)
+
+
+def test_lock_screen_keeps_going_when_writing_anew_fails(mod, lock, tmp_path, monkeypatch,
+                                                         capsys):
+    keyring_file(tmp_path, 0)
+
+    def refuse(self, path, original, password):
+        raise mod.GLib.Error("busy")
+    monkeypatch.setattr(FakeSecrets, "change", refuse)
+    code, s = lock({BASE + "login": login(password=PIN)})
+    assert code == 0 and not s.cols[BASE + "login"]["locked"] and not mod.has_marker("hold")
+    assert "could not write" in capsys.readouterr().err
+
+
+def test_lock_screen_does_not_rewrite_a_keyring_it_could_not_open(mod, lock, tmp_path):
+    keyring_file(tmp_path, 0)
+    code, s = lock({BASE + "login": login(password=b"1111")})
+    assert code == 0 and not any(entry[0] == "change" for entry in s.log)
 
 
 @pytest.mark.parametrize("method,secret", [("pattern", b""), ("pin", b"")])

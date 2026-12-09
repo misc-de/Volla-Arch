@@ -128,7 +128,7 @@ msgid "With a password of its own"
 msgstr ""
 
 #: plinius-greeter:1387
-msgid "Asked once after each start."
+msgid "Asked once after each start. Safer if copies of your files leave the phone."
 msgstr ""
 
 #: plinius-greeter:1429

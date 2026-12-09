@@ -27,7 +27,10 @@ the password the user knows.
                  "lock-screen" (a pattern, a PIN check without plinius-pinguard).
   lock-screen  pam_exec after the lock screen accepted a PIN (argument pin; the PIN on stdin) or
                a pattern (argument pattern): give the keyring the PIN (migrate), open or create
-               it with the PIN (mode pin), then remove "hold".
+               it with the PIN (mode pin), then remove "hold". A keyring file whose key still
+               comes from SHA-256 rounds is written anew once, with scrypt
+               (gnome-keyring-plinius 0003): a copy of it then costs hours, not seconds, to try
+               every PIN on.
   mode         Settings: "mode" prints the mode; "mode pin" or "mode own" reads
                {"current": ..., "new": ...} on stdin and gives the keyring the new password
                ("new" is the PIN for pin and checked with plinius-pinguard-check).
@@ -80,6 +83,11 @@ HOLD_NO_LOCK_SECONDS = 300
 # Copies of keyring files replaced by a move; encrypted with their old password
 BACKUP_ROOT = os.path.join(GLib.get_user_data_dir(), "plinius-login-keyring")
 KEYRING_DIR = os.path.join(GLib.get_user_data_dir(), "keyrings")
+# Start of a keyring file: the header, versions, crypto and the hash byte (0: SHA-256 rounds,
+# 1: scrypt, see gnome-keyring-plinius 0003)
+KEYRING_HEADER = b"GnomeKeyring\n\r\0\n"
+HASH_BYTE = len(KEYRING_HEADER) + 3
+HASH_ITERATED = 0
 MODE_FILE = os.path.join(GLib.get_user_config_dir(), "plinius-login-keyring", "mode")
 
 _ = gettext.translation("plinius-login-keyring", fallback=True).gettext
@@ -336,6 +344,36 @@ def open_with(secrets, password, create=True):
             return None
         log(f"unlocked {login}")
     return login
+
+
+def key_from_rounds():
+    """Whether the file of the login keyring still has its key from SHA-256 rounds."""
+    path = os.path.join(KEYRING_DIR, LOGIN_LABEL + ".keyring")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        head = os.read(fd, HASH_BYTE + 1)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return (len(head) == HASH_BYTE + 1 and head.startswith(KEYRING_HEADER)
+            and head[HASH_BYTE] == HASH_ITERATED)
+
+
+def rewrite_with_scrypt(secrets, login, pin):
+    """Write the open login keyring anew (same password), so its file gets the scrypt key."""
+    if not key_from_rounds():
+        return False
+    try:
+        secrets.change(login, pin, pin)
+    except GLib.Error as error:
+        log(f"could not write {login} anew: {error.message}")
+        return False
+    log(f"login keyring {login} written anew, its key now from scrypt")
+    return True
 
 
 def backup_keyring_files():
@@ -633,6 +671,7 @@ def lock_screen(method, stream):
         login = open_with(secrets, secret)
         if login is not None:
             make_default(secrets, login)
+            rewrite_with_scrypt(secrets, login, secret)
         return 0
     except GLib.Error as error:
         log(f"Secret Service unavailable: {error.message}")
