@@ -4383,52 +4383,69 @@ def play_found_station(hit):
 
 def play_by_name(kind, query):
     """Find the query in Emilia and play the best hit: ('artist'|'song'|'album'|'playlist'|'station', name, by),
-    None when nothing matches, 'off' when her MCP is off. kind: any, album, playlist, station, podcast."""
+    None when nothing matches, 'off' when her MCP is off. kind: any, album, playlist, station, podcast. A query
+    naming an artist ('Greatest Hits von Abba') plays only what is theirs, or a name the whole query equals ('Queen
+    of the Night'): never the title alone by someone else."""
     words = query.split()
+    named = BY.search(query) is not None
+    asked = {}  # Emilia's answers within this query: the lists do not change while words are dropped
+
+    def ask(tool, args):
+        key = (tool, json.dumps(args, sort_keys=True))
+        if key not in asked:
+            asked[key] = mcp_tool(tool, args)
+        return asked[key]
     for n in range(len(words), 0, -1):  # speech recognition adds words ("Queen up"): drop them from the end
         q = " ".join(words[:n])
         title, artist = (BY.split(q, 1) + [""])[:2]
-        ft, fa = fold(title), fold(artist)
+        if named and not artist:
+            break  # the artist named is dropped: the title alone would play anyone's
         if n < len(words) and len(compact(title)) < 4:
             break  # a lone short word left over ("I'm") matches anything
         cands = []  # (score, order, kind, name, by, tool, args)
-        def add(score_of, order, k, name, by, tool, args):
-            fn = fold(name)
-            word_in = lambda a, b: re.search(r"(?<!\w)" + re.escape(a) + r"(?!\w)", b) is not None
-            s = 2 if fn == score_of or compact(fn) == compact(score_of) else 1 if score_of and (
-                word_in(score_of, fn) or (len(fn) > 3 and word_in(fn, score_of))) else 0
-            if s:
-                cands.append((s, -order, k, name, by, tool, args))
-        if kind in ("any", "album"):
-            res = mcp_tool("search_library", {"query": title, "limit": 40})
-            if res is None:
-                return "off"
-            for a in res.get("artists", []):
-                if kind == "any" and not fa:
-                    add(ft, 5, "artist", a, "", "play_artist", {"name": a})
-            for s in res.get("songs", []):
-                if kind == "any" and (not fa or fa in fold(s.get("artist") or "")):
-                    add(ft, 4, "song", s.get("title") or "", s.get("artist") or "", "play_track", {"path": s["path"]})
-            for al in res.get("albums", []):
-                if not fa or fa in fold(al.get("artist") or ""):
-                    add(ft, 3, "album", al.get("album") or "", al.get("artist") or "", "play_album",
-                        {"artist": al.get("artist") or "", "album": al.get("album") or ""})
-        if kind in ("any", "playlist"):
-            res = mcp_tool("list_playlists", {})
-            if res is None:
-                return "off"
-            for p_ in res.get("playlists", []):
-                add(ft, 2, "playlist", p_["name"], "", "play_playlist", {"playlist_id": p_["id"]})
-        if kind in ("any", "station"):
-            res = mcp_tool("list_stations", {})
-            if res is None:
-                return "off"
-            for st in res.get("stations", []):
-                add(ft, 1, "station", st["name"], "", "play_station", {"station_id": st["id"]})
-            if n == len(words) and not any(c[0] == 2 for c in cands):
-                st = near_station(query, res.get("stations", []))
-                if st:
-                    cands.append((2, -1, "station", st["name"], "", "play_station", {"station_id": st["id"]}))
+        stations = []
+        # the title by the artist; with an artist, also the whole query as one name, matched in full only
+        for t, a, whole in [(title, artist, False)] + ([(q, "", True)] if artist else []):
+            ft, fa = fold(t), fold(a)
+            def add(order, k, name, by, tool, args):
+                fn = fold(name)
+                word_in = lambda a, b: re.search(r"(?<!\w)" + re.escape(a) + r"(?!\w)", b) is not None
+                s = 2 if fn == ft or compact(fn) == compact(ft) else 1 if ft and not whole and (
+                    word_in(ft, fn) or (len(fn) > 3 and word_in(fn, ft))) else 0
+                if s:
+                    cands.append((s, -order, k, name, by, tool, args))
+            if kind in ("any", "album"):
+                res = ask("search_library", {"query": t, "limit": 40})
+                if res is None:
+                    return "off"
+                for a_ in res.get("artists", []):
+                    if kind == "any" and not fa:
+                        add(5, "artist", a_, "", "play_artist", {"name": a_})
+                for s_ in res.get("songs", []):
+                    if kind == "any" and (not fa or fa in fold(s_.get("artist") or "")):
+                        add(4, "song", s_.get("title") or "", s_.get("artist") or "", "play_track",
+                            {"path": s_["path"]})
+                for al in res.get("albums", []):
+                    if not fa or fa in fold(al.get("artist") or ""):
+                        add(3, "album", al.get("album") or "", al.get("artist") or "", "play_album",
+                            {"artist": al.get("artist") or "", "album": al.get("album") or ""})
+            if kind in ("any", "playlist"):
+                res = ask("list_playlists", {})
+                if res is None:
+                    return "off"
+                for p_ in res.get("playlists", []):
+                    add(2, "playlist", p_["name"], "", "play_playlist", {"playlist_id": p_["id"]})
+            if kind in ("any", "station"):
+                res = ask("list_stations", {})
+                if res is None:
+                    return "off"
+                stations = res.get("stations", [])
+                for st in stations:
+                    add(1, "station", st["name"], "", "play_station", {"station_id": st["id"]})
+        if n == len(words) and stations and not any(c[0] == 2 for c in cands):
+            st = near_station(query, stations)
+            if st:
+                cands.append((2, -1, "station", st["name"], "", "play_station", {"station_id": st["id"]}))
         if cands:
             s, _, k, name, by, tool, args = max(cands, key=lambda c: (c[0], c[1]))
             mcp_tool(tool, args)

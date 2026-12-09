@@ -872,6 +872,28 @@ def test_of_two_albums_by_one_name_the_artist_named_plays(ai, library):
     assert library[1] == [("play_album", {"artist": "ABBA", "album": "Greatest Hits"})]
 
 
+def test_an_album_by_another_artist_does_not_play(ai, library):
+    # Queen's album has the title, but Abba was named: dropping "von Abba" must not play it
+    assert ai.play_by_name("album", "A Night at the Opera von Abba") is None
+    assert library[1] == []
+
+
+@pytest.mark.parametrize("query", ["Queen of the Night", "Queen of the Night up"])
+def test_a_title_with_of_in_it_plays_as_one_name(ai, library, query):
+    library[0]["search_library"]["songs"].append({"title": "Queen of the Night", "artist": "Whitney Houston",
+                                                  "path": "/m/qn.flac"})
+    assert ai.play_by_name("any", query) == ("song", "Queen of the Night", "Whitney Houston")
+    assert library[1] == [("play_track", {"path": "/m/qn.flac"})]
+
+
+def test_emilia_is_asked_once_for_each_list(ai, library, monkeypatch):
+    asked = []
+    tool = ai.mcp_tool
+    monkeypatch.setattr(ai, "mcp_tool", lambda name, args, timeout=10: asked.append(name) or tool(name, args))
+    assert ai.play_by_name("station", "Deutschlandfunk bitte jetzt") == ("station", "Deutschlandfunk", "")
+    assert asked == ["list_stations", "play_station"]
+
+
 def test_a_lone_short_word_left_matches_nothing(ai, library):
     assert ai.play_by_name("any", "Im Wald") is None and library[1] == []
 
