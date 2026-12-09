@@ -37,6 +37,8 @@ EXPECTED = {
     ("mobi.phosh.osk.Completers", "default"): "'words'",
     # Without it Phosh shows no on-screen keyboard at all
     ("org.gnome.desktop.a11y.applications", "screen-keyboard-enabled"): "true",
+    # Location from GPS for the apps that are allowed it (the faster fix, plinius-epo, stays off)
+    ("org.gnome.system.location", "enabled"): "true",
     # Emergency button on the lock screen and in the power menu
     ("mobi.phosh.shell.emergency-calls", "enabled"): "true",
     # Our tiles (phosh-plinius' override comes after device-volla-ansuz' and wins)

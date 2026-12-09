@@ -40,6 +40,7 @@ restarts greetd.service
 setting org.plinius.dictate enabled true
 setting mobi.phosh.osk.Completers default 'words'
 setting org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+setting org.gnome.system.location enabled true
 setting mobi.phosh.shell.emergency-calls enabled true
 setting mobi.phosh.shell.plugins quick-settings ['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', 'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', 'desktop-vnc-quick-setting', 'file-sharing-quick-setting']
 setting mobi.phosh.shell.plugins status-icons ['camera-status-icon', 'nfc-status-icon']

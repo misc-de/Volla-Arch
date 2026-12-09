@@ -7,6 +7,12 @@ screen-keyboard-enabled=true
 [mobi.phosh.shell.plugins:Phosh]
 quick-settings=['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting']
 
+# Location on from the start: apps get the position from GPS only (geoclue-plinius, no network
+# sources), and each app still asks before it gets it. The faster fix with MediaTek's orbit
+# predictions stays off (plinius-epo.conf), it would show the phone's address to their servers.
+[org.gnome.system.location]
+enabled=true
+
 # plinius-suspend puts the phone to sleep whenever the display is off. gsd-power's own suspend
 # after inactivity would go through logind instead (seat pause, no check of the display; a suspend
 # with the display on hangs the display driver), so it stays off (docs/STANDBY.md).
