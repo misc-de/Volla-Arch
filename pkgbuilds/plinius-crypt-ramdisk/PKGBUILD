@@ -2,7 +2,7 @@
 
 pkgname=plinius-crypt-ramdisk
 pkgver=0.1
-pkgrel=10
+pkgrel=11
 pkgdesc="Password prompt of plinius-crypt for the phone's Halium ramdisk: programs and scripts, put into vendor_boot and init_boot by the phone after a trial start"
 # The programs run on the phone only
 arch=(aarch64)
