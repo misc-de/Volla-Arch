@@ -34,9 +34,18 @@ def load(monkeypatch, tmp_path, state=True):
                     Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
 
 
+# The unique names of the services whose signals the assistant takes (from_owner): what the tests send comes
+# from them; their own tests below send from others
+DICTATE, SPEECH = ":1.9", ":1.5"
+
+
 @pytest.fixture
 def ai(monkeypatch, tmp_path):
-    return load(monkeypatch, tmp_path)
+    mod = load(monkeypatch, tmp_path)
+    mod.OWNERS.update({"org.plinius.Dictate1": DICTATE, "org.plinius.Speech1": SPEECH})
+    # WirePlumber's long press of a headset comes from :1.7 (from_unit has its own tests)
+    monkeypatch.setattr(mod, "from_unit", lambda sender, units: sender == ":1.7" and units == mod.HANDSFREE_UNITS)
+    return mod
 
 
 # --- log --------------------------------------------------------------------------------------------------
@@ -46,7 +55,14 @@ def test_log_goes_to_the_state_directory(ai, tmp_path, capsys):
     assert len(lines) == 1
     entry = json.loads(lines[0])
     assert entry["intent"] == "time" and re.fullmatch(r"\d\d:\d\d:\d\d", entry["at"])
-    assert json.loads(capsys.readouterr().out) == entry
+    # Not to stdout: that is the journal
+    assert capsys.readouterr().out == ""
+
+
+def test_a_dry_run_shows_the_log_on_the_terminal(ai, monkeypatch, capsys):
+    monkeypatch.setattr(ai, "DRY", True)
+    ai.log({"intent": "time"})
+    assert json.loads(capsys.readouterr().out)["intent"] == "time"
 
 
 def test_log_without_xdg_state_home(monkeypatch, tmp_path):
@@ -221,7 +237,53 @@ def mcp(ai, tmp_path, monkeypatch):
     monkeypatch.setattr(ai, "launch_app", launch)
     monkeypatch.setattr(ai.subprocess, "run", run)
     monkeypatch.setattr(ai.time, "sleep", lambda s: None)
+    # Emilia's server, this account's, listens on her port (8770 = 0x2242); tcp6 is not there
+    net = tmp_path / "net"
+    net.mkdir()
+    tcp_table(net / "tcp", [("0100007F:2242", os.getuid())])
+    monkeypatch.setattr(ai, "NET_TCP", (str(net / "tcp"), str(net / "tcp6")))
+    state["net"] = net
     return state
+
+
+def tcp_table(path, sockets, state="0A"):
+    """/proc/net/tcp with the sockets (local address, uid) in state (0A: LISTEN)."""
+    rows = ["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"]
+    rows += [f"   {i}: {addr} 00000000:0000 {state} 00000000:00000000 00:00000000 00000000  {uid}        0 {1000 + i} 1 0"
+             for i, (addr, uid) in enumerate(sockets)]
+    path.write_text("\n".join(rows) + "\n")
+
+
+@pytest.mark.parametrize("v4, v6, mine", [
+    ([("0100007F:2242", "me")], None, True),
+    ([("00000000:2242", "me"), ("0100007F:1F90", 0)], None, True),       # any address; another port is not hers
+    ([("0100007F:2242", 0)], None, False),                                # another user took the port
+    ([("0100007F:2242", "me")], [("00000000000000000000000000000000:2242", 0)], False),  # and on IPv6 too
+    ([], [("00000000000000000000000001000000:2242", "me")], True),        # ::1 alone
+    ([("0100007F:2242", "me")], [], True),
+    ([], [], False),                                                      # nobody listens
+])
+def test_mcp_token_only_to_this_accounts_server(ai, tmp_path, mcp, v4, v6, mine):
+    me = os.getuid()
+    tcp_table(mcp["net"] / "tcp", [(a, me if u == "me" else u) for a, u in v4])
+    if v6 is not None:
+        tcp_table(mcp["net"] / "tcp6", [(a, me if u == "me" else u) for a, u in v6])
+    assert ai.port_is_mine(8770) is mine
+
+
+def test_mcp_port_of_another_user_gets_no_token(ai, tmp_path, mcp):
+    emilia_db(tmp_path / "home")
+    mcp["up"] = True
+    tcp_table(mcp["net"] / "tcp", [("0100007F:2242", os.getuid() + 1)])
+    with pytest.raises(RuntimeError, match="held by another user"):
+        ai.emilia_mcp("search", {"query": "Queen"})
+    # The secret is not even read, nothing is sent
+    assert mcp["secrets"] == [] and mcp["requests"] == []
+
+
+def test_mcp_a_socket_not_listening_does_not_count(ai, tmp_path, mcp):
+    tcp_table(mcp["net"] / "tcp", [("0100007F:2242", 0)], state="01")  # a connection to her port, not a server
+    assert ai.port_is_mine(8770) is False
 
 
 def test_mcp_off_starts_nothing(ai, tmp_path, mcp):
@@ -345,9 +407,12 @@ def test_language_model_unit(ai):
     assert exec_start[0] == "/usr/bin/llama-server"
     opt = dict(zip(exec_start, exec_start[1:]))
     assert opt["-m"] == model
-    # the script asks the address the server listens on, and only on the loopback address
-    assert ai.LLM == f"http://{opt['--host']}:{opt['--port']}/v1/chat/completions"
-    assert opt["--host"] == "127.0.0.1"
+    # the server listens on a Unix socket in its runtime directory, which the script asks; no port at all
+    assert opt["--host"] == "%t/plinius-ai-llm/llm.sock" and "--port" not in opt
+    assert ai.LLM_SOCKET == os.path.join(ai.RUNTIME, "plinius-ai-llm", "llm.sock")
+    assert llm["Service"]["RuntimeDirectory"] == "plinius-ai-llm"
+    assert llm["Service"]["RuntimeDirectoryMode"] == "0700"
+    assert llm["Service"]["RestrictAddressFamilies"] == "AF_UNIX"
     assert opt["--load-mode"] == "mmap+mlock"  # llama.cpp b13023 has no --mlock any more
     service = llm["Service"]
     assert service["ProtectHome"] == "read-only" and service["ProtectSystem"] == "strict"
@@ -694,7 +759,8 @@ def test_letters_heard_are_asked_again_and_the_context_stays(ai, dialog, monkeyp
     (text, then), = said
     assert text == "Wie bitte?" and then is not None
     entry = logged[-1]
-    assert entry["intent"] == "unclear" and entry["listen"] == ai.FOLLOW_ASK and entry["text"] == "T S F"
+    # What was heard may be part of a name: not logged
+    assert entry["intent"] == "unclear" and entry["listen"] == ai.FOLLOW_ASK and "text" not in entry
     then()
     assert ai.CURRENT.kind == "follow" and ai.CURRENT.kw == {"seconds": ai.FOLLOW_ASK}
     # Asking again keeps the context alive: the repeated question still refers to today's list
@@ -906,7 +972,7 @@ def listening(ai, glib):
 
 
 def activity(r, a):
-    r.on_signal(None, None, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Activity", GLib.Variant("(s)", (a,)), None)
+    r.on_signal(None, DICTATE, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Activity", GLib.Variant("(s)", (a,)), None)
 
 
 def test_three_quiet_seconds_end_the_request(ai, monkeypatch):
@@ -1148,7 +1214,9 @@ def test_locked_phone_without_the_lock_screen_setting(ai, dialog, monkeypatch):
     ai.CURRENT = r
     r.handle("Wie spät ist es?")  # not even the time: no model asked
     assert [text for text, _then in said] == ["Bitte entsperren Sie zuerst das Telefon."]
-    assert logged[-1]["intent"] == "locked" and ai.context() is None and ai.CURRENT is r
+    # Nothing of the request in the log; on the locked phone the microphone does not stay open after the answer
+    assert logged[-1]["intent"] == "locked" and "text" not in logged[-1] and "listen" not in logged[-1]
+    assert said[0][1] is None and ai.context() is None and ai.CURRENT is None
 
 
 def test_follow_up_in_the_language_set(ai, dialog, monkeypatch):
@@ -1285,13 +1353,16 @@ def bus(ai, monkeypatch):
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
     monkeypatch.setattr(ai, "default_source", lambda: "hal_input")  # no headset
     monkeypatch.setattr(ai, "hotwords", lambda language, access: [])  # their own tests below
+    monkeypatch.setattr(ai, "from_owner", lambda name, sender: True)  # their own tests below
+    monkeypatch.setattr(ai, "name_owner", lambda name: ":1.80" if name == ai.CONVERSATIONS else None)
+    monkeypatch.setattr(ai, "duck", lambda: calls.append("duck"))
     ai.export_phase()
     ai.CURRENT = None
     return session, owned, calls, said, logged
 
 
 def heard(r, text):
-    r.on_signal(None, None, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Text", GLib.Variant("(s)", (text,)), None)
+    r.on_signal(None, DICTATE, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Text", GLib.Variant("(s)", (text,)), None)
 
 
 def run_idle(ai):
@@ -1319,9 +1390,15 @@ def test_the_button_comes_as_a_method_call(ai, bus, monkeypatch, method, called)
     got, returned = [], []
     monkeypatch.setattr(ai, "press", lambda: got.append("press"))
     monkeypatch.setattr(ai, "stop", lambda: got.append("stop"))
-    invocation = types.SimpleNamespace(return_value=returned.append)
+    monkeypatch.setattr(ai, "from_button", lambda sender: sender == ":1.20")
+    invocation = types.SimpleNamespace(return_value=returned.append,
+                                       return_dbus_error=lambda name, text: returned.append((name, text)))
     ai.on_method_call(None, ":1.20", "/org/plinius/Assistant1", "org.plinius.Assistant1", method, None, invocation)
     assert got == [called] and returned == [None]
+    # Anyone else (an app) is refused: it would hear what is said without the microphone's permission
+    ai.on_method_call(None, ":1.66", "/org/plinius/Assistant1", "org.plinius.Assistant1", method, None, invocation)
+    assert got == [called] and returned[-1] == ("org.plinius.Assistant1.Error.NotAllowed",
+                                                "Only the assistant button may do this")
 
 
 def test_state_changes_are_signalled_once(ai, bus):
@@ -1346,9 +1423,10 @@ def test_a_round_listens_works_and_ends(ai, bus, monkeypatch):
     session, _owned, calls, said, _logged = bus
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "time - casual de")
     r = ai.CURRENT = ai.Round()
-    assert ai.PHASE == "listening" and calls == ["Start"]
+    # Music down before the microphone opens
+    assert ai.PHASE == "listening" and calls == ["duck", "Start"]
     heard(r, "Wie spät ist es")
-    assert ai.PHASE == "working" and calls == ["Start", "Stop"]  # signalled before the model is asked
+    assert ai.PHASE == "working" and calls == ["duck", "Start", "Stop"]  # signalled before the model is asked
     run_idle(ai)
     assert session.states() == ["listening", "working", "idle"]
     # the time, spoken once the light is out; the round waits for it, then the microphone opens again
@@ -1452,7 +1530,7 @@ def test_the_microphone_level_goes_on_to_phosh(ai, bus):
     session, *_ = bus
     r = ai.CURRENT = ai.Round()
     assert [s[2] for s in session.subs] == ["Text", "Activity", "Level"]
-    r.on_signal(None, None, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Level", GLib.Variant("(d)", (0.62,)), None)
+    r.on_signal(None, DICTATE, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Level", GLib.Variant("(d)", (0.62,)), None)
     dest, path, iface, name, params = session.emitted[-1]
     assert (dest, path, iface, name) == (None, "/org/plinius/Assistant1", "org.plinius.Assistant1", "Level")
     assert params.unpack() == (0.62,) and ai.PHASE == "listening"
@@ -1689,8 +1767,9 @@ def test_interrupting_speech_alone(ai, voice, monkeypatch):
 
 # --- the model, asked while the button keeps working --------------------------------------------------------
 @pytest.fixture
-def model(ai, monkeypatch):
+def model(ai, monkeypatch, tmp_path):
     import http.server
+    import socketserver
     import threading
     gate, seen = threading.Event(), []
 
@@ -1712,9 +1791,13 @@ def model(ai, monkeypatch):
         def log_message(self, *a):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
+    path = tmp_path / "llm.sock"
+    server = Server(str(path), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    monkeypatch.setattr(ai, "LLM", f"http://127.0.0.1:{server.server_port}/v1/chat/completions")
+    monkeypatch.setattr(ai, "LLM_SOCKET", str(path))
     yield seen, gate
     gate.set()
     server.shutdown()
@@ -2183,11 +2266,19 @@ def test_each_turn_goes_out_on_the_bus(ai, bus, clock):
     session, *_ = bus
     ai.record("a", "Noch fünf Minuten.")
     dest, path, iface, name, params = session.emitted[-1]
-    assert (dest, path, iface, name) == (None, "/org/plinius/Assistant1", "org.plinius.Assistant1", "Turn")
+    # To the Assistant app alone, not to everyone on the bus
+    assert (dest, path, iface, name) == (":1.80", "/org/plinius/Assistant1", "org.plinius.Assistant1", "Turn")
     assert params.get_type_string() == "(xssd)"
     assert params.unpack() == (int(clock[0] * 1000), "a", "Noch fünf Minuten.", clock[0])
     (_p, iface_info, *_), = session.registered
     assert [s.name for s in iface_info.signals] == ["Level", "Turn"]
+
+
+def test_no_turn_without_the_assistant_app(ai, bus, clock, monkeypatch):
+    session, *_ = bus
+    monkeypatch.setattr(ai, "name_owner", lambda name: None)  # the app is not open: nobody is told
+    ai.record("a", "Noch fünf Minuten.")
+    assert [e for e in session.emitted if e[3] == "Turn"] == []
 
 
 @pytest.fixture
@@ -3603,6 +3694,25 @@ def test_always_reads_through_the_speaker(ai, aloud, monkeypatch):
     assert said == [("Neue Nachricht von Anna Weber: Hallo.", "de")]
 
 
+@pytest.mark.parametrize("sink, rows, spoken", [
+    # The loudspeaker of the locked phone: who wrote, never what (a one-time code)
+    ("hal_output", [(1, "Code 123456", 0)], "Neue Nachricht von Anna Weber."),
+    ("hal_output", [(1, "Eins", 0), (2, "Zwei", 0), (1, "Drei", 0)],
+     "3 neue Nachrichten, von Anna Weber und einer unbekannten Nummer."),
+    ("hal_output", [(1, "a", 0), (1, "b", 0), (1, "c", 0), (2, "d", 0)], "4 neue Nachrichten."),
+    # Into a headset the text as unlocked
+    ("bluez_output.00_11.1", [(1, "Code 123456", 0)], "Neue Nachricht von Anna Weber: Code 123456."),
+])
+def test_the_locked_phone_says_aloud_only_who_wrote(ai, aloud, monkeypatch, sink, rows, spoken):
+    said, new, _ = aloud
+    monkeypatch.setattr(ai, "read_messages_mode", lambda: "always")
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "default_sink", lambda: sink)
+    new(*rows)
+    ai.watch_messages()
+    assert said == [(spoken, "de")]
+
+
 @pytest.mark.parametrize("busy", ["call", "conversation", "speaking"])
 def test_messages_wait_for_the_call_or_the_conversation(ai, aloud, monkeypatch, busy):
     said, new, _ = aloud
@@ -4536,3 +4646,186 @@ def test_open_file_launches_the_default_app(ai, monkeypatch, tmp_path):
     monkeypatch.setattr(ai.Gio.AppInfo, "launch_default_for_uri", lambda uri, ctx: launched.append(uri))
     ai.open_file(str(tmp_path / "a b.pdf"))
     assert launched == [(tmp_path / "a b.pdf").as_uri()]
+
+
+# --- who may speak to the assistant and for its services ---------------------------------------------------------
+class OwnerBus:
+    """GetNameOwner and GetConnectionUnixProcessID as the bus answers them."""
+
+    def __init__(self, owners, pids=None):
+        self.owners, self.pids, self.asked = owners, pids or {}, []
+
+    def call_sync(self, name, path, iface, method, args, rtype, flags, timeout, cancel):
+        arg = args.unpack()[0]
+        self.asked.append((method, arg))
+        table = self.owners if method == "GetNameOwner" else self.pids
+        if arg not in table:
+            raise GLib.Error("org.freedesktop.DBus.Error.NameHasNoOwner")
+        return GLib.Variant("(s)" if method == "GetNameOwner" else "(u)", (table[arg],))
+
+
+def test_signals_only_from_the_owner_of_the_name(ai, monkeypatch):
+    bus = OwnerBus({"org.plinius.Dictate1": ":1.30"})
+    monkeypatch.setattr(ai, "SESSION", bus)
+    ai.OWNERS.clear()
+    assert ai.from_owner("org.plinius.Dictate1", ":1.30") is True
+    assert ai.from_owner("org.plinius.Dictate1", ":1.30") is True and len(bus.asked) == 1  # kept
+    # Another program on the bus: refused, the owner asked again (it may have been started anew)
+    assert ai.from_owner("org.plinius.Dictate1", ":1.66") is False and len(bus.asked) == 2
+    bus.owners["org.plinius.Dictate1"] = ":1.31"  # started anew
+    assert ai.from_owner("org.plinius.Dictate1", ":1.31") is True
+    assert ai.from_owner("org.plinius.Dictate1", None) is False
+    assert ai.from_owner("org.plinius.Speech1", ":1.31") is False  # nobody owns it
+    assert ai.OWNERS["org.plinius.Speech1"] is None
+
+
+def test_a_yes_from_another_program_is_not_heard(ai, bus, monkeypatch):
+    session, _owned, calls, said, logged = bus
+    monkeypatch.setattr(ai, "from_owner", lambda name, sender: sender == DICTATE)
+    done = []
+    r = ai.CURRENT = ai.Round("confirm", ai.Confirm("Anna anrufen?", lambda: done.append(1)), "de", "casual")
+    r.on_signal(None, ":1.66", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Text", GLib.Variant("(s)", ("Ja",)), None)
+    r.on_signal(None, ":1.66", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Activity",
+                GLib.Variant("(s)", ("speech",)), None)
+    assert r.listening and "speech" not in r.t and ai.GLib.of_kind("idle") == []
+    heard(r, "Ja")
+    run_idle(ai)
+    assert done == [1]
+
+
+def test_speech_finished_only_from_plinius_speech(ai, voice, monkeypatch):
+    session, _calls = voice
+    monkeypatch.setattr(ai, "name_owner", lambda name: SPEECH)
+    after = []
+    ai.speak("Zwei Termine.", "de", then=lambda: after.append(1))
+    *_, fire, data = session.subs[0]
+    fire(None, ":1.66", "/org/plinius/Speech1", "org.plinius.Speech1", "Finished", GLib.Variant("(ub)", (7, True)), data)
+    assert session.unsubs == [] and ai.SPEAKING is not None
+    finished(session, 1, 7)
+    assert session.unsubs == [1]
+
+
+def proc_of(ai, monkeypatch, cgroups, exes):
+    """/proc/<pid>/cgroup and /proc/<pid>/exe as the assistant reads them."""
+    real_open = open
+
+    def fake_open(path, *a, **k):
+        m = re.fullmatch(r"/proc/(\d+)/cgroup", str(path))
+        if not m:
+            return real_open(path, *a, **k)
+        if int(m[1]) not in cgroups:
+            raise FileNotFoundError(path)
+        return io.StringIO(f"0::{cgroups[int(m[1])]}\n")
+
+    def readlink(path):
+        pid = int(path.split("/")[2])
+        if pid not in exes:
+            raise PermissionError(path)
+        return exes[pid]
+    monkeypatch.setattr(ai, "open", fake_open, raising=False)
+    monkeypatch.setattr(ai, "os", Proxy(os, readlink=readlink))
+
+
+APP_SLICE = "/user.slice/user-1000.slice/user@1000.service/app.slice/"
+
+
+def test_press_only_from_the_button_or_the_phone(ai, monkeypatch):
+    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, {":1.20": 20, ":1.21": 21, ":1.22": 22, ":1.23": 23, ":1.24": 24}))
+    proc_of(ai, monkeypatch, {20: APP_SLICE + "app-plinius\\x2dassist@autostart.service", 21: APP_SLICE + "app-gnome-org.example.Spy-9.scope",
+                              22: "/user.slice/user-1000.slice/session-2.scope", 24: APP_SLICE + "app-x.scope"},
+            {20: "/usr/bin/plinius-assist (deleted)", 21: "/usr/bin/python3", 22: "/usr/bin/bash"})
+    assert ai.from_button(":1.20") is True     # the button, updated while it runs
+    assert ai.from_button(":1.21") is False    # an app
+    assert ai.from_button(":1.22") is True     # a login shell: outside the apps
+    assert ai.from_button(":1.23") is False    # its process has gone
+    assert ai.from_button(":1.24") is False    # an app whose program cannot be read
+    assert ai.from_button(":1.99") is False    # not on the bus
+    assert ai.from_button(None) is False
+
+
+def test_headset_press_only_from_wireplumber(monkeypatch, tmp_path):
+    ai = load(monkeypatch, tmp_path)  # without the fixture's stand-in for from_unit
+    me = os.getuid()
+    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, {":1.7": 7, ":1.8": 8, ":1.9": 9}))
+    proc_of(ai, monkeypatch, {7: f"/user.slice/user-{me}.slice/user@{me}.service/session.slice/wireplumber.service",
+                              8: f"/user.slice/user-{me}.slice/user@{me}.service/app.slice/app-x.scope",
+                              9: "/system.slice/wireplumber.service"}, {})
+    assert ai.from_unit(":1.7", ai.HANDSFREE_UNITS) is True
+    assert ai.from_unit(":1.8", ai.HANDSFREE_UNITS) is False
+    assert ai.from_unit(":1.9", ai.HANDSFREE_UNITS) is False  # not this account's
+    assert ai.from_unit(None, ai.HANDSFREE_UNITS) is False
+    started = []
+    monkeypatch.setattr(ai, "start_round", lambda **k: started.append(k))
+    monkeypatch.setattr(ai, "log", lambda e: None)
+    ai.on_voice_recognition(None, ":1.8", "/org/plinius/HandsFree1", "org.plinius.HandsFree1", "VoiceRecognition",
+                            GLib.Variant("(sb)", ("00:11:22:33:44:55", True)), None)
+    assert started == []
+
+
+@pytest.mark.parametrize("text, yes", [
+    ("Ja", True), ("Ja.", True), ("Ja, bitte.", True), ("Ja, mach das", True), ("Okay", True), ("Klar!", True),
+    ("Yeah.", True), ("Yes, please", True), ("Sure, go ahead", True), ("Oui, d'accord", True), ("Vas-y", True),
+    ("Sí, claro", True), ("De acuerdo", True), ("Hazlo", True), ("Gerne", True),
+    ("", False), ("Nein", False), ("Ja nein", False), ("Nicht ok", False), ("Bitte", False),
+    # A yes inside a longer sentence: someone talking nearby, a song
+    ("Klar, dass der Zug wieder zu spät ist", False), ("Ok, ich komme gleich", False),
+    ("ja ja ja ja ja", False), ("Mach das Licht aus", False),
+])
+def test_a_yes_is_an_answer_of_its_own(ai, text, yes):
+    assert ai.is_yes(text) is yes
+
+
+@pytest.mark.parametrize("intent, is_locked, logged_text", [
+    ("time", False, True), ("setting", False, True), ("timer", False, True),
+    ("time", True, False),                       # nothing of what is heard on the locked phone
+    ("question", False, False), ("translate", False, False), ("music", False, False), ("weather", False, False),
+    ("contact", False, False), ("other", False, False),
+])
+def test_only_requests_to_the_phone_itself_are_logged_with_their_words(ai, dialog, intent, is_locked, logged_text):
+    _said, _rounds, logged = dialog
+    r = ai.Round()
+    r.prefs, r.locked, r.raw2 = dict(ai.PREFS), is_locked, "raw"
+    r.error = "ValueError: Anna Weber"
+    r.reply("Wie spät ist es?", intent, "-", False, "de", "Zehn Uhr.")
+    entry = logged[-1]
+    assert ("text" in entry and "reply" in entry) is logged_text
+    assert (entry["stage2"] == "raw") is logged_text
+    assert entry["error"] == ("ValueError: Anna Weber" if logged_text else "ValueError")
+
+
+def test_no_open_microphone_after_an_answer_on_the_locked_phone(ai, dialog, monkeypatch):
+    said, _rounds, logged = dialog
+    monkeypatch.setattr(ai, "locked", lambda: True)  # the lock screen allows the assistant (default)
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "time - casual de")
+    r = ai.CURRENT = ai.Round()
+    r.handle("Wie spät ist es?")
+    (text, then), = said
+    assert then is None and "listen" not in logged[-1] and ai.CURRENT is None
+    # A question it asks still waits for its answer
+    r = ai.CURRENT = ai.Round()
+    r.prefs, r.locked, r.listen = dict(ai.PREFS), True, ai.FOLLOW_ASK
+    r.reply("x", "alarm", "-", False, "de", "Welcher Wecker?")
+    assert said[-1][1] is not None and logged[-1]["listen"] == ai.FOLLOW_ASK
+
+
+def test_a_reply_outside_a_request_asks_the_lock_screen(ai, dialog, monkeypatch):
+    _said, _rounds, logged = dialog
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    r = ai.Round()
+    r.prefs = dict(ai.PREFS)
+    r.reply("Wie spät ist es?", "time", "-", False, "de", "Zehn Uhr.")  # an emergency's or a ringing call's path
+    assert "text" not in logged[-1] and "listen" not in logged[-1]
+
+
+def test_music_down_whenever_the_microphone_opens(ai, bus):
+    _session, _owned, calls, *_ = bus
+    for kind in ("command", "follow", "confirm"):
+        calls.clear()
+        ai.Round(kind, ai.Confirm("Anrufen?", lambda: None) if kind == "confirm" else None)
+        assert calls[:2] == ["duck", "Start"]
+
+
+def test_the_model_through_a_missing_socket(ai, monkeypatch, tmp_path):
+    monkeypatch.setattr(ai, "LLM_SOCKET", str(tmp_path / "none.sock"))
+    with pytest.raises(OSError):
+        ai.llm("system", "Wie spät ist es")

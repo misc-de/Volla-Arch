@@ -10,19 +10,23 @@ PartOf=plinius-ai-assistant.service
 # limit for that comes from user@.service.d/50-plinius-ai-memlock.conf. Without it llama-server
 # warns and runs unlocked.
 ExecStart=/usr/bin/llama-server -m %h/.local/share/plinius-ai/models/assistant.gguf \
-	-t 4 -c 2048 -np 1 --jinja --load-mode mmap+mlock --host 127.0.0.1 --port 8099
+	-t 4 -c 2048 -np 1 --jinja --load-mode mmap+mlock --host %t/plinius-ai-llm/llm.sock
+# The assistant reaches it through a Unix socket in the runtime directory (0700): no other account and nothing
+# from the network can ask the model, as a port on the loopback address would let them
+RuntimeDirectory=plinius-ai-llm
+RuntimeDirectoryMode=0700
 CPUAffinity=4-7
 Restart=on-failure
 RestartSec=10
-# GGUF readers have had holes: the server sees its model read-only, writes nothing and only
-# listens on the loopback address
+# GGUF readers have had holes: the server sees its model read-only, writes nothing but its socket and
+# has no network at all
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictAddressFamilies=AF_UNIX
 RestrictNamespaces=yes
 RestrictRealtime=yes
 LockPersonality=yes

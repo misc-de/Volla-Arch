@@ -150,7 +150,8 @@ def test_place_route_app_and_language(ai):
 
 
 def test_answers_and_counting(ai):
-    assert ai.YES.search("Sí, claro") and ai.YES.search("Vale") and not ai.YES.search("Nunca")
+    assert ai.is_yes("Sí, claro") and ai.is_yes("Vale") and ai.is_yes("Sí, por favor") and not ai.is_yes("Nunca")
+    assert not ai.is_yes("Vale, pero llama a mi madre")  # a yes inside a longer sentence confirms nothing
     assert ai.NO.search("No, incorrecto")
     assert ai.ordinal("el segundo", 3) == 1 and ai.ordinal("el último", 3) == 2 and ai.ordinal("la tercera", 3) == 2
     assert ai.episode_number("el penúltimo episodio") == 2

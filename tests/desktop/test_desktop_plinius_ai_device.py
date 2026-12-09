@@ -183,7 +183,9 @@ def test_locked_asks_the_screensaver(ai, phone):
     phone.session.methods["GetActive"] = GLib.Variant("(b)", (True,))
     assert ai.locked() is True
     phone.session.methods["GetActive"] = GLib.Error("no screensaver")
-    assert ai.locked() is False  # Phosh not there yet: nothing is held back
+    assert ai.locked() is True  # Phosh restarting or hanging: the phone may be locked, nothing personal
+    phone.session.methods["GetActive"] = None
+    assert ai.locked() is True  # no reply at all
 
 
 @pytest.mark.parametrize("state, charging", [(1, True), (4, True), (2, False), (5, False)])
@@ -312,10 +314,15 @@ def test_file_sharing_runs_only_on_its_network(ai, phone):
 
 
 def test_vnc_caffeine_and_unknown(ai, phone):
+    # Whether its socket unit runs, asked from systemd: never an enable link (VNC is off after a reboot)
+    phone.session.methods["GetUnit"] = GLib.Error("org.freedesktop.systemd1.NoSuchUnit")  # not loaded
     assert ai.state("vnc") is False
-    os.makedirs(os.path.dirname(ai.VNC_ON))
-    open(ai.VNC_ON, "w").close()
+    phone.session.methods["GetUnit"] = v("(o)", ("/org/freedesktop/systemd1/unit/plinius_2ddesktop_2esocket",))
+    phone.session.props[("org.freedesktop.systemd1.Unit", "ActiveState")] = v("s", "inactive")
+    assert ai.state("vnc") is False
+    phone.session.props[("org.freedesktop.systemd1.Unit", "ActiveState")] = v("s", "active")
     assert ai.state("vnc") is True
+    assert phone.session.made("GetUnit")[-1] == ("plinius-desktop.socket",)
     assert ai.state("caffeine") is False
     ai.CAFFEINE.append(7)
     assert ai.state("caffeine") is True
@@ -458,8 +465,9 @@ def test_file_sharing_only_on_a_protected_network(ai, phone):
 def test_vnc_switches_its_socket_when_installed(ai, phone):
     ai.apply_setting("vnc", True)
     ai.apply_setting("vnc", False)
-    assert phone.run == [["systemctl", "--user", "enable", "--now", "plinius-desktop.socket"],
-                         ["systemctl", "--user", "disable", "--now", "plinius-desktop.socket"]]
+    # Started and stopped, never enabled: VNC is off after every reboot
+    assert phone.run == [["systemctl", "--user", "start", "plinius-desktop.socket"],
+                         ["systemctl", "--user", "stop", "plinius-desktop.socket"]]
     phone.exists["/usr/lib/plinius-desktop/plinius-desktop-set"] = False
     with pytest.raises(ai.Refuse) as e:
         ai.apply_setting("vnc", True)
@@ -1123,7 +1131,8 @@ def test_an_empty_text_is_no_request(ai, phone, monkeypatch):
     r = ai.Round.__new__(ai.Round)
     r.t, r.kind = {"press": 0.0}, "command"
     monkeypatch.setattr(r, "stop", lambda: pytest.fail("nothing was said"), raising=False)
-    assert r.on_signal(None, None, None, None, "Text", GLib.Variant("(s)", ("  ",)), None) is None
+    ai.OWNERS["org.plinius.Dictate1"] = ":1.9"  # plinius-dictate's unique name
+    assert r.on_signal(None, ":1.9", None, None, "Text", GLib.Variant("(s)", ("  ",)), None) is None
     assert "text" not in r.t
 
 
@@ -1152,8 +1161,8 @@ class Model:
     answer = "time - casual de"
     asked = []
 
-    def __init__(self, host, port, timeout=None):
-        assert (host, port) == ("127.0.0.1", 8099)
+    def __init__(self, host, port=None, timeout=None):
+        assert (host, port) == ("localhost", None)  # through the Unix socket (llm_connection)
 
     def request(self, method, path, body=None, headers=None):
         Model.asked.append((method, path))
@@ -1202,7 +1211,7 @@ def test_a_dry_run_from_the_command_line(start, capsys):
     assert bus.calls == []  # nothing called on the bus, not even the screensaver
 
 
-def test_the_start_warms_up_and_waits_on_the_bus(start, monkeypatch, capsys):
+def test_the_start_warms_up_and_waits_on_the_bus(start, monkeypatch, capsys, tmp_path):
     threads = []
     monkeypatch.setattr(threading, "Thread", lambda target, daemon: types.SimpleNamespace(
         start=lambda: threads.append((target.__name__, daemon))))
@@ -1214,10 +1223,12 @@ def test_the_start_warms_up_and_waits_on_the_bus(start, monkeypatch, capsys):
     assert bus.registered and start.owned and threads == [("warm_prompts", True)]
     (sid,) = glib.of_kind("seconds")
     assert glib.sources[sid][2].__name__ == "watch_messages"
-    assert json.loads(out[-1])["started"] is True and json.loads(out[-1])["syslang"] == "de"
+    # The start goes into the log file, not to stdout (the journal)
+    entry = json.loads((tmp_path / "state/plinius-ai/assistant.log").read_text().splitlines()[-1])
+    assert entry["started"] is True and entry["syslang"] == "de" and not any(line.startswith("{") for line in out)
 
 
-def test_a_start_without_dictation_still_comes_up(start, monkeypatch, capsys):
+def test_a_start_without_dictation_still_comes_up(start, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(threading, "Thread", lambda target, daemon: types.SimpleNamespace(start=lambda: None))
     real = StartBus.call_sync
 
@@ -1227,5 +1238,6 @@ def test_a_start_without_dictation_still_comes_up(start, monkeypatch, capsys):
         return real(self, name, *a)
     monkeypatch.setattr(StartBus, "call_sync", no_dictation)
     code, bus, out = start(glib=FakeGLib(MainLoop=lambda: types.SimpleNamespace(run=lambda: None)), capsys=capsys)
-    assert "warm-up: plinius-dictate not running" in out and json.loads(out[-1])["started"] is True
+    entry = json.loads((tmp_path / "state/plinius-ai/assistant.log").read_text().splitlines()[-1])
+    assert "warm-up: plinius-dictate not running" in out and entry["started"] is True
     assert start.slept == []

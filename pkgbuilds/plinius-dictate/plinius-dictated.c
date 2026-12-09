@@ -35,6 +35,15 @@
  * leaves the bus, or after a long silence). Audio is never written anywhere. Signals are
  * sent to the caller only, not broadcast on the bus.
  *
+ * Who may dictate: the service itself has the microphone (plinius-appaccessd's mic_own), so it
+ * hands out what is said only as the caller's own microphone permission allows. The caller's
+ * process (the bus's ProcessFD, so a pid used again in between is not taken for it; ProcessID on
+ * a bus without it) names its cgroup: outside the account's app.slice (the keyboard, Phosh) or a
+ * user service in it (the voice assistant) is a part of the phone; an app dictates only while
+ * plinius-appaccessd's verdict for its cgroup allows the microphone (the file WirePlumber decides
+ * by, /run/plinius-appaccess/microphone-<uid>.conf; without that file, as there, nothing is
+ * refused). Only a part of the phone takes over a session another caller holds.
+ *
  * Memory: the recognizer needs about 1 GB. It is loaded on the first Start(), while the user
  * already speaks (audio is buffered meanwhile), Canary (about 0.5 GB) the first time an utterance
  * is recognized again, and the whole process exits after
@@ -45,10 +54,14 @@
  */
 
 #include <gio/gio.h>
+#include <gio/gunixfdlist.h>
 #include <glib-unix.h>
+#include <json-glib/json-glib.h>
 #include <math.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <sherpa-onnx/c-api/c-api.h>
 
 #define BUS_NAME "org.plinius.Dictate1"
@@ -63,6 +76,14 @@
 /* Parakeet's BPE merges ("▁ s"), by rank; without them hotwords are ignored */
 #define MERGES MODEL_DIR "/merges.txt"
 #define TOKENS MODEL_DIR "/tokens.txt"
+/* The microphone's verdicts of plinius-appaccessd, microphone-<uid>.conf, and the processes */
+#define APPACCESS_DIR "/run/plinius-appaccess"
+#define PROC_DIR "/proc"
+/* Where the apps of an account run: /user.slice/user-<uid>.slice/user@<uid>.service/app.slice/… */
+#define APP_SLICE_RE "^/user\\.slice/user-[0-9]+\\.slice/user@[0-9]+\\.service/app\\.slice/"
+#ifndef SYS_pidfd_send_signal
+#define SYS_pidfd_send_signal 424
+#endif
 /* The bonus of every token of a hotword. Measured on the phone: 2 gets names right; from 3 on
  * listed words appear where none were said ("Spiel 1LIVE" as "Spiel Einstellungen") */
 #define HOTWORDS_SCORE 2.0f
@@ -982,6 +1003,114 @@ models_present (void)
          g_file_test (VAD_MODEL, G_FILE_TEST_EXISTS);
 }
 
+/* ---- callers ---------------------------------------------------------------------------- */
+
+typedef enum {
+  CALLER_REFUSED,                   /* an app without the microphone, or one that cannot be told */
+  CALLER_APP,                       /* an app the microphone is allowed to */
+  CALLER_SYSTEM,                    /* a part of the phone: may also take over a session */
+} Caller;
+
+/* The cgroup path in the first line of @pid's cgroup file ("0::/user.slice/…"), NULL without */
+static char *
+cgroup_of_pid (guint32 pid)
+{
+  g_autofree char *path = g_strdup_printf (PROC_DIR "/%u/cgroup", pid);
+  g_autofree char *text = NULL;
+  char *nl;
+
+  if (!g_file_get_contents (path, &text, NULL, NULL) || !g_str_has_prefix (text, "0::/"))
+    return NULL;
+  if ((nl = strchr (text, '\n')))
+    *nl = '\0';
+  return g_strdup (text + 3);
+}
+
+/* The cgroup of the process behind bus name @sender, NULL if it cannot be told */
+static char *
+cgroup_of_sender (Dictate *d, const char *sender)
+{
+  g_autoptr (GError) err = NULL;
+  g_autoptr (GUnixFDList) fds = NULL;
+  g_autoptr (GVariant) reply = NULL, creds = NULL;
+  g_autofree char *cgroup = NULL;
+  guint32 pid = 0;
+  gint32 index = -1;
+  int pidfd;
+
+  reply = g_dbus_connection_call_with_unix_fd_list_sync (d->bus, "org.freedesktop.DBus",
+                                                         "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                                         "GetConnectionCredentials",
+                                                         g_variant_new ("(s)", sender),
+                                                         G_VARIANT_TYPE ("(a{sv})"), G_DBUS_CALL_FLAGS_NONE,
+                                                         2000, NULL, &fds, NULL, &err);
+  if (reply == NULL) {
+    g_warning ("Cannot tell who %s is: %s", sender, err->message);
+    return NULL;
+  }
+  creds = g_variant_get_child_value (reply, 0);
+  if (!g_variant_lookup (creds, "ProcessID", "u", &pid) || pid == 0)
+    return NULL;
+  cgroup = cgroup_of_pid (pid);
+  if (!g_variant_lookup (creds, "ProcessFD", "h", &index))
+    return g_steal_pointer (&cgroup);
+  /* The process the bus saw still runs, so the pid read was its own and not a later one's */
+  pidfd = fds ? g_unix_fd_list_get (fds, index, NULL) : -1;
+  if (pidfd < 0 || syscall (SYS_pidfd_send_signal, pidfd, 0, NULL, 0) != 0)
+    g_clear_pointer (&cgroup, g_free);
+  if (pidfd >= 0)
+    close (pidfd);
+  return g_steal_pointer (&cgroup);
+}
+
+/* What a process in @cgroup may do, by plinius-appaccessd's verdicts for the microphone */
+static Caller
+caller_of_cgroup (const char *cgroup)
+{
+  g_autofree char *conf = g_strdup_printf (APPACCESS_DIR "/microphone-%u.conf", (guint) getuid ());
+  g_autoptr (JsonParser) parser = NULL;
+  g_autoptr (GError) err = NULL;
+  g_autofree char *path = NULL;
+  JsonNode *root, *member;
+  JsonObject *cgroups = NULL;
+
+  if (cgroup == NULL)
+    return CALLER_REFUSED;
+  /* Outside the apps: Phosh, the keyboard, a login shell */
+  if (!g_regex_match_simple (APP_SLICE_RE, cgroup, 0, 0))
+    return CALLER_SYSTEM;
+  parser = json_parser_new ();
+  if (!json_parser_load_from_file (parser, conf, &err)) {
+    /* No verdicts (plinius-appaccessd does not run): nothing is refused, as by WirePlumber */
+    if (g_error_matches (err, G_FILE_ERROR, G_FILE_ERROR_NOENT))
+      return CALLER_SYSTEM;
+    g_warning ("Cannot read %s: %s", conf, err->message);
+    return CALLER_REFUSED;
+  }
+  root = json_parser_get_root (parser);
+  member = root && JSON_NODE_HOLDS_OBJECT (root) ?
+           json_object_get_member (json_node_get_object (root), "cgroups") : NULL;
+  if (member && JSON_NODE_HOLDS_OBJECT (member))
+    cgroups = json_node_get_object (member);
+  if (cgroups == NULL)
+    return CALLER_REFUSED;
+  /* The cgroup or the nearest one above it the daemon has: an app's own cgroups are the app's */
+  path = g_strdup (cgroup);
+  while (g_regex_match_simple (APP_SLICE_RE, path, 0, 0)) {
+    JsonNode *node = json_object_get_member (cgroups, path);
+    const char *verdict = node && JSON_NODE_HOLDS_VALUE (node) ? json_node_get_string (node) : NULL;
+
+    if (verdict != NULL) {
+      if (g_str_equal (verdict, "service"))
+        return CALLER_SYSTEM;
+      return g_str_equal (verdict, "allow") ? CALLER_APP : CALLER_REFUSED;
+    }
+    *strrchr (path, '/') = '\0';
+  }
+  /* An app the daemon has not decided yet */
+  return CALLER_REFUSED;
+}
+
 /* Start(), or StartWith() with the language the caller expects (NULL: none), the microphone and
  * the words to prefer (NULL: none) */
 static void
@@ -1002,7 +1131,27 @@ handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboo
     return;
   }
 
-  /* A second caller takes over: the keyboard may have been restarted */
+  /* An app hears what is said only as its own microphone permission allows */
+  {
+    g_autofree char *cgroup = cgroup_of_sender (d, sender);
+    Caller caller = caller_of_cgroup (cgroup);
+
+    if (caller == CALLER_REFUSED) {
+      g_message ("Refused %s (%s): no microphone for it", sender, cgroup ? cgroup : "unknown process");
+      g_dbus_method_invocation_return_dbus_error (inv, IFACE ".Error.NotAllowed",
+                                                  "The microphone is not allowed for this app");
+      return;
+    }
+    /* A part of the phone takes over (the keyboard may have been restarted), an app does not
+     * while another caller's microphone is open */
+    if (d->recorder != NULL && caller != CALLER_SYSTEM && g_strcmp0 (sender, d->client) != 0) {
+      g_dbus_method_invocation_return_dbus_error (inv, IFACE ".Error.Busy",
+                                                  "Dictation is in use by another program");
+      return;
+    }
+  }
+
+  /* A second caller takes over */
   if (d->client != NULL) {
     stop_session (d);
     g_clear_handle_id (&d->client_watch, g_bus_unwatch_name);

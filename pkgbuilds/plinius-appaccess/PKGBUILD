@@ -2,7 +2,7 @@
 
 pkgname=plinius-appaccess
 pkgver=0.2
-pkgrel=12
+pkgrel=13
 pkgdesc="Per app: cameras, FIDO keys, network and microphone allowed, refused or asked for, with the attempts counted (cgroup BPF, WirePlumber), for GNOME Settings"
 arch=(aarch64 x86_64)
 # The daemon and the agent are MIT; the BPF programs are GPL-2.0-only (the kernel's helpers ask for it)
@@ -39,8 +39,8 @@ sha256sums=('032858997d14510200c52add27e5d065c08342a3ee83d587e316f347c4af451a'
 	'27be798178a0f4cd90e8a988e2c33e3e559d3697d1344c6e78d0f34baa8edd0f'
 	'038c19e571cf9dfbf045a4d9ec0bb81c1dd2ce0a4d3d0848c9160ea2627021be'
 	'd70007d74bf1885397cb1e4994fd5a07ce70996045f7db79825b7ad5cd8e3e41'
-	'f0d18f49ef13511c089ab056430d4e8d8ff5333047502364567e91617e993f70'
-	'176dba495c86995069944cd3ecc49ceb4dee2f51be1aae5546dca052fedcd042'
+	'6424e74397f16fd841c8a9c5187ba66a7bf0e5b917ed9abe02c39f4628450472'
+	'82729b8d581f9c579c417b1b32288fb6709aabb02f9d8c342712f3cfb9ca26cb'
 	'92afd5acca56fdbeb243da3b6a0cb48480039cc3c5c9232391cb4895e608ad27'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'9d0d75a4740beeb4c20ab7e0945b3d9cc79bb53ff0c3868a54d41a8fc33318ca'

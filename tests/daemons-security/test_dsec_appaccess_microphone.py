@@ -166,12 +166,42 @@ def test_the_verdict_of_a_client(who, verdict):
 
 @pytest.mark.parametrize("verdict,access", [
     ("allow", "all"), ("service", "all"), ("off", "all"),
-    # Asked, or not published yet: it lists the sources, its recording waits
-    ("ask", "see"), ("pending", "see"),
+    # Asked, or not published yet: it sees the stand-in only, its recording waits
+    ("ask", "ask"), ("pending", "ask"),
     ("deny", "none"), ("unknown", "none"),
 ])
 def test_what_a_client_gets_on_the_sources(verdict, access):
     assert lua(f'print (W.json ({{ mic.access ("{verdict}") }}))') == [access]
+
+
+@pytest.mark.parametrize("access,placeholder,own,perms", [
+    # A real source: only to one that records, never read to one that is asked (link-factory
+    # needs no more than read on both nodes)
+    ("all", False, False, 510), ("ask", False, False, 0), ("none", False, False, 0),
+    # The stand-in: only to one that is asked, read and call
+    ("all", True, False, 0), ("ask", True, False, 500), ("none", True, False, 0),
+    # A node the client made itself: what its manager gives
+    ("none", False, True, 510), ("ask", False, True, 510), ("all", True, True, 510),
+])
+def test_what_a_client_gets_on_one_source(access, placeholder, own, perms):
+    assert lua(f'print (W.json ({{ mic.permissions ("{access}", {lua_table(placeholder)}, {lua_table(own)},'
+               f' 510, 500) }}))') == [perms]
+
+
+def test_the_stand_in_is_silent_listed_and_no_target_of_wireplumber():
+    props = lua('print (W.json (mic.placeholder_props ()))')
+    assert props == {
+        "factory.name": "support.null-audio-sink", "node.name": "plinius-microphone-ask",
+        "node.description": "Microphone", "media.class": "Audio/Source/Virtual",
+        "audio.channels": 1, "audio.position": "MONO", "audio.rate": 48000, "node.virtual": "true",
+        # pipewire-pulse's default for a client among the sources it sees: above the radio (100)
+        "priority.session": 2000,
+        # node/create-item.lua makes no session item of it: no default source, no link target
+        "wireplumber.is-virtual": "true",
+    }
+    # Named like the phone's microphone, which audio-hal-bridge publishes
+    bridge = (PKG / "audio-hal-bridge" / "audio-hal-bridge.c").read_text()
+    assert '.name = "hal_input", .description = "Microphone"' in bridge
 
 def test_without_verdicts_nothing_is_refused_or_counted():
     out = lua('local v = mic.decide (nil, { pid = 5000, cgroup = "' + SNAP + '" })\n'
@@ -297,16 +327,14 @@ W.select_access (snap, default_pm)
 W.select_access (flat, flatpak_pm)
 print (W.json ({ snap = perms (snap, default_pm), recorder = perms (recorder, default_pm),
                  bridge = perms (bridge, default_pm), new = perms (new, default_pm),
-                 flat = perms (flat, flatpak_pm), denied = perms (denied, default_pm),
-                 limited = flatpak_pm:permissions (snap, mic_node) }))''')
+                 flat = perms (flat, flatpak_pm), denied = perms (denied, default_pm) }))''')
     assert out == {
-        "snap": {"mic": 500, "sink": 510, "cam": 510},      # asks: sees the microphone, the rest as it was
+        "snap": {"mic": 0, "sink": 510, "cam": 510},        # asks: no microphone, the rest as it was
         "recorder": {"mic": 510, "sink": 510, "cam": 510},  # allowed
         "bridge": {"mic": 510, "sink": 510, "cam": 510},    # a user service
-        "new": {"mic": 500, "sink": 510, "cam": 510},       # not published yet: as one that asks
+        "new": {"mic": 0, "sink": 510, "cam": 510},         # not published yet: as one that asks
         "flat": {"mic": 500, "sink": 500, "cam": 500},      # allowed: never more than its manager gives
         "denied": {"mic": 0, "sink": 510, "cam": 510},      # refused: no microphone
-        "limited": 500,                                     # seen: never more than its manager gives
     }
 
 
@@ -325,7 +353,7 @@ W.files[FILE] = "unreadable"
 fm.handlers.changed (fm, FILE, nil, "changed")
 W.run_idle ()
 print (W.json ({ perms (snap, default_pm).mic, W.log }))'''.replace("FILE", f'"{FILE}"'))
-    assert out == [500, [f"W cannot read {FILE}: Permission denied"]]
+    assert out == [0, [f"W cannot read {FILE}: Permission denied"]]
 
 
 def test_without_an_account_or_a_file_monitor():
@@ -336,7 +364,7 @@ print (W.json ({ perms (snap, default_pm).mic, W.log }))''', env={"XDG_RUNTIME_D
     out = hook(WORLD, '''
 W.select_access (snap, default_pm)
 print (W.json ({ perms (snap, default_pm).mic, W.log }))''', monitor=False)
-    assert out == [500, ["W no file-monitor-api: the microphone's verdicts are read only at start"]]
+    assert out == [0, ["W no file-monitor-api: the microphone's verdicts are read only at start"]]
 
 
 def test_new_recordings_are_reported_once_and_level_meters_not_at_all():
@@ -383,7 +411,7 @@ W.run_idle ()
 local texts = {{}}
 for _, v in pairs (W.saved["plinius-appaccess-microphone"]) do table.insert (texts, v) end
 print (W.json ({{ before, waiting, default_pm.updates, texts, W.calls }}))''')
-    assert out == [[500, "none"], 1, 1, ["refused 5003 -"],
+    assert out == [[0, "none"], 1, 1, ["refused 5003 -"],
                    ["file-monitor-api add-watch /run/plinius-appaccess m",
                     "standard-event-source schedule-rescan linking"]]
 
@@ -396,7 +424,7 @@ W.files["{FILE}"].cgroups["{SNAP}"] = "allow"
 fm.handlers.changed (fm, "{FILE}", nil, "created")
 W.run_idle ()
 print (W.json ({{ before, perms (snap, default_pm).mic, W.calls[2] }}))''')
-    assert out == [500, 510, "standard-event-source schedule-rescan linking"]
+    assert out == [0, 510, "standard-event-source schedule-rescan linking"]
 
 
 def test_a_recording_that_loses_the_microphone_is_ended():
@@ -459,8 +487,9 @@ W.link_added (W.object ("links", 300, { ["link.output.node"] = "79", ["link.inpu
 W.link_added (W.object ("links", 301, { ["link.output.node"] = "79", ["link.input.node"] = "151" }))
 W.link_added (W.object ("links", 302, { ["link.output.node"] = "81", ["link.input.node"] = "150" }))
 print (W.json ({ W.destroyed, W.log }))''')
-    # It sees the microphone while it is asked, so it could link to it with link-factory itself:
-    # that link ends at once; the allowed one and the sink's monitor stay
+    # A link to the microphone of a client that may not record (made before it lost the source,
+    # or by a client of the app with permissions of another manager) ends at once; the allowed
+    # one and the sink's monitor stay
     assert out == [[300], ["I microphone taken back: link 300 destroyed"]]
 
 def test_the_radio_is_no_microphone():
@@ -483,7 +512,7 @@ print (W.json ({{ snap = {{ default_pm:permissions (snap, fm_node), default_pm:p
                  destroyed = W.destroyed, saved = W.saved }}))''', rescan=False)
     # Every app sees the tuner, listening is no recording (only the microphone's recording of the
     # app that lost it is reported), and losing the microphone ends only the microphone's link
-    assert out == {"snap": [510, 500], "flat": 500, "recorder": 510, "destroyed": [300],
+    assert out == {"snap": [510, 0], "flat": 500, "recorder": 510, "destroyed": [300],
                    "saved": {"plinius-appaccess-microphone": {"110": "refused 5001 -"}}}
 
 
@@ -501,7 +530,7 @@ default_pm.handlers["client-properties-changed"] (default_pm, late)
 local after = default_pm.updates
 default_pm.handlers["client-properties-changed"] (default_pm, W.object ("clients", 46, {}))
 print (W.json ({ before, same, after, perms (late, default_pm).mic, default_pm.updates }))''')
-    assert out == [510, 0, 1, 500, 1]
+    assert out == [510, 0, 1, 0, 1]
 
 
 def test_a_client_gets_no_microphone_by_what_it_says_of_itself():
@@ -510,10 +539,10 @@ for _, c in ipairs ({ forger, renamed, inner, recorder, flat, android }) do W.se
 print (W.json ({ forger = perms (forger, default_pm).mic, renamed = perms (renamed, default_pm).mic,
                  inner = perms (inner, default_pm).mic, recorder = perms (recorder, default_pm).mic,
                  flat = perms (flat, default_pm).mic, android = perms (android, default_pm).mic, log = W.log }))''')
-    # The app that asks stays the app that asks (it sees, does not record), whichever app's pid
-    # or id it gives; a pid of a pid namespace of its own is nobody's; the honest Pulse client,
-    # the Flatpak app and Android record
-    assert out == {"forger": 500, "renamed": 500, "inner": 0, "recorder": 510, "flat": 510, "android": 510,
+    # The app that asks stays the app that asks (no microphone), whichever app's pid or id it
+    # gives; a pid of a pid namespace of its own is nobody's; the honest Pulse client, the Flatpak
+    # app and Android record
+    assert out == {"forger": 0, "renamed": 0, "inner": 0, "recorder": 510, "flat": 510, "android": 510,
                    "log": ["I microphone withheld from client 50, not told who it is: "
                            "a Pulse client naming 2, no process of this account"]}
 
@@ -555,4 +584,104 @@ W.node_added (s)
 W.remove ("clients", W.object ("clients", 47, {{}}))
 print (W.json ({{ before, cached, fresh, #report_list }}))''')
     # The process's cgroup is read once per client; a stream gone and come again is new
-    assert out == [500, 500, 510, 2]
+    assert out == [0, 0, 510, 2]
+
+
+# ---- The stand-in an app that is asked sees ----
+
+# The stand-in bound as node 90 of WirePlumber's client 60 (its connection for local nodes)
+BIND = 'ph = W.bind (W.local_nodes[1], 90, 60)\n'
+WP_CLIENT = 'wp = W.object ("clients", 60, { ["pipewire.sec.pid"] = "2" })\n'
+
+
+def test_the_stand_in_is_made_once_for_an_account():
+    out = hook(WORLD, '''
+local n = W.local_nodes[1]
+print (W.json ({ #W.local_nodes, n.factory, n.props["node.name"], n.props["media.class"] }))''')
+    assert out == [1, "adapter", "plinius-microphone-ask", "Audio/Source/Virtual"]
+    # Without an account nothing is decided, nobody needs it
+    out = hook(WORLD, 'print (W.json ({ #W.local_nodes }))', env={})
+    assert out == [0]
+
+
+def test_only_a_client_that_is_asked_sees_the_stand_in():
+    out = hook(WORLD + WP_CLIENT + '''
+denied = W.object ("clients", 46, { ["pipewire.sec.pid"] = "5000", ["pipewire.sec.flatpak"] = "true",
+                                     ["pipewire.access.portal.app_id"] = "org.example.Denied" })
+''', '''
+for _, c in ipairs ({ snap, new, recorder, bridge, denied, wp }) do W.select_access (c, default_pm) end
+W.select_access (flat, flatpak_pm)
+-- Its global seen before it is bound: a source like any other, the asked app gets nothing
+local ph = W.object ("nodes", 90, { ["media.class"] = "Audio/Source/Virtual",
+                                    ["node.name"] = "plinius-microphone-ask", ["client.id"] = "60" })
+local early = { default_pm:permissions (snap, ph), default_pm:permissions (recorder, ph) }
+local updates = default_pm.updates
+local n = W.local_nodes[1]
+n["bound-id"] = 90
+n.on_bound (n, nil)
+local function on (c, pm) pm = pm or default_pm; return { ph = pm:permissions (c, ph), mic = pm:permissions (c, mic_node) } end
+print (W.json ({ early = early, updated = { default_pm.updates - updates, flatpak_pm.updates },
+                 snap = on (snap), new = on (new), recorder = on (recorder), bridge = on (bridge),
+                 denied = on (denied), wp = on (wp), flat = on (flat, flatpak_pm),
+                 limited = flatpak_pm:permissions (snap, ph) }))''')
+    assert out == {
+        "early": [0, 510],
+        # Bound: every client decided anew
+        "updated": [1, 1],
+        # Asked or not published yet: the stand-in, read and call, no microphone
+        "snap": {"ph": 500, "mic": 0}, "new": {"ph": 500, "mic": 0},
+        # Allowed, a service: the microphone, not the stand-in
+        "recorder": {"ph": 0, "mic": 510}, "bridge": {"ph": 0, "mic": 510},
+        "flat": {"ph": 0, "mic": 500},
+        # Refused: neither
+        "denied": {"ph": 0, "mic": 0},
+        # WirePlumber's connection that made it: its own node (a part of the system, so the microphone too)
+        "wp": {"ph": 510, "mic": 510},
+        # Never more than its manager gives
+        "limited": 500,
+    }
+
+
+def test_a_stand_in_that_cannot_be_made_leaves_nothing_to_see():
+    out = hook(WORLD, '''
+W.select_access (snap, default_pm)
+W.bind (W.local_nodes[1], nil, nil, "no factory adapter")
+local ph = W.object ("nodes", 90, { ["media.class"] = "Audio/Source/Virtual", ["node.name"] = "plinius-microphone-ask" })
+print (W.json ({ default_pm:permissions (snap, ph), default_pm.updates, placeholder == nil, W.log }))''')
+    assert out == [0, 0, True, ["W no stand-in microphone for apps that are asked: no factory adapter"]]
+
+
+def test_a_node_an_app_made_itself_stays_its_own():
+    out = hook(WORLD, '''
+W.select_access (snap, default_pm)
+local own = W.object ("nodes", 91, { ["media.class"] = "Audio/Source", ["node.name"] = "my-virtual-mic",
+                                     ["client.id"] = "40" })
+local other = W.object ("nodes", 92, { ["media.class"] = "Audio/Source", ["node.name"] = "my-virtual-mic",
+                                       ["client.id"] = "41" })
+print (W.json ({ default_pm:permissions (snap, own), default_pm:permissions (snap, other) }))''')
+    # Only what the app puts in comes out of its own source; another client's source is a source
+    assert out == [510, 0]
+
+
+def test_a_browser_that_is_asked_records_once_it_is_allowed():
+    out = hook(WORLD, BIND + f'''
+W.select_access (snap, default_pm)
+local before = {{ ph = default_pm:permissions (snap, ph), mic = default_pm:permissions (snap, mic_node) }}
+-- It found the stand-in and records from it by name: the question comes with the stream, which
+-- WirePlumber links to the default source (no session item of the stand-in) only once allowed
+local s = stream (150, snap, {{ ["target.object"] = "plinius-microphone-ask" }})
+W.node_added (s)
+local held = W.select_target (s, mic_node)
+-- A link to the stand-in it made itself: silence, it stays
+W.link_added (W.object ("links", 300, {{ ["link.output.node"] = "90", ["link.input.node"] = "150" }}))
+W.files["{FILE}"].cgroups["{SNAP}"] = "allow"
+fm.handlers.changed (fm, "{FILE}", nil, "created")
+W.run_idle ()
+print (W.json ({{ before = before, held = held, linked = W.select_target (s, mic_node),
+                 after = {{ ph = default_pm:permissions (snap, ph), mic = default_pm:permissions (snap, mic_node) }},
+                 saved = W.saved["plinius-appaccess-microphone"], destroyed = W.destroyed }}))''')
+    assert out == {
+        "before": {"ph": 500, "mic": 0}, "held": False, "linked": True,
+        "after": {"ph": 0, "mic": 510},
+        "saved": {"110": "refused 5000 -"}, "destroyed": {},
+    }

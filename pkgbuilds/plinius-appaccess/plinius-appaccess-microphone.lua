@@ -177,18 +177,57 @@ function M.allowed (verdict)
   return verdict == "allow" or verdict == "service" or verdict == "off"
 end
 
--- What a client with @verdict gets on the audio sources: "all" (it records), "see" (it lists
--- them, its recording waits unlinked until it is allowed: an app that asks first looks for a
--- microphone, a browser shows "no devices" and never records without one, so it would never be
--- asked) or "none" (refused, or nobody to ask)
+-- What a client with @verdict gets on the audio sources: "all" (it records), "ask" (it sees only
+-- the stand-in, never a real source: an app that asks first looks for a microphone, a browser
+-- shows "no devices" and never records without one, so it would never be asked; with read on a
+-- real source it could link it to its own stream through link-factory, which PipeWire allows
+-- with read on both nodes, and receive samples before the link is destroyed) or "none" (refused,
+-- or nobody to ask)
 function M.access (verdict)
   if M.allowed (verdict) then
     return "all"
   end
   if verdict == "ask" or verdict == "pending" then
-    return "see"
+    return "ask"
   end
   return "none"
+end
+
+-- The stand-in source an app that is asked sees in place of the microphones: silent (a null
+-- audio sink as a virtual source: nothing is linked to its input), named like the microphone,
+-- listed by pipewire-pulse (Audio/Source/Virtual) and its default for that client (the highest
+-- priority.session among the sources it sees). WirePlumber makes no session item of it
+-- (wireplumber.is-virtual, node/create-item.lua): it is never a default source, never a target a
+-- stream is linked to; a stream that names it falls back to the default source, held back until
+-- its app may record.
+M.PLACEHOLDER = "plinius-microphone-ask"
+
+function M.placeholder_props ()
+  return {
+    ["factory.name"] = "support.null-audio-sink",
+    ["node.name"] = M.PLACEHOLDER,
+    ["node.description"] = "Microphone",
+    ["media.class"] = "Audio/Source/Virtual",
+    ["audio.channels"] = 1,
+    ["audio.position"] = "MONO",
+    ["audio.rate"] = 48000,
+    ["node.virtual"] = "true",
+    ["priority.session"] = 2000,
+    ["wireplumber.is-virtual"] = "true",
+  }
+end
+
+-- What a client with @access gets on a source: @default its permission manager gives, @read_call
+-- (read and call) its part of it; @placeholder: the source is the stand-in, @own: the client made
+-- the node itself (only what it puts in comes out)
+function M.permissions (access, placeholder, own, default, read_call)
+  if own then
+    return default
+  end
+  if placeholder then
+    return access == "ask" and read_call or 0
+  end
+  return access == "all" and default or 0
 end
 
 -- What to tell the agent about a new capture stream (properties @props) of a client with

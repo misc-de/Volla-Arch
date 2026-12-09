@@ -509,7 +509,7 @@ class Llama:
     def __init__(self, health=(200,), post=200):
         self.health, self.post, self.asked = list(health), post, []
 
-    def connection(self, host, port, timeout):
+    def connection(self, host, port=None, timeout=None):
         server = self
 
         class Conn:
@@ -527,7 +527,7 @@ class Llama:
 
             def close(self):
                 pass
-        assert (host, port, timeout) == ("127.0.0.1", 8099, 60)
+        assert (host, port, timeout) == ("localhost", None, 60)  # through the Unix socket (llm_connection)
         return Conn()
 
 

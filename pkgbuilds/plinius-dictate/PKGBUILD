@@ -2,12 +2,12 @@
 
 pkgname=plinius-dictate
 pkgver=0.5
-pkgrel=1
+pkgrel=2
 pkgdesc="Speech to text for the on-screen keyboard: session service on sherpa-onnx, on the phone only"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 license=(MIT)
 # The C API structs grew in sherpa-onnx 2.0 without a soname change: built against 2.x only
-depends=(glib2 glibc pipewire 'sherpa-onnx>=2.0.1')
+depends=(glib2 glibc json-glib pipewire 'sherpa-onnx>=2.0.1')
 # The model (about 640 MB) is not in the image: GNOME Settings (Keyboard > Speech to Text)
 # installs it through plinius-software when dictation is switched on
 optdepends=('plinius-dictate-models: the speech model, required to dictate'
@@ -25,7 +25,7 @@ sha256sums=('SKIP'
 build() {
 	# sherpa-onnx.pc adds an rpath and libraries we do not use; link the C API directly
 	gcc $CPPFLAGS $CFLAGS -Wall -o plinius-dictated plinius-dictated.c \
-		$(pkg-config --cflags --libs gio-unix-2.0) -lsherpa-onnx-c-api -lm $LDFLAGS
+		$(pkg-config --cflags --libs gio-unix-2.0 json-glib-1.0) -lsherpa-onnx-c-api -lm $LDFLAGS
 }
 
 package() {

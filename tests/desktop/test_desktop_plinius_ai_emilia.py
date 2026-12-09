@@ -530,6 +530,7 @@ def test_memo_that_cannot_be_saved(ai, emilia, memo, error):
 def test_press_stop_and_headset_end_a_memo_first(ai, memo, monkeypatch):
     monkeypatch.setattr(ai, "start_round", lambda *a, **k: pytest.fail("no new request"))
     monkeypatch.setattr(ai, "interrupt", lambda: pytest.fail("nothing to interrupt"))
+    monkeypatch.setattr(ai, "from_unit", lambda sender, units: True)  # WirePlumber's
     ai.CURRENT = None
     for end in (ai.press, ai.stop,
                 lambda: ai.on_voice_recognition(None, None, None, None, None,

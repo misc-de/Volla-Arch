@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Voice assistant on the assistant button (prototype 2, plinius-ai-assistant.service, off by default).
 
-The language model answers on 127.0.0.1:8099 (plinius-ai-llm.service: llama-server with the model at
-~/.local/share/plinius-ai/models/assistant.gguf). The log goes to ~/.local/state/plinius-ai/assistant.log.
+The language model answers on a Unix socket in the user's runtime directory, $XDG_RUNTIME_DIR/plinius-ai-llm/llm.sock
+(plinius-ai-llm.service: llama-server with the model at ~/.local/share/plinius-ai/models/assistant.gguf): no other
+account and nothing from the network reaches it, unlike a port on the loopback address. The log goes to ~/.local/state/plinius-ai/assistant.log.
 
 Assistant button -> org.plinius.Dictate1 -> stage 1 (category, Gemma 4 E2B with a grammar) -> service rules ->
 stage 2 (details with a grammar per category) -> action -> reply from templates -> org.plinius.Speech1.
@@ -22,16 +23,19 @@ calls, messages, email, calendar, notifications, music (Emilia) and files and ph
 reads nothing of it and says so; "Gibt's was Neues?" names only what is open.
 Mail and SMS are written by the model, read out and sent after "ja": mail through the online account's server
 (GNOME Online Accounts: SMTP, then a copy into the IMAP Sent folder), SMS through Chatty (chatty-plinius 0003).
-Personal data never reaches the log: for contact, call, calendar, mail and SMS
-rounds only the category and timings are logged.
+Personal data never reaches the log: what was heard and said is logged only for requests to the phone itself
+(time, date, battery, timer, alarm, settings) on the unlocked phone; for every other round only the category and
+timings. The log is the file alone, never the journal.
 Follow-up questions ("Wo ist der zweite?", "Und morgen?", "Den zweiten") refer to the events or contacts the
 last answer named; that context stays in memory only, for two minutes, and is dropped when the phone locks.
 After a spoken answer the microphone stays open five seconds (follow-up-listening): the next question or command
-needs no button.
+needs no button; not on the locked phone. A question it asked is answered by a yes alone ("Ja", "Ja, bitte"), never by
+a "klar" or "ok" inside a longer sentence. While the microphone is open and until the request is done, music plays
+turned down.
 What it does now is on the session bus (org.plinius.Assistant1, property State: idle, listening, working):
 Phosh lights the notch from it, a wobbling rim while it listens and pulsing waves while it works.
 Every turn (what was heard, what it said, a command carried out without a word) goes into the conversation
-history ~/.local/share/plinius-ai/conversations.sqlite and out as the signal Turn: the Assistant app
+history ~/.local/share/plinius-ai/conversations.sqlite and as the signal Turn to the Assistant app alone
 (plinius-ai-conversations) shows the conversations, the current one live. A turn more than ten minutes after
 the last starts a new conversation; conversations older than history-days (org.plinius.ai) are dropped, 0
 keeps none. Unlike the log, the history holds what was said, personal data included: it stays in the user's
@@ -43,7 +47,7 @@ that the setting alone decides. Pressed again while the assistant listens, the b
 question it asked counts as no); three seconds without a word after the button end it too. While the assistant
 thinks or speaks the button interrupts: what it says stops, what it heard or was working on is dropped, a
 question it asked counts as no, and it listens anew. A long press left at "Nothing" calls Stop: it only stops.
-Music it interrupts stays turned down until the new request is done.
+Music stays turned down until the request is done.
 To hear names right, every request passes plinius-dictate the words it is likely to hear (hotwords, plinius-dictate
 0.5): command words, the names of the contacts, Emilia's stations, podcasts and artists (each only with its area
 open) and the apps; they are read anew after a request when older than ten minutes. While the events of a
@@ -74,7 +78,9 @@ gi.require_version("ECal", "2.0")
 gi.require_version("ICalGLib", "4.0")
 from gi.repository import Gio, GLib, EDataServer, EBook, EBookContacts, ECal, ICalGLib
 
-LLM = "http://127.0.0.1:8099/v1/chat/completions"
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+LLM_SOCKET = os.path.join(RUNTIME, "plinius-ai-llm", "llm.sock")  # plinius-ai-llm.service's RuntimeDirectory
+LLM = "/v1/chat/completions"
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "plinius-ai")
 LOG = os.path.join(STATE, "assistant.log")
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "plinius-ai")
@@ -86,6 +92,10 @@ LANGS = ("de", "en", "fr", "es")  # the languages the assistant speaks: its temp
 QUIET = 3  # seconds without a word after the button (or after a sound that held none): the request ends
 DRY = False
 PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news", "maps", "emergency", "files"}
+# Only these rounds log what was heard and said: requests to the phone itself, which name no one. Any other
+# (a free question, a translation, music, weather, a request into personal data or one taken for another
+# intent) and every round on the locked phone log only the category and timings.
+LOGGED_TEXT = {"time", "date", "battery", "timer", "alarm", "setting"}
 LOCKED_OK = {"time", "date", "battery", "timer", "alarm", "weather", "translate", "question", "other"}
 LOCKED_SETTINGS = {"torch", "silent", "volume", "brightness"}
 LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep", "memo"}
@@ -365,6 +375,65 @@ def call(bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
     return r.unpack() if r is not None else None
 
 
+OWNERS = {}  # a well-known bus name -> the unique name that owned it when last asked
+DBUS = ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")
+# Where the apps of an account run; what runs elsewhere (Phosh, the keyboard, a login shell) is the phone's own
+APP_SLICE = re.compile(r"/user\.slice/user-\d+\.slice/user@\d+\.service/app\.slice/")
+ASSIST = "/usr/bin/plinius-assist"  # the assistant button's program: an app (XDG autostart)
+
+
+def name_owner(name):
+    """The unique bus name that owns the well-known name now, None if nobody does."""
+    try:
+        return call(SESSION, *DBUS, "GetNameOwner", GLib.Variant("(s)", (name,)), timeout=1000)[0]
+    except (GLib.Error, TypeError):
+        return None
+
+
+def from_owner(name, sender):
+    """Whether a signal from the unique bus name sender comes from the owner of the well-known name: another
+    program on the session bus must not speak for plinius-dictate or plinius-speech (a "ja" that confirms a
+    call). The owner is asked again only when a signal comes from someone else (a service started anew)."""
+    if sender and OWNERS.get(name) == sender:
+        return True
+    OWNERS[name] = name_owner(name)
+    return bool(sender) and OWNERS[name] == sender
+
+
+def peer(sender):
+    """The process behind the unique bus name sender: (its cgroup, its program), None if it cannot be told.
+    The program is "" when it cannot be read."""
+    try:
+        pid = int(call(SESSION, *DBUS, "GetConnectionUnixProcessID", GLib.Variant("(s)", (sender,)),
+                       timeout=1000)[0])
+        with open(f"/proc/{pid}/cgroup") as fh:
+            cgroup = fh.readline().strip().partition("::")[2]
+    except (GLib.Error, TypeError, OSError, ValueError):
+        return None
+    try:
+        exe = os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)")  # deleted: updated while it runs
+    except OSError:
+        exe = ""
+    return cgroup, exe
+
+
+def from_unit(sender, units):
+    """Whether the process behind the unique bus name sender runs as one of the account's user service units
+    (a signal of a program without a bus name of its own, as WirePlumber's)."""
+    p = peer(sender) if sender else None
+    if p is None:
+        return False
+    parts = p[0].split("/")
+    return f"user@{os.getuid()}.service" in parts and parts[-1] in units
+
+
+def from_button(sender):
+    """Whether a caller of Press or Stop is the assistant button (plinius-assist) or a part of the phone outside
+    the apps: no app may open the microphone through the assistant."""
+    p = peer(sender) if sender else None
+    return p is not None and (p[1] == ASSIST or not APP_SLICE.match(p[0]))
+
+
 def prop_get(bus, name, path, iface, prop):
     return call(bus, name, path, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (iface, prop)))[0]
 
@@ -446,11 +515,13 @@ def apply_prefs(p, f, lang):
 
 
 def locked():
+    """Whether the lock screen is up. Without an answer (Phosh restarting or hanging, the bus timing out) the
+    phone counts as locked: nothing personal is read out or done on a phone that may be locked."""
     try:
         return bool(call(SESSION, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver",
                          "GetActive")[0])
-    except GLib.Error:
-        return False
+    except (GLib.Error, TypeError):
+        return True
 
 
 class Cancelled(BaseException):
@@ -458,6 +529,23 @@ class Cancelled(BaseException):
 
 
 WORK = []  # the model's answers being waited for; the button cancels them
+
+
+def llm_connection(timeout=60):
+    """An HTTP connection to llama-server through its Unix socket LLM_SOCKET."""
+    conn = http.client.HTTPConnection("localhost", timeout=timeout)
+
+    def connect():
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        try:
+            s.connect(LLM_SOCKET)
+        except OSError:
+            s.close()
+            raise
+        conn.sock = s
+    conn.connect = connect
+    return conn
 
 
 def llm(system, text, grammar=None, n=16, temp=0.0):
@@ -468,14 +556,12 @@ def llm(system, text, grammar=None, n=16, temp=0.0):
             "chat_template_kwargs": {"enable_thinking": False}}
     if grammar:
         body["grammar"] = grammar
-    url = urllib.parse.urlsplit(LLM)
-    job = {"conn": http.client.HTTPConnection(url.hostname, url.port, timeout=60), "done": False,
-           "cancelled": False, "result": None, "error": None}
+    job = {"conn": llm_connection(), "done": False, "cancelled": False, "result": None, "error": None}
     ctx = GLib.MainContext.default()
 
     def ask():
         try:
-            job["conn"].request("POST", url.path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+            job["conn"].request("POST", LLM, json.dumps(body).encode(), {"Content-Type": "application/json"})
             r = job["conn"].getresponse()
             if r.status != 200:
                 raise OSError(f"language model: HTTP {r.status}")
@@ -509,11 +595,10 @@ WARM_POLL = 2    # seconds between two looks at /health while it loads
 def warm_prompts(sleep=time.sleep):
     """Each fixed prompt once, for one token. In a thread of its own after the start; it stops once a request is
     under way (that one needs the model itself) and when the model is not there. Logged from the main loop."""
-    url = urllib.parse.urlsplit(LLM)
     start, warmed, why = time.monotonic(), 0, None
 
     def ask(method, path, body=None):
-        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=60)
+        conn = llm_connection()
         try:
             conn.request(method, path, body and json.dumps(body).encode(), {"Content-Type": "application/json"})
             r = conn.getresponse()
@@ -537,9 +622,9 @@ def warm_prompts(sleep=time.sleep):
             why = "request"
             break
         try:
-            if ask("POST", url.path, {"model": "x", "temperature": 0.0, "max_tokens": 1,
-                                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": "."}],
-                                      "chat_template_kwargs": {"enable_thinking": False}}) != 200:
+            if ask("POST", LLM, {"model": "x", "temperature": 0.0, "max_tokens": 1,
+                                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": "."}],
+                                 "chat_template_kwargs": {"enable_thinking": False}}) != 200:
                 raise OSError("HTTP")
         except OSError:
             why = "error"
@@ -1616,7 +1701,9 @@ SHARING = ("org.gnome.SettingsDaemon.Sharing", "/org/gnome/SettingsDaemon/Sharin
 CARD = ("org.plinius.CardShare", "/org/plinius/CardShare", "org.plinius.CardShare")
 CAST = ("de.cais.Schwupp", "/de/cais/Schwupp/Cast", "de.cais.Schwupp.Cast1")
 WEBDAV = "gnome-user-share-webdav"
-VNC_ON = os.path.expanduser("~/.config/systemd/user/graphical-session.target.wants/plinius-desktop.socket")
+# The VNC desktop listens while its socket unit runs; it is never enabled (off after every reboot)
+VNC_UNIT = "plinius-desktop.socket"
+SYSTEMD = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
 USB_FN = {"usb_files": "mtp", "usb_network": "ncm", "usb_internet": "gateway"}
 CAFFEINE = []  # cookie of our own idle/suspend inhibitor; it ends with this process
 
@@ -1722,7 +1809,11 @@ def state(name):
     if name == "file_sharing":
         return sharing_on()
     if name == "vnc":
-        return os.path.exists(VNC_ON)
+        try:
+            unit = call(SESSION, *SYSTEMD, "GetUnit", GLib.Variant("(s)", (VNC_UNIT,)))[0]
+        except GLib.Error:  # not loaded: not running
+            return False
+        return prop_get(SESSION, SYSTEMD[0], unit, "org.freedesktop.systemd1.Unit", "ActiveState") == "active"
     if name == "cardshare":
         return prop_get(SESSION, *CARD, "State") != "idle"
     if name == "cast":
@@ -1814,7 +1905,7 @@ def apply_setting(name, on):
         if not os.path.exists("/usr/lib/plinius-desktop/plinius-desktop-set"):
             raise Refuse(de="Der VNC-Desktop ist nicht installiert.", en="The VNC desktop isn't installed.",
                          fr="Le bureau VNC n'est pas installé.", es="El escritorio VNC no está instalado.")
-        subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", "plinius-desktop.socket"],
+        subprocess.run(["systemctl", "--user", "start" if on else "stop", VNC_UNIT],
                        check=True, capture_output=True, timeout=20)
     elif name == "cardshare":
         call(SESSION, *CARD, "Share" if on else "Stop", timeout=20000)
@@ -3741,7 +3832,9 @@ def watch_messages():
 def announce_messages():
     """New incoming SMS in Chatty's history are read aloud: not during a conversation or a call (they wait until
     it is over, up to READ_RECENT seconds), only with the setting, the messages area and, when locked, the
-    assistant allowed on the lock screen. Who sent it is a contact's name only with the contacts area."""
+    assistant allowed on the lock screen. Who sent it is a contact's name only with the contacts area. On the
+    locked phone the loudspeaker says only who wrote, never what (a one-time code would be read to the room):
+    the text only into a headset."""
     rows = read_db(CHATTY_DB, CHATTY_LAST)
     last = rows[0][0] if rows else None
     if last is None or READ_ALOUD["last"] is None or last < READ_ALOUD["last"]:
@@ -3751,8 +3844,10 @@ def announce_messages():
         return
     since, READ_ALOUD["last"] = READ_ALOUD["last"], last
     p, mode = prefs(), read_messages_mode()
-    if mode == "off" or "messages" not in p["data-access"] or \
-            mode == "headset" and not default_sink().startswith(HEADSET_SINK) or locked() and not p["lock-screen"]:
+    if mode == "off" or "messages" not in p["data-access"]:
+        return
+    headset, held = default_sink().startswith(HEADSET_SINK), locked()
+    if mode == "headset" and not headset or held and not p["lock-screen"]:
         return
     new = read_db(CHATTY_DB, CHATTY_NEW, (since, int(time.time()) - READ_RECENT))
     if not new:
@@ -3761,13 +3856,29 @@ def announce_messages():
     book = contacts_by_number() if "contacts" in p["data-access"] else {}
     unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu",
                                                                             "es": "un número desconocido"}[lang]
-    lines = []
+    lines, senders = [], []
     for _, address, alias, body, kind in new[:3]:
         c = book.get(tail(address or ""))
         who = c[0] if c else alias if alias and not re.fullmatch(r"[\d\s+()/-]+", alias) else unknown
         text = message_body(body, kind, lang)
         lines.append(f"{who}: {text}" if text.endswith((".", "!", "?", "…")) else f"{who}: {text}.")
+        if who not in senders:
+            senders.append(who)
     more = len(new) - len(lines)
+    if held and not headset:  # who wrote, not what: the room hears it (more than three: only how many)
+        names = join_names(senders, lang) if not more else ""
+        said = P(lang, False, de=f"Neue Nachricht von {names}." if len(new) == 1 else
+                 f"{len(new)} neue Nachrichten" + (f", von {names}." if names else "."),
+                 en=f"New message from {names}." if len(new) == 1 else
+                 f"{len(new)} new messages" + (f", from {names}." if names else "."),
+                 fr=f"Nouveau message de {names}." if len(new) == 1 else
+                 f"{len(new)} nouveaux messages" + (f", de {names}." if names else "."),
+                 es=f"Mensaje nuevo de {names}." if len(new) == 1 else
+                 f"{len(new)} mensajes nuevos" + (f", de {names}." if names else "."))
+        record("a", said)
+        if not DRY:
+            speak(said, lang)
+        return
     head = P(lang, False, de="Neue Nachricht von " if len(new) == 1 else f"{len(new)} neue Nachrichten. ",
              en="New message from " if len(new) == 1 else f"{len(new)} new messages. ",
              fr="Nouveau message de " if len(new) == 1 else f"{len(new)} nouveaux messages. ",
@@ -3904,7 +4015,7 @@ def follow_contacts(ctx, text, f, lang, rnd):
             return P(lang, f, de=("Dann sagen Sie bitte den ganzen Namen.", "Dann sag bitte den ganzen Namen."),
                      en="Then please say the full name.", fr="Alors dites le nom complet.",
                                                           es=("Entonces dígame el nombre completo, por favor.", "Entonces dime el nombre completo."))
-        if YES.search(text):
+        if is_yes(text):
             i = 0
     if i is None:
         names = [words_of(fn) for fn, _ in ctx.items]
@@ -4071,7 +4182,7 @@ def duck():
         if prop_get(SESSION, *MPRIS, "PlaybackStatus") != "Playing":
             return
         volume = prop_get(SESSION, *MPRIS, "Volume")
-    except GLib.Error:
+    except (GLib.Error, TypeError):  # no player, or one without an answer
         return
     os.makedirs(STATE, exist_ok=True)
     with open(DUCKED, "w") as fh:
@@ -4276,6 +4387,28 @@ def do_maps(text, f, lang, rnd):
                                                                                                 es=f"Mostrando {shown} en el mapa.")
 
 
+NET_TCP = ("/proc/net/tcp", "/proc/net/tcp6")
+
+
+def port_is_mine(port):
+    """Whether every socket listening on TCP port (IPv4 and IPv6, the loopback address and any) belongs to this
+    account: the MCP token goes only to Emilia's server, never to a program of another user that took her port
+    while she was closed. Another program of this account could read the token itself anyway."""
+    uids = set()
+    for path in NET_TCP:
+        try:
+            with open(path) as fh:
+                rows = fh.read().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            f = row.split()
+            # sl local_address rem_address st … uid: LISTEN is 0A
+            if len(f) > 7 and f[3] == "0A" and f[1].rpartition(":")[2].upper() == f"{port:04X}":
+                uids.add(int(f[7]))
+    return uids == {os.getuid()}
+
+
 def emilia_mcp(tool, args, timeout=10):
     db = os.path.expanduser("~/.local/share/emilia/library.db")
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -4299,6 +4432,8 @@ def emilia_mcp(tool, args, timeout=10):
                 break
         else:
             raise RuntimeError("Emilia did not start")
+    if not port_is_mine(int(cfg["mcp_port"])):
+        raise RuntimeError("Emilia's MCP port is held by another user")
     token = subprocess.run(["secret-tool", "lookup", "application", "emilia", "kind", "app-secret", "name", "mcp_token"],
                            capture_output=True, text=True).stdout.strip()
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
@@ -4970,8 +5105,22 @@ class Confirm:
         self.question, self.action = question, action
 
 
-YES = re.compile(r"\b(ja|jo|jap|jawohl|klar|genau|gerne?|mach|okay|ok|yes|yeah|yep|sure|oui|d'accord|vas-y|sí|vale|claro|"
-                 r"venga|dale|de acuerdo|adelante|hazlo)\b", re.I)
+# A yes is an answer of its own, a few words of nothing else: a "klar" or "ok" in a longer sentence (someone
+# talking nearby, a song, the radio) confirms nothing. Every language's words count in every language: the
+# recognizer takes a short German "Ja." for English "Yeah." now and then.
+YES_WORDS = {"ja", "jo", "jap", "jawohl", "klar", "genau", "gerne", "gern", "mach", "okay", "ok", "yes", "yeah", "yep",
+             "yup", "sure", "oui", "ouais", "d'accord", "vas-y", "sí", "si", "vale", "claro", "venga", "dale",
+             "acuerdo", "adelante", "hazlo"}
+YES_FILLER = {"bitte", "doch", "natürlich", "sicher", "das", "es", "mal", "schon", "please", "of", "course", "go",
+              "ahead", "s'il", "te", "vous", "plaît", "plait", "por", "favor", "de", "merci", "danke", "thanks",
+              "gracias"}
+YES_MAX = 4  # words
+
+
+def is_yes(text):
+    """Whether text is a yes and nothing else: at most YES_MAX words, a yes among them, no other word."""
+    words = re.findall(r"[\w'-]+", text.lower().replace("’", "'"))
+    return 0 < len(words) <= YES_MAX and bool(YES_WORDS & set(words)) and set(words) <= YES_WORDS | YES_FILLER
 
 
 def unlock_first(f, lang):
@@ -5038,6 +5187,8 @@ def speak(text, lang, then=None):
 
     def fire(*args):
         params = args[5] if len(args) > 5 else None  # the signal, not the fallback timeout
+        if params is not None and not from_owner("org.plinius.Speech1", args[1]):
+            return False
         if params is not None and params.unpack()[0] != st["id"]:
             return False  # an earlier, stopped utterance
         if not st["done"]:
@@ -5045,7 +5196,7 @@ def speak(text, lang, then=None):
             SESSION.signal_unsubscribe(st["sub"])
             GLib.timeout_add(250, after)
         return False
-    st["sub"] = SESSION.signal_subscribe(None, "org.plinius.Speech1", "Finished", "/org/plinius/Speech1",
+    st["sub"] = SESSION.signal_subscribe("org.plinius.Speech1", "org.plinius.Speech1", "Finished", "/org/plinius/Speech1",
                                          None, 0, fire, None)
     GLib.timeout_add(int(1500 + 90 * len(text)), fire)
     try:
@@ -5089,6 +5240,7 @@ def feedback(event):
 
 ASSISTANT_NAME = "org.plinius.Assistant1"
 ASSISTANT_PATH = "/org/plinius/Assistant1"
+CONVERSATIONS = "org.plinius.Assistant"  # the Assistant app (plinius-ai-conversations): the only one told each Turn
 ASSISTANT_XML = """<node><interface name='org.plinius.Assistant1'>
   <method name='Press'/>
   <method name='Stop'/>
@@ -5154,9 +5306,9 @@ def record(kind, text=""):
     except (sqlite3.Error, OSError) as e:
         log({"history": type(e).__name__})  # a full disk must not cost the answer
         return
-    if EXPORTED:
-        SESSION.emit_signal(None, ASSISTANT_PATH, ASSISTANT_NAME, "Turn",
-                            GLib.Variant("(xssd)", (conv, kind, text, now)))
+    app = name_owner(CONVERSATIONS) if EXPORTED else None
+    if app:  # to the Assistant app alone, not to everyone on the bus: what was said is personal
+        SESSION.emit_signal(app, ASSISTANT_PATH, ASSISTANT_NAME, "Turn", GLib.Variant("(xssd)", (conv, kind, text, now)))
 
 
 def on_get_property(conn, sender, path, iface, name):
@@ -5164,7 +5316,11 @@ def on_get_property(conn, sender, path, iface, name):
 
 
 def on_method_call(conn, sender, path, iface, method, params, invocation):
-    """The assistant button through plinius-assist: Press as the button does, Stop only stops."""
+    """The assistant button through plinius-assist: Press as the button does, Stop only stops. Only from the
+    button or a part of the phone: an app would hear what is said without the microphone's permission."""
+    if not from_button(sender):
+        invocation.return_dbus_error(ASSISTANT_NAME + ".Error.NotAllowed", "Only the assistant button may do this")
+        return
     (press if method == "Press" else stop)()
     invocation.return_value(None)
 
@@ -5432,6 +5588,7 @@ class Round:
     left open after an answer) takes the next request the same way: words must start within its seconds."""
 
     cancelled = False  # the button dropped it
+    locked = None  # whether the phone was locked when the request was heard (None: not asked yet)
     quiet = 0  # the QUIET timeout of a request after the button, while no word comes
     restart = False  # ... while the model was thinking: a new round starts once this one has unwound
 
@@ -5442,8 +5599,9 @@ class Round:
         self.prefs = dict(PREFS)
         self.connecting = HEADSET["on"]  # the headset's voice link is not there yet
         self.seconds = seconds or (12 if kind == "command" else 7)
-        self.sub = [SESSION.signal_subscribe(None, "org.plinius.Dictate1", sig, "/org/plinius/Dictate1", None, 0,
-                                             self.on_signal, None) for sig in ("Text", "Activity", "Level")]
+        duck()  # music down while the microphone is open (a song's "ok" is no answer), up again once all is done
+        self.sub = [SESSION.signal_subscribe("org.plinius.Dictate1", "org.plinius.Dictate1", sig, "/org/plinius/Dictate1",
+                                             None, 0, self.on_signal, None) for sig in ("Text", "Activity", "Level")]
         set_phase("listening")
         try:
             p = prefs()
@@ -5516,6 +5674,8 @@ class Round:
         return {k: round(v - self.t["press"], 2) for k, v in self.t.items()}
 
     def on_signal(self, conn, sender, path, iface, signal, params, data):
+        if not from_owner("org.plinius.Dictate1", sender):
+            return
         if signal == "Level":
             send_level(params.unpack()[0])
             return
@@ -5578,7 +5738,7 @@ class Round:
 
     def finish_confirm(self, text):
         global CURRENT, LEARN
-        yes = bool(YES.search(text)) and not NO.search(text)
+        yes = is_yes(text)
         if yes and LEARN is not None:  # a call or message to a contact found by sound: the name is learned
             learn_contact(*LEARN)
         LEARN = None
@@ -5611,7 +5771,7 @@ class Round:
             said & MUSIC_STOP and player() == "Playing") and not (CLOSING & said <= CLOSING_SOFT and context())
         thanks = bool(THANKS & said)
         stray = self.kind == "follow" and len(re.sub(r"\W", "", text)) <= 2 and not (
-            YES.search(text) and context() is not None)  # "Ja" answers "Meinst du …?"
+            is_yes(text) and context() is not None)  # "Ja" answers "Meinst du …?"
         if not (bye or stray):
             return False
         record("u", text)
@@ -5668,7 +5828,7 @@ class Round:
             f, lang = apply_prefs(self.prefs, style_of(text) == "formal", home_lang())
             self.t["answer"] = time.monotonic()
             return self.reply(text, "call", "-", f, lang, answer_ringing(ring, f, lang, self))
-        is_locked = locked()
+        is_locked = self.locked = locked()
         if is_locked and not self.prefs["lock-screen"]:
             forget()
             f, lang = apply_prefs(self.prefs, style_of(text) == "formal", home_lang())
@@ -5763,12 +5923,14 @@ class Round:
         global CURRENT
         set_phase("idle")  # worked out: the light goes while the answer is spoken
         personal = intent in PERSONAL
-        entry = {"intent": intent, "model": model, "stage2": self.raw2, "style": "formal" if f else "casual",
-                 "lang": lang, "t": self.rel(), "silent": self.silent}
-        if not personal:
+        held = self.locked if self.locked is not None else locked()
+        quiet = intent not in LOGGED_TEXT or held
+        entry = {"intent": intent, "model": model, "stage2": None if quiet else self.raw2,
+                 "style": "formal" if f else "casual", "lang": lang, "t": self.rel(), "silent": self.silent}
+        if not quiet:
             entry.update(text=text, reply=reply if isinstance(reply, str) else reply.question)
         if getattr(self, "error", None):
-            entry["error"] = self.error if not personal else self.error.split(":")[0]
+            entry["error"] = self.error if not quiet else self.error.split(":")[0]
         record("a" if isinstance(reply, Confirm) or not self.silent else "d",
                reply.question if isinstance(reply, Confirm) else reply)
         if isinstance(reply, Confirm):
@@ -5790,9 +5952,10 @@ class Round:
         elif isinstance(reply, SpeakThen):  # spoken, then its action; the microphone stays closed
             speak(reply, lang, then=reply.then)
         elif not self.silent:  # commands just happen; only answers and failures are spoken
-            # a question ("Wen meinst du?") always waits for its answer, any other answer with the setting
+            # a question ("Wen meinst du?") always waits for its answer, any other answer with the setting, never on
+            # the locked phone: whoever is near it would be heard without a press of the button
             seconds = FOLLOW_ASK if self.listen == FOLLOW_ASK else FOLLOW_LISTEN if self.prefs["follow-up-listening"] \
-                else 0
+                and not held else 0
             speak(reply, lang, then=(lambda: listen_again(seconds)) if seconds else None)
             if seconds:
                 entry["listen"] = seconds
@@ -5862,11 +6025,14 @@ def interrupt():
 
 
 def log(entry):
+    """One entry into the log file in the user's state directory. Not to stdout, which is the journal as a
+    service; only a dry run from the command line shows it there too."""
     entry["at"] = datetime.datetime.now().strftime("%H:%M:%S")
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     with open(LOG, "a") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    print(json.dumps(entry, ensure_ascii=False), flush=True)
+    if DRY:
+        print(json.dumps(entry, ensure_ascii=False), flush=True)
 
 
 def stop_listening(r, result):
@@ -5894,10 +6060,15 @@ def press():
     start_round()
 
 
+HANDSFREE_UNITS = ("wireplumber.service", "pipewire.service")  # where PipeWire's Bluetooth monitor runs
+
+
 def on_voice_recognition(conn, sender, path, iface, name, params, data):
     """A headset's long press (AT+BVRA through pipewire-audio-plinius 0004). On: a request through its
     microphone, as the button starts one. Off (pressed again): listening ends, or what the assistant says or
     works on stops, and nothing new starts."""
+    if not from_unit(sender, HANDSFREE_UNITS):
+        return
     _address, active = params.unpack()
     log({"headset": "voice recognition " + ("on" if active else "off")})
     if active and memo_stop():

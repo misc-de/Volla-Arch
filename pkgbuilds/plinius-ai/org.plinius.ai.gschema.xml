@@ -49,7 +49,7 @@
     <key name="read-messages" enum="org.plinius.ai.ReadMessages">
       <default>'headset'</default>
       <summary>Read new messages aloud</summary>
-      <description>New SMS are read aloud as they come: headset only while a Bluetooth headset or car kit is the output, always also through the phone's speaker, off never. Not during a call or a conversation with the assistant (they follow it), and only with the messages area allowed, and when locked only with the assistant allowed on the lock screen.</description>
+      <description>New SMS are read aloud as they come: headset only while a Bluetooth headset or car kit is the output, always also through the phone's speaker, off never. Not during a call or a conversation with the assistant (they follow it), and only with the messages area allowed, and when locked only with the assistant allowed on the lock screen; through the speaker of the locked phone only who sent them, not what they say.</description>
     </key>
     <key name="online-sources" type="as">
       <default>[]</default>

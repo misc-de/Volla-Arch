@@ -2,15 +2,21 @@
 -- SPDX-License-Identifier: MIT
 --
 -- A client of an app that may not record (its verdict is not "allow") gets no recording from the
--- audio sources (hal_input of audio-hal-bridge, a headset's microphone). One that asks, or whose
--- verdict the daemon has not published yet, sees them (read and call, never more than its
--- permission manager gives): an app looks for a microphone first (a browser's "no devices found"),
--- and only a recording brings the question. Its capture stream is not linked to a source until it
--- is allowed: the hook after linking/prepare-link takes the target away, so the stream waits
--- (no error to the client, WirePlumber tries again on its next rescan). One refused ("deny") or
--- not told who it is gets no permissions on the sources: it does not see them, and PipeWire links
--- no stream of it to one (measured on the phone, WirePlumber 0.5.19: a link of a client without
--- permissions on the source fails). The verdicts come from the daemon's file for this account
+-- audio sources (hal_input of audio-hal-bridge, a headset's microphone): no permissions on them,
+-- so it does not see them and PipeWire links no stream of it to one (measured on the phone,
+-- WirePlumber 0.5.19: a link of a client without permissions on the source fails; PipeWire
+-- 1.6.12 lets a client link two nodes through link-factory with read on both, impl-link.c
+-- check_permission, so read alone would let it record until the link is destroyed). One that
+-- asks, or whose verdict the daemon has not published yet, sees a silent stand-in instead
+-- (mic.PLACEHOLDER, read and call, never more than its permission manager gives): an app looks
+-- for a microphone first (a browser's "no devices found"), and only a recording brings the
+-- question. Its capture stream is not linked to a source until it is allowed: the hook after
+-- linking/prepare-link takes the target away, so the stream waits (no error to the client,
+-- WirePlumber tries again on its next rescan). Allowed, the app sees the real sources instead of
+-- the stand-in, and its waiting stream is linked to the default source (one that named the
+-- stand-in too: it has no session item, so WirePlumber falls back to the default). Nobody else
+-- sees the stand-in but the connection of WirePlumber that made it (a client always gets what
+-- its manager gives on a node it made itself). The verdicts come from the daemon's file for this account
 -- (plinius-appaccess-microphone.lua says how a client is matched to its app, only by what the
 -- client cannot set itself; one that cannot be told gets no sources); without the file
 -- (the daemon is not running) nothing is refused. When the file changes, every client is decided
@@ -42,6 +48,8 @@ CAPTURE = "Stream/Input/Audio*"
 REPORTS_KEPT = 8
 
 state = nil
+placeholder = nil  -- the stand-in (LocalNode), placeholder_id its global once it is bound
+placeholder_id = nil
 managers = {}      -- tostring (pm) -> pm: the permission managers with the microphone's rule
 clients = {}       -- client serial -> { who, verdict }
 streams = {}       -- capture stream serial -> true reported (or nothing to report), false pending
@@ -90,6 +98,10 @@ function decide (client)
   return c
 end
 
+function is_placeholder (node)
+  return placeholder_id ~= nil and node ~= nil and node["bound-id"] == placeholder_id
+end
+
 function extend (pm)
   local key = tostring (pm)
 
@@ -97,14 +109,11 @@ function extend (pm)
     return
   end
   managers[key] = pm
-  pm:add_interest_match (function (m, client, _)
-    local access = mic.access (decide (client).verdict)
-    if access == "all" then
-      return m:get_default_permissions ()
-    elseif access == "see" then
-      return m:get_default_permissions () & Perm.RX
-    end
-    return Perm.NONE
+  pm:add_interest_match (function (m, client, node)
+    local default = m:get_default_permissions ()
+    return mic.permissions (mic.access (decide (client).verdict), is_placeholder (node),
+                            node.properties["client.id"] == tostring (client["bound-id"]),
+                            default, default & Perm.RX)
   end, SOURCES)
   -- A client's properties may change (pipewire-pulse): decided anew
   pm:connect ("client-properties-changed", function (m, client)
@@ -168,14 +177,16 @@ end
 
 -- A link from an audio source to a stream of a client that may not record ends: one of a recording
 -- whose app lost the microphone (taking the permissions back does not stop a running stream), or
--- one the client made itself (link-factory) with a source it sees while it is asked
+-- one a client made itself (link-factory) with a source it should not see. The stand-in is silent:
+-- a link from it stays.
 function check_link (link)
   local out = by_id (nodes_om, link.properties["link.output.node"])
   local input = by_id (nodes_om, link.properties["link.input.node"])
   local client = input and by_id (clients_om, input.properties["client.id"])
 
   if out and client and (out.properties["media.class"] or ""):find ("^Audio/Source") and
-      out.properties["node.name"] ~= mic.FM_SOURCE and not mic.allowed (decide (client).verdict) then
+      out.properties["node.name"] ~= mic.FM_SOURCE and not is_placeholder (out) and
+      not mic.allowed (decide (client).verdict) then
     log:info (client, "microphone taken back: link " .. tostring (link["bound-id"]) .. " destroyed")
     link:request_destroy ()
   end
@@ -277,9 +288,25 @@ nodes_om:activate ()
 links_om:activate ()
 load ()
 
+-- The stand-in, once bound: every client is decided anew (a manager that saw its global before
+-- took it for a microphone)
+function placeholder_bound (node, err)
+  if err ~= nil then
+    log:warning ("no stand-in microphone for apps that are asked: " .. tostring (err))
+    placeholder = nil
+    return
+  end
+  placeholder_id = node["bound-id"]
+  for _, pm in pairs (managers) do
+    pm:update_permissions ()
+  end
+end
+
 if path == nil then
   log:warning ("no account in XDG_RUNTIME_DIR: the microphone is not decided per app")
 else
+  placeholder = LocalNode ("adapter", mic.placeholder_props ())
+  placeholder:activate (Feature.Proxy.BOUND, placeholder_bound)
   fm = Plugin.find ("file-monitor-api")
   if fm == nil then
     log:warning ("no file-monitor-api: the microphone's verdicts are read only at start")
