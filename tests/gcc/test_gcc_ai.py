@@ -1,9 +1,9 @@
 # The AI panel (cc-ai-panel.c): the voice assistant of plinius-ai on and off (its user unit through a
-# fake systemctl that makes or removes the link "systemctl enable" makes), the wake word's page
-# (org.plinius.wakeword), the language model's page (the catalog, downloads through a fake curl
-# that serves fetched(url), the link assistant.gguf in the test's home), how it talks and which
-# data it may use: the settings org.plinius.ai (pkgbuilds/plinius-ai/org.plinius.ai.gschema.xml,
-# compiled into the session's schemas). The catalog is compiled with small downloads: each model
+# fake systemctl that makes or removes the link "systemctl enable" makes), the language model's
+# page (the catalog, downloads through a fake curl that serves fetched(url), the link
+# assistant.gguf in the test's home), how it talks and which data it may use: the settings
+# org.plinius.ai (pkgbuilds/plinius-ai/org.plinius.ai.gschema.xml, compiled into the session's
+# schemas). The catalog is compiled with small downloads: each model
 # fetched(url) of 1000 bytes with its SHA-256, but Qwen3.5 2B with a SHA-256 no download has and
 # Qwen3.5 4B too big for any storage.
 
@@ -16,7 +16,7 @@ import pytest
 
 from conftest import REPO
 from fake_programs import Programs
-from fake_schemas import schemas_with, schemas_without
+from fake_schemas import schemas_without
 from gcc_harness import (apply, build_panel, call, click, dump, gcc_session, gcc_world, push,  # noqa: F401
                          select, set_active, set_text, settle, wait, wait_for)
 
@@ -455,142 +455,6 @@ def test_online_source_rows_follow_the_settings(program, gcc_world, phone):
     assert not r.warnings()
 
 
-
-
-# --- Wake Word: a page of its own (org.plinius.wakeword enabled and phrase, plinius-wakeword) ------------------
-WAKE = "Wake Word"
-WAKE_SCHEMA = "org.plinius.wakeword"
-LISTENS = ("The microphone listens all the time while the screen is on, the phone charges or a car kit is "
-           "connected; nothing is recorded or sent")
-
-
-def wake_get(key, label=None):
-    return {"op": "gsettings_get", "schema": WAKE_SCHEMA, "key": key, "label": label or key}
-
-
-def wake_put(key, value):
-    return {"op": "gsettings_set", "schema": WAKE_SCHEMA, "key": key, "value": value}
-
-
-def wake_row(s):
-    return s.one(type="AdwActionRow", text=WAKE)
-
-
-def entry(s):
-    """The text in the words' entry row (the row itself shows its title)"""
-    texts = [n.get("text", "") for n in s.one(type="AdwEntryRow").walk() if n.get("type") == "GtkText"]
-    assert len(texts) == 1
-    return texts[0]
-
-
-@pytest.fixture(scope="module")
-def no_wake_schema(gcc_session, tmp_path_factory):
-    return schemas_without(gcc_session, tmp_path_factory.mktemp("wake-schemas"), WAKE_SCHEMA)
-
-
-@pytest.fixture(scope="module")
-def old_wake_schema(gcc_session, tmp_path_factory):
-    """plinius-wakeword 0.1-2: the switch, no words to set"""
-    return schemas_with(gcc_session, tmp_path_factory.mktemp("old-wake-schemas"), {WAKE_SCHEMA: f"""<?xml version="1.0"?>
-<schemalist><schema id="{WAKE_SCHEMA}" path="/org/plinius/wakeword/">
-<key name="enabled" type="b"><default>false</default></key></schema></schemalist>"""})
-
-
-def test_wake_word_row_off_and_only_with_the_assistant_on(program, gcc_world, phone):
-    phone.model()
-    r = gcc_world.run(program, [settle(), dump("page")])
-    s = r.dump("page")
-    row = wake_row(s)
-    assert row["subtitle"] == "Off" and row.get("sensitive", True) is False
-    # Right below the assistant's switch, then the model, in its group
-    assert [x["text"] for x in s.find(type=("AdwSwitchRow", "AdwActionRow"))][:3] == [ASSISTANT, WAKE, "Language Model"]
-    assert not r.warnings()
-
-
-def test_wake_word_page_switch_and_words(program, gcc_world, phone):
-    phone.model()
-    phone.enabled()
-    r = gcc_world.run(program, [settle(), click(type="AdwActionRow", text=WAKE), settle(), dump("wake"),
-                                set_active(True, type="AdwSwitchRow", text=WAKE), settle(), wake_get("enabled", "set"),
-                                {"op": "back"}, settle(), dump("main")])
-    s = r.dump("wake")
-    assert s.one(type="AdwNavigationPage")["text"] == WAKE
-    sw = switch(s, WAKE)
-    assert sw["active"] is False and sw["subtitle"] == LISTENS
-    group = s.one(type="AdwPreferencesGroup", text="Words")
-    assert group["subtitle"] == ("Two or three words you rarely say otherwise, with a short pause before and after "
-                                 "them. Words in the assistant’s language are recognized best.")
-    assert s.one(type="AdwEntryRow")["text"] == "Say" and entry(s) == "Hey Plinius"
-    # Already the words it is tuned for: nothing to go back to
-    assert not s.find(type="AdwButtonRow")
-    assert r.value("set") == "true"
-    assert wake_row(r.dump("main"))["subtitle"] == "On: “Hey Plinius”"
-    assert not r.warnings()
-
-
-def test_wake_words_of_ones_own(program, gcc_world, phone):
-    phone.enabled()
-    r = gcc_world.run(program, [settle(), push("ai-wake-word"), settle(),
-                                set_text("  Hallo Computer ", type="AdwEntryRow"), apply(type="AdwEntryRow"), settle(),
-                                wake_get("phrase", "own"), wake_put("enabled", "true"), settle(), dump("own words"),
-                                click(type="AdwButtonRow", text="Back to “Hey Plinius”"), settle(),
-                                wake_get("phrase", "reset"), dump("after reset")])
-    assert r.value("own") == "'Hallo Computer'"
-    assert r.dump("own words").one(type="AdwButtonRow")["text"] == "Back to “Hey Plinius”"
-    assert r.value("reset") == "'Hey Plinius'"
-    assert entry(r.dump("after reset")) == "Hey Plinius"
-    assert not r.dump("after reset").find(type="AdwButtonRow")
-    assert not r.warnings()
-
-
-@pytest.mark.parametrize("text", ["42 !", "Привет", "Hey " + "x" * 40])
-def test_wake_words_it_cannot_use_are_refused(program, gcc_world, phone, text):
-    r = gcc_world.run(program, [settle(), push("ai-wake-word"), settle(),
-                                set_text(text, type="AdwEntryRow"), apply(type="AdwEntryRow"), settle(),
-                                wake_get("phrase"), dump("refused"),
-                                set_text("Hey", type="AdwEntryRow"), settle(), dump("typing")])
-    assert r.value("phrase") == "'Hey Plinius'"
-    assert r.dump("refused").one(type="AdwEntryRow")["classes"] == ["error"]
-    assert "classes" not in r.dump("typing").one(type="AdwEntryRow")
-
-
-def test_wake_words_empty_go_back_to_hey_plinius(program, gcc_world, phone):
-    r = gcc_world.run(program, [settle(), wake_put("phrase", "'Computer'"), push("ai-wake-word"), settle(),
-                                dump("set"), set_text("   ", type="AdwEntryRow"), apply(type="AdwEntryRow"), settle(),
-                                wake_get("phrase"), dump("empty")])
-    # Set elsewhere: shown here; umlauts and accents count as the letters plinius-wakeword makes of them
-    assert entry(r.dump("set")) == "Computer"
-    assert r.value("phrase") == "'Hey Plinius'"
-    assert entry(r.dump("empty")) == "Hey Plinius"
-
-
-@pytest.mark.parametrize("text", ["Grüß dich, Ömer", "ÄÜ ẞ", "Café olé", "O'Neil's 'friend'", "Hey Привет R2D2"])
-def test_wake_words_with_other_letters(program, gcc_world, phone, text):
-    r = gcc_world.run(program, [settle(), push("ai-wake-word"), settle(), set_text(text, type="AdwEntryRow"),
-                                apply(type="AdwEntryRow"), settle(), wake_get("phrase"), dump("taken")])
-    assert r.value("phrase") == (f'"{text}"' if "'" in text else f"'{text}'")
-    assert "classes" not in r.dump("taken").one(type="AdwEntryRow")
-
-
-def test_wake_word_page_of_a_plinius_wakeword_without_words(program, gcc_world, phone, old_wake_schema):
-    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(old_wake_schema)
-    phone.enabled()
-    r = gcc_world.run(program, [settle(), wake_put("enabled", "true"), settle(), dump("main"),
-                                push("ai-wake-word"), settle(), dump("wake")])
-    assert wake_row(r.dump("main"))["subtitle"] == "On: “Hey Plinius”"
-    assert switch(r.dump("wake"), WAKE)["active"] is True
-    assert not r.dump("wake").find(type="AdwEntryRow")
-    assert not r.warnings()
-
-
-def test_no_wake_word_row_without_plinius_wakeword(program, gcc_world, phone, no_wake_schema):
-    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(no_wake_schema)
-    phone.model()
-    phone.enabled()
-    r = gcc_world.run(program, [settle(), dump("page")])
-    assert not r.dump("page").find(text=WAKE)
-    assert switch(r.dump("page"), ASSISTANT)["active"] is True
-    assert not r.warnings()
 
 
 # --- Language Model: a page of its own, the catalog and files of one's own ------------------------------------------

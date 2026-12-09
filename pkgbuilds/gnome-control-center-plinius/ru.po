@@ -5653,9 +5653,6 @@ msgstr "Зачитывать новые сообщения"
 msgid "Online Sources"
 msgstr "Онлайн-источники"
 
-msgid "Wake Word"
-msgstr "Слово активации"
-
 msgid "Weather"
 msgstr "Погода"
 
@@ -5688,11 +5685,6 @@ msgstr "Больше, отвечает медленнее"
 
 msgid "Smaller, misunderstands more often"
 msgstr "Меньше, чаще понимает неправильно"
-
-#. TRANSLATORS: %s is the wake word, e.g. "Hey Plinius"
-#, c-format
-msgid "On: “%s”"
-msgstr "Вкл.: «%s»"
 
 #. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
 #, c-format
@@ -5759,22 +5751,8 @@ msgstr "%1$s сейчас загружается с Hugging Face (%2$s). Hugging
 msgid "Download Language Model?"
 msgstr "Загрузить языковую модель?"
 
-msgid "The microphone listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
-msgstr "Микрофон слушает постоянно, пока включён экран, телефон заряжается или подключена автомобильная гарнитура; ничего не записывается и не отправляется"
-
 msgid "Words"
 msgstr "Слова"
-
-msgid "Two or three words you rarely say otherwise, with a short pause before and after them. Words in the assistant’s language are recognized best."
-msgstr "Два-три слова, которые вы редко говорите, с короткой паузой до и после них. Лучше всего распознаются слова на языке ассистента."
-
-#. TRANSLATORS: the title of the field with the wake word: what to say
-msgid "Say"
-msgstr "Что сказать"
-
-#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
-msgid "Back to “Hey Plinius”"
-msgstr "Вернуть «Hey Plinius»"
 
 msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
 msgstr "Ассистент думает с помощью выбранной здесь модели. Модели загружаются с Hugging Face и затем работают только на телефоне."

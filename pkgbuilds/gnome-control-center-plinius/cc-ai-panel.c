@@ -7,10 +7,6 @@
  *   (plinius-ai-llm.service, PartOf= the assistant) goes with it. Whether it is on is the link
  *   "systemctl enable" makes, checked without a process. Without a language model, switching it
  *   on offers the recommended one for download and switches the assistant on once it is there.
- * - Wake Word, a page of its own: on and off (org.plinius.wakeword enabled) and the words that
- *   start the assistant (phrase, "Hey Plinius" by default), taken only when they hold letters by
- *   plinius-wakeword's rules (wake_words). The row is there only with plinius-wakeword, and usable
- *   only while the assistant is on.
  * - Language Model, a page of its own: the models of the catalog below and model files of the
  *   user's own in ~/.local/share/plinius-ai/models. The one chosen is where the link assistant.gguf
  *   in that folder leads; choosing another sets the link anew and restarts the language model
@@ -55,16 +51,11 @@
 #define N_(String) (String)
 
 #define AI_SCHEMA "org.plinius.ai"
-#define WAKE_SCHEMA "org.plinius.wakeword"
 #define UNIT "plinius-ai-assistant.service"
 #define LLM_UNIT "plinius-ai-llm.service"
 /* What the model needs besides its file while the assistant is on: context and buffers of the
  * language model, speech recognition, one voice (measured, docs/PLAN-KI.md) */
 #define EXTRA_BYTES (2.7 * 1000 * 1000 * 1000)
-/* The words plinius-wakeword is tuned for, as they are written by default and as its words */
-#define WAKE_DEFAULT "HEY PLINIUS"
-/* The longest phrase taken, in characters */
-#define WAKE_MAX 40
 /* Rate and time left of a download only after it has run this long */
 #define RATE_AFTER_US (2 * G_USEC_PER_SEC)
 
@@ -154,7 +145,6 @@ struct _CcAiPanel {
     CcPanel parent_instance;
 
     AdwSwitchRow *assistant_row;
-    AdwActionRow *wake_row; /* NULL without plinius-wakeword */
     AdwActionRow *model_row;
     AdwSwitchRow *follow_row;
     AdwComboRow *address_row;
@@ -163,12 +153,6 @@ struct _CcAiPanel {
     AdwSwitchRow *lock_row;
     AdwSwitchRow *area_rows[G_N_ELEMENTS (areas)];
     AdwSwitchRow *source_rows[G_N_ELEMENTS (sources)];
-
-    /* The Wake Word page */
-    AdwNavigationPage *wake_page;
-    AdwSwitchRow *wake_switch;
-    AdwEntryRow *wake_entry;   /* NULL with a plinius-wakeword that has no phrase */
-    GtkWidget *wake_reset;
 
     /* The Language Model page */
     AdwNavigationPage *model_page;
@@ -190,7 +174,6 @@ struct _CcAiPanel {
     guint64 rate_start;
 
     GSettings *settings;
-    GSettings *wake_settings;
     gboolean syncing; /* the rows are set from the system, not by the user */
 };
 
@@ -388,124 +371,6 @@ index_of (const char *const *nicks, guint n, const char *nick)
     return 0;
 }
 
-/* ----- Wake Word ----- */
-
-static void
-add_letters (GString *word, GPtrArray *words, const char *text)
-{
-    for (const char *p = text; *p; p++) {
-        if (g_ascii_isalpha (*p) || (*p == '\'' && word->len > 0)) {
-            g_string_append_c (word, g_ascii_toupper (*p));
-            continue;
-        }
-        while (word->len > 0 && word->str[word->len - 1] == '\'')
-            g_string_truncate (word, word->len - 1);
-        if (word->len > 0)
-            g_ptr_array_add (words, g_strdup (word->str));
-        g_string_truncate (word, 0);
-    }
-}
-
-/* The phrase as plinius-wakeword takes it (its phrase_words, the same rules): upper case letters,
- * umlauts as AE, OE, UE, ß as SS, other letters without their accents; spaces, hyphens, digits and
- * signs part the words. NULL if no letter is left. */
-static char *
-wake_words (const char *phrase)
-{
-    g_autoptr(GPtrArray) words = g_ptr_array_new_with_free_func (g_free);
-    g_autoptr(GString) word = g_string_new (NULL);
-
-    for (const char *p = phrase; *p; p = g_utf8_next_char (p)) {
-        gunichar c = g_unichar_toupper (g_utf8_get_char (p));
-        char one[8] = { 0 };
-        g_autofree char *ascii = NULL;
-
-        switch (c) {
-        case 0xc4: add_letters (word, words, "AE"); continue;
-        case 0xd6: add_letters (word, words, "OE"); continue;
-        case 0xdc: add_letters (word, words, "UE"); continue;
-        case 0xdf: case 0x1e9e: add_letters (word, words, "SS"); continue;
-        }
-        g_unichar_to_utf8 (c, one);
-        ascii = g_str_to_ascii (one, "C");
-        add_letters (word, words, g_ascii_isalpha (ascii[0]) || ascii[0] == '\'' ? ascii : " ");
-    }
-    add_letters (word, words, " ");
-    if (words->len == 0)
-        return NULL;
-    g_ptr_array_add (words, NULL);
-    return g_strjoinv (" ", (char **) words->pdata);
-}
-
-/* The phrase set, or "Hey Plinius" with a plinius-wakeword that knows no other */
-static char *
-wake_phrase (CcAiPanel *self)
-{
-    return self->wake_entry ? g_settings_get_string (self->wake_settings, "phrase") : g_strdup ("Hey Plinius");
-}
-
-static void
-sync_wake (CcAiPanel *self)
-{
-    g_autofree char *phrase = NULL;
-    g_autofree char *words = NULL;
-
-    if (self->wake_row == NULL)
-        return;
-    phrase = wake_phrase (self);
-    if (g_settings_get_boolean (self->wake_settings, "enabled")) {
-        /* TRANSLATORS: %s is the wake word, e.g. "Hey Plinius" */
-        g_autofree char *on = g_strdup_printf (P_("On: “%s”"), phrase);
-
-        adw_action_row_set_subtitle (self->wake_row, on);
-    } else {
-        adw_action_row_set_subtitle (self->wake_row, P_("Off"));
-    }
-    if (self->wake_entry == NULL)
-        return;
-    words = wake_words (phrase);
-    if (g_strcmp0 (gtk_editable_get_text (GTK_EDITABLE (self->wake_entry)), phrase) != 0) {
-        gtk_editable_set_text (GTK_EDITABLE (self->wake_entry), phrase);
-        gtk_widget_remove_css_class (GTK_WIDGET (self->wake_entry), "error");
-    }
-    gtk_widget_set_visible (self->wake_reset, g_strcmp0 (words, WAKE_DEFAULT) != 0);
-}
-
-/* Taken only with letters plinius-wakeword can use; empty goes back to "Hey Plinius" */
-static void
-on_wake_apply (CcAiPanel *self)
-{
-    g_autofree char *text = g_strstrip (g_strdup (gtk_editable_get_text (GTK_EDITABLE (self->wake_entry))));
-    g_autofree char *words = NULL;
-
-    if (*text == '\0') {
-        g_settings_reset (self->wake_settings, "phrase");
-        sync_wake (self);
-        return;
-    }
-    words = wake_words (text);
-    if (words == NULL || g_utf8_strlen (text, -1) > WAKE_MAX) {
-        gtk_widget_add_css_class (GTK_WIDGET (self->wake_entry), "error");
-        return;
-    }
-    gtk_widget_remove_css_class (GTK_WIDGET (self->wake_entry), "error");
-    g_settings_set_string (self->wake_settings, "phrase", text);
-    sync_wake (self);
-}
-
-static void
-on_wake_changed (CcAiPanel *self)
-{
-    gtk_widget_remove_css_class (GTK_WIDGET (self->wake_entry), "error");
-}
-
-static void
-on_wake_reset (CcAiPanel *self)
-{
-    g_settings_reset (self->wake_settings, "phrase");
-    sync_wake (self);
-}
-
 /* ----- All rows ----- */
 
 /* All rows as the system and the settings say */
@@ -532,9 +397,6 @@ sync_panel (CcAiPanel *self)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Press the assistant button and speak"));
     else
         adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Off: the button does what is set for it"));
-    if (self->wake_row)
-        gtk_widget_set_sensitive (GTK_WIDGET (self->wake_row), enabled);
-    sync_wake (self);
 
     if (model) {
         g_autofree char *memory = memory_text (model->size);
@@ -1228,56 +1090,10 @@ subpage (CcAiPanel *self, const char *title, const char *tag, GtkWidget *content
 }
 
 static void
-on_wake_row_activated (CcAiPanel *self)
-{
-    cc_panel_push_subpage (CC_PANEL (self), self->wake_page);
-}
-
-static void
 on_model_row_activated (CcAiPanel *self)
 {
     rebuild_models (self);
     cc_panel_push_subpage (CC_PANEL (self), self->model_page);
-}
-
-/* Switch and words; the words only with a plinius-wakeword that has them */
-static void
-build_wake_page (CcAiPanel *self, GSettingsSchema *schema)
-{
-    GtkWidget *page = adw_preferences_page_new ();
-    GtkWidget *group = adw_preferences_group_new ();
-
-    self->wake_switch = switch_row (P_("Wake Word"),
-                                    P_("The microphone listens all the time while the screen is on, the phone charges "
-                                       "or a car kit is connected; nothing is recorded or sent"));
-    g_settings_bind (self->wake_settings, "enabled", self->wake_switch, "active", G_SETTINGS_BIND_DEFAULT);
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (self->wake_switch));
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (group));
-
-    if (g_settings_schema_has_key (schema, "phrase")) {
-        GtkWidget *words = adw_preferences_group_new ();
-
-        adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (words), P_("Words"));
-        adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (words),
-                                               P_("Two or three words you rarely say otherwise, with a short pause "
-                                                  "before and after them. Words in the assistant’s language are "
-                                                  "recognized best."));
-        self->wake_entry = ADW_ENTRY_ROW (adw_entry_row_new ());
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->wake_entry), P_("Say"));
-        adw_entry_row_set_show_apply_button (self->wake_entry, TRUE);
-        g_signal_connect_swapped (self->wake_entry, "apply", G_CALLBACK (on_wake_apply), self);
-        g_signal_connect_swapped (self->wake_entry, "changed", G_CALLBACK (on_wake_changed), self);
-        adw_preferences_group_add (ADW_PREFERENCES_GROUP (words), GTK_WIDGET (self->wake_entry));
-        self->wake_reset = adw_button_row_new ();
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->wake_reset), P_("Back to “Hey Plinius”"));
-        g_signal_connect_swapped (self->wake_reset, "activated", G_CALLBACK (on_wake_reset), self);
-        adw_preferences_group_add (ADW_PREFERENCES_GROUP (words), self->wake_reset);
-        adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (words));
-        g_signal_connect_object (self->wake_settings, "changed::phrase", G_CALLBACK (sync_wake), self,
-                                 G_CONNECT_SWAPPED);
-    }
-    g_signal_connect_object (self->wake_settings, "changed::enabled", G_CALLBACK (sync_wake), self, G_CONNECT_SWAPPED);
-    self->wake_page = subpage (self, P_("Wake Word"), "ai-wake-word", page);
 }
 
 /* The download's progress, then the models */
@@ -1325,7 +1141,6 @@ cc_ai_panel_dispose (GObject *object)
     g_clear_pointer (&self->model_rows, g_ptr_array_unref);
     g_clear_pointer (&self->entries, g_ptr_array_unref);
     g_clear_object (&self->settings);
-    g_clear_object (&self->wake_settings);
 
     G_OBJECT_CLASS (cc_ai_panel_parent_class)->dispose (object);
 }
@@ -1362,19 +1177,6 @@ cc_ai_panel_init (CcAiPanel *self)
     self->assistant_row = switch_row (P_("Voice Assistant"), NULL);
     g_signal_connect_swapped (self->assistant_row, "notify::active", G_CALLBACK (on_assistant_changed), self);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (assistant_group), GTK_WIDGET (self->assistant_row));
-
-    {
-        GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
-        g_autoptr(GSettingsSchema) wake = source ? g_settings_schema_source_lookup (source, WAKE_SCHEMA, TRUE) : NULL;
-
-        if (wake) {
-            self->wake_settings = g_settings_new (WAKE_SCHEMA);
-            self->wake_row = page_row (P_("Wake Word"));
-            g_signal_connect_swapped (self->wake_row, "activated", G_CALLBACK (on_wake_row_activated), self);
-            adw_preferences_group_add (ADW_PREFERENCES_GROUP (assistant_group), GTK_WIDGET (self->wake_row));
-            build_wake_page (self, wake);
-        }
-    }
 
     self->model_row = page_row (P_("Language Model"));
     adw_action_row_add_prefix (self->model_row, gtk_image_new_from_icon_name ("plinius-ai-symbolic"));

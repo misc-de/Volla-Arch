@@ -5628,9 +5628,6 @@ msgstr "Leer los mensajes nuevos"
 msgid "Online Sources"
 msgstr "Fuentes en línea"
 
-msgid "Wake Word"
-msgstr "Palabra de activación"
-
 msgid "Weather"
 msgstr "Tiempo"
 
@@ -5663,11 +5660,6 @@ msgstr "Más grande, responde más despacio"
 
 msgid "Smaller, misunderstands more often"
 msgstr "Más pequeño, se equivoca más a menudo"
-
-#. TRANSLATORS: %s is the wake word, e.g. "Hey Plinius"
-#, c-format
-msgid "On: “%s”"
-msgstr "Activado: «%s»"
 
 #. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
 #, c-format
@@ -5734,22 +5726,8 @@ msgstr "%1$s se descarga ahora de Hugging Face (%2$s). Hugging Face ve la direcc
 msgid "Download Language Model?"
 msgstr "¿Descargar el modelo de lenguaje?"
 
-msgid "The microphone listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
-msgstr "El micrófono escucha todo el tiempo mientras la pantalla está encendida, el teléfono se carga o hay un manos libres del coche conectado; no se graba ni se envía nada"
-
 msgid "Words"
 msgstr "Palabras"
-
-msgid "Two or three words you rarely say otherwise, with a short pause before and after them. Words in the assistant’s language are recognized best."
-msgstr "Dos o tres palabras que rara vez dices, con una breve pausa antes y después. Las palabras en el idioma del asistente se reconocen mejor."
-
-#. TRANSLATORS: the title of the field with the wake word: what to say
-msgid "Say"
-msgstr "Lo que dices"
-
-#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
-msgid "Back to “Hey Plinius”"
-msgstr "Volver a «Hey Plinius»"
 
 msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
 msgstr "El asistente piensa con el modelo elegido aquí. Los modelos se descargan de Hugging Face y después funcionan solo en el teléfono."

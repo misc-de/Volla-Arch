@@ -1,5 +1,5 @@
 /*
- * Host stand-in for the parts of sherpa-onnx's C API that plinius-dictated and plinius-wakeword use
+ * Host stand-in for the parts of sherpa-onnx's C API that plinius-dictated uses
  * (tests/daemons-hw). No model is loaded: the voice activity detector reports what the test
  * sets in fake_vad_speech and hands out the segments in fake_vad_segments; the recognizer
  * "recognizes" an utterance as fake_text_for(samples, n). A recognizer made with a Canary
@@ -101,54 +101,17 @@ static float fake_hotwords_score, fake_vad_min_speech;
 static char fake_stream_hotwords[2048];
 static int fake_hotword_streams;
 
-/*
- * Cutting (plinius-wakeword): with fake_vad_cut set, the VAD cuts the samples itself. A sample of
- * 1.0 or more (in magnitude) is speech, anything else silence; a run of speech is an utterance once
- * silence follows (at most 8 queued, the samples its own copy). fake_vad_fails makes the VAD fail
- * to load. A Canary recognizer "recognizes" through fake_canary_text_for, if set
- * (fake_canary_decoded counts its results).
- */
-static int fake_vad_cut, fake_vad_fails, fake_canary_decoded;
-static float *fake_vad_run;
-static int32_t fake_vad_run_n;
-static long fake_vad_at;
-static const char *(*fake_canary_text_for)(const float *samples, int32_t n);
-static void fake_vad_cut_samples(const float *samples, int32_t n)
-{
-	for (int32_t i = 0; i < n; i++, fake_vad_at++) {
-		if (samples[i] >= 1.0f || samples[i] <= -1.0f) {
-			fake_vad_run = realloc(fake_vad_run, (fake_vad_run_n + 1) * sizeof(float));
-			fake_vad_run[fake_vad_run_n++] = samples[i];
-			continue;
-		}
-		if (fake_vad_run_n == 0)
-			continue;
-		if (fake_vad_n_segments < 8) {
-			SherpaOnnxSpeechSegment *seg = &fake_vad_segments[fake_vad_n_segments++];
-			seg->samples = fake_vad_run;
-			seg->n = fake_vad_run_n;
-			seg->start = (int32_t)(fake_vad_at - fake_vad_run_n);
-		} else {
-			free(fake_vad_run);
-		}
-		fake_vad_run = NULL;
-		fake_vad_run_n = 0;
-	}
-}
-
 static const SherpaOnnxVoiceActivityDetector *
 SherpaOnnxCreateVoiceActivityDetector(const SherpaOnnxVadModelConfig *c, float buffer_s)
 {
 	fake_vad_min_speech = c->silero_vad.min_speech_duration;
-	return fake_vad_fails ? NULL : &fake_vad;
+	return &fake_vad;
 }
 static void SherpaOnnxVoiceActivityDetectorAcceptWaveform(const SherpaOnnxVoiceActivityDetector *v,
 							   const float *samples, int32_t n)
 {
 	fake_vad_accepted += n;
 	memcpy(fake_vad_last, samples, (n < 512 ? n : 512) * sizeof(float));
-	if (fake_vad_cut)
-		fake_vad_cut_samples(samples, n);
 }
 static int32_t SherpaOnnxVoiceActivityDetectorDetected(const SherpaOnnxVoiceActivityDetector *v)
 {
@@ -166,8 +129,6 @@ static const SherpaOnnxSpeechSegment *SherpaOnnxVoiceActivityDetectorFront(const
 }
 static void SherpaOnnxVoiceActivityDetectorPop(const SherpaOnnxVoiceActivityDetector *v)
 {
-	if (fake_vad_cut)
-		free((void *)fake_vad_segments[0].samples);
 	memmove(fake_vad_segments, fake_vad_segments + 1, sizeof fake_vad_segments - sizeof fake_vad_segments[0]);
 	fake_vad_n_segments--;
 }
@@ -179,11 +140,6 @@ static void SherpaOnnxVoiceActivityDetectorFlush(const SherpaOnnxVoiceActivityDe
 static void SherpaOnnxVoiceActivityDetectorReset(const SherpaOnnxVoiceActivityDetector *v)
 {
 	fake_vad_reset++;
-	while (fake_vad_cut && fake_vad_n_segments > 0)
-		SherpaOnnxVoiceActivityDetectorPop(v);
-	free(fake_vad_run);
-	fake_vad_run = NULL;
-	fake_vad_run_n = 0;
 }
 static void SherpaOnnxDestroySpeechSegment(const SherpaOnnxSpeechSegment *s)
 {
@@ -238,10 +194,7 @@ static const SherpaOnnxOfflineRecognizerResult *SherpaOnnxGetOfflineStreamResult
 {
 	static __thread char buf[96];
 	SherpaOnnxOfflineRecognizerResult *r = malloc(sizeof *r);
-	if (s->recognizer->language[0] && fake_canary_text_for) {
-		fake_canary_decoded++;
-		r->text = fake_canary_text_for(s->samples, s->n);
-	} else if (s->recognizer->language[0]) {
+	if (s->recognizer->language[0]) {
 		snprintf(buf, sizeof buf, fake_canary_text, s->recognizer->language, (int)s->n);
 		r->text = buf;
 	} else {

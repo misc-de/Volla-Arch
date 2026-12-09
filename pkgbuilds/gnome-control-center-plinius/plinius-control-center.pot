@@ -6048,9 +6048,6 @@ msgstr ""
 msgid "Online Sources"
 msgstr ""
 
-msgid "Wake Word"
-msgstr ""
-
 msgid "Weather"
 msgstr ""
 
@@ -6082,11 +6079,6 @@ msgid "Larger, answers more slowly"
 msgstr ""
 
 msgid "Smaller, misunderstands more often"
-msgstr ""
-
-#. TRANSLATORS: %s is the wake word, e.g. "Hey Plinius"
-#, c-format
-msgid "On: “%s”"
 msgstr ""
 
 #. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
@@ -6154,21 +6146,7 @@ msgstr ""
 msgid "Download Language Model?"
 msgstr ""
 
-msgid "The microphone listens all the time while the screen is on, the phone charges or a car kit is connected; nothing is recorded or sent"
-msgstr ""
-
 msgid "Words"
-msgstr ""
-
-msgid "Two or three words you rarely say otherwise, with a short pause before and after them. Words in the assistant’s language are recognized best."
-msgstr ""
-
-#. TRANSLATORS: the title of the field with the wake word: what to say
-msgid "Say"
-msgstr ""
-
-#. TRANSLATORS: "Hey Plinius" is the wake word itself and stays as it is
-msgid "Back to “Hey Plinius”"
 msgstr ""
 
 msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."

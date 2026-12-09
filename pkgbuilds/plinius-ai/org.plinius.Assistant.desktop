@@ -26,4 +26,4 @@ Keywords=Voice;Chat;Conversation;AI;Speech;
 StartupNotify=true
 X-Purism-FormFactor=Workstation;Mobile;
 # GNOME Usage (gnome-usage-plinius 0010) lists the assistant's services under this app
-X-Usage-Services=plinius-ai-assistant.service;plinius-ai-llm.service;plinius-wakeword.service;
+X-Usage-Services=plinius-ai-assistant.service;plinius-ai-llm.service;

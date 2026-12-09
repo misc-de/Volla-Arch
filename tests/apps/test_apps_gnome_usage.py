@@ -259,11 +259,10 @@ def test_services_a_launcher_names_count_for_its_app(app_services, tmp_path):
 
 
 def test_the_assistant_and_its_services_are_one_entry(app_services, tmp_path):
-    # The real launcher: the assistant, its language model and its wake word, each a user service
-    # of their packages, count for "Assistant" with its icon
+    # The real launcher: the assistant and its language model, each a user service of plinius-ai,
+    # count for "Assistant" with its icon
     units = {"plinius-ai-assistant.service": PKG / "plinius-ai",
-             "plinius-ai-llm.service": PKG / "plinius-ai",
-             "plinius-wakeword.service": PKG / "plinius-wakeword"}
+             "plinius-ai-llm.service": PKG / "plinius-ai"}
     for unit, pkg in units.items():
         assert (pkg / unit).is_file(), unit
         assert unit in (pkg / "PKGBUILD").read_text()
@@ -271,7 +270,7 @@ def test_the_assistant_and_its_services_are_one_entry(app_services, tmp_path):
     entry = ASSISTANT.read_text()
     copy = tmp_path / ASSISTANT.name
     copy.write_text(entry.replace("\nExec=plinius-ai-conversations\n", "\nExec=true\n"))
-    assert app_services([copy], [USER_APP_SLICE + u for u in units]) == [ASSISTANT.name] * 3
+    assert app_services([copy], [USER_APP_SLICE + u for u in units]) == [ASSISTANT.name] * 2
     assert "\nIcon=org.plinius.Assistant\n" in entry and "\nNoDisplay" not in entry
 
 

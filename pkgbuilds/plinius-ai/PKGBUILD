@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=19
+pkgrel=20
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -27,8 +27,11 @@ license=(MIT)
 # two notes (pw-play) say when to speak; the headset's long press starts it (pipewire-audio-plinius 0004).
 # Mail through the GNOME Online Accounts account (SMTP, a copy to the IMAP Sent folder), SMS through
 # chatty-plinius (send-sms), emergency calls through GNOME Calls' EmergencyCalls after a yes.
-depends=(python python-gobject glib2 gtk4 libadwaita llama.cpp 'plinius-assist>=0.3-4' 'plinius-dictate>=0.5' 'plinius-dictate-models>=1-3' plinius-dictate-canary plinius-speech plinius-wakeword
+depends=(python python-gobject glib2 gtk4 libadwaita llama.cpp 'plinius-assist>=0.3-4' 'plinius-dictate>=0.5' 'plinius-dictate-models>=1-3' plinius-dictate-canary plinius-speech
 	evolution-data-server libical libsecret pipewire wireplumber networkmanager systemd)
+# The wake word (plinius-wakeword) is gone: an update removes it with its service and settings
+replaces=(plinius-wakeword)
+conflicts=(plinius-wakeword)
 makedepends=(gettext)
 optdepends=('emilia>=0.8.68: music, radio, podcasts, YouTube and voice memos (MCP interface switched on in Emilia)'
 	'playerctl: pause, resume and skip for any player'
@@ -61,7 +64,7 @@ sha256sums=('6412208b6d916c0b802e4dbab8f6fbd2b2fb1531215f9b8c58b8d833123f5b21'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'
 	'007fe1b38b95dae3fc8024bdf8b2aae9729b5adec4e47849a3bfb3bf84d50ecc'
 	'2258ba7e5c59c6a59b68f4884c160ca176ff88d4bad9bd7559d7d662d817a0f7'
-	'efe3dacbfe56d9cfaceaeea6b8d8234881899e971ff2b461bc34215511583d7d'
+	'50322b5297f8dfd5b2d74588103da85918aa3fc4c29685352b6efca322bd00c0'
 	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'
 	'452abda2b8eab4af3d0221b87c3b275cd005f59461a9dd35da9b2d1d7fedc015'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
