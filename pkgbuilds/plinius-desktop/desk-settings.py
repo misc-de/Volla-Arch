@@ -19,7 +19,7 @@ import desk_common as common  # noqa: E402
 
 _ = common._
 
-PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "plinius-desk-settings.pid")
+PIDNAME = "plinius-desk-settings.pid"
 
 CSS = b"""
 window.desk-settings { background: transparent; }
@@ -37,29 +37,6 @@ window.desk-settings { background: transparent; }
 """
 
 
-def toggle_running():
-    """Close an open menu instead of opening a second one."""
-    try:
-        with open(PIDFILE) as f:
-            pid = int(f.read().strip())
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            if b"desk-settings" in f.read():
-                os.kill(pid, signal.SIGTERM)
-                return True
-    except (OSError, ValueError):
-        pass
-    return False
-
-
-def virtual_monitor(display):
-    """The virtual screen is the one without a physical size."""
-    for i in range(display.get_n_monitors()):
-        monitor = display.get_monitor(i)
-        if monitor.get_width_mm() == 0:
-            return monitor
-    return None
-
-
 class Menu(Gtk.Window):
     def __init__(self):
         super().__init__()
@@ -70,7 +47,7 @@ class Menu(Gtk.Window):
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
         # At the bar's right end, on the edge the bar is on
         common.anchor_to_bar(self, GtkLayerShell.Edge.RIGHT)
-        GtkLayerShell.set_monitor(self, virtual_monitor(self.get_display()))
+        GtkLayerShell.set_monitor(self, common.virtual_monitor(self.get_display()))
 
         visual = self.get_screen().get_rgba_visual()
         if visual:
@@ -153,17 +130,10 @@ class Menu(Gtk.Window):
 
 
 def main():
-    if toggle_running():
+    claimed = common.claim_menu(PIDNAME)
+    if claimed is None:
         return
-    if not common.close_when_locked(Gtk.main_quit):
-        return
-    # Only on the virtual screen, never on the phone (e.g. VNC just ended)
-    monitor = virtual_monitor(Gdk.Display.get_default())
-    if monitor is None:
-        return
-    common.close_other_menus("plinius-desk-settings.pid")
-    with open(PIDFILE, "w") as f:
-        f.write(str(os.getpid()))
+    monitor, pidfile = claimed
     # Dark like the bar, also for the drop-downs
     Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
     provider = Gtk.CssProvider()
@@ -178,7 +148,7 @@ def main():
     menu.show_all()
     Gtk.main()
     try:
-        os.unlink(PIDFILE)
+        os.unlink(pidfile)
     except OSError:
         pass
 

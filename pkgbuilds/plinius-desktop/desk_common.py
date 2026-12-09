@@ -379,31 +379,34 @@ def virtual_monitor(display):
     return None
 
 
-def open_card(pidname, title):
-    """The window of a bar menu at the bar's right end: a card with the title on top.
-
-    Returns (window, card, header, pidfile), or None when nothing opens: a click on the
-    icon again closes the open card, and no card opens above the lock screen or without the
-    virtual screen. header is the title's row, for a switch next to it. A click next to the
-    card or another menu closes it (run_card shows it)."""
+def close_running(pidfile):
+    """A second click on a menu's icon: the menu of pidfile, if it is open, gets SIGTERM; True
+    then. A pid that another program has meanwhile is left alone."""
     import signal
-    import gi
-    gi.require_version("Gdk", "3.0")
-    gi.require_version("Gtk", "3.0")
-    gi.require_version("GtkLayerShell", "0.1")
-    from gi.repository import Gdk, Gtk, GtkLayerShell
-
-    pidfile = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), pidname)
     try:
         with open(pidfile) as f:
             pid = int(f.read().strip())
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             if b"desk-" in f.read():
                 os.kill(pid, signal.SIGTERM)
-                return None
+                return True
     except (OSError, ValueError):
         pass
-    if not close_when_locked(Gtk.main_quit):
+    return False
+
+
+def claim_menu(pidname):
+    """The start of every bar menu: (virtual screen, pid file), or None when nothing opens. A
+    second click on the icon closes the open menu instead; no menu above the lock screen (it
+    closes when the screen locks) or without the virtual screen (never on the phone, e.g. VNC
+    just ended). The other menus close, and the pid file names this process."""
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, Gtk
+
+    pidfile = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), pidname)
+    if close_running(pidfile) or not close_when_locked(Gtk.main_quit):
         return None
     monitor = virtual_monitor(Gdk.Display.get_default())
     if monitor is None:
@@ -411,6 +414,26 @@ def open_card(pidname, title):
     close_other_menus(pidname)
     with open(pidfile, "w") as f:
         f.write(str(os.getpid()))
+    return monitor, pidfile
+
+
+def open_card(pidname, title):
+    """The window of a bar menu at the bar's right end: a card with the title on top.
+
+    Returns (window, card, header, pidfile), or None when nothing opens: a click on the
+    icon again closes the open card, and no card opens above the lock screen or without the
+    virtual screen. header is the title's row, for a switch next to it. A click next to the
+    card or another menu closes it (run_card shows it)."""
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gdk, Gtk, GtkLayerShell
+
+    claimed = claim_menu(pidname)
+    if claimed is None:
+        return None
+    monitor, pidfile = claimed
 
     Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
     provider = Gtk.CssProvider()

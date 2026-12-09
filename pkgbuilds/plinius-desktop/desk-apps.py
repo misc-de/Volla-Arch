@@ -21,7 +21,7 @@ import desk_common as common  # noqa: E402
 
 _ = common._
 
-PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "plinius-desk-apps.pid")
+PIDNAME = "plinius-desk-apps.pid"
 FOLDERS_PATH = "/org/gnome/desktop/app-folders/folders/"
 
 CSS = b"""
@@ -44,29 +44,6 @@ window.desk-apps { background: transparent; }
 .desk-app-desc { font-size: 11px; opacity: 0.6; }
 .desk-sep { background-color: rgba(255, 255, 255, 0.10); min-width: 1px; }
 """
-
-
-def toggle_running():
-    """Close an open menu instead of opening a second one."""
-    try:
-        with open(PIDFILE) as f:
-            pid = int(f.read().strip())
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            if b"desk-apps" in f.read():
-                os.kill(pid, signal.SIGTERM)
-                return True
-    except (OSError, ValueError):
-        pass
-    return False
-
-
-def virtual_monitor(display):
-    """The virtual screen is the one without a physical size."""
-    for i in range(display.get_n_monitors()):
-        monitor = display.get_monitor(i)
-        if monitor.get_width_mm() == 0:
-            return monitor
-    return None
 
 
 def sort_key(app):
@@ -139,7 +116,7 @@ class Menu(Gtk.Window):
         common.anchor_to_bar(self, GtkLayerShell.Edge.LEFT)
         # The keyboard for the search while the menu is open
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
-        GtkLayerShell.set_monitor(self, virtual_monitor(self.get_display()))
+        GtkLayerShell.set_monitor(self, common.virtual_monitor(self.get_display()))
 
         visual = self.get_screen().get_rgba_visual()
         if visual:
@@ -359,14 +336,14 @@ class Resident:
 
 def serve():
     """desk-apps.py --resident: started with the bar, waits hidden for its button."""
-    monitor = virtual_monitor(Gdk.Display.get_default())
+    monitor = common.virtual_monitor(Gdk.Display.get_default())
     if monitor is None:
         return
     setup_style()
     resident = Resident(monitor)
     # Hidden right away when the screen locks; it opens only unlocked anyway
     common.close_when_locked(resident.hide)
-    path = os.path.join(os.path.dirname(PIDFILE), common.RESIDENT_APPS_PIDFILE)
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), common.RESIDENT_APPS_PIDFILE)
     with open(path, "w") as f:
         f.write(str(os.getpid()))
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, resident.toggle)
@@ -391,17 +368,10 @@ def setup_style():
 def main(argv=()):
     if "--resident" in argv:
         return serve()
-    if toggle_running():
+    claimed = common.claim_menu(PIDNAME)
+    if claimed is None:
         return
-    if not common.close_when_locked(Gtk.main_quit):
-        return
-    # Only on the virtual screen, never on the phone (e.g. VNC just ended)
-    monitor = virtual_monitor(Gdk.Display.get_default())
-    if monitor is None:
-        return
-    common.close_other_menus("plinius-desk-apps.pid")
-    with open(PIDFILE, "w") as f:
-        f.write(str(os.getpid()))
+    monitor, pidfile = claimed
     setup_style()
     # A click next to the menu closes it
     common.click_catcher(monitor, Gtk.main_quit)
@@ -412,7 +382,7 @@ def main(argv=()):
     menu.search.grab_focus()
     Gtk.main()
     try:
-        os.unlink(PIDFILE)
+        os.unlink(pidfile)
     except OSError:
         pass
 

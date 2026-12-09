@@ -2,7 +2,7 @@
 
 pkgname=plinius-desktop
 pkgver=0.1
-pkgrel=23
+pkgrel=24
 pkgdesc="A desktop on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -55,12 +55,12 @@ source=(plinius-desktop-session
 sha256sums=('ba2f7c14b75b360eab8860e58b759aeb42e58fcda97664395ea5dadf7884d71f'
 	'8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
 	'017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-	'32386d29e3454a40d6ec7d2cdde0ef67d1f6df92c93d5adebc6a82e91d5bf463'
-	'daff96d3774b35fcfed31be51257d420ed233dc7528b1077dfd8d7cd95a50d8a'
+	'da1977c4b024f0db7a3c0da90d1ed3fa3a3b47f645eff7d25beaddb520ebac27'
+	'e573e5c30190be859b3106f97402be02b833deb796fc96bb64e1199edebe6a6c'
 	'f77faa29335da93200775b8b346d7690d0e5c090f5e20344f1eecd9dad261148'
 	'f51b896e7a87b53054608acd8ce864655673723e395b5f4b0d33d9c9477b2ffe'
 	'8a4e94da80bfb29e5d54381ede4015a7804c6187ffd414b90566ce78a6ba4623'
-	'8c7b937bbababdcd2d89a915dac57fa1327b97c0ad285b715601691fc68c6662'
+	'ddd83e85a5eb9c1101cd1adab97b3fb316f62bfc97b71508f99d6df579391c11'
 	'904eecfd7d546928bea8a84fd09e24f1bf5d92eeee226dc8a25f9a8e95c745a1'
 	'fb80ac5c15250fe30609eedf6b26277657e7f800eb09a68576135eb7f6a3d323'
 	'0fb948fed4afc3ae5578975b0ec79b0841c061a4444e9f2a1a4bb42a7c4a9dd5'

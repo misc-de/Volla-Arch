@@ -170,10 +170,9 @@ def test_settings_menu_keyboard_change_offers_a_reconnect(settings_mod, common, 
 
 
 @pytest.fixture
-def pidfile(settings_mod, common, monkeypatch):
-    path = common.runtime / "plinius-desk-settings.pid"
-    monkeypatch.setattr(settings_mod, "PIDFILE", str(path))
-    return path
+def pidfile(settings_mod, common):
+    assert settings_mod.PIDNAME == "plinius-desk-settings.pid"
+    return common.runtime / settings_mod.PIDNAME
 
 
 def test_settings_main_opens_the_menu_and_cleans_up(settings_mod, common, tk, pidfile):
@@ -219,8 +218,8 @@ def test_settings_main_only_on_the_virtual_screen(settings_mod, common, tk, pidf
     assert tk.mains == 0 and tk.windows == [] and common.closed_others == []
 
 
-def test_settings_main_closes_an_open_menu(settings_mod, tk, monkeypatch):
-    monkeypatch.setattr(settings_mod, "toggle_running", lambda: True)
+def test_settings_main_closes_an_open_menu(settings_mod, common, tk, monkeypatch):
+    monkeypatch.setattr(common, "close_running", lambda pidfile: True)
     settings_mod.main()
     assert tk.mains == 0 and tk.windows == []
 
@@ -461,10 +460,9 @@ def test_apps_menu_escape_closes(apps_mod, tk):
 
 
 @pytest.fixture
-def apps_pidfile(apps_mod, common, monkeypatch):
-    path = common.runtime / "plinius-desk-apps.pid"
-    monkeypatch.setattr(apps_mod, "PIDFILE", str(path))
-    return path
+def apps_pidfile(apps_mod, common):
+    assert apps_mod.PIDNAME == "plinius-desk-apps.pid"
+    return common.runtime / apps_mod.PIDNAME
 
 
 def test_apps_main_opens_the_menu_with_the_search_focused(apps_mod, common, tk, apps_pidfile):
@@ -494,7 +492,7 @@ def test_apps_main_survives_a_vanished_pidfile(apps_mod, tk, apps_pidfile):
 @pytest.mark.parametrize("why", ["running", "locked", "no-screen"])
 def test_apps_main_opens_nothing(apps_mod, common, tk, apps_pidfile, monkeypatch, why):
     if why == "running":
-        monkeypatch.setattr(apps_mod, "toggle_running", lambda: True)
+        monkeypatch.setattr(common, "close_running", lambda pidfile: True)
     elif why == "locked":
         common.locked = True
     else:
@@ -619,7 +617,6 @@ def test_resident_menu_hide_before_any_show(resident_mod, tk):
 
 def test_serve_waits_hidden_for_its_signals(resident_mod, common, tk, monkeypatch):
     path = common.runtime / common.RESIDENT_APPS_PIDFILE
-    monkeypatch.setattr(resident_mod, "PIDFILE", str(common.runtime / "plinius-desk-apps.pid"))
     hides = []
     monkeypatch.setattr(common, "close_when_locked", lambda quit: hides.append(quit) or True)
     seen = {}

@@ -359,20 +359,17 @@ def own_process():
         p.wait()
 
 
-@pytest.mark.parametrize("module, marker", [("apps", "desk-apps.py"),
-                                            ("settings", "desk-settings.py")])
-def test_toggle_running_closes_the_open_menu(mods, tmp_path, monkeypatch, own_process, module,
-                                             marker):
-    mod = getattr(mods, module)
+@pytest.mark.parametrize("marker", ["desk-apps.py", "desk-settings.py"])
+def test_close_running_closes_the_open_menu(mods, tmp_path, own_process, marker):
+    close_running = mods.common.close_running
     pidfile = tmp_path / "menu.pid"
-    monkeypatch.setattr(mod, "PIDFILE", str(pidfile))
-    assert mod.toggle_running() is False
+    assert close_running(str(pidfile)) is False
     other = own_process("unrelated")
     pidfile.write_text(str(other.pid))
-    assert mod.toggle_running() is False and other.poll() is None
+    assert close_running(str(pidfile)) is False and other.poll() is None
     open_menu = own_process(marker)
     pidfile.write_text(str(open_menu.pid))
-    assert mod.toggle_running() is True
+    assert close_running(str(pidfile)) is True
     assert open_menu.wait(timeout=10) == -15
 
 
