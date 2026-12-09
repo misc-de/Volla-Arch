@@ -1699,6 +1699,10 @@ msgid "A VNC viewer on another computer gets a desktop with this phone's apps"
 msgstr "Um cliente VNC noutro computador obtém um ambiente de trabalho com as aplicações deste telefone"
 
 #: cc-desktop-vnc-panel.c
+msgid "A VNC viewer on another computer gets a desktop with this phone's apps. Off again after a restart."
+msgstr "Um cliente VNC noutro computador obtém um ambiente de trabalho com as aplicações deste telefone. Desliga-se de novo ao reiniciar."
+
+#: cc-desktop-vnc-panel.c
 msgid "Status"
 msgstr "Estado"
 
@@ -5494,8 +5498,8 @@ msgid "With a password of its own"
 msgstr "Com uma senha própria"
 
 #: cc-password-store-dialog.c
-msgid "Asked once after each start."
-msgstr "Pedida uma vez após cada arranque."
+msgid "Asked once after each start. Safer if copies of your files leave the phone."
+msgstr "Pedida uma vez após cada arranque. Mais segura se cópias dos seus ficheiros saírem do telefone."
 
 msgid "Sharing only while a computer is connected and the phone is unlocked. Unplugging ends it, so nothing is shared with the next computer by itself."
 msgstr "Partilha só enquanto houver um computador ligado e o telefone estiver desbloqueado. Desligar o cabo termina-a, assim nada é partilhado sozinho com o próximo computador."

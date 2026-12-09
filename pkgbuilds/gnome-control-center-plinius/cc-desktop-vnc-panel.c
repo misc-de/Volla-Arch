@@ -13,9 +13,12 @@
  * Desktop over VNC: another computer's VNC viewer gets a normal desktop in the phone's own session,
  * Phosh stays on the phone (plinius-desktop package).
  *
- * The switch enables the user's socket unit plinius-desktop.socket; a connection to it starts the
- * server, and the virtual screen follows only after the login, so while nobody is connected
- * nothing but the listening port exists. The panel also tells who is connected, the address, and
+ * The switch starts and stops the user's socket unit plinius-desktop.socket, for this boot only:
+ * the unit cannot be enabled, so after a restart VNC is off until somebody switches it on again.
+ * Whether it is on is the unit's ActiveState in the user's service manager (asked over the session
+ * bus without waiting, again every STATUS_SECONDS while the page shows). A connection to the
+ * socket starts the server, and the virtual screen follows only after the login, so while nobody
+ * is connected nothing but the listening port exists. The panel also tells who is connected, the address, and
  * the networks that may connect: those switches run "pkexec plinius-desktop-set allow|deny
  * usb|local", which asks for the PIN to allow a network, not to deny one
  * (org.plinius.desktop.policy), and show /etc/plinius-desktop.conf. The server makes its keys
@@ -61,6 +64,10 @@
 #define SET_TOOL  "/usr/lib/plinius-desktop/plinius-desktop-set"
 #define CONF      "/etc/plinius-desktop.conf"
 #define SOCKET    "plinius-desktop.socket"
+/* The socket unit's object in the user's service manager (its bus-escaped name) */
+#define SYSTEMD   "org.freedesktop.systemd1"
+#define SOCKET_PATH "/org/freedesktop/systemd1/unit/plinius_2ddesktop_2esocket"
+#define STATE_TIMEOUT_MS 5000
 #define SERVICE   "plinius-desktop.service"
 #define PORT      5900
 #define TAG_SSH   "plinius-ssh"
@@ -98,22 +105,14 @@ struct _CcDesktopVncPanel {
     AdwPreferencesGroup *networks_group;
     AdwSwitchRow *net_rows[N_NETS];
     guint status_id;
+    GDBusConnection *session;
+    gboolean socket_active; /* as the service manager last said */
+    gboolean switching;     /* systemctl starts or stops the socket */
     gboolean syncing; /* the rows are set from the system, not by the user */
     gboolean busy;    /* a pkexec call (and its PIN prompt) is running */
 };
 
 G_DEFINE_TYPE (CcDesktopVncPanel, cc_desktop_vnc_panel, CC_TYPE_PANEL)
-
-/* The socket unit is enabled: the link "systemctl enable" makes. Checked without a process, so
- * opening the panel doesn't wait for one. */
-static gboolean
-socket_enabled (void)
-{
-    g_autofree char *link = g_build_filename (g_get_user_config_dir (), "systemd", "user",
-                                              "graphical-session.target.wants", SOCKET, NULL);
-
-    return g_file_test (link, G_FILE_TEST_EXISTS);
-}
 
 /* The choices of /etc/plinius-desktop.conf: "key=yes|no" lines, the last one of a key counts */
 static void
@@ -186,7 +185,7 @@ reachable_addresses (const gboolean values[N_NETS])
 static void
 sync_panel (CcDesktopVncPanel *self)
 {
-    gboolean enabled = socket_enabled ();
+    gboolean enabled = self->socket_active;
     gboolean values[N_NETS];
     g_autofree char *client_file = g_build_filename (g_get_user_runtime_dir (), "plinius-desktop", "client", NULL);
     g_autofree char *client = NULL;
@@ -197,7 +196,9 @@ sync_panel (CcDesktopVncPanel *self)
     read_conf (values);
 
     self->syncing = TRUE;
-    adw_switch_row_set_active (self->enabled_row, enabled);
+    /* Not while systemctl is at it: the state it changes comes after */
+    if (!self->switching)
+        adw_switch_row_set_active (self->enabled_row, enabled);
     for (int i = 0; i < N_NETS; i++) {
         adw_switch_row_set_active (self->net_rows[i], values[i]);
         gtk_widget_set_sensitive (GTK_WIDGET (self->net_rows[i]), !self->busy);
@@ -226,10 +227,46 @@ sync_panel (CcDesktopVncPanel *self)
     gtk_widget_set_sensitive (GTK_WIDGET (self->networks_group), enabled);
 }
 
+static void
+active_state_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    g_autoptr(CcDesktopVncPanel) self = user_data;
+    g_autoptr(GVariant) reply = NULL;
+    g_autoptr(GVariant) value = NULL;
+    g_autoptr(GError) error = NULL;
+    const char *state = NULL;
+
+    reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), result, &error);
+    if (reply == NULL) {
+        g_debug ("No state of %s: %s", SOCKET, error->message);
+    } else {
+        g_variant_get (reply, "(v)", &value);
+        if (g_variant_is_of_type (value, G_VARIANT_TYPE_STRING))
+            state = g_variant_get_string (value, NULL);
+    }
+    /* Listening, or about to; replies come in the order of the questions, the last one counts */
+    self->socket_active = g_strcmp0 (state, "active") == 0 || g_strcmp0 (state, "activating") == 0
+                          || g_strcmp0 (state, "reloading") == 0;
+    sync_panel (self);
+}
+
+/* The rows at once, the switch when the service manager has answered */
+static void
+refresh (CcDesktopVncPanel *self)
+{
+    sync_panel (self);
+    if (self->session == NULL)
+        return;
+    g_dbus_connection_call (self->session, SYSTEMD, SOCKET_PATH, "org.freedesktop.DBus.Properties", "Get",
+                            g_variant_new ("(ss)", "org.freedesktop.systemd1.Unit", "ActiveState"),
+                            G_VARIANT_TYPE ("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, STATE_TIMEOUT_MS, NULL,
+                            active_state_cb, g_object_ref (self));
+}
+
 static gboolean
 status_tick (gpointer user_data)
 {
-    sync_panel (user_data);
+    refresh (user_data);
     return G_SOURCE_CONTINUE;
 }
 
@@ -244,7 +281,7 @@ on_off_mapping (GBinding *binding, const GValue *from, GValue *to, gpointer user
 static void
 on_showing (CcDesktopVncPanel *self)
 {
-    sync_panel (self);
+    refresh (self);
     if (self->status_id == 0)
         self->status_id = g_timeout_add_seconds (STATUS_SECONDS, status_tick, self);
 }
@@ -266,7 +303,8 @@ systemctl_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 
     /* Also on failure: the switch goes back to what is true */
     gtk_widget_set_sensitive (GTK_WIDGET (self->enabled_row), TRUE);
-    sync_panel (self);
+    self->switching = FALSE;
+    refresh (self);
 }
 
 static void
@@ -278,6 +316,8 @@ run_systemctl (CcDesktopVncPanel *self, const char *const *argv)
     process = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error);
     if (process == NULL) {
         g_warning ("Cannot run systemctl: %s", error->message);
+        gtk_widget_set_sensitive (GTK_WIDGET (self->enabled_row), TRUE);
+        self->switching = FALSE;
         sync_panel (self);
         return;
     }
@@ -287,13 +327,15 @@ run_systemctl (CcDesktopVncPanel *self, const char *const *argv)
 static void
 on_enabled_changed (CcDesktopVncPanel *self)
 {
-    /* Stopping the socket takes a running session with it (Requires= in the service) */
-    const char *on[] = { "systemctl", "--user", "enable", "--now", SOCKET, NULL };
-    const char *off[] = { "systemctl", "--user", "disable", "--now", SOCKET, NULL };
+    /* For this boot only, never enabled. Stopping the socket takes a running session with it
+     * (Requires= in the service). */
+    const char *on[] = { "systemctl", "--user", "start", SOCKET, NULL };
+    const char *off[] = { "systemctl", "--user", "stop", SOCKET, NULL };
 
     if (self->syncing)
         return;
     gtk_widget_set_sensitive (GTK_WIDGET (self->enabled_row), FALSE);
+    self->switching = TRUE;
     run_systemctl (self, adw_switch_row_get_active (self->enabled_row) ? on : off);
 }
 
@@ -511,6 +553,7 @@ cc_desktop_vnc_panel_dispose (GObject *object)
     CcDesktopVncPanel *self = CC_DESKTOP_VNC_PANEL (object);
 
     g_clear_handle_id (&self->status_id, g_source_remove);
+    g_clear_object (&self->session);
 
     G_OBJECT_CLASS (cc_desktop_vnc_panel_parent_class)->dispose (object);
 }
@@ -546,7 +589,7 @@ cc_desktop_vnc_panel_init (CcDesktopVncPanel *self)
     group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_page_add (prefs, group);
     self->enabled_row = add_switch_row (group, P_("Desktop over VNC"),
-                                        P_("A VNC viewer on another computer gets a desktop with this phone's apps"));
+                                        P_("A VNC viewer on another computer gets a desktop with this phone's apps. Off again after a restart."));
     self->status_row = add_info_row (group, P_("Status"), "");
     self->disconnect_button = gtk_button_new_with_label (P_("Disconnect"));
     gtk_widget_set_valign (self->disconnect_button, GTK_ALIGN_CENTER);
@@ -595,13 +638,15 @@ cc_desktop_vnc_panel_init (CcDesktopVncPanel *self)
      * anew whenever it shows */
     g_signal_connect_swapped (page, "showing", G_CALLBACK (on_showing), self);
     g_signal_connect_swapped (page, "hidden", G_CALLBACK (on_hidden), self);
-    g_signal_connect_swapped (self, "showing", G_CALLBACK (sync_panel), self);
+    g_signal_connect_swapped (self, "showing", G_CALLBACK (refresh), self);
     g_signal_connect_swapped (self->enabled_row, "notify::active", G_CALLBACK (on_enabled_changed), self);
     g_signal_connect_swapped (self->disconnect_button, "clicked", G_CALLBACK (on_disconnect_clicked), self);
     for (int i = 0; i < N_NETS; i++)
         g_signal_connect (self->net_rows[i], "notify::active", G_CALLBACK (on_net_changed), self);
 
-    sync_panel (self);
+    /* The user's service manager; without it the switch stays off */
+    self->session = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL);
+    refresh (self);
 }
 
 /* Secure Shell is always there, only the VNC row needs plinius-desktop, File Sharing

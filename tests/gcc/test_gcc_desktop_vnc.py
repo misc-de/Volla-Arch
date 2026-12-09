@@ -3,13 +3,16 @@
 # gnome-user-share's schema, which the other tests leave out), each saying On or Off; the Secure
 # Shell page (GNOME's switch through systemd and polkit, the login command from hostnamed, our
 # Allowed Networks of cc-plinius-ssh.c, tested in test_gcc_ssh.py);
-# the VNC page: the switch enables the user's plinius-desktop.socket (systemctl --user), the status
+# the VNC page: the switch starts and stops the user's plinius-desktop.socket for this boot
+# (systemctl --user start|stop, never enable) and shows its ActiveState from the user's service
+# manager on the session bus, the status
 # of a connection from the session's client file, the addresses a viewer can reach, the networks
 # (pkexec plinius-desktop-set allow|deny usb|local, a fake tool in the program's root writing
 # /etc/plinius-desktop.conf there) and the taskbar's edge (org.plinius.desktop).
 #
-# systemd1, hostname1 and polkit are fakes on the private system bus; systemctl and pkexec fake
-# programs; the phone's network interfaces come from a getifaddrs () of the glue, so the address
+# systemd1, hostname1 and polkit are fakes on the private system bus, the user's systemd1 (the
+# socket unit's ActiveState) on the private session bus; systemctl and pkexec fake programs, the
+# fake systemctl changes the unit's ActiveState as the real one would; the phone's network interfaces come from a getifaddrs () of the glue, so the address
 # row never depends on the host's network.
 
 import shutil
@@ -19,7 +22,7 @@ import pytest
 from fake_programs import Programs
 from fake_schemas import schemas_with, schemas_without
 from fake_sharing import SCHEMA, SCHEMA_XML, SHARING, SHARING_PATH, SHARING_XML, listed
-from gcc_harness import (build_panel, call, click, dump, gcc_session, gcc_world, push,  # noqa: F401
+from gcc_harness import (FakeControl, build_panel, call, click, dump, gcc_session, gcc_world, push,  # noqa: F401
                          select, set_active, settle, wait, wait_for)
 
 SET_TOOL = "/usr/lib/plinius-desktop/plinius-desktop-set"
@@ -27,6 +30,20 @@ CONF = "/etc/plinius-desktop.conf"
 SSH_TOOL = "/usr/lib/plinius-ssh/plinius-ssh-set"
 SSH_CONF = "/etc/plinius-ssh.conf"
 SOCKET = "plinius-desktop.socket"
+UNIT_PATH = "/org/freedesktop/systemd1/unit/plinius_2ddesktop_2esocket"
+UNIT = "org.freedesktop.systemd1.Unit"
+UNIT_XML = f"""<node><interface name="{UNIT}">
+ <property name="ActiveState" type="s" access="read"/>
+</interface></node>"""
+# What the fake systemctl does after its rule answered 0: "start"/"stop" of the socket change the
+# unit's state through the fake services' control object, as the user's service manager would
+SET_STATE = r"""
+import sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+bus.call_sync("org.plinius.TestFake", "/org/plinius/TestFake", "org.plinius.TestFake", "SetProperty",
+              GLib.Variant("(ssss)", (sys.argv[1], sys.argv[2], "ActiveState", sys.argv[3])), None, 0, 5000, None)
+"""
 
 SYSTEMD = "org.freedesktop.systemd1"
 SYSTEMD_PATH = "/org/freedesktop/systemd1"
@@ -194,11 +211,18 @@ class Phone:
             shutil.rmtree(d) if d.is_dir() else d.unlink()
         self.world = world
         self.progs = Programs(world.tmp / "programs")
-        self.link = world.home / ".config/systemd/user/graphical-session.target.wants" / SOCKET
         self.client = world.runtime / "plinius-desktop" / "client"
-        self.progs.program(world.fake_bin.path / "systemctl")
-        self.progs.rule("systemctl", ["--user", "enable", "--now", SOCKET], write={str(self.link): ""})
-        self.progs.rule("systemctl", ["--user", "disable", "--now", SOCKET], remove=[str(self.link)])
+        # The socket unit in the user's service manager, inactive as after every boot
+        world.service("session", SYSTEMD, UNIT_PATH, UNIT_XML, properties={"ActiveState": "'inactive'"})
+        self.unit = world.services[-1]
+        systemctl = self.progs.program(world.fake_bin.path / "systemctl")
+        setter = world.tmp / "set-state.py"
+        setter.write_text(SET_STATE)
+        systemctl.write_text(systemctl.read_text().replace("exec python3", "python3", 1) + f"""code=$?
+[ "$code" = 0 ] && [ "$3" = {SOCKET} ] || exit $code
+case "$2" in start) s=active ;; stop) s=inactive ;; *) exit 0 ;; esac
+exec python3 -I "{setter}" {UNIT_PATH} {UNIT} "'$s'"
+""")
         self.progs.program(world.fake_bin.path / "pkexec")
         self.progs.rule("pkexec", exec=True)
         self.log = world.tmp / "set-args"
@@ -223,12 +247,9 @@ echo "$2=$v" >> "{self.path(CONF)}"
     def interfaces(self, spec="lo=127.0.0.1;usb0=10.15.19.82;wlan0=192.168.1.20"):
         self.world.extra_env["PLINIUS_TEST_IFADDRS"] = spec
 
-    def enabled(self, on=True):
-        if on:
-            self.link.parent.mkdir(parents=True, exist_ok=True)
-            self.link.write_text("")
-        elif self.link.exists():
-            self.link.unlink()
+    def enabled(self, on=True, state=None):
+        """The socket's ActiveState when the panel starts"""
+        self.unit["properties"]["ActiveState"] = f"'{state or ('active' if on else 'inactive')}'"
 
     def connected(self, who):
         self.client.parent.mkdir(parents=True, exist_ok=True)
@@ -280,7 +301,8 @@ def switch(screen, title, page=VNC):
     return screen.within(**page).one(type="AdwSwitchRow", text=title)
 
 
-SHOW_VNC = [push("plinius-vnc"), wait_for(**VNC)]
+SHOW_VNC = [push("plinius-vnc"), wait_for(**VNC), settle(150)]
+SESSION = FakeControl("session")
 
 
 # ----- The overview -----
@@ -328,8 +350,10 @@ def test_overview_without_plinius_desktop(program, gcc_world, phone):
 def test_overview_reads_the_socket_again_when_it_shows(program, gcc_world, phone):
     phone.system()
     phone.enabled(True)
-    r = gcc_world.run(program, [dump("on"), {"op": "remove_file", "path": str(phone.link)}, *SHOW_VNC,
-                                {"op": "back"}, wait_for(type="CcDesktopVncPanel"), dump("off")])
+    r = gcc_world.run(program, [settle(150), dump("on"), SESSION.set_property(UNIT_PATH, UNIT, "ActiveState",
+                                                                             "'inactive'"),
+                                *SHOW_VNC, {"op": "back"}, wait_for(type="CcDesktopVncPanel"), settle(150),
+                                dump("off")])
     assert nav_rows(r.dump("on"))[1][2] == "On"
     assert nav_rows(r.dump("off"))[1][2] == "Off"
 
@@ -342,6 +366,9 @@ def test_vnc_page_while_off(program, gcc_world, phone):
     s = r.dump("page")
     assert s.one(**VNC)["text"] == "Desktop over VNC"
     assert switch(s, "Desktop over VNC")["active"] is False
+    # It says that it does not stay on
+    assert switch(s, "Desktop over VNC")["subtitle"] == (
+        "A VNC viewer on another computer gets a desktop with this phone's apps. Off again after a restart.")
     # Status and address only while on; the networks only usable then
     assert "Status" not in vnc_rows(s) and "Address" not in vnc_rows(s)
     nets = s.within(**VNC).one(type="AdwPreferencesGroup", text="Allowed Networks")
@@ -410,36 +437,75 @@ def test_connected_and_disconnect(program, gcc_world, phone):
     assert not r.warnings()
 
 
-def test_switch_enables_and_disables_the_socket(program, gcc_world, phone):
+def test_switch_starts_and_stops_the_socket_for_this_boot(program, gcc_world, phone):
     phone.system()
     r = gcc_world.run(program, [*SHOW_VNC, set_active(True, type="AdwSwitchRow", text="Desktop over VNC"),
                                 wait(800), dump("on"), set_active(False, type="AdwSwitchRow", text="Desktop over VNC"),
                                 wait(800), dump("off"), {"op": "back"}, wait_for(type="CcDesktopVncPanel"),
                                 dump("overview")])
-    assert phone.progs.calls("systemctl") == [["--user", "enable", "--now", SOCKET],
-                                              ["--user", "disable", "--now", SOCKET]]
+    # Never enabled: after a restart VNC is off until somebody switches it on again
+    assert phone.progs.calls("systemctl") == [["--user", "start", SOCKET], ["--user", "stop", SOCKET]]
     on = r.dump("on")
     assert switch(on, "Desktop over VNC")["active"] is True and switch(on, "Desktop over VNC").get("sensitive") is not False
     assert vnc_rows(on)["Status"] == "Waiting for a connection"
     assert switch(r.dump("off"), "Desktop over VNC")["active"] is False
-    assert not phone.link.exists()
+    assert not (gcc_world.home / ".config/systemd").exists()
     assert nav_rows(r.dump("overview"))[1][2] == "Off"
     assert not r.warnings()
 
 
 def test_switch_waits_for_systemctl(program, gcc_world, phone):
     phone.system()
-    phone.progs.rule("systemctl", ["--user", "enable", "--now", SOCKET], first=True, sleep=1,
-                     write={str(phone.link): ""})
+    phone.progs.rule("systemctl", ["--user", "start", SOCKET], first=True, sleep=1)
     r = gcc_world.run(program, [*SHOW_VNC, set_active(True, type="AdwSwitchRow", text="Desktop over VNC"),
                                 wait(300), dump("busy"), wait(1500), dump("done")])
-    assert switch(r.dump("busy"), "Desktop over VNC").get("sensitive") is False
-    assert switch(r.dump("done"), "Desktop over VNC").get("sensitive") is not False
+    busy, done = switch(r.dump("busy"), "Desktop over VNC"), switch(r.dump("done"), "Desktop over VNC")
+    # The user's choice stays shown while systemctl works, the service manager's state then
+    assert busy.get("sensitive") is False and busy["active"] is True
+    assert done.get("sensitive") is not False and done["active"] is True
+
+
+@pytest.mark.parametrize("state, on", [("active", True), ("activating", True), ("reloading", True),
+                                       ("inactive", False), ("deactivating", False), ("failed", False)])
+def test_switch_shows_the_socket_s_state(program, gcc_world, phone, state, on):
+    phone.system()
+    phone.enabled(state=state)
+    r = gcc_world.run(program, [settle(150), dump("overview"), *SHOW_VNC, dump("page")])
+    assert nav_rows(r.dump("overview"))[1][2] == ("On" if on else "Off")
+    assert switch(r.dump("page"), "Desktop over VNC")["active"] is on
+
+
+def test_switch_follows_the_socket_while_the_page_shows(program, gcc_world, phone):
+    # Stopped elsewhere (the quick setting, the assistant) or started: seen within two seconds
+    phone.system()
+    phone.enabled(True)
+    r = gcc_world.run(program, [*SHOW_VNC, dump("on"), SESSION.set_property(UNIT_PATH, UNIT, "ActiveState", "'inactive'"),
+                                wait(2500), dump("off"), SESSION.set_property(UNIT_PATH, UNIT, "ActiveState", "'active'"),
+                                wait(2500), dump("again")])
+    assert [switch(r.dump(n), "Desktop over VNC")["active"] for n in ("on", "off", "again")] == [True, False, True]
+    assert not r.warnings()
+
+
+def test_switch_without_the_user_s_service_manager(program, gcc_world, phone):
+    # Nobody answers for the unit: off, quietly
+    phone.system()
+    phone.enabled(True)
+    phone.unit["own"] = False
+    r = gcc_world.run(program, [*SHOW_VNC, dump("page")])
+    assert switch(r.dump("page"), "Desktop over VNC")["active"] is False
+    assert not r.warnings()
+
+
+def test_switch_without_a_session_bus(program, gcc_world, phone):
+    phone.system()
+    phone.enabled(True)
+    r = gcc_world.run(program, [*SHOW_VNC, dump("page")], session_bus=False)
+    assert switch(r.dump("page"), "Desktop over VNC")["active"] is False
 
 
 def test_switch_that_systemctl_refuses_goes_back(program, gcc_world, phone):
     phone.system()
-    phone.progs.rule("systemctl", ["--user", "enable", "--now", SOCKET], first=True, code=1)
+    phone.progs.rule("systemctl", ["--user", "start", SOCKET], first=True, code=1)
     r = gcc_world.run(program, [*SHOW_VNC, set_active(True, type="AdwSwitchRow", text="Desktop over VNC"),
                                 wait(800), dump("after")])
     assert switch(r.dump("after"), "Desktop over VNC")["active"] is False

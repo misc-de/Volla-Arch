@@ -155,7 +155,7 @@ def test_with_the_pin_nothing_to_fill_in(program, gcc_world, tool):
     assert s.has(type="GtkLabel", text="Apps keep the passwords of your accounts here. Choose how it opens.")
     rows = {n["text"]: n["subtitle"] for n in s.find(type="AdwActionRow")}
     assert rows == {PIN_ROW: "Opens when you unlock the phone, and follows a new PIN.",
-                    OWN_ROW: "Asked once after each start."}
+                    OWN_ROW: "Asked once after each start. Safer if copies of your files leave the phone."}
     assert view(s) == ([PIN_ROW], [], [], ("Save", False))
     assert (r.value("available"), r.value("own"), r.value("update_row")) == (True, False, "PIN")
     assert not r.warnings(ignore=IGNORED)

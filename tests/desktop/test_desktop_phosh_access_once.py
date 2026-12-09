@@ -1,9 +1,10 @@
 # phosh-plinius 0109: every access dialog asks with "Allow Once", "Always Allow" and "Don't Allow".
 # access-once.c of the patch answers the dialog and, for "Allow Once" and a dialog swiped away,
 # deletes the entry xdg-desktop-portal then writes into its permission store. 0138: the camera
-# allowed once keeps its entry while the app has a window (xdg-desktop-portal reads it again in
-# OpenPipeWireRemote right after the answer), at least ACCESS_ONCE_KEEP_MS, also across a
-# restart of Phosh (access-once-kept below XDG_STATE_HOME). The file is taken from 0109 as it is,
+# allowed once keeps its entry while the app has a window with exactly its app id
+# (xdg-desktop-portal reads it again in OpenPipeWireRemote right after the answer), at least
+# ACCESS_ONCE_KEEP_MS, also across a restart of Phosh (access-once-kept below XDG_STATE_HOME),
+# and never past the lock of the phone. The file is taken from 0109 as it is,
 # 0138's hunks applied, and compiled into c/phosh_access_once_harness.c, which serves the
 # answers on a private session bus; a fake permission store on that bus answers Lookup and
 # DeletePermission and emits Changed as xdg-permission-store does.
@@ -198,6 +199,15 @@ class World:
         from gi.repository import GLib
         self.bus.call("org.plinius.Test", "/test", "org.plinius.Test", "SetWindows",
                       GLib.Variant("(as)", (list(apps),)))
+
+    def lock(self, locked):
+        from gi.repository import GLib
+        self.bus.call("org.plinius.Test", "/test", "org.plinius.Test", "Lock", GLib.Variant("(b)", (locked,)))
+
+    def matches(self, window, app):
+        from gi.repository import GLib
+        return self.bus.call("org.plinius.Test", "/test", "org.plinius.Test", "Matches",
+                             GLib.Variant("(ss)", (window, app)), "(b)")[0]
 
     def kept(self):
         """The apps in access-once-kept"""
@@ -573,3 +583,106 @@ def test_windows_that_change_with_nothing_kept(world):
     w.windows()
     w.windows(APP)
     assert w.store.calls == [] and w.kept() == []
+
+
+# ----- 0138: whose window keeps it, and the lock -----
+
+@pytest.mark.parametrize("window,app,same", [
+    (APP, APP, True),
+    (APP + ".desktop", APP, True),           # a ".desktop" at the end of either is left out
+    (APP, APP + ".desktop", True),
+    # A window's app id is the client's own word: nothing looser than the same id
+    ("snapshot", APP, False),                # the last part
+    ("Snapshot", APP, False),
+    ("org.gnome.snapshot", APP, False),      # case
+    ("org.example.Snapshot", APP, False),    # another app's id with the same last part
+    (APP + "x", APP, False),
+    (APP[:-1], APP, False),
+    ("", APP, False), (".desktop", ".desktop", False), ("-", APP, False),   # none, empty, no app id
+    ("", "", False),
+])
+def test_a_window_is_the_app_s_only_by_its_exact_id(world, window, app, same):
+    assert world().matches(window, app) is same
+
+
+def test_another_app_s_window_does_not_keep_the_camera(world):
+    # Windows of other apps named like it, and one without an app id: the minimum time only
+    w = world()
+    w.setup("snapshot", "org.example.Snapshot", "ORG.GNOME.SNAPSHOT", "-")
+    allow_camera_once(w)
+    w.dhw.poll(lambda: w.store.deleted(), what="the deletion")
+    assert w.store.deleted() == [(*CAMERA, APP)]
+
+
+def test_a_window_with_the_desktop_file_s_name_keeps_it(world):
+    w = world()
+    w.setup(APP + ".desktop")
+    allow_camera_once(w)
+    time.sleep(KEEP_MS / 1000 + 0.3)
+    assert w.store.deleted() == []
+    w.windows()
+    w.dhw.poll(lambda: w.store.deleted(), what="the deletion")
+
+
+def test_locking_the_phone_ends_it_at_once(world):
+    w = world()
+    w.setup(APP, "org.example.B")
+    allow_camera_once(w)
+    allow_camera_once(w, "org.example.B", others={APP: ["yes"]})
+    w.lock(False)   # unlocked again: nothing to do
+    time.sleep(0.2)
+    assert w.store.deleted() == []
+    # The windows stay open, the minimum time is not over: deleted with the lock all the same
+    w.lock(True)
+    w.dhw.poll(lambda: len(w.store.deleted()) == 2, timeout=KEEP_MS / 1000 - 0.3, what="the deletions")
+    assert sorted(w.store.deleted()) == [(*CAMERA, "org.example.B"), (*CAMERA, APP)]
+    assert w.kept() == [] and not w.kept_file.exists()
+    w.debug(f"Phone locked, the camera of {APP} no longer kept")
+
+
+def test_allowed_once_while_locked_is_not_kept(world):
+    # An answer whose entry comes after the lock (the dialog answered, the phone locked at once)
+    w = world()
+    w.setup(APP)
+    w.lock(True)
+    assert w.ask("once")[0] == 0
+    w.store.signal(*CAMERA, {APP: ["yes"]})
+    w.dhw.poll(lambda: w.store.deleted(), timeout=KEEP_MS / 1000 - 0.3, what="the deletion")
+    assert w.store.deleted() == [(*CAMERA, APP)] and w.kept() == []
+    # Unlocked: kept again while the app has its window
+    w.lock(False)
+    allow_camera_once(w)
+    time.sleep(KEEP_MS / 1000 + 0.3)
+    assert len(w.store.deleted()) == 1 and w.kept() == [APP]
+
+
+def test_kept_entries_of_a_phosh_that_starts_locked_end(world):
+    # Phosh restarted with the lock screen up: the entries it kept go at once
+    w = world(kept=f"{APP}\n")
+    w.setup(APP)
+    w.lock(True)
+    w.dhw.poll(lambda: w.store.deleted(), timeout=KEEP_MS / 1000 - 0.3, what="the deletion")
+    assert w.store.deleted() == [(*CAMERA, APP)] and not w.kept_file.exists()
+
+
+def test_the_lock_with_nothing_kept(world):
+    w = world()
+    w.setup(APP)
+    w.lock(True)
+    w.lock(False)
+    assert w.store.calls == [] and w.kept() == []
+
+
+def test_phosh_matches_windows_exactly_and_ends_with_the_lock():
+    # portal-access-manager.c of 0138: Phosh's has_window() matches through
+    # phosh_access_once_app_matches() alone, and the shell's lock reaches access-once.c
+    text = KEEP_PATCH.read_text()
+    pam = text.split("+++ b/src/portal-access-manager.c\n", 1)[1]
+    added = "\n".join(line[1:] for line in pam.splitlines() if line.startswith("+"))
+    assert "phosh_access_once_app_matches (phosh_toplevel_get_app_id (toplevel), app_id)" in added
+    assert "strcasecmp" not in added and "last_part" not in added
+    assert '"notify::locked"' in added
+    assert "phosh_access_once_lock_changed (phosh_shell_get_locked (phosh_shell_get_default ()));" in added
+    # Also once the bus is there, after the kept entries were taken up
+    setup = added.index("phosh_access_once_setup (connection, has_window, self);")
+    assert added.index("on_locked_changed (self);", setup) > setup

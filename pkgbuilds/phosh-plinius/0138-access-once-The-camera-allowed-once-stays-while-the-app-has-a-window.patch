@@ -15,34 +15,37 @@ refuses without "yes"; WirePlumber also hands out the camera nodes only
 while the entry says "yes".
 
 For the camera, "Allow Once" now keeps the entry while the app has a
-window (Phosh's toplevels, by app id or, case ignored, by its last part)
-and deletes it once it has none, not within 30 s of the answer. The apps
-whose entry is kept are listed in $XDG_STATE_HOME/phosh/access-once-kept,
-so the rule holds after a restart of Phosh too. A change of the entry to
-anything but "yes", or its deletion by someone else, ends the keeping
-without touching it. A dialog swiped away and the other tables are
-handled as before.
+window (Phosh's toplevels with exactly the app id; a window's app id is
+the client's own word, so nothing looser) and deletes it once it has
+none, not within 30 s of the answer. Locking the phone ends the keeping
+and deletes the entry at once, whatever windows are open; while locked,
+nothing is kept. The apps whose entry is kept are listed in
+$XDG_STATE_HOME/phosh/access-once-kept, so the rule holds after a
+restart of Phosh too. A change of the entry to anything but "yes", or
+its deletion by someone else, ends the keeping without touching it. A
+dialog swiped away and the other tables are handled as before.
 ---
- src/access-once.c           | 291 ++++++++++++++++++++++++++++++++++--
- src/access-once.h           |  14 ++
- src/portal-access-manager.c |  57 ++++++-
- 3 files changed, 349 insertions(+), 13 deletions(-)
+ src/access-once.c           | 352 ++++++++++++++++++++++++++++++++++--
+ src/access-once.h           |  16 ++
+ src/portal-access-manager.c |  56 +++++-
+ 3 files changed, 411 insertions(+), 13 deletions(-)
 
 diff --git a/src/access-once.c b/src/access-once.c
-index ff34f2dd..e1683f2a 100644
+index ff34f2dd..a466ec95 100644
 --- a/src/access-once.c
 +++ b/src/access-once.c
-@@ -8,6 +8,9 @@
+@@ -8,6 +8,10 @@
  
  #include "access-once.h"
  
 +#include <errno.h>
++#include <string.h>
 +#include <glib/gstdio.h>
 +
  /**
   * SECTION:access-once
   *
-@@ -30,6 +33,21 @@
+@@ -30,6 +34,26 @@
   * denied, but for both the entry xdg-desktop-portal writes then is deleted again, so the app
   * is asked anew next time.
   *
@@ -53,18 +56,23 @@ index ff34f2dd..e1683f2a 100644
 + * camera at all (measured with Fractal's QR code scanner). So that entry is kept while the
 + * app has a window, and deleted once it has none, at the earliest ACCESS_ONCE_KEEP_MS after
 + * the answer (an app may open its window late, or not show one with the app id it asked
-+ * with). Whether the app has a window, Phosh's toplevels tell (phosh_access_once_setup());
-+ * windows_changed() checks again whenever their number changes. The apps whose entry is kept
-+ * are also in $XDG_STATE_HOME/phosh/access-once-kept, one per line: after a restart of Phosh
-+ * the same rule holds for them. A later change of the entry to anything but "yes", or its
-+ * deletion (GNOME Settings, plinius-appaccess's agent), ends the keeping without touching the
-+ * entry; limit: an entry set to "yes" again by someone else meanwhile looks the same and is
-+ * deleted with the app's windows.
++ * with). Whether the app has a window, Phosh's toplevels tell (phosh_access_once_setup()):
++ * a window whose app id is exactly the app's (phosh_access_once_app_matches(); a window's app
++ * id is the client's own word, so no looser match, which another app's window could meet);
++ * windows_changed() checks again whenever their number changes. Locking the phone ends the
++ * keeping and deletes the entry at once, windows or not (phosh_access_once_lock_changed()):
++ * "once" lasts until the phone is put away, and an app whose window stays open in the
++ * background does not keep the camera for days; while locked, nothing is kept. The apps whose
++ * entry is kept are also in $XDG_STATE_HOME/phosh/access-once-kept, one per line: after a
++ * restart of Phosh the same rule holds for them. A later change of the entry to anything but
++ * "yes", or its deletion (GNOME Settings, plinius-appaccess's agent), ends the keeping
++ * without touching the entry; limit: an entry set to "yes" again by someone else meanwhile
++ * looks the same and is deleted with the app's windows.
 + *
   * Which entry that is, only the permission store's Changed signal tells (emitted for every
   * table on every change, with all apps of that id). Before answering, the app's entries of
   * the tables above are looked up; the first Changed for one of them, within a short time after
-@@ -55,6 +73,11 @@
+@@ -55,6 +79,11 @@
  #define ACCESS_ONCE_WINDOW_MS 10000
  #endif
  #define ACCESS_ONCE_LOOKUP_MS 2000
@@ -76,7 +84,7 @@ index ff34f2dd..e1683f2a 100644
  
  /* The entries xdg-desktop-portal 1.22 writes after its access dialog: table, id */
  static const char *const watched[][2] = {
-@@ -64,6 +87,21 @@ static const char *const watched[][2] = {
+@@ -64,6 +93,22 @@ static const char *const watched[][2] = {
    { "wallpaper", "wallpaper" },
  };
  #define N_WATCHED G_N_ELEMENTS (watched)
@@ -94,11 +102,12 @@ index ff34f2dd..e1683f2a 100644
 +  guint                     subscription;
 +  PhoshAccessOnceHasWindow  has_window;
 +  gpointer                  has_window_data;
++  gboolean                  locked;  /* the phone is locked: nothing is kept */
 +} kept;
  
  typedef struct {
    GDBusConnection       *bus;
-@@ -72,6 +110,7 @@ typedef struct {
+@@ -72,6 +117,7 @@ typedef struct {
    GVariant              *reply;
    guint                  pending;       /* lookups not back yet */
    gboolean               had[N_WATCHED];
@@ -106,7 +115,7 @@ index ff34f2dd..e1683f2a 100644
    guint                  subscription;
    guint                  timeout_id;
  } AccessOnce;
-@@ -188,6 +227,238 @@ has_app (GVariant *permissions, const char *app_id)
+@@ -188,6 +234,292 @@ has_app (GVariant *permissions, const char *app_id)
  }
  
  
@@ -309,6 +318,60 @@ index ff34f2dd..e1683f2a 100644
 +
 +
 +/**
++ * phosh_access_once_lock_changed:
++ * @locked: whether the phone is locked now
++ *
++ * Locking ends the keeping of every camera entry allowed once and deletes it, whatever
++ * windows its app has; while locked, an "Allow Once" of the camera is deleted at once. Call it
++ * when the lock changes, and once after phosh_access_once_setup().
++ */
++void
++phosh_access_once_lock_changed (gboolean locked)
++{
++  g_autoptr (GPtrArray) apps = NULL;
++
++  kept.locked = locked;
++  if (!locked || !kept.apps)
++    return;
++  apps = g_hash_table_get_values_as_ptr_array (kept.apps);
++  for (guint i = 0; i < apps->len; i++) {
++    Kept *k = g_ptr_array_index (apps, i);
++
++    g_debug ("Phone locked, the camera of %s no longer kept", k->app_id);
++    kept_end (k->app_id, TRUE);
++  }
++}
++
++
++/**
++ * phosh_access_once_app_matches:
++ * @window_app_id: (nullable): the app id of a window (the client's own word)
++ * @app_id: an app id as xdg-desktop-portal names the app
++ *
++ * Whether a window with @window_app_id is one of the app @app_id: the same id, a ".desktop"
++ * at the end of either left out. Nothing looser (case, the last dotted part): any app may
++ * give its windows any id, so a looser match would let another app's window keep the entry.
++ *
++ * Returns: %TRUE if the ids are the same and not empty
++ */
++gboolean
++phosh_access_once_app_matches (const char *window_app_id, const char *app_id)
++{
++  size_t wlen, alen;
++
++  if (!window_app_id || !app_id)
++    return FALSE;
++  wlen = strlen (window_app_id);
++  alen = strlen (app_id);
++  if (g_str_has_suffix (window_app_id, ".desktop"))
++    wlen -= strlen (".desktop");
++  if (g_str_has_suffix (app_id, ".desktop"))
++    alen -= strlen (".desktop");
++  return wlen > 0 && wlen == alen && strncmp (window_app_id, app_id, wlen) == 0;
++}
++
++
++/**
 + * phosh_access_once_setup:
 + * @bus: the session bus
 + * @has_window: (nullable): tells whether an app has a window
@@ -345,7 +408,7 @@ index ff34f2dd..e1683f2a 100644
  static void
  on_changed (GDBusConnection *bus,
              const char      *sender,
-@@ -216,18 +487,13 @@ on_changed (GDBusConnection *bus,
+@@ -216,18 +548,13 @@ on_changed (GDBusConnection *bus,
      return;
    }
  
@@ -361,7 +424,7 @@ index ff34f2dd..e1683f2a 100644
 -                          NULL,
 -                          on_deleted,
 -                          g_strdup_printf ("%s/%s of %s", table, id, self->app_id));
-+  if (i == CAMERA && self->keep_camera) {
++  if (i == CAMERA && self->keep_camera && !kept.locked) {
 +    if (!kept.bus)
 +      kept.bus = g_object_ref (self->bus);
 +    keep (self->app_id);
@@ -371,7 +434,7 @@ index ff34f2dd..e1683f2a 100644
    access_once_free (self);
  }
  
-@@ -308,6 +574,7 @@ phosh_access_once_complete (GDBusMethodInvocation *invocation,
+@@ -308,6 +635,7 @@ phosh_access_once_complete (GDBusMethodInvocation *invocation,
    self->app_id = g_strdup (app_id ? app_id : "");
    self->invocation = invocation;
    self->reply = g_variant_ref_sink (reply);
@@ -380,10 +443,10 @@ index ff34f2dd..e1683f2a 100644
    self->subscription = g_dbus_connection_signal_subscribe (self->bus,
                                                             PERMISSION_STORE_NAME,
 diff --git a/src/access-once.h b/src/access-once.h
-index 6d84b2cc..8a844eec 100644
+index 6d84b2cc..ceab7ed7 100644
 --- a/src/access-once.h
 +++ b/src/access-once.h
-@@ -38,4 +38,18 @@ void        phosh_access_once_complete (GDBusMethodInvocation *invocation,
+@@ -38,4 +38,20 @@ void        phosh_access_once_complete (GDBusMethodInvocation *invocation,
                                          PhoshAccessChoice      choice,
                                          GVariant              *choices);
  
@@ -400,10 +463,12 @@ index 6d84b2cc..8a844eec 100644
 +                                     PhoshAccessOnceHasWindow  has_window,
 +                                     gpointer                  user_data);
 +void        phosh_access_once_windows_changed (void);
++void        phosh_access_once_lock_changed (gboolean locked);
++gboolean    phosh_access_once_app_matches (const char *window_app_id, const char *app_id);
 +
  G_END_DECLS
 diff --git a/src/portal-access-manager.c b/src/portal-access-manager.c
-index e12f9520..bba2cac8 100644
+index e12f9520..f8360e32 100644
 --- a/src/portal-access-manager.c
 +++ b/src/portal-access-manager.c
 @@ -14,6 +14,7 @@
@@ -414,51 +479,36 @@ index e12f9520..bba2cac8 100644
  #include "util.h"
  
  #define PORTAL_DBUS_NAME "mobi.phosh.Shell.Portal"
-@@ -28,7 +29,8 @@
+@@ -28,7 +29,9 @@
   * Plinius: every access dialog asks with "Allow Once", "Always Allow" and "Don't Allow"; what
   * becomes of "Allow Once" in xdg-desktop-portal's permission store is in access-once.c. A
   * request that goes away while its dialog is open (closed, or the caller left the bus) closes
 - * the dialog (access-request.c), so the next question can show.
 + * the dialog (access-request.c), so the next question can show. The camera allowed once
-+ * stays allowed while the app has a window: has_window() looks among Phosh's toplevels.
++ * stays allowed while the app has a window and the phone is not locked: has_window() looks
++ * among Phosh's toplevels, on_locked_changed() ends it with the lock.
   */
  
  typedef struct _PhoshPortalAccessManager {
-@@ -174,6 +176,50 @@ on_name_lost (GDBusConnection *connection,
+@@ -174,6 +177,42 @@ on_name_lost (GDBusConnection *connection,
    g_debug ("Lost or failed to acquire name %s", name);
  }
  
-+/* The last part of a dotted id, e.g. "firefox" of "org.mozilla.firefox" */
-+static const char *
-+last_part (const char *app_id)
-+{
-+  const char *dot = strrchr (app_id, '.');
-+
-+  return dot ? dot + 1 : app_id;
-+}
-+
-+
-+/* Plinius: whether @app_id (as xdg-desktop-portal names it) has a toplevel. A toplevel's app
-+ * id is mostly the same (GTK and Flatpak apps); an app that names its windows otherwise
-+ * matches by the last part, case ignored ("firefox" for org.mozilla.firefox) */
++/* Plinius: whether @app_id (as xdg-desktop-portal names it) has a toplevel with exactly its
++ * app id (".desktop" left out): a toplevel's app id is the client's own word, so a looser
++ * match would let any app's window keep another app's camera */
 +static gboolean
 +has_window (const char *app_id, gpointer user_data)
 +{
 +  PhoshToplevelManager *toplevels = phosh_shell_get_toplevel_manager (phosh_shell_get_default ());
-+  g_autofree char *wanted = phosh_strip_suffix_from_app_id (app_id);
 +
-+  if (!toplevels || !*wanted)
++  if (!toplevels)
 +    return FALSE;
 +
 +  for (guint i = 0; i < phosh_toplevel_manager_get_num_toplevels (toplevels); i++) {
 +    PhoshToplevel *toplevel = phosh_toplevel_manager_get_toplevel (toplevels, i);
-+    const char *id = phosh_toplevel_get_app_id (toplevel);
-+    g_autofree char *got = NULL;
 +
-+    if (!id)
-+      continue;
-+    got = phosh_strip_suffix_from_app_id (id);
-+    if (g_str_equal (got, wanted) || g_ascii_strcasecmp (last_part (got), last_part (wanted)) == 0)
++    if (phosh_access_once_app_matches (phosh_toplevel_get_app_id (toplevel), app_id))
 +      return TRUE;
 +  }
 +  return FALSE;
@@ -472,26 +522,40 @@ index e12f9520..bba2cac8 100644
 +}
 +
 +
++/* Plinius: locking the phone ends the camera allowed once */
++static void
++on_locked_changed (PhoshPortalAccessManager *self)
++{
++  phosh_access_once_lock_changed (phosh_shell_get_locked (phosh_shell_get_default ()));
++}
++
++
  static void
  on_bus_acquired (GDBusConnection *connection,
                   const char      *name,
-@@ -182,6 +228,9 @@ on_bus_acquired (GDBusConnection *connection,
+@@ -182,6 +221,10 @@ on_bus_acquired (GDBusConnection *connection,
    PhoshPortalAccessManager *self = user_data;
    g_autoptr (GError) err = NULL;
  
-+  /* Plinius: the camera allowed once goes with the app's last window */
++  /* Plinius: the camera allowed once goes with the app's last window or the lock */
 +  phosh_access_once_setup (connection, has_window, self);
++  on_locked_changed (self);
 +
    if (g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (self),
                                          connection,
                                          PORTAL_OBJECT_PATH,
-@@ -199,6 +248,12 @@ phosh_portal_access_manager_constructed (GObject *object)
+@@ -199,6 +242,17 @@ phosh_portal_access_manager_constructed (GObject *object)
  
    G_OBJECT_CLASS (phosh_portal_access_manager_parent_class)->constructed (object);
  
 +  g_signal_connect_object (phosh_shell_get_toplevel_manager (phosh_shell_get_default ()),
 +                           "notify::num-toplevels",
 +                           G_CALLBACK (on_num_toplevels_changed),
++                           self,
++                           G_CONNECT_SWAPPED);
++  g_signal_connect_object (phosh_shell_get_default (),
++                           "notify::locked",
++                           G_CALLBACK (on_locked_changed),
 +                           self,
 +                           G_CONNECT_SWAPPED);
 +

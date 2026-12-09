@@ -1841,6 +1841,10 @@ msgid "A VNC viewer on another computer gets a desktop with this phone's apps"
 msgstr ""
 
 #: cc-desktop-vnc-panel.c
+msgid "A VNC viewer on another computer gets a desktop with this phone's apps. Off again after a restart."
+msgstr ""
+
+#: cc-desktop-vnc-panel.c
 msgid "Status"
 msgstr ""
 
@@ -5902,7 +5906,7 @@ msgid "With a password of its own"
 msgstr ""
 
 #: cc-password-store-dialog.c
-msgid "Asked once after each start."
+msgid "Asked once after each start. Safer if copies of your files leave the phone."
 msgstr ""
 
 msgid "Sharing only while a computer is connected and the phone is unlocked. Unplugging ends it, so nothing is shared with the next computer by itself."

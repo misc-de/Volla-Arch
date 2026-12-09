@@ -1,7 +1,9 @@
 # The port of the desktop over VNC. Listening costs nothing: the server and the virtual screen
-# only start with a connection (plinius-desktop.service). Switched on and off by the "Desktop
-# over VNC" page of GNOME Settings; which networks may reach it is the firewall's business
-# (plinius-desktop-set).
+# only start with a connection (plinius-desktop.service). Started and stopped by the "Desktop
+# over VNC" page of GNOME Settings, for the running boot only: there is no [Install] section, so
+# it cannot be enabled, and after a restart the port stays closed until somebody switches it on
+# again (plinius-desktop.install removes the links of versions that could be enabled). Which
+# networks may reach it is the firewall's business (plinius-desktop-set).
 [Unit]
 Description=Plinius Desktop: VNC port
 PartOf=graphical-session.target
@@ -17,6 +19,3 @@ KeepAlive=yes
 KeepAliveTimeSec=15
 KeepAliveIntervalSec=5
 KeepAliveProbes=4
-
-[Install]
-WantedBy=graphical-session.target

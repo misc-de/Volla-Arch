@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=60
+pkgrel=61
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -265,7 +265,7 @@ sha256sums=('SKIP'
 	'370d531a3b1ce8855961fc36494843c290e96d57991ecce3ea3b148b4277305c'
 	'244dd85a0f24776056d6dc7fe792a142d725e34d54d9253b6027e62839040c30'
 	'd8149a4c904fbc9ab31ede7b4f3916b07297282812362449c29508aaf424fd0e'
-	'77a904feb90e37d7be1d2a4541f1bf80e428f53681b968e663deca0238eca6ce'
+	'5806721411868343a923d62385aa3f6857e9a77cdc4d0770b2f322659b463ef0'
 	'1efad5688e402260c6647e306dcc52ddf2bad93a0c16936fadba32f46b8b6c2e'
 	'21455630151a345cefba208578951fce6a9f675b2b05e2300b9231cba7651c5d'
 	'89e5208a4ba088103233c365a4c226e71ce582bedba97793ee00c94cac6f3508'
@@ -350,12 +350,12 @@ sha256sums=('SKIP'
 	'46cebb56a25b0cd09a00ebab714698a115ca2d9287bba5b8bf74e649a205321b'
 	'bbc3367a340b258b48c772d504f899d581fcd7b20e609aad200c1256c30fd2b8'
 	'd5dd88f9cdbca2ca307bebfdc94bf7e18350b5216fca9b4d3860b670a014a681'
-	'65b8bc69971a305d549a8d4480bd3a87a00c8f7ae756fdcd9e144a48a3c24ad7'
+	'9f96b2dd61d2ddcc16f3dba69378aada683842732657acdc3a0e90789f8945d5'
 	'ebee822cf65c34c87f4d5c2e4294235ac5811f7a33c6c5dc8dcc98fb6203a571'
 	'c4abf5cde4cb3754e8b97c4c88031906c721dd5a304f08a81b6c9c5c7abd6522'
 	'e656044a02225b295b1d63791abb15ce67c0dd5725a72bbe0d759c623af55029'
 	'edd23938dddd873642a1e1bc4f4ad621c353241bc629ef6104ca2ef97547ebf5'
-	'121841a0f48a1adc4d10b14486cb0daac437ec0494d27eebb6c8c4a52aaa7854'
+	'dd1f02f5ae249c7f2d7c62a5e35c11b3bde7510ebbab90868f3f62a9f477ed20'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -702,8 +702,9 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0135-top-panel-Open-the-notch-search-on-a-tap-only-not-on-a-swipe.patch"
 	# Torch: a third of the slider (33 %) until a brightness is picked, then the last one
 	patch -d phosh -Np1 -i "$srcdir/0136-torch-manager-Start-at-a-third-of-the-slider-until-a-brightness-is-picked.patch"
-	# "Allow Once" for the camera: the portal's entry stays while the app has a window (deleted
-	# at once, OpenPipeWireRemote refused and the app got no camera, e.g. Fractal's QR scanner)
+	# "Allow Once" for the camera: the portal's entry stays while the app has a window with
+	# exactly its app id, until the phone locks (deleted at once, OpenPipeWireRemote refused and
+	# the app got no camera, e.g. Fractal's QR scanner)
 	patch -d phosh -Np1 -i "$srcdir/0138-access-once-The-camera-allowed-once-stays-while-the-app-has-a-window.patch"
 	# The app grid's long-press menu in every language: "Hide Application", "Manage Hidden Apps",
 	# the folder entries and the notices around them, which upstream has not translated yet
@@ -718,7 +719,8 @@ prepare() {
 	# voice like an equalizer) or thinks (a wobbling rim); white in dark mode
 	patch -d phosh -Np1 -i "$srcdir/0142-assistant-glow-Light-the-notch-while-the-voice-assis.patch"
 	# The notification list for the voice assistant (plinius-ai, "Anything new?"): org.plinius.Notifications1
-	# List, only for plinius-ai-assistant.service and only while unlocked; app, summary, time, no bodies
+	# List, only for the owner of org.plinius.Assistant1 in plinius-ai-assistant.service of Phosh's
+	# user (whole cgroup path, by pidfd) and only while unlocked; app, summary, time, no bodies
 	patch -d phosh -Np1 -i "$srcdir/0143-notify-manager-The-notification-list-for-the-voice-a.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po

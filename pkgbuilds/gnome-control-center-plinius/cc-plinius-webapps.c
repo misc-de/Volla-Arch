@@ -60,13 +60,19 @@
  * version changes, the tab writes the web app again.
  *
  * Access: whether the website may use the camera and the microphone - Ask, Allow or Don't Allow,
- * as the apps' Access rows. In the browser: Firefox's permissions.default.camera and
- * .microphone in user.js (0 ask, 1 allow, 2 block), Chromium's
- * profile.default_content_setting_values.media_stream_camera and _mic in Default/Preferences
- * (1, 2, none for ask), written while the browser is not running (it writes the file itself
- * when it quits; the tab writes it again later). Both act on the web app's own profile, so on
- * its website (measured with Firefox 161 and Chromium 156: navigator.permissions says granted
- * or denied; a list per site through permissions.manager.defaultsUrl is ignored). On the phone:
+ * as the apps' Access rows. In the browser only for the web app's own site (scheme, host and port
+ * of its address): every other site it opens is asked, as a link can lead anywhere. Firefox: an
+ * entry per site and kind in the profile's permissions.sqlite (moz_perms, 1 allow, 2 block, never
+ * expiring; Ask removes it), written with the sqlite3 program while the profile's Firefox is not
+ * running (it keeps the database open; a file "access-pending" in the web app's folder makes the
+ * tab write it later), and permissions.default.camera and .microphone at 0 (ask) in user.js,
+ * which also replaces the site-wide answer of earlier versions in prefs.js. A list per site
+ * through permissions.manager.defaultsUrl is ignored (measured with Firefox 161). Chromium:
+ * profile.content_settings.exceptions.media_stream_camera and _mic in Default/Preferences, the
+ * member "https://host:443,*" with setting 1 or 2 (none for ask), written while the browser is
+ * not running (it writes the file itself when it quits; the tab writes it again later); the
+ * profile-wide default_content_setting_values of earlier versions goes. A new address takes the
+ * old site's entries away (while the browser is not running). On the phone:
  * plinius-appaccessd's policy for the web app (its desktop file's id), for the camera also the
  * portal's answer in the permission store, as on the web app's page under Apps; set only when
  * the choice changed, so an answer given to the phone's question stays until then.
@@ -125,6 +131,9 @@
 
 #define DATA_DIR_NAME "plinius-webapps"
 #define CONFIG_FILE "webapp.ini"
+/* In a web app's folder: Access still to be written into the Firefox profile */
+#define ACCESS_PENDING "access-pending"
+#define FIREFOX_PERMISSIONS "permissions.sqlite"
 #define CONFIG_GROUP "Web App"
 /* Desktop file and app_id: plinius-webapp-<id> */
 #define DESKTOP_PREFIX "plinius-webapp-"
@@ -179,9 +188,9 @@ enum { MEDIA_CAMERA, MEDIA_MICROPHONE, MEDIA_MAX };
 enum { POLICY_ASK, POLICY_ALLOW, POLICY_DENY, POLICY_MAX };
 static const struct {
     const char *key;      /* in webapp.ini */
-    const char *resource; /* plinius-appaccessd's name */
-    const char *firefox;  /* pref in user.js */
-    const char *chromium; /* member of profile.default_content_setting_values */
+    const char *resource; /* plinius-appaccessd's name, also Firefox's permission type */
+    const char *firefox;  /* pref in user.js, the default for every site */
+    const char *chromium; /* content setting: profile.content_settings.exceptions.<it> */
     const char *title;
 } media[MEDIA_MAX] = {
     { "Camera", "camera", "permissions.default.camera", "media_stream_camera", N_("Camera") },
@@ -663,9 +672,10 @@ profile_prefs (const WebApp *app)
             pref_string (prefs, identity_prefs[2], identity->oscpu);
     }
 
-    /* Access: the camera and the microphone, ask (0) written too, it replaces an earlier answer */
+    /* Access: every site asks (0), also where an earlier version answered for all of them; the
+     * web app's own site has its answer in permissions.sqlite */
     for (gsize m = 0; m < MEDIA_MAX; m++)
-        pref_int (prefs, media[m].firefox, (int) app->media[m]);
+        pref_int (prefs, media[m].firefox, POLICY_ASK);
 
     /* Frameless: userChrome.css hides the toolbars. Without a tab bar a new tab could not be
      * seen, so links that want one open in a window of their own (in the overview). */
@@ -750,21 +760,99 @@ forget_identity_prefs (const char *profile)
 
 static gboolean webapp_running (const WebApp *app);
 
-/* Chromium's Default/Preferences: Access as the profile's default content settings, the other
- * members as Chromium left them. Not while it runs (it writes the file when it quits); a file it
- * cannot read is left alone */
+/* The web app's own site, from its address: scheme, host (ASCII, IPv6 without brackets) and port
+ * (the scheme's default when none is given). FALSE for an address without one, or a host with
+ * characters no host has (they go into SQL and JSON keys). */
+static gboolean
+url_site (const char *url, char **scheme, char **host, int *port, gboolean *default_port)
+{
+    g_autoptr(GUri) uri = url ? g_uri_parse (url, SOUP_HTTP_URI_FLAGS, NULL) : NULL;
+    g_autofree char *ascii = NULL;
+    const char *name;
+    int standard;
+
+    if (!uri || !(name = g_uri_get_host (uri)) || !*name)
+        return FALSE;
+    if (g_ascii_strcasecmp (g_uri_get_scheme (uri), "https") == 0)
+        standard = 443;
+    else if (g_ascii_strcasecmp (g_uri_get_scheme (uri), "http") == 0)
+        standard = 80;
+    else
+        return FALSE;
+    ascii = g_hostname_to_ascii (name);
+    if (!ascii)
+        return FALSE;
+    for (const char *c = ascii; *c; c++)
+        if (!g_ascii_isalnum (*c) && !strchr (".-_:", *c))
+            return FALSE;
+    *scheme = g_ascii_strdown (g_uri_get_scheme (uri), -1);
+    *host = g_ascii_strdown (ascii, -1);
+    *port = g_uri_get_port (uri) > 0 ? g_uri_get_port (uri) : standard;
+    *default_port = *port == standard;
+    return TRUE;
+}
+
+/* Chromium's pattern of the site: "https://host:443,*" (any embedding site); NULL without one */
+static char *
+chromium_site_pattern (const char *url)
+{
+    g_autofree char *scheme = NULL, *host = NULL;
+    gboolean standard;
+    int port;
+
+    if (!url_site (url, &scheme, &host, &port, &standard))
+        return NULL;
+    if (strchr (host, ':'))
+        return g_strdup_printf ("%s://[%s]:%d,*", scheme, host, port);
+    return g_strdup_printf ("%s://%s:%d,*", scheme, host, port);
+}
+
+/* Firefox's origin of the site: "https://host", the port only when it is not the scheme's own */
+static char *
+firefox_origin (const char *url)
+{
+    g_autofree char *scheme = NULL, *host = NULL, *port_text = NULL;
+    gboolean standard;
+    int port;
+
+    if (!url_site (url, &scheme, &host, &port, &standard))
+        return NULL;
+    port_text = standard ? g_strdup ("") : g_strdup_printf (":%d", port);
+    if (strchr (host, ':'))
+        return g_strdup_printf ("%s://[%s]%s", scheme, host, port_text);
+    return g_strdup_printf ("%s://%s%s", scheme, host, port_text);
+}
+
+/* The member @name of @parent as an object: made (in place of anything else) with @create, else
+ * NULL when there is none */
+static JsonObject *
+json_child (JsonObject *parent, const char *name, gboolean create)
+{
+    JsonNode *child = parent ? json_object_get_member (parent, name) : NULL;
+
+    if (child && JSON_NODE_HOLDS_OBJECT (child))
+        return json_node_get_object (child);
+    if (!create)
+        return NULL;
+    json_object_set_object_member (parent, name, json_object_new ());
+    return json_object_get_object_member (parent, name);
+}
+
+/* Chromium's Default/Preferences: Access as the content setting exceptions of the web app's own
+ * site, the other members as Chromium left them. Not while it runs (it writes the file when it
+ * quits); a file it cannot read is left alone */
 static gboolean
 chromium_media_prefs (const WebApp *app, GError **error)
 {
     g_autofree char *profile = profile_path (app);
     g_autofree char *dir = g_build_filename (profile, "Default", NULL);
     g_autofree char *path = g_build_filename (dir, "Preferences", NULL);
+    g_autofree char *pattern = chromium_site_pattern (app->url);
     g_autoptr(JsonParser) parser = json_parser_new ();
     g_autoptr(JsonNode) root = NULL;
     g_autoptr(JsonGenerator) generator = NULL;
     g_autofree char *data = NULL;
-    static const char *const parents[] = { "profile", "default_content_setting_values" };
-    JsonObject *settings;
+    JsonObject *prefs, *defaults;
     gboolean changed = FALSE;
 
     if (webapp_running (app))
@@ -776,25 +864,43 @@ chromium_media_prefs (const WebApp *app, GError **error)
     } else {
         root = json_node_init_object (json_node_alloc (), json_object_new ());
     }
-    settings = json_node_get_object (root);
-    for (gsize i = 0; i < G_N_ELEMENTS (parents); i++) {
-        JsonNode *child = json_object_get_member (settings, parents[i]);
+    prefs = json_node_get_object (root);
 
-        /* Written only with a value in it (below) */
-        if (!child || !JSON_NODE_HOLDS_OBJECT (child))
-            json_object_set_object_member (settings, parents[i], json_object_new ());
-        settings = json_object_get_object_member (settings, parents[i]);
-    }
+    /* Earlier versions answered for every site of the profile: that goes, the others ask */
+    defaults = json_child (json_child (prefs, "profile", FALSE), "default_content_setting_values", FALSE);
     for (gsize m = 0; m < MEDIA_MAX; m++) {
-        JsonNode *now = json_object_get_member (settings, media[m].chromium);
-        gint64 value = now && JSON_NODE_HOLDS_VALUE (now) ? json_node_get_int (now) : -1;
+        if (defaults && json_object_has_member (defaults, media[m].chromium)) {
+            json_object_remove_member (defaults, media[m].chromium);
+            changed = TRUE;
+        }
+    }
 
-        if (app->media[m] == POLICY_ASK && now) {
-            json_object_remove_member (settings, media[m].chromium);
-            changed = TRUE;
-        } else if (app->media[m] != POLICY_ASK && value != app->media[m]) {
-            json_object_set_int_member (settings, media[m].chromium, app->media[m]);
-            changed = TRUE;
+    /* The site's exceptions, made only with a value to write */
+    for (gsize m = 0; pattern && m < MEDIA_MAX; m++) {
+        gboolean ask = app->media[m] == POLICY_ASK;
+        JsonObject *all = json_child (json_child (prefs, "profile", !ask), "content_settings", !ask);
+        JsonObject *exceptions;
+
+        all = json_child (all, "exceptions", !ask);
+        exceptions = json_child (all, media[m].chromium, !ask);
+        if (ask) {
+            if (exceptions && json_object_has_member (exceptions, pattern)) {
+                json_object_remove_member (exceptions, pattern);
+                /* No empty list left behind */
+                if (json_object_get_size (exceptions) == 0)
+                    json_object_remove_member (all, media[m].chromium);
+                changed = TRUE;
+            }
+        } else {
+            JsonObject *entry = json_child (exceptions, pattern, FALSE);
+            JsonNode *setting = entry ? json_object_get_member (entry, "setting") : NULL;
+
+            if (!setting || !JSON_NODE_HOLDS_VALUE (setting) || json_node_get_int (setting) != app->media[m]) {
+                entry = json_object_new ();
+                json_object_set_int_member (entry, "setting", app->media[m]);
+                json_object_set_object_member (exceptions, pattern, entry);
+                changed = TRUE;
+            }
         }
     }
     if (!changed)
@@ -805,6 +911,76 @@ chromium_media_prefs (const WebApp *app, GError **error)
     json_generator_set_root (generator, root);
     data = json_generator_to_data (generator, NULL);
     return g_file_set_contents (path, data, -1, error);
+}
+
+/* Firefox's permissions.sqlite: Access as entries of the web app's own site (none for Ask). Not
+ * while the profile's Firefox runs (it keeps the database open and would not see them): then
+ * ACCESS_PENDING says the tab still has to. A profile Firefox has not made the database in yet
+ * gets it with Firefox's own tables (schema 12), only when there is an answer to keep. */
+static gboolean
+firefox_media_perms (const WebApp *app, GError **error)
+{
+    g_autofree char *profile = profile_path (app);
+    g_autofree char *db = g_build_filename (profile, FIREFOX_PERMISSIONS, NULL);
+    g_autofree char *pending = app_path (app->id, ACCESS_PENDING);
+    g_autofree char *origin = firefox_origin (app->url);
+    g_autofree char *errors = NULL;
+    g_autoptr(GString) sql = g_string_new ("BEGIN;\n");
+    gboolean exists = g_file_test (db, G_FILE_TEST_EXISTS);
+    gboolean any = FALSE;
+    gint64 now_ms = g_get_real_time () / 1000;
+    int status;
+
+    if (webapp_running (app))
+        return g_file_set_contents (pending, "", 0, error);
+    for (gsize m = 0; m < MEDIA_MAX; m++)
+        any |= app->media[m] != POLICY_ASK;
+    if (!origin || (!exists && !any))
+        return remove_file (pending, error);
+    if (!exists) {
+        if (!make_dir (profile, error))
+            return FALSE;
+        g_string_append (sql, "PRAGMA user_version = 12;\n"
+                              "CREATE TABLE IF NOT EXISTS moz_perms (id INTEGER PRIMARY KEY, origin TEXT, type TEXT, "
+                              "permission INTEGER, expireType INTEGER, expireTime INTEGER, modificationTime INTEGER);\n"
+                              "CREATE TABLE IF NOT EXISTS moz_hosts (id INTEGER PRIMARY KEY, host TEXT, type TEXT, "
+                              "permission INTEGER, expireType INTEGER, expireTime INTEGER, modificationTime INTEGER, "
+                              "isInBrowserElement INTEGER);\n");
+    }
+    /* The origin has only letters, digits and .-_:/[] (url_site): nothing to quote in it */
+    for (gsize m = 0; m < MEDIA_MAX; m++) {
+        g_string_append_printf (sql, "DELETE FROM moz_perms WHERE origin = '%s' AND type = '%s';\n", origin,
+                                media[m].resource);
+        if (app->media[m] != POLICY_ASK)
+            g_string_append_printf (sql,
+                                    "INSERT INTO moz_perms (origin, type, permission, expireType, expireTime, "
+                                    "modificationTime) VALUES ('%s', '%s', %u, 0, 0, %" G_GINT64_FORMAT ");\n",
+                                    origin, media[m].resource, app->media[m], now_ms);
+    }
+    g_string_append (sql, "COMMIT;\n");
+    {
+        const char *argv[] = { "sqlite3", "-batch", "-bail", "-init", "/dev/null", "-cmd", ".timeout 3000", db,
+                               sql->str, NULL };
+
+        if (!g_spawn_sync (NULL, (char **) argv, NULL,
+                           G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDIN_FROM_DEV_NULL, NULL, NULL,
+                           NULL, &errors, &status, error))
+            return FALSE;
+    }
+    if (!g_spawn_check_wait_status (status, NULL)) {
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s: %s", db, g_strstrip (errors));
+        return FALSE;
+    }
+    return remove_file (pending, error);
+}
+
+/* Access in the web app's browser, for its own site */
+static gboolean
+webapp_media_apply (const WebApp *app, GError **error)
+{
+    if (engine_by_id (app->browser)->chromium)
+        return chromium_media_prefs (app, error);
+    return firefox_media_perms (app, error);
 }
 
 static gboolean
@@ -819,7 +995,8 @@ webapp_write_profile (const WebApp *app, GError **error)
     /* Chromium keeps its settings itself; the folder and Access are all it needs */
     if (engine_by_id (app->browser)->chromium)
         return make_dir (profile, error) && chromium_media_prefs (app, error);
-    if (!make_dir (chrome, error) || !g_file_set_contents (user_js, prefs, -1, error))
+    if (!make_dir (chrome, error) || !g_file_set_contents (user_js, prefs, -1, error) ||
+        !firefox_media_perms (app, error))
         return FALSE;
     if (!app->user_agent && !webapp_running (app))
         forget_identity_prefs (profile);
@@ -2132,6 +2309,14 @@ app_row (WebApps *w, WebApp *app)
     return row;
 }
 
+static gboolean
+access_pending (const WebApp *app)
+{
+    g_autofree char *pending = app_path (app->id, ACCESS_PENDING);
+
+    return g_file_test (pending, G_FILE_TEST_EXISTS);
+}
+
 static void
 webapps_refresh (WebApps *w)
 {
@@ -2153,11 +2338,12 @@ webapps_refresh (WebApps *w)
 
             if (!webapp_save (app, shaped, &error))
                 g_warning ("Could not update web app %s: %s", app->id, error->message);
-        } else if (engine_by_id (app->browser)->chromium) {
+        } else if (engine_by_id (app->browser)->chromium || access_pending (app)) {
             g_autoptr(GError) error = NULL;
 
-            /* Access as saved, also when Chromium wrote the file over it when it quit */
-            if (!chromium_media_prefs (app, &error))
+            /* Access as saved: also when Chromium wrote its file over it when it quit, and in a
+             * Firefox profile that was in use when it was saved */
+            if (!webapp_media_apply (app, &error))
                 g_warning ("Could not update web app %s: %s", app->id, error->message);
         }
     }
@@ -2530,6 +2716,7 @@ save_clicked (Editor *e)
     const char *identity = identities[adw_combo_row_get_selected (e->identity_row)].id;
     guint before[MEDIA_MAX];
     gboolean identity_changed = !e->is_new && g_strcmp0 (identity_by_id (app->identity)->id, identity) != 0;
+    g_autoptr(WebApp) old_site = NULL;
 
     if (!url)
         return;
@@ -2539,6 +2726,16 @@ save_clicked (Editor *e)
 
         show_error (GTK_WIDGET (e->page), heading, P_("Close the web app first, then change Identify As."));
         return;
+    }
+    /* Another site: the old one's answers in the browser go with it (below) */
+    if (!e->is_new) {
+        g_autofree char *was = firefox_origin (app->url), *will = firefox_origin (url);
+
+        if (was && g_strcmp0 (was, will) != 0) {
+            old_site = webapp_copy (app);
+            for (gsize m = 0; m < MEDIA_MAX; m++)
+                old_site->media[m] = POLICY_ASK;
+        }
     }
     g_free (app->url);
     app->url = g_steal_pointer (&url);
@@ -2576,6 +2773,15 @@ save_clicked (Editor *e)
         return;
     }
     g_clear_object (&e->icon);
+
+    /* Only while the browser is not running: a profile in use keeps them (Firefox's pending file
+     * is the web app's, written for the new site) */
+    if (old_site && !webapp_running (old_site)) {
+        g_autoptr(GError) old_error = NULL;
+
+        if (!webapp_media_apply (old_site, &old_error))
+            g_warning ("Could not update web app %s: %s", app->id, old_error->message);
+    }
 
     /* Only a changed choice: what the phone's question was answered stays until then */
     for (gsize m = 0; m < MEDIA_MAX; m++)

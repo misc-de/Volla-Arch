@@ -10,7 +10,11 @@
  *   Buttons (a{sv} options) -> (u)   phosh_access_choice_buttons()
  *   Setup (as apps)      phosh_access_once_setup() as Phosh calls it, with APPS the apps that
  *                        have a window (the toplevels of Phosh stand-in)
- *   SetWindows (as apps) the apps with a window now, then phosh_access_once_windows_changed()
+ *   SetWindows (as apps) the app ids of the windows now, then phosh_access_once_windows_changed()
+ *   Lock (b locked)      phosh_access_once_lock_changed() as Phosh calls it when the lock changes
+ *   Matches (s window_app_id, s app_id) -> (b)   phosh_access_once_app_matches()
+ *
+ * A window's app id "-" stands for a window without one (NULL).
  *
  * "ready" on stdout once the name is owned; SIGTERM ends it.
  */
@@ -21,14 +25,25 @@
 
 #include ACCESS_ONCE_SOURCE
 
-/* The apps with a window, as Phosh's toplevels would tell */
+/* The app ids of the windows, as Phosh's toplevels would tell; matched as Phosh's has_window()
+ * in portal-access-manager.c does */
 static GStrv windows;
+
+static const char *
+window_id (const char *id)
+{
+  return g_str_equal (id, "-") ? NULL : id;
+}
 
 static gboolean
 has_window (const char *app_id, gpointer user_data)
 {
   g_assert (user_data == &windows);
-  return windows && g_strv_contains ((const char * const *) windows, app_id);
+  for (char **w = windows; w && *w; w++) {
+    if (phosh_access_once_app_matches (window_id (*w), app_id))
+      return TRUE;
+  }
+  return FALSE;
 }
 
 static const char introspection[] =
@@ -39,6 +54,9 @@ static const char introspection[] =
   "  <method name='Buttons'><arg direction='in' type='a{sv}'/><arg direction='out' type='u'/></method>"
   "  <method name='Setup'><arg direction='in' type='as'/></method>"
   "  <method name='SetWindows'><arg direction='in' type='as'/></method>"
+  "  <method name='Lock'><arg direction='in' type='b'/></method>"
+  "  <method name='Matches'><arg direction='in' type='s'/><arg direction='in' type='s'/>"
+  "    <arg direction='out' type='b'/></method>"
   "</interface></node>";
 
 static PhoshAccessChoice
@@ -72,6 +90,18 @@ on_call (GDBusConnection *bus, const char *sender, const char *path, const char 
     else
       phosh_access_once_windows_changed ();
     g_dbus_method_invocation_return_value (invocation, NULL);
+  } else if (g_str_equal (method, "Lock")) {
+    gboolean locked;
+
+    g_variant_get (params, "(b)", &locked);
+    phosh_access_once_lock_changed (locked);
+    g_dbus_method_invocation_return_value (invocation, NULL);
+  } else if (g_str_equal (method, "Matches")) {
+    const char *window_app_id, *app_id;
+
+    g_variant_get (params, "(&s&s)", &window_app_id, &app_id);
+    g_dbus_method_invocation_return_value (invocation,
+                                           g_variant_new ("(b)", phosh_access_once_app_matches (window_id (window_app_id), app_id)));
   } else {
     g_autoptr (GVariant) options = g_variant_get_child_value (params, 0);
 

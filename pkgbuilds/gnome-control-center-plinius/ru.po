@@ -1705,6 +1705,10 @@ msgid "A VNC viewer on another computer gets a desktop with this phone's apps"
 msgstr "Клиент VNC на другом компьютере получает рабочий стол с приложениями этого телефона"
 
 #: cc-desktop-vnc-panel.c
+msgid "A VNC viewer on another computer gets a desktop with this phone's apps. Off again after a restart."
+msgstr "Клиент VNC на другом компьютере получает рабочий стол с приложениями этого телефона. После перезапуска снова выключено."
+
+#: cc-desktop-vnc-panel.c
 msgid "Status"
 msgstr "Состояние"
 
@@ -5519,8 +5523,8 @@ msgid "With a password of its own"
 msgstr "Собственным паролем"
 
 #: cc-password-store-dialog.c
-msgid "Asked once after each start."
-msgstr "Запрашивается один раз после каждого запуска."
+msgid "Asked once after each start. Safer if copies of your files leave the phone."
+msgstr "Запрашивается один раз после каждого запуска. Надёжнее, если копии ваших файлов покидают телефон."
 
 msgid "Sharing only while a computer is connected and the phone is unlocked. Unplugging ends it, so nothing is shared with the next computer by itself."
 msgstr "Общий доступ только пока подключён компьютер и телефон разблокирован. Отключение кабеля завершает его, поэтому следующему компьютеру ничего не открывается само."

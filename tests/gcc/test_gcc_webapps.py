@@ -182,6 +182,8 @@ def program(gcc_session, tmp_path_factory):
              "address_is_public (gcc_seen_address (g_inet_socket_address_get_address (G_INET_SOCKET_ADDRESS (remote))))")]
     return build_panel(gcc_session, out, "webapps", ["cc-plinius-webapps.c"], GLUE,
                        replacements={"cc-plinius-webapps.c": reps},
+                       # sqlite3 reads no ~/.sqliterc: its -init file is /dev/null
+                       allow=("/dev/null",),
                        pkgs=("libsoup-3.0", "gdk-pixbuf-2.0"), flags=["-include", str(header)])
 
 
@@ -256,6 +258,9 @@ class Phone:
         # and runs each loader in a bubblewrap sandbox
         if shutil.which("bwrap"):
             (world.fake_bin.path / "bwrap").symlink_to(shutil.which("bwrap"))
+        # Access in a Firefox profile goes into its permissions.sqlite through the sqlite3 program
+        if shutil.which("sqlite3"):
+            (world.fake_bin.path / "sqlite3").symlink_to(shutil.which("sqlite3"))
         self.webs = []
         self.web = self.server()
         world.extra_env.update({"PLINIUS_TEST_HTTP_PORT": str(self.web.port),
@@ -2296,6 +2301,42 @@ def chromium_prefs(phone, app):
     return json.loads((phone.data / app / "chromium/Default/Preferences").read_text())
 
 
+def chromium_site(*entries, **more):
+    """Preferences with the exceptions of the site(s): chromium_site(("https://meet.example:443,*",
+    "media_stream_camera", 1), ...)"""
+    exceptions = {}
+    for pattern, kind, setting in entries:
+        exceptions.setdefault(kind, {})[pattern] = {"setting": setting}
+    return {"profile": {**more, "content_settings": {"exceptions": exceptions}}}
+
+
+def firefox_perms(phone, app):
+    """[(origin, type, permission, expireType, expireTime)] of the profile's permissions.sqlite,
+    None without the file"""
+    import sqlite3
+    db = phone.data / app / "profile/permissions.sqlite"
+    if not db.exists():
+        return None
+    with sqlite3.connect(db) as c:
+        return sorted(c.execute("SELECT origin, type, permission, expireType, expireTime FROM moz_perms"))
+
+
+def firefox_db(phone, app, *rows):
+    """A permissions.sqlite as Firefox makes it, with rows (origin, type, permission)"""
+    import sqlite3
+    d = phone.data / app / "profile"
+    d.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(d / "permissions.sqlite") as c:
+        c.execute("PRAGMA user_version = 12")
+        c.execute("CREATE TABLE moz_perms (id INTEGER PRIMARY KEY, origin TEXT, type TEXT, permission INTEGER, "
+                  "expireType INTEGER, expireTime INTEGER, modificationTime INTEGER)")
+        c.execute("CREATE TABLE moz_hosts (id INTEGER PRIMARY KEY, host TEXT, type TEXT, permission INTEGER, "
+                  "expireType INTEGER, expireTime INTEGER, modificationTime INTEGER, isInBrowserElement INTEGER)")
+        for origin, kind, permission in rows:
+            c.execute("INSERT INTO moz_perms (origin, type, permission, expireType, expireTime, modificationTime) "
+                      "VALUES (?, ?, ?, 0, 0, 1)", (origin, kind, permission))
+
+
 def test_access_is_asked_by_default_and_writes_nothing_on_the_phone(program, gcc_world, phone):
     phone.firefox()
     phone_access(gcc_world)
@@ -2306,6 +2347,8 @@ def test_access_is_asked_by_default_and_writes_nothing_on_the_phone(program, gcc
     assert "Camera" not in phone.config(app) and "Microphone" not in phone.config(app)
     p = prefs(phone.data / app / "profile/user.js")
     assert p["permissions.default.camera"] == "0" and p["permissions.default.microphone"] == "0"
+    # Nothing to keep: Firefox makes its database itself
+    assert firefox_perms(phone, app) is None
     assert access_calls(gcc_world) == ([], [])
     assert not r.warnings()
 
@@ -2319,8 +2362,16 @@ def test_access_allowed_and_denied_in_firefox_and_on_the_phone(program, gcc_worl
     app = only_id(phone)
     conf = phone.config(app)
     assert conf["Camera"] == "allow" and conf["Microphone"] == "deny"
+    # Only the web app's own site: every other site the web app opens is asked
     p = prefs(phone.data / app / "profile/user.js")
-    assert p["permissions.default.camera"] == "1" and p["permissions.default.microphone"] == "2"
+    assert p["permissions.default.camera"] == "0" and p["permissions.default.microphone"] == "0"
+    assert firefox_perms(phone, app) == [("https://meet.example", "camera", 1, 0, 0),
+                                         ("https://meet.example", "microphone", 2, 0, 0)]
+    import sqlite3
+    with sqlite3.connect(phone.data / app / "profile/permissions.sqlite") as c:
+        assert c.execute("PRAGMA user_version").fetchone() == (12,)
+        assert c.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetchall() == [
+            ("moz_hosts",), ("moz_perms",)]
     assert access_calls(gcc_world) == (
         [[f"plinius-webapp-{app}", "camera", 1], [f"plinius-webapp-{app}", "microphone", 2]],
         [("SetPermission", ["devices", True, "camera", f"plinius-webapp-{app}", ["yes"]])])
@@ -2346,8 +2397,9 @@ def test_only_a_changed_choice_goes_to_the_phone(program, gcc_world, phone, came
     conf = phone.config(app)
     assert conf.get("Camera") == (None if camera == "Ask" else "deny") and conf["Microphone"] == "allow"
     p = prefs(phone.data / app / "profile/user.js")
-    assert p["permissions.default.camera"] == ("0" if camera == "Ask" else "2")
-    assert p["permissions.default.microphone"] == "1"
+    assert p["permissions.default.camera"] == "0" and p["permissions.default.microphone"] == "0"
+    assert firefox_perms(phone, app) == ([] if camera == "Ask" else [("https://meet.example", "camera", 2, 0, 0)]) + [
+        ("https://meet.example", "microphone", 1, 0, 0)]
     assert not r.warnings()
 
 
@@ -2372,8 +2424,7 @@ def test_without_a_system_bus_the_browser_still_gets_access(program, gcc_world, 
     phone.firefox()
     r = gcc_world.run(program, [*open_add(), set_text("https://meet.example/", **ADDRESS),
                                 select(item="Allow", **CAMERA), *save(), wait(300)], system_bus=False)
-    p = prefs(phone.data / only_id(phone) / "profile/user.js")
-    assert p["permissions.default.camera"] == "1"
+    assert firefox_perms(phone, only_id(phone)) == [("https://meet.example", "camera", 1, 0, 0)]
     assert not r.warnings()
 
 
@@ -2390,10 +2441,13 @@ def test_chromium_access_in_its_preferences(program, gcc_world, phone):
                                                      "browser": {"has_seen_welcome_page": True}}))
     gcc_world.run(program, [*edit("Meet"), select(item="Allow", **CAMERA), select(item="Ask", **MICROPHONE),
                             *save("Save"), wait(500)])
-    # Chromium's own members stay; Ask is no value of ours
-    assert chromium_prefs(phone, app) == {"profile": {"name": "Person 1", "default_content_setting_values":
-                                                      {"notifications": 2, "media_stream_camera": 1}},
-                                          "browser": {"has_seen_welcome_page": True}}
+    # Chromium's own members stay; the profile-wide answer of an earlier version goes, Ask is no
+    # value of ours, Allow only for the web app's site
+    assert chromium_prefs(phone, app) == {
+        "profile": {"name": "Person 1", "default_content_setting_values": {"notifications": 2},
+                    "content_settings": {"exceptions": {"media_stream_camera": {
+                        "https://meet.example:443,*": {"setting": 1}}}}},
+        "browser": {"has_seen_welcome_page": True}}
     assert not (d / "profile").exists()
 
 
@@ -2403,7 +2457,7 @@ def test_chromium_preferences_only_with_a_value(program, gcc_world, phone):
     app = only_id(phone)
     assert not (phone.data / app / "chromium/Default/Preferences").exists()
     gcc_world.run(program, [*edit("meet.example"), select(item="Don't Allow", **CAMERA), *save("Save")])
-    assert chromium_prefs(phone, app) == {"profile": {"default_content_setting_values": {"media_stream_camera": 2}}}
+    assert chromium_prefs(phone, app) == chromium_site(("https://meet.example:443,*", "media_stream_camera", 2))
 
 
 def test_chromium_running_gets_its_access_with_the_list_later(program, gcc_world, phone):
@@ -2417,7 +2471,7 @@ def test_chromium_running_gets_its_access_with_the_list_later(program, gcc_world
     assert not (phone.data / app / "chromium/Default/Preferences").exists()
     (phone.data / app / "chromium/SingletonLock").unlink()
     r = gcc_world.run(program, [dump("tab")])
-    assert chromium_prefs(phone, app) == {"profile": {"default_content_setting_values": {"media_stream_mic": 1}}}
+    assert chromium_prefs(phone, app) == chromium_site(("https://meet.example:443,*", "media_stream_mic", 1))
     assert not r.warnings()
 
 
@@ -2443,3 +2497,130 @@ def test_chromium_preferences_that_cannot_be_written_are_a_warning(program, gcc_
     (d / "chromium/Default").write_text("a file where the folder belongs")
     r = gcc_world.run(program, [dump("tab")])
     assert any("Could not update web app" in w["message"] for w in r.warnings())
+
+
+@pytest.mark.parametrize("url, origin, pattern", [
+    ("http://router.local:8080/admin", "http://router.local:8080", "http://router.local:8080,*"),
+    ("https://Meet.Example:443/x?y", "https://meet.example", "https://meet.example:443,*"),
+    ("http://[fd00::1]/", "http://[fd00::1]", "http://[fd00::1]:80,*"),
+    ("https://bücher.example/", "https://xn--bcher-kva.example", "https://xn--bcher-kva.example:443,*"),
+])
+def test_access_is_for_the_site_of_the_address(program, gcc_world, phone, url, origin, pattern):
+    phone.firefox()
+    phone_access(gcc_world)
+    phone.chromium()
+    ff, ch = "00000000000000a1", "00000000000000a2"
+    phone.webapp(ff, name="Firefox App", url=url, icon="icon-1.png", browser="firefox")
+    phone.webapp(ch, name="Chromium App", url=url, icon="icon-1.png", browser="chromium")
+    r = gcc_world.run(program, [*edit("Firefox App"), select(item="Allow", **CAMERA), *save("Save"),
+                                *edit("Chromium App"), select(item="Allow", **CAMERA), *save("Save")])
+    assert firefox_perms(phone, ff) == [(origin, "camera", 1, 0, 0)]
+    assert chromium_prefs(phone, ch) == chromium_site((pattern, "media_stream_camera", 1))
+    assert not r.warnings()
+
+
+def test_firefox_access_leaves_other_sites_and_kinds_alone(program, gcc_world, phone):
+    phone.firefox()
+    phone_access(gcc_world)
+    app = "00000000000000a1"
+    phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png", Camera="allow")
+    # Answered in Firefox itself: another site, another kind; and an answer of ours from before
+    firefox_db(phone, app, ("https://other.example", "camera", 1), ("https://meet.example", "geo", 1),
+               ("https://meet.example", "camera", 1))
+    r = gcc_world.run(program, [*edit("Meet"), select(item="Ask", **CAMERA), *save("Save")])
+    assert firefox_perms(phone, app) == [("https://meet.example", "geo", 1, 0, 0),
+                                         ("https://other.example", "camera", 1, 0, 0)]
+    assert not r.warnings()
+
+
+def test_firefox_running_gets_its_access_with_the_list_later(program, gcc_world, phone):
+    phone.firefox()
+    phone_access(gcc_world)
+    app = "00000000000000a1"
+    phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png")
+    phone.running(app)
+    r = gcc_world.run(program, [*edit("Meet"), select(item="Allow", **MICROPHONE), *save("Save"), dump("tab")])
+    # Firefox keeps its database open: nothing now, the folder says what is still to do
+    assert phone.config(app)["Microphone"] == "allow"
+    assert firefox_perms(phone, app) is None
+    assert (phone.data / app / "access-pending").exists()
+    # Still open when the list shows again: still waiting
+    r = gcc_world.run(program, [dump("tab")])
+    assert firefox_perms(phone, app) is None and (phone.data / app / "access-pending").exists()
+    (phone.data / app / "profile/lock").unlink()
+    r = gcc_world.run(program, [dump("tab")])
+    assert firefox_perms(phone, app) == [("https://meet.example", "microphone", 1, 0, 0)]
+    assert not (phone.data / app / "access-pending").exists()
+    assert not r.warnings()
+
+
+def test_firefox_access_without_anything_to_keep_needs_no_database(program, gcc_world, phone):
+    phone.firefox()
+    app = "00000000000000a1"
+    d = phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png")
+    (d / "access-pending").write_text("")
+    r = gcc_world.run(program, [dump("tab")])
+    assert firefox_perms(phone, app) is None and not (d / "access-pending").exists()
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("broken", ["no-sqlite3", "not-a-database"])
+def test_firefox_access_that_cannot_be_written_fails_the_save(program, gcc_world, phone, broken):
+    phone.firefox()
+    app = "00000000000000a1"
+    d = phone.webapp(app, name="Meet", url="https://meet.example/", icon="icon-1.png")
+    if broken == "no-sqlite3":
+        (gcc_world.fake_bin.path / "sqlite3").unlink()
+    else:
+        (d / "profile").mkdir()
+        (d / "profile/permissions.sqlite").write_text("not a database, but long enough to be looked at" * 20)
+    r = gcc_world.run(program, [*edit("Meet"), select(item="Allow", **CAMERA),
+                                click(type="GtkButton", text="Save", within=EDITOR), wait_for(**ALERT), dump("error")])
+    # Said, not hidden: the page stays for another try
+    assert r.dump("error").one(**ALERT)["text"] == "Could Not Save the Web App"
+    assert r.dump("error").has(**EDITOR)
+    assert any(w["message"].startswith(f"Could not save web app {app}") for w in r.warnings())
+
+
+@pytest.mark.parametrize("browser", ["firefox", "chromium"])
+def test_a_new_address_takes_the_old_site_s_answers_away(program, gcc_world, phone, browser):
+    getattr(phone, browser)()
+    app = "00000000000000a1"
+    phone.webapp(app, name="Meet", url="https://old.example/", icon="icon-1.png", browser=browser,
+                 Camera="allow", Microphone="deny")
+    r = gcc_world.run(program, [*edit("Meet"), dump("tab"), set_text("https://new.example/", **ADDRESS),
+                                *save("Save")])
+    if browser == "firefox":
+        assert firefox_perms(phone, app) == [("https://new.example", "camera", 1, 0, 0),
+                                             ("https://new.example", "microphone", 2, 0, 0)]
+    else:
+        assert chromium_prefs(phone, app) == chromium_site(
+            ("https://new.example:443,*", "media_stream_camera", 1),
+            ("https://new.example:443,*", "media_stream_mic", 2))
+    assert not r.warnings()
+
+
+def test_a_new_address_while_the_browser_runs_keeps_the_old_answers_for_later(program, gcc_world, phone):
+    phone.firefox()
+    app = "00000000000000a1"
+    phone.webapp(app, name="Meet", url="https://old.example/", icon="icon-1.png", Camera="allow")
+    firefox_db(phone, app, ("https://old.example", "camera", 1))
+    phone.running(app)
+    r = gcc_world.run(program, [*edit("Meet"), set_text("https://new.example/", **ADDRESS), *save("Save")])
+    assert firefox_perms(phone, app) == [("https://old.example", "camera", 1, 0, 0)]
+    assert (phone.data / app / "access-pending").exists()
+    assert not r.warnings()
+
+
+def test_an_address_without_a_site_writes_no_access(program, gcc_world, phone):
+    phone.firefox()
+    phone.chromium()
+    ff, ch = "00000000000000a1", "00000000000000a2"
+    phone.webapp(ff, name="Firefox App", url="file:///home/x.html", icon="icon-1.png", Camera="allow")
+    phone.webapp(ch, name="Chromium App", url="ftp://files.example/", icon="icon-1.png", browser="chromium",
+                 Camera="allow")
+    (phone.data / ff / "access-pending").write_text("")
+    r = gcc_world.run(program, [dump("tab")])
+    assert firefox_perms(phone, ff) is None and not (phone.data / ff / "access-pending").exists()
+    assert not (phone.data / ch / "chromium/Default/Preferences").exists()
+    assert not r.warnings()

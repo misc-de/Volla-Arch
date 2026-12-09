@@ -4,7 +4,8 @@ Date: Wed, 4 Nov 2026 11:43:48 +0100
 Subject: [PATCH] plugins: Desktop over VNC quick setting
 
 Plinius: a tile switches the desktop over VNC on and off, through the
-user's socket unit of plinius-desktop. It goes on only while the phone
+user's socket unit of plinius-desktop, started and stopped, never
+enabled: after a restart it is off. It goes on only while the phone
 is unlocked; switching off always works and also ends a running session.
 The tile tells when a viewer is connected, a long press opens the page in
 GNOME Settings. Its strings come from plinius-desktop's translations,
@@ -12,7 +13,7 @@ and without that package it stays hidden.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../desktop-vnc-quick-setting.c                    | 151 +++++++++++++++++++++
+ .../desktop-vnc-quick-setting.c                    | 238 +++++++++++++++++++++
  .../desktop-vnc-quick-setting.desktop.in.in        |   8 ++
  .../desktop-vnc-quick-setting.h                    |  17 +++
  .../icons/desktop-vnc-quick-setting-symbolic.svg   |   5 +
@@ -22,14 +23,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  ...plugin-desktop-vnc-quick-setting.gresources.xml |   7 +
  plugins/desktop-vnc-quick-setting/qs.ui            |  16 +++
  plugins/meson.build                                |   1 +
- 10 files changed, 297 insertions(+)
+ 10 files changed, 384 insertions(+)
 
 diff --git a/plugins/desktop-vnc-quick-setting/desktop-vnc-quick-setting.c b/plugins/desktop-vnc-quick-setting/desktop-vnc-quick-setting.c
 new file mode 100644
-index 00000000..62e144df
+index 00000000..3351ead2
 --- /dev/null
 +++ b/plugins/desktop-vnc-quick-setting/desktop-vnc-quick-setting.c
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,238 @@
 +/*
 + * Copyright (C) 2026 misc-de
 + *
@@ -47,35 +48,59 @@ index 00000000..62e144df
 +#define DOMAIN "plinius-desktop"
 +#define SOCKET_UNIT "plinius-desktop.socket"
 +#define SET_TOOL "/usr/lib/plinius-desktop/plinius-desktop-set"
++#define SYSTEMD_BUS_NAME "org.freedesktop.systemd1"
++#define SYSTEMD_PATH "/org/freedesktop/systemd1"
++#define SYSTEMD_MANAGER "org.freedesktop.systemd1.Manager"
++#define SYSTEMD_UNIT "org.freedesktop.systemd1.Unit"
 +
 +/**
 + * PhoshDesktopVncQuickSetting:
 + *
-+ * The desktop over VNC on and off: enables the user's socket unit of plinius-desktop, so a
++ * The desktop over VNC on and off: starts the user's socket unit of plinius-desktop, so a
 + * VNC viewer on another computer can connect and log in. The tile tells when one is connected. It
 + * only goes on while the phone is unlocked, switching off always works and also ends a running
-+ * session. A long press opens the page in GNOME Settings.
++ * session. The unit is started, never enabled: after a restart the desktop over VNC is off until
++ * the user switches it on again. Its state comes from the user's systemd (ActiveState of the
++ * unit, announced when it changes). A long press opens the page in GNOME Settings.
 + */
 +struct _PhoshDesktopVncQuickSetting {
 +  PhoshQuickSetting  parent;
 +
 +  PhoshStatusIcon   *info;
 +
-+  GFile             *enabled_file;
++  GCancellable      *cancel;
++  GDBusConnection   *bus;
++  GDBusProxy        *unit;
 +  GFile             *client_file;
-+  GFileMonitor      *enabled_monitor;
 +  GFileMonitor      *client_monitor;
 +};
 +G_DEFINE_TYPE (PhoshDesktopVncQuickSetting, phosh_desktop_vnc_quick_setting, PHOSH_TYPE_QUICK_SETTING);
 +
 +
++/* The socket listens (or is about to): "active", "activating", "reloading" */
++static gboolean
++unit_active (PhoshDesktopVncQuickSetting *self)
++{
++  g_autoptr (GVariant) state = NULL;
++  const char *value;
++
++  if (!self->unit)
++    return FALSE;
++  state = g_dbus_proxy_get_cached_property (self->unit, "ActiveState");
++  if (!state || !g_variant_is_of_type (state, G_VARIANT_TYPE_STRING))
++    return FALSE;
++  value = g_variant_get_string (state, NULL);
++  return g_str_equal (value, "active") || g_str_equal (value, "activating") ||
++         g_str_equal (value, "reloading");
++}
++
++
 +static void
 +update (PhoshDesktopVncQuickSetting *self)
 +{
-+  gboolean enabled = g_file_query_exists (self->enabled_file, NULL);
 +  gboolean connected = g_file_query_exists (self->client_file, NULL);
 +
-+  phosh_quick_setting_set_active (PHOSH_QUICK_SETTING (self), enabled);
++  phosh_quick_setting_set_active (PHOSH_QUICK_SETTING (self), unit_active (self));
 +  phosh_status_icon_set_info (self->info,
 +                              g_dgettext (DOMAIN, connected ? "VNC Desktop connected" : "VNC Desktop"));
 +}
@@ -98,21 +123,84 @@ index 00000000..62e144df
 +{
 +  g_autoptr (GSubprocess) process = NULL;
 +  g_autoptr (GError) err = NULL;
-+  gboolean enable = !g_file_query_exists (self->enabled_file, NULL);
++  gboolean enable = !unit_active (self);
 +
 +  /* Nobody opens the phone to the network from the lock screen */
 +  if (enable && phosh_shell_get_locked (phosh_shell_get_default ()))
 +    return;
 +
 +  process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE,
-+                              &err, "systemctl", "--user", enable ? "enable" : "disable", "--now",
++                              &err, "systemctl", "--user", enable ? "start" : "stop",
 +                              SOCKET_UNIT, NULL);
 +  if (!process) {
 +    g_warning ("Cannot run systemctl: %s", err->message);
 +    return;
 +  }
-+  /* The monitors tell when it's done */
++  /* systemd tells when it's done (ActiveState) */
 +  g_subprocess_wait_check_async (process, NULL, on_systemctl_done, NULL);
++}
++
++
++static void
++on_unit (GObject *source, GAsyncResult *result, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++  GDBusProxy *unit = g_dbus_proxy_new_finish (result, &err);
++  PhoshDesktopVncQuickSetting *self;
++
++  if (!unit) {
++    if (!g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_warning ("Cannot follow %s: %s", SOCKET_UNIT, err->message);
++    return;
++  }
++  self = PHOSH_DESKTOP_VNC_QUICK_SETTING (user_data);
++  self->unit = unit;
++  g_signal_connect_object (unit, "g-properties-changed", G_CALLBACK (update), self,
++                           G_CONNECT_SWAPPED);
++  update (self);
++}
++
++
++static void
++on_unit_path (GObject *source, GAsyncResult *result, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++  g_autoptr (GVariant) reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), result, &err);
++  PhoshDesktopVncQuickSetting *self;
++  const char *path;
++
++  if (!reply) {
++    if (!g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_warning ("Cannot find %s: %s", SOCKET_UNIT, err->message);
++    return;
++  }
++  self = PHOSH_DESKTOP_VNC_QUICK_SETTING (user_data);
++  g_variant_get (reply, "(&o)", &path);
++  g_dbus_proxy_new (self->bus, G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START, NULL, SYSTEMD_BUS_NAME, path,
++                    SYSTEMD_UNIT, self->cancel, on_unit, self);
++}
++
++
++static void
++on_bus (GObject *source, GAsyncResult *result, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++  GDBusConnection *bus = g_bus_get_finish (result, &err);
++  PhoshDesktopVncQuickSetting *self;
++
++  if (!bus) {
++    if (!g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_warning ("No session bus: %s", err->message);
++    return;
++  }
++  self = PHOSH_DESKTOP_VNC_QUICK_SETTING (user_data);
++  self->bus = bus;
++  /* systemd announces a unit's changes only while somebody subscribed */
++  g_dbus_connection_call (bus, SYSTEMD_BUS_NAME, SYSTEMD_PATH, SYSTEMD_MANAGER, "Subscribe", NULL,
++                          NULL, G_DBUS_CALL_FLAGS_NONE, -1, self->cancel, NULL, NULL);
++  g_dbus_connection_call (bus, SYSTEMD_BUS_NAME, SYSTEMD_PATH, SYSTEMD_MANAGER, "LoadUnit",
++                          g_variant_new ("(s)", SOCKET_UNIT), G_VARIANT_TYPE ("(o)"),
++                          G_DBUS_CALL_FLAGS_NONE, -1, self->cancel, on_unit_path, self);
 +}
 +
 +
@@ -136,9 +224,11 @@ index 00000000..62e144df
 +{
 +  PhoshDesktopVncQuickSetting *self = PHOSH_DESKTOP_VNC_QUICK_SETTING (object);
 +
-+  g_clear_object (&self->enabled_monitor);
++  g_cancellable_cancel (self->cancel);
++  g_clear_object (&self->cancel);
++  g_clear_object (&self->unit);
++  g_clear_object (&self->bus);
 +  g_clear_object (&self->client_monitor);
-+  g_clear_object (&self->enabled_file);
 +  g_clear_object (&self->client_file);
 +
 +  G_OBJECT_CLASS (phosh_desktop_vnc_quick_setting_parent_class)->dispose (object);
@@ -163,8 +253,6 @@ index 00000000..62e144df
 +static void
 +phosh_desktop_vnc_quick_setting_init (PhoshDesktopVncQuickSetting *self)
 +{
-+  g_autofree char *enabled = g_build_filename (g_get_user_config_dir (), "systemd", "user",
-+                                               "graphical-session.target.wants", SOCKET_UNIT, NULL);
 +  g_autofree char *client = g_build_filename (g_get_user_runtime_dir (), "plinius-desktop", "client", NULL);
 +
 +  gtk_widget_init_template (GTK_WIDGET (self));
@@ -175,11 +263,11 @@ index 00000000..62e144df
 +  gtk_widget_set_no_show_all (GTK_WIDGET (self), TRUE);
 +  gtk_widget_set_visible (GTK_WIDGET (self), g_file_test (SET_TOOL, G_FILE_TEST_IS_EXECUTABLE));
 +
-+  self->enabled_file = g_file_new_for_path (enabled);
 +  self->client_file = g_file_new_for_path (client);
-+  self->enabled_monitor = watch (self, self->enabled_file);
 +  self->client_monitor = watch (self, self->client_file);
 +  update (self);
++  self->cancel = g_cancellable_new ();
++  g_bus_get (G_BUS_TYPE_SESSION, self->cancel, on_bus, self);
 +}
 diff --git a/plugins/desktop-vnc-quick-setting/desktop-vnc-quick-setting.desktop.in.in b/plugins/desktop-vnc-quick-setting/desktop-vnc-quick-setting.desktop.in.in
 new file mode 100644

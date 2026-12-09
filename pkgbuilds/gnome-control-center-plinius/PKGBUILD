@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=39
+pkgrel=40
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -29,7 +29,8 @@ license=(GPL-2.0-or-later MIT)
 # gnome-settings-daemon and gnome-shell). Dependencies as in ALARM, plus plinius-account
 # (plinius-rename-user for "Username", from 0.6 plinius-add-user for Add on Local Accounts),
 # appstream (the app catalog under Apps > Explore) and gstreamer with gst-plugins-base (playbin,
-# videoconvert, appsink: the thumbnails of the videos on the Background page).
+# videoconvert, appsink: the thumbnails of the videos on the Background page) and sqlite (the
+# sqlite3 program writes a web app's camera and microphone answer into its Firefox profile).
 depends=(
 	accountsservice bolt cairo colord-gtk4 cups-pk-helper dconf fontconfig gcr-4 gdk-pixbuf2
 	glib2 glibc gnome-bluetooth-3.0 gnome-color-manager gnome-desktop-4 gnome-keybindings
@@ -38,7 +39,7 @@ depends=(
 	libadwaita libcolord libcups libepoxy libgcc libgoa libgtop libgudev libibus libmalcontent
 	libmm-glib libnm libnma-gtk4 libpulse libpwquality libsecret libsoup3 libwacom libx11 libxi
 	libxml2 pango polkit smbclient sound-theme-freedesktop tecla udisks2 upower wayland
-	'plinius-account>=0.6' appstream gstreamer gst-plugins-base
+	'plinius-account>=0.6' appstream gstreamer gst-plugins-base sqlite
 )
 makedepends=(blueprint-compiler docbook-xsl git glib2-devel meson modemmanager gettext)
 optdepends=(
@@ -418,7 +419,7 @@ sha256sums=('SKIP'
 	'18b307ae157592523e1a15aac55dabce8dffba3207ffd463ff1a1c60fdb5b0db'
 	'78342d52682ae14b8050ff16960e6f7eca7e689fc753d72646e827efbffca8b7'
 	'7c4608483ed898959ad9d791851ff23239004af104a0e141b7791ad3eea57845'
-	'7d5212f003114753379a8fa0aa612a1f6d9177705d8dbc9f054a2ce78de3b4c7'
+	'ae7ed1a1673451a85ba049c2a6df056be368b4b49af6e6e4021765b81105d542'
 	'545ff2502a03712b24e2cb18835be7316948b7794592c9f12d43e053e16e7791'
 	'f2bbf358d7e15ba5086673d11844b2330f2afe60d7beb3207dac401dc381c4c7'
 	'aa6171e06da2ffdf20d7cf5ac9aa33f8a1d4691de7b4dd110220610172015a2c'
@@ -452,17 +453,17 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'966d782a6826b1310475b50a6876dd76b600d6ad2ac04d93673df802fe47785c'
-	'0d03c622006ce326ba621920eb31caa55195ca3e078d6cdffec08aee5a8060f8'
-	'bb9f89f120ec076b3b649e29ccd7722b34dc2c81c93f8d553ba7224b7200cf94'
-	'22cde44c32a40bc4555011459a2237f517c192b2238b245bab766082bcf038d9'
-	'49529702b54fc8b3412f596b95905bc5eb791a2e4eefef6c6a76d44859eb10c3'
-	'5f9f222f6286a34ae951837c59247f345b6fec8d512c6615d5ddec4a1bf147b9'
-	'9c9839fae71cfbf268b50a3511a35e6d858bd892cc986d6965135fde23dee7b0'
-	'b2cf2d9b912a7d303cb781e93e3dd8848776922159fb26a0e7126ae5851a00c2'
+	'554cf997e8b05f06030ac95e5dc8ada81da345f4b21543970817945384c886c9'
+	'ec33163039af2a4c0d6714e537c0864a98fb5fdd6366275826e487cdce3e3f86'
+	'4892ec1ecddb3452e958dc72e8e1d79ada81003181d4520aa5ff37c690e9ee52'
+	'8d823df9f6b630eaa09869eff55dffa2fef1aa81d05ff9220bdc2f1e44276bf1'
+	'9d80f52381a564af630787b3ab616d5993ddcbd98f07e19ba1785252fa8ad6b5'
+	'55737b4b908acddab55a4db6e0feae2a8ef08c9a9c28f13a83d197e71792aaae'
+	'c3e29e3c091802f87ac685ed52055d7ad5d282040b427ebae2bbc69d1289d78c'
+	'7c167aecd393d6ad5fc2f250295720c9ef8d5e8fe8f975c258cbd2a7f12c873e'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
-	'84cb30f5deaffd7e0dc8818ba2d85c94e9e573cf43a3a486cbf0b345dda6e0cb'
+	'a81b4ce20da456ebe997eb163a48ee5f2a67f265f0fdd91cde34026b3221cad8'
 	'7f05c7df2a5068e105bb9fb49e8ec2b1a1b209a3bc190854d92bcd77e5fd829c'
 	'55b41104113a7f21ecb2dbc8a453edd36cc0974fe39392900ef1b0e7644ee072'
 	'8788b885fbc77f73c3e672ffad0d1cf1a93cb64c92571455605d9c6d74e47fde'
@@ -538,7 +539,7 @@ sha256sums=('SKIP'
 	'43805b5befc70e470636d5cfd9aa39a25d89283dce997a1c68e0ac99ddde9de0'
 	'1eeb02b41c3154a2021b474a3263cd1d52002d938d7f32b519edd3e1561959b2'
 	'c5ff89dff0342fce65d12384acabad461eb0ebfec6299cabde2cd7fa6cd8f50f'
-	'76dd3576b244a97bb0e93825ef801a6f2da6919d4116b12e9d7f28a9696cbf36'
+	'5e7a6e3e7499b7427ea3e134992a14407ac501dfc084d911c47b6efc3aab6f02'
 	'3dee9ebbb5d707d3fa806efaeb568e2aecb3d7a6f940b1bd8db0a9a7f324b43d'
 	'7b850465c97e38400c6965ef74a1faf1b45c1e02e9399b16e8f642579e506f5d'
 	'0c2a3059afb70cdd8d0633e5b893dcc0957b8300ac1c312dd115a0b44d57db78'

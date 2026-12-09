@@ -414,6 +414,8 @@ def test_desktop_install_and_remove(tmp_path, fake_bin):
     }, check_left=("/run/", "/usr/"))
     fake_bin.stub("iptables-legacy", "exit 1")
     fake_bin.stub("ip6tables-legacy", "exit 1")
+    # No users here (their links: test_desktop_upgrade_removes_the_links_that_enabled_vnc)
+    fake_bin.stub("getent")
     call(script, "post_upgrade", fake_bin)
     assert fake_bin.calls("plinius-desktop-set") == [["apply"]]
     call(script, "pre_remove", fake_bin)
@@ -750,3 +752,75 @@ def test_every_install_script_is_tested():
               "plinius-login-keyring"}
     found = {p.stem for p in PKG.glob("*/*.install")}
     assert found - tested == set()
+
+
+# --- plinius-desktop: the links of versions that enabled the VNC socket go on upgrade ---
+
+@pytest.fixture
+def desktop_install(tmp_path, fake_bin):
+    """The install script, its tool a stub; getent names users whose homes are in tmp_path, and
+    runuser runs the command after "--" (as the test's user, logging who it should have been)."""
+    tool = fake_bin.stub("plinius-desktop-set")
+    script = scriptlet("plinius-desktop", tmp_path, {"/usr/lib/plinius-desktop/plinius-desktop-set": tool})
+    homes = tmp_path / "home"
+    passwd = [f"root:x:0:0::{homes}/root:/bin/bash", f"plinius:x:1000:1000::{homes}/plinius:/bin/bash",
+              f"guest:x:1001:1001::{homes}/guest:/bin/bash", f"nobody:x:65534:65534::{homes}/nobody:/usr/bin/nologin",
+              f"odd:x:abc:1::{homes}/odd:/bin/bash", "relative:x:1002:1002::home/relative:/bin/bash",
+              f"nohome:x:1003:1003::{homes}/nohome:/bin/bash"]
+    fake_bin.stub("getent", f'[ "$1" = passwd ] && printf "%s\\n" {" ".join(repr(p) for p in passwd)}')
+    fake_bin.stub("runuser", 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"')
+
+    def run(func, *args):
+        r = call_scriptlet(script, func, fake_bin.env(isolated=True), *args)
+        assert r.returncode == 0, r.stderr
+        return r
+    run.homes, run.bin = homes, fake_bin
+    return run
+
+
+def wants(home, target="graphical-session.target"):
+    d = home / ".config/systemd/user" / f"{target}.wants"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def test_desktop_upgrade_removes_the_links_that_enabled_vnc(desktop_install, tmp_path):
+    unit = tmp_path / "plinius-desktop.socket"
+    unit.write_text("[Socket]\n")
+    for user in ("root", "plinius", "guest", "nobody", "odd"):
+        (wants(desktop_install.homes / user) / "plinius-desktop.socket").symlink_to(unit)
+    (wants(desktop_install.homes / "plinius", "default.target") / "plinius-desktop.socket").symlink_to(unit)
+    # Other units stay, and a file of that name that is no link is not ours to remove
+    (wants(desktop_install.homes / "plinius") / "other.socket").symlink_to(unit)
+    (wants(desktop_install.homes / "guest", "default.target") / "plinius-desktop.socket").write_text("mine\n")
+    desktop_install("post_upgrade", "0.1-25", "0.1-24")
+    assert desktop_install.bin.calls("plinius-desktop-set") == [["apply"]]
+    for user in ("plinius", "guest"):
+        assert not (wants(desktop_install.homes / user) / "plinius-desktop.socket").is_symlink(), user
+    assert not (wants(desktop_install.homes / "plinius", "default.target") / "plinius-desktop.socket").exists()
+    assert (wants(desktop_install.homes / "plinius") / "other.socket").is_symlink()
+    assert (wants(desktop_install.homes / "guest", "default.target") / "plinius-desktop.socket").read_text() == "mine\n"
+    # Only people's accounts, each as its own user; system accounts and broken lines are left alone
+    assert [c[:2] for c in desktop_install.bin.calls("runuser")] == [["-u", "plinius"], ["-u", "guest"]]
+    for user in ("root", "nobody", "odd"):
+        assert (wants(desktop_install.homes / user) / "plinius-desktop.socket").is_symlink(), user
+    assert unit.read_text() == "[Socket]\n"
+
+
+def test_desktop_upgrade_never_follows_a_link_out_of_the_home(desktop_install, tmp_path):
+    # The user's systemd directory and a .wants directory as links elsewhere: nothing there goes
+    elsewhere = tmp_path / "elsewhere"
+    target = wants(elsewhere)
+    (target / "plinius-desktop.socket").symlink_to("/dev/null")
+    (desktop_install.homes / "plinius/.config/systemd").mkdir(parents=True)
+    (desktop_install.homes / "plinius/.config/systemd/user").symlink_to(elsewhere / ".config/systemd/user")
+    (desktop_install.homes / "guest/.config/systemd/user").mkdir(parents=True)
+    (desktop_install.homes / "guest/.config/systemd/user/graphical-session.target.wants").symlink_to(target)
+    desktop_install("post_upgrade", "0.1-25", "0.1-24")
+    assert (target / "plinius-desktop.socket").is_symlink()
+
+
+def test_desktop_fresh_install_only_applies_the_firewall(desktop_install):
+    desktop_install("post_install", "0.1-25")
+    assert desktop_install.bin.calls("plinius-desktop-set") == [["apply"]]
+    assert desktop_install.bin.calls("getent") == [] and desktop_install.bin.calls("runuser") == []

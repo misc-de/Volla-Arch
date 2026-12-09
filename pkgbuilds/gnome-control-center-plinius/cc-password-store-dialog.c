@@ -377,7 +377,8 @@ cc_password_store_dialog_init (CcPasswordStoreDialog *self)
     self->pin_check = add_choice (choices, P_("With your PIN"),
                                   P_("Opens when you unlock the phone, and follows a new PIN."), NULL);
     self->own_check = add_choice (choices, P_("With a password of its own"),
-                                  P_("Asked once after each start."), self->pin_check);
+                                  P_("Asked once after each start. Safer if copies of your files leave "
+                                     "the phone."), self->pin_check);
     gtk_box_append (GTK_BOX (box), GTK_WIDGET (choices));
 
     entries = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());

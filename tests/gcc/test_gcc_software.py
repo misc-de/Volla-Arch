@@ -325,8 +325,9 @@ def program(gcc_session, tmp_path_factory):
                                      "cc-plinius-webapps.c": [('"/usr/lib/firefox', '"{root}/usr/lib/firefox'),
                                                               ('"/usr/lib/plinius-webapps/',
                                                                '"{root}/usr/lib/plinius-webapps/')]},
-                       # Only in the file's header comment
-                       allow=("/usr/lib/plinius-software/plinius-restart apply",),
+                       # Only in the file's header comment; sqlite3 of the web apps reads no
+                       # ~/.sqliterc: its -init file is /dev/null
+                       allow=("/usr/lib/plinius-software/plinius-restart apply", "/dev/null"),
                        pkgs=("appstream", "libsoup-3.0", "gdk-pixbuf-2.0"),
                        flags=["-include", str(header)])
 

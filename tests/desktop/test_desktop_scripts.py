@@ -120,6 +120,16 @@ def test_usage_errors(dset, args):
     assert not dset.conf.exists() and dset.bin.calls("iptables-legacy-restore") == []
 
 
+# ----- plinius-desktop.socket (its install script: tests/system/test_system_install_scriptlets.py) -----
+
+def test_the_socket_cannot_be_enabled():
+    # On for the running boot only: without [Install], "systemctl enable" has nothing to link
+    socket = (DESK / "plinius-desktop.socket").read_text()
+    sections = [line.strip() for line in socket.splitlines() if line.startswith("[")]
+    assert sections == ["[Unit]", "[Socket]"] and "\nWantedBy=" not in socket
+    assert "ListenStream=5900" in socket and "ConditionPathExists=/run/plinius-desktop-firewall" in socket
+
+
 # ----- wifi-status.sh -----
 
 def nmcli_stub(fake_bin, wifi, devices=""):
