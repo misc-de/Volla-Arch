@@ -236,8 +236,12 @@ drivers.
 
 Everything runs on an x86_64 Linux host without root, through user namespaces and qemu-user.
 The host needs `qemu-user-static-binfmt`, `android-tools`, `e2fsprogs`, `erofs-utils`, `pacman`
-(for `repo-add`), `gnupg`, `curl` and an entry for your user in `/etc/subuid`. AI coding agents
-find a short guide to the repository in [AGENTS.md](AGENTS.md).
+(for `repo-add`), `gnupg`, `curl` and an entry for your user in `/etc/subuid`. A second build
+host for `tools/remote-build.sh` may also be aarch64: there the chroot runs natively, without
+qemu, about six times as fast at compiling; a kernel older than 5.11, such as a phone's vendor
+kernel, allows no overlay in a user namespace and needs `fuse-overlayfs`. That host receives the
+working tree and of the local repo only the packages its database names. AI coding agents find a
+short guide to the repository in [AGENTS.md](AGENTS.md).
 [FORK.md](FORK.md) describes how to make a project of your own from this repository: your own
 signing key and package server, every package built yourself (`tools/build-all.sh`).
 

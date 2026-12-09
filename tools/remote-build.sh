@@ -4,8 +4,10 @@
 # included) and the local repo there, runs tools/build.sh at the lowest CPU and I/O priority
 # (other work on that host comes first) and takes the new packages back into the local repo.
 #
-# The host needs uidmap, bsdtar (libarchive-tools) and for aarch64 a qemu binfmt handler with
-# the F flag (Debian: qemu-user-binfmt); --init then creates its build chroot.
+# The host needs uidmap, bsdtar (libarchive-tools) and a range in /etc/subuid and /etc/subgid;
+# an x86_64 host for aarch64 also a qemu binfmt handler with the F flag (Debian:
+# qemu-user-binfmt). An aarch64 host builds natively, without qemu; with a kernel older than 5.11
+# (a phone's vendor kernel) it needs fuse-overlayfs. --init then creates its build chroot.
 #
 # Usage: REMOTE=user@host [REMOTE_SSH_PORT=22] [REMOTE_DIR=volla] [ARCH=...]
 #        tools/remote-build.sh [--init] [<package>...]
@@ -33,14 +35,18 @@ msg "Sending the working tree to $remote:$dir"
 # what makepkg left next to a PKGBUILD (old source archives, bare mirrors) neither: tools/build.sh
 # leaves it out of its copy, and the host's makepkg fetches sources into its own SRCDEST
 excludes=$(mktemp)
-trap 'rm -f "$excludes"' EXIT
+repo_filter=$(mktemp)
+trap 'rm -f "$excludes" "$repo_filter"' EXIT
 tree_copy_excludes > "$excludes"
 rsync -a --delete --exclude=/build/ --exclude=/.git/ --exclude=/docs/ --exclude=/site/ --exclude=__pycache__ \
 	--exclude-from="$excludes" -e "$rsync_ssh" "$VOLLA_DIR/" "$remote:$dir/"
-# Own packages other builds depend on; the host's database is replaced by ours
+# Own packages other builds depend on; the host's database is replaced by ours. Only what the
+# database names: older builds would cost the transfer (over Wi-Fi to a phone) and no build
+# installs them, so they go from the host as well (--delete-excluded).
 mkdir -p "$LOCALREPO"
+repo_send_filter "$LOCALREPO" > "$repo_filter"
 "${ssh[@]}" "$remote" "mkdir -p $(printf %q "$dir/$repo_rel")"
-rsync -a --delete -e "$rsync_ssh" "$LOCALREPO/" "$remote:$dir/$repo_rel/"
+rsync -a --delete --delete-excluded --filter=". $repo_filter" -e "$rsync_ssh" "$LOCALREPO/" "$remote:$dir/$repo_rel/"
 
 # Debian keeps chroot in /usr/sbin, which is not in a user's PATH there
 cmd="cd $(printf %q "$dir") && export ARCH=$(printf %q "$ARCH") PATH=\$PATH:/usr/sbin:/sbin"

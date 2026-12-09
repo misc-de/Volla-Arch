@@ -473,7 +473,7 @@ msg "Installing ${packages[*]}"
 ns_run '
 	lower=$1 work=$2 repo=$3 key=$4 android=$5 size=$6 out=$7 repo_url=$8 vendor_phone=$9; shift 9
 	r=$work/merged t=$work/target
-	mount -t overlay overlay -o "userxattr,lowerdir=$lower,upperdir=$work/upper,workdir=$work/ovl" "$r"
+	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
 	mkdir -p "$r/repo" "$r/target"
 	mount --bind "$repo" "$r/repo"

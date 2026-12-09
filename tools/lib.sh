@@ -38,6 +38,18 @@ db_versions() {
 		/^%VERSION%$/ { getline; print name, $0 }' | LC_ALL=C sort -k1,1
 }
 
+# repo_send_filter DIR: rsync filter rules for sending the local repo DIR to a build host: its
+# databases and what plinius-local.db.tar.gz names (the newest build of each package, with its
+# signature). The older builds repo-add left next to them no build needs; they stay here.
+repo_send_filter() {
+	local db=$1/plinius-local.db.tar.gz
+	echo "+ /plinius-local.*"
+	if [[ -f $db ]]; then
+		bsdtar -xOf "$db" '*/desc' | awk '/^%FILENAME%$/ { getline; print "+ /" $0; print "+ /" $0 ".sig" }'
+	fi
+	echo "- *"
+}
+
 # android_image_missing DB DIR: true when the database DB holds waydroid-plinius, which sets
 # Android up from the channel's image only, but the channel DIR has no Android image
 # (android.json, tools/publish-android.sh): phones of that channel could not set Android up
@@ -169,15 +181,31 @@ check_host() {
 	grep -q '^flags: .*F' "$f" || die "qemu-aarch64 binfmt without F flag"
 }
 
+# overlay_mount LOWER UPPER WORK MERGED: LOWER overlaid by UPPER at MERGED, as namespace root.
+# The kernel's own overlay where it allows one in a user namespace (5.11 and later); an older
+# kernel, such as the vendor kernel of an aarch64 phone used as build host, through fuse-overlayfs.
+overlay_mount() {
+	local err
+	# userxattr: without it, rmdir on a directory of the lower layer fails with EIO in an
+	# unprivileged overlay (kernel 7.2), and pacman leaves half-removed entries in its database
+	err=$(mount -t overlay overlay -o "userxattr,lowerdir=$1,upperdir=$2,workdir=$3" "$4" 2>&1) && return
+	command -v fuse-overlayfs >/dev/null ||
+		die "the kernel allows no overlay here (${err:-mount failed}) and fuse-overlayfs is missing"
+	# allow_other: makepkg runs as the chroot's builder, not as the namespace root that mounts
+	fuse-overlayfs -o "allow_other,lowerdir=$1,upperdir=$2,workdir=$3" "$4"
+}
+
 # ns_run SCRIPT [ARGS...]
 # Runs a bash script as namespace root (own mount and PID namespace; everything mounted
 # disappears with it). ARGS become $1... of the script. The script can use the helpers
-# chroot_mounts, install_root, image_first_boot and in_chroot defined below.
+# chroot_mounts, install_root, image_first_boot and in_chroot defined below, and die, msg and
+# overlay_mount from this file.
 ns_run() {
 	local script=$1; shift
 	mkdir -p "$PKGCACHE"
 	PKGCACHE=$PKGCACHE KEYRING=$KEYRING unshare --map-auto --map-root-user --mount --pid --fork --kill-child -- \
 		/bin/bash -euo pipefail -c "
+			$(declare -f die msg overlay_mount)
 			# Prepares \$r as a chroot: dev/proc/sys/tmp, shared pacman cache, host resolv.conf
 			chroot_mounts() {
 				local r=\$1

@@ -45,7 +45,7 @@ ns_run '
 	lower=$1 tree=$2 src=$3 repo=$4 jobs=$5 srccache=$6 hostdir=$7 cmd=$8
 	shift 8
 	r=$tree/merged
-	mount -t overlay overlay -o "userxattr,lowerdir=$lower,upperdir=$tree/upper,workdir=$tree/ovl" "$r"
+	overlay_mount "$lower" "$tree/upper" "$tree/ovl" "$r"
 	chroot_mounts "$r"
 	mkdir -p "$r/repo" "$r/build/sources" "$r/host"
 	mount --bind "$repo" "$r/repo"

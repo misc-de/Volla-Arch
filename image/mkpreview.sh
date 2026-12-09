@@ -68,7 +68,7 @@ msg "Installing ${#packages[@]} packages plus dependencies (takes a while under 
 ns_run '
 	lower=$1 work=$2 size=$3 out=$4 debug=$5 repo=$6 kernel_file=$7; shift 7
 	r=$work/merged t=$work/target
-	mount -t overlay overlay -o "userxattr,lowerdir=$lower,upperdir=$work/upper,workdir=$work/ovl" "$r"
+	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
 	mkdir -p "$r/target" "$r/repo"
 	mount --bind "$t" "$r/target"

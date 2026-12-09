@@ -22,7 +22,10 @@ it with Plinius Boot, a separate PC app with a repository of its own.
   the two build chroots about 3 GB, the UT files and an image about 30 GB, plus room for the
   largest build (the kernel).
 - Time: building all of the roughly 130 packages takes about a day on a desktop machine.
-  Most of them build under qemu-user.
+  Most of them build under qemu-user. A second host, given to `tools/remote-build.sh`, shares
+  the work; an aarch64 one compiles natively, about six times as fast as qemu-user (it needs
+  `uidmap`, `bsdtar`, a range in `/etc/subuid` and, with a kernel older than 5.11,
+  `fuse-overlayfs`).
 - A web server with HTTPS that you can reach over SSH with rsync, for your package repository.
 
 ## 1. Clone and make the server yours

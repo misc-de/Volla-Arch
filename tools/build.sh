@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds pkgbuilds/<package> in a fresh overlay copy of the build chroot.
+# Builds pkgbuilds/<package> in a fresh overlay copy of the build chroot (overlay_mount: the
+# kernel's overlay, fuse-overlayfs on a kernel older than 5.11).
 # The result goes into the local repo build/repo/local ([plinius-local]), which later
 # builds use as the source for our own dependencies.
 #
@@ -39,9 +40,7 @@ msg "Building $pkg"
 ns_run '
 	lower=$1 work=$2 src=$3 repo=$4 jobs=$5 arch=$6 srccache=$7 cross=$8 excludes=$9
 	r=$work/merged
-	# userxattr: without it, rmdir on a directory of the lower layer fails with EIO in an unprivileged
-	# overlay (kernel 7.2), and pacman leaves half-removed entries in its database
-	mount -t overlay overlay -o "userxattr,lowerdir=$lower,upperdir=$work/upper,workdir=$work/ovl" "$r"
+	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
 
 	mkdir -p "$r/repo" "$r/build"

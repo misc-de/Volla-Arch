@@ -22,7 +22,7 @@ from release_sim import write_db, write_tar
 
 FPR = "0123456789ABCDEF0123456789ABCDEF01234567"
 SCRIPTS = ("lib.sh", "publish.sh", "release.sh", "upload-repo.sh", "stamp.sh", "candidate.sh",
-           "publish-android.sh")
+           "publish-android.sh", "remote-build.sh")
 
 GPG = r'''
 last=${@: -1}
@@ -383,6 +383,117 @@ def test_tree_copy_excludes_outside_a_checkout(repo, tmp_path):
     assert r.stdout == ""
 
 
+# overlay_mount: the kernel's overlay, fuse-overlayfs where the kernel allows none in a user
+# namespace (older than 5.11, such as a phone's vendor kernel on an aarch64 build host)
+
+def test_overlay_mount_takes_the_kernel_overlay(repo):
+    repo.fake_bin.stub("mount")
+    repo.fake_bin.stub("fuse-overlayfs")
+    ok(repo.lib("overlay_mount /lo /up /wk /mg"))
+    assert repo.fake_bin.calls("mount") == [
+        ["-t", "overlay", "overlay", "-o", "userxattr,lowerdir=/lo,upperdir=/up,workdir=/wk", "/mg"]]
+    assert repo.fake_bin.calls("fuse-overlayfs") == []
+
+
+def test_overlay_mount_falls_back_to_fuse_overlayfs(repo):
+    repo.fake_bin.stub("mount", "echo 'mount: /mg: permission denied.' >&2; exit 32")
+    repo.fake_bin.stub("fuse-overlayfs")
+    r = ok(repo.lib("overlay_mount /lo /up /wk /mg"))
+    assert repo.fake_bin.calls("fuse-overlayfs") == [
+        ["-o", "allow_other,lowerdir=/lo,upperdir=/up,workdir=/wk", "/mg"]]
+    # the kernel's refusal is expected there and says nothing
+    assert r.stderr == ""
+
+
+def test_overlay_mount_stops_without_fuse_overlayfs(repo):
+    repo.fake_bin.stub("mount", "echo 'mount: /mg: permission denied.' >&2; exit 32")
+    fails(repo.lib("overlay_mount /lo /up /wk /mg; echo went on"),
+          "the kernel allows no overlay here (mount: /mg: permission denied.) and fuse-overlayfs is missing")
+
+
+def test_overlay_mount_failing_fuse_overlayfs_stops(repo):
+    repo.fake_bin.stub("mount", "exit 32")
+    repo.fake_bin.stub("fuse-overlayfs", "exit 1")
+    r = fails(repo.lib("overlay_mount /lo /up /wk /mg\necho went on"))
+    assert "went on" not in r.stdout
+
+
+def test_ns_run_scripts_have_overlay_mount_and_die(repo, tmp_path):
+    """The scripts of tools/build.sh and the others run in a bash of their own in the namespace."""
+    # unshare as a pass-through: runs the command after --
+    repo.fake_bin.stub("unshare", 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"')
+    repo.fake_bin.stub("mount")
+    ok(repo.lib(f"PKGCACHE={tmp_path}/cache\n"
+                "ns_run 'overlay_mount \"$1\" /up /wk /mg; msg \"mounted $1\"' /lo"))
+    assert repo.fake_bin.calls("mount")[0][-2:] == ["userxattr,lowerdir=/lo,upperdir=/up,workdir=/wk", "/mg"]
+    r = fails(repo.lib(f"PKGCACHE={tmp_path}/cache\nns_run 'die \"stopped in $1\"; echo went on' here"),
+              "Error: stopped in here")
+    assert "went on" not in r.stdout
+
+
+def test_every_chroot_overlay_goes_through_overlay_mount():
+    """A mount of its own in one script would break that script on an older kernel."""
+    scripts = [*TOOLS.glob("*.sh"), *(TOOLS.parent / "image").glob("*.sh")]
+    own = [s.name for s in scripts if s.name != "lib.sh" and "mount -t overlay" in s.read_text()]
+    assert own == []
+    users = {s.name for s in scripts if "overlay_mount " in s.read_text()}
+    assert {"build.sh", "devtree.sh", "candidate.sh", "mkimage.sh", "mkpreview.sh"} <= users
+
+
+# repo_send_filter: what tools/remote-build.sh sends of the local repo
+
+def local_repo_with_old_builds(repo):
+    repo.local_repo({"foo": "2-1", "bar": "1:0.5-3"}, keyring_fpr=None)
+    for f in ("foo-2-1-aarch64.pkg.tar.zst.sig", "foo-1-1-aarch64.pkg.tar.zst",
+              "foo-1-1-aarch64.pkg.tar.zst.sig", "bar-1:0.5-2-aarch64.pkg.tar.zst", ".lock"):
+        (repo.local / f).write_text("x")
+    (repo.local / "plinius-local.db").symlink_to("plinius-local.db.tar.gz")
+
+
+def test_repo_send_filter(repo):
+    local_repo_with_old_builds(repo)
+    r = ok(repo.lib(f'repo_send_filter "{repo.local}"'))
+    lines = r.stdout.splitlines()
+    assert lines[0] == "+ /plinius-local.*" and lines[-1] == "- *"
+    assert sorted(lines[1:-1]) == ["+ /bar-1:0.5-3-aarch64.pkg.tar.zst", "+ /bar-1:0.5-3-aarch64.pkg.tar.zst.sig",
+                                   "+ /foo-2-1-aarch64.pkg.tar.zst", "+ /foo-2-1-aarch64.pkg.tar.zst.sig"]
+
+
+def test_repo_send_filter_without_a_database(repo):
+    repo.local.mkdir(parents=True)
+    r = ok(repo.lib(f'repo_send_filter "{repo.local}"'))
+    assert r.stdout.splitlines() == ["+ /plinius-local.*", "- *"]
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="rsync missing on the host")
+def test_repo_send_filter_with_rsync(repo, tmp_path):
+    """As tools/remote-build.sh sends: the newest builds go, older ones on the host go away."""
+    local_repo_with_old_builds(repo)
+    host = tmp_path / "host"
+    host.mkdir()
+    for f in ("foo-0-1-aarch64.pkg.tar.zst", "plinius-local.db.tar.gz"):
+        (host / f).write_text("old")
+    ok(repo.lib(f'repo_send_filter "{repo.local}" > "{tmp_path}/filter"\n'
+                f'{shutil.which("rsync")} -a --delete --delete-excluded --filter=". {tmp_path}/filter" '
+                f'"{repo.local}/" "{host}/"'))
+    assert sorted(p.name for p in host.iterdir()) == [
+        "bar-1:0.5-3-aarch64.pkg.tar.zst", "foo-2-1-aarch64.pkg.tar.zst", "foo-2-1-aarch64.pkg.tar.zst.sig",
+        "plinius-local.db", "plinius-local.db.tar.gz"]
+    assert (host / "plinius-local.db.tar.gz").read_bytes() == (repo.local / "plinius-local.db.tar.gz").read_bytes()
+
+
+def test_remote_build_sends_only_what_the_database_names(repo, tmp_path):
+    local_repo_with_old_builds(repo)
+    # the filter file is gone when the script ends: the rsync stand-in keeps a copy
+    repo.fake_bin.stub("rsync", f'for a; do [[ $a != "--filter=. "* ]] || cp "${{a#--filter=. }}" "{tmp_path}/sent"; done')
+    ok(repo.run("remote-build.sh", "foo", REMOTE="builder@host.example"))
+    send = [c for c in repo.fake_bin.calls("rsync") if c[-1] == "builder@host.example:volla/build/repo/local/"]
+    assert len(send) == 1
+    assert "--delete-excluded" in send[0] and send[0][-2] == f"{repo.local}/"
+    assert (tmp_path / "sent").read_text().splitlines() == ok(repo.lib(f'repo_send_filter "{repo.local}"')).stdout.splitlines()
+    assert [c for c in repo.fake_bin.calls("ssh") if "tools/build.sh foo" in c[-1]]
+
+
 def test_pkg_info_takes_a_path(repo, tmp_path):
     d = package_checkout(repo, tmp_path)
     r = ok(repo.lib(f'pkg_info "{d}"'))
@@ -732,6 +843,7 @@ def test_in_chroot_gives_pacman_our_user_agent(repo):
     clears the environment but passes HTTP_USER_AGENT, which libalpm sends as User-Agent."""
     # unshare and chroot without namespaces: the script runs here, chroot drops its root path
     repo.fake_bin.stub("unshare", 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"')
+    repo.fake_bin.stub("mount")
     repo.fake_bin.stub("chroot", 'shift; exec "$@"')
     r = ok(repo.lib("ns_run 'in_chroot /r printenv HTTP_USER_AGENT HOME; in_chroot /r printenv SECRET || echo gone'",
                     SECRET="from the host"))

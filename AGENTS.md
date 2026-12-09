@@ -77,6 +77,8 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
 ```
 tools/build.sh <pkg>          # fresh overlay of the chroot, result → build/repo/local
 tools/build-all.sh            # every package in dependency order; skips what is built (FORK.md)
+REMOTE=user@host tools/remote-build.sh <pkg>  # the same on a second host, packages come back;
+                              # an aarch64 host builds natively (kernel < 5.11: fuse-overlayfs)
 tools/devtree.sh <pkg> setup  # persistent build tree for quick incremental builds
 tools/run-tests.sh            # all host tests, about 10 minutes; tools/run-tests.sh tests/boot for one area
 tools/run-tests.sh --coverage # line coverage of Python and C in build/coverage/

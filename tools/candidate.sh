@@ -85,7 +85,7 @@ msg "Chroot: upgrade, install ${#ours[@]} own packages and the image selection"
 ns_run '
 	lower=$1 work=$2 repo=$3 arch=$4 report=$5 findings=$6; shift 6
 	r=$work/merged
-	mount -t overlay overlay -o "userxattr,lowerdir=$lower,upperdir=$work/upper,workdir=$work/ovl" "$r"
+	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
 	mkdir -p "$r/repo"
 	mount --bind "$repo" "$r/repo"
