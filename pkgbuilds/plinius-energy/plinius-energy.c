@@ -33,6 +33,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "cgroup-unit.h"
+
 #define EM_DIR "/sys/kernel/debug/energy_model"
 /* Facts of the phone from the device package, here the calibration of the energy model */
 #define DEVICE_CONF "/usr/share/plinius/device.conf"
@@ -300,116 +302,18 @@ process_name (const char *tid)
 	return g_strdelimit (g_steal_pointer (&name), "\t\n\r", ' ');
 }
 
-/* systemd's \xNN escapes in unit names */
-static char *
-unescape_unit (const char *text, gsize len)
-{
-	GString *out = g_string_sized_new (len);
-
-	for (gsize i = 0; i < len; i++) {
-		if (text[i] == '\\' && i + 3 < len && text[i + 1] == 'x' && g_ascii_isxdigit (text[i + 2]) &&
-		    g_ascii_isxdigit (text[i + 3])) {
-			g_string_append_c (out, g_ascii_xdigit_value (text[i + 2]) * 16 + g_ascii_xdigit_value (text[i + 3]));
-			i += 3;
-		} else {
-			g_string_append_c (out, text[i]);
-		}
-	}
-	return g_strdelimit (g_string_free (out, FALSE), "\t\n\r", ' ');
-}
-
-/* The part of @text (unescaped unit name) between @prefix and @suffix; for a scope without
- * the "-<pid>" before the suffix */
-static char *
-between (const char *text, const char *prefix, const char *suffix)
-{
-	const char *start, *end;
-
-	if (!g_str_has_prefix (text, prefix) || !g_str_has_suffix (text, suffix))
-		return NULL;
-	start = text + strlen (prefix);
-	end = text + strlen (text) - strlen (suffix);
-	if (g_str_equal (suffix, ".scope")) {
-		const char *digits = end;
-
-		while (digits > start && g_ascii_isdigit (digits[-1]))
-			digits--;
-		if (digits == end || digits <= start + 1 || digits[-1] != '-')
-			return NULL;
-		end = digits - 1;
-	}
-	return end > start ? g_strndup (start, end - start) : NULL;
-}
-
-/* D-Bus activated apps: "dbus-:1.2-org.gnome.Settings@3.service" in the slice
- * "app-dbus-:1.2-org.gnome.Settings.slice"; the name after the bus address */
-static char *
-dbus_app (const char *unit)
-{
-	g_autofree char *rest = between (unit, "dbus-:", ".service");
-	const char *dash, *at;
-
-	if (rest == NULL)
-		rest = between (unit, "app-dbus-:", ".slice");
-	if (rest == NULL || (dash = strchr (rest, '-')) == NULL || dash[1] == '\0')
-		return NULL;
-	at = strrchr (dash, '@');
-	return at ? (at > dash + 1 ? g_strndup (dash + 1, at - dash - 1) : NULL) : g_strdup (dash + 1);
-}
-
-static gboolean
-is_unit (const char *name)
-{
-	static const char *suffixes[] = { ".service", ".scope", ".slice", ".mount", ".socket", ".swap", NULL };
-
-	for (const char **s = suffixes; *s; s++)
-		if (g_str_has_suffix (name, *s))
-			return TRUE;
-	return FALSE;
-}
-
-/* What a cgroup is in the list: an app (by desktop id), a user or system unit, an Android
- * process, the kernel. A cgroup a service makes inside its unit (udev's "workers") counts
- * for the unit. */
+/* What a cgroup is in the list: an app (by desktop id), a user or system unit (cgroup-unit.h),
+ * an Android process, the kernel */
 static char *
 cgroup_key (const char *rel, const char *name)
 {
-	g_auto(GStrv) parts = NULL;
-	g_autofree char *unit = NULL;
-	char *id;
-	int n;
-
 	if (*rel == '\0')
 		return g_strdup ("kernel");
 	if (g_str_has_prefix (rel, "lxc.payload.") || g_str_has_prefix (rel, "lxc.monitor.")) {
 		g_autofree char *last = g_path_get_basename (rel);
 		return g_strconcat ("android/", name ? name : last, NULL);
 	}
-	parts = g_strsplit (rel, "/", -1);
-	for (n = g_strv_length (parts) - 1; n > 0 && !is_unit (parts[n]); n--)
-		;
-	unit = unescape_unit (parts[n], strlen (parts[n]));
-
-	/* Apps the shell starts, Flatpak apps, autostart (xdg-autostart-generator), D-Bus activated */
-	if ((id = between (unit, "app-gnome-", ".scope")) || (id = between (unit, "app-flatpak-", ".scope")) ||
-	    (id = dbus_app (unit)) || (id = between (unit, "app-", ".scope"))) {
-		char *key = g_strconcat ("app/", id, NULL);
-
-		g_free (id);
-		return key;
-	}
-	if (g_str_has_prefix (unit, "app-") && strchr (unit, '@') && g_str_has_suffix (unit, ".service")) {
-		g_autofree char *app = g_strndup (unit + 4, strchr (unit, '@') - unit - 4);
-		return g_strconcat ("app/", app, NULL);
-	}
-	if (g_str_has_prefix (rel, "user.slice/")) {
-		if (g_str_has_prefix (unit, "session-") && g_str_has_suffix (unit, ".scope"))
-			return g_strdup ("user/session.scope");
-		if (g_str_equal (unit, "init.scope"))
-			return g_strdup ("user/systemd");
-		return g_strconcat ("user/", unit, NULL);
-	}
-	return g_strconcat ("system/", unit, NULL);
+	return cgroup_unit_key (rel);
 }
 
 /* ---- Usage per hour ---- */

@@ -47,6 +47,7 @@
 #include <glib/gstdio.h>
 
 #include "datausage.h"
+#include "cgroup-unit.h"
 
 #define BUS_NAME "org.plinius.DataUsage"
 #define OBJECT_PATH "/org/plinius/DataUsage"
@@ -607,109 +608,17 @@ static gboolean grown(const char *iface, guint64 *drx, guint64 *dtx)
 	return TRUE;
 }
 
-/* ---- Apps: cgroups and their names (as plinius-energy names them) ---- */
-
-/* systemd's \xNN escapes in unit names */
-static char *unescape_unit(const char *text)
-{
-	GString *out = g_string_new(NULL);
-	gsize len = strlen(text);
-
-	for (gsize i = 0; i < len; i++) {
-		if (text[i] == '\\' && i + 3 < len && text[i + 1] == 'x' && g_ascii_isxdigit(text[i + 2]) &&
-		    g_ascii_isxdigit(text[i + 3])) {
-			g_string_append_c(out, g_ascii_xdigit_value(text[i + 2]) * 16 + g_ascii_xdigit_value(text[i + 3]));
-			i += 3;
-		} else {
-			g_string_append_c(out, text[i]);
-		}
-	}
-	return g_string_free(out, FALSE);
-}
-
-/* The part of TEXT between PREFIX and SUFFIX; for a scope without the "-<pid>" before the suffix */
-static char *between(const char *text, const char *prefix, const char *suffix)
-{
-	const char *start, *end;
-
-	if (!g_str_has_prefix(text, prefix) || !g_str_has_suffix(text, suffix))
-		return NULL;
-	start = text + strlen(prefix);
-	end = text + strlen(text) - strlen(suffix);
-	if (g_str_equal(suffix, ".scope")) {
-		const char *digits = end;
-
-		while (digits > start && g_ascii_isdigit(digits[-1]))
-			digits--;
-		if (digits == end || digits <= start + 1 || digits[-1] != '-')
-			return NULL;
-		end = digits - 1;
-	}
-	return end > start ? g_strndup(start, end - start) : NULL;
-}
-
-/* D-Bus activated apps: "dbus-:1.2-org.gnome.Settings@3.service" in the slice
- * "app-dbus-:1.2-org.gnome.Settings.slice"; the name after the bus address */
-static char *dbus_app(const char *unit)
-{
-	g_autofree char *rest = between(unit, "dbus-:", ".service");
-	const char *dash, *at;
-
-	if (!rest)
-		rest = between(unit, "app-dbus-:", ".slice");
-	if (!rest || !(dash = strchr(rest, '-')) || dash[1] == '\0')
-		return NULL;
-	at = strrchr(dash, '@');
-	return at ? (at > dash + 1 ? g_strndup(dash + 1, at - dash - 1) : NULL) : g_strdup(dash + 1);
-}
-
-static gboolean is_unit(const char *name)
-{
-	static const char *const suffixes[] = {".service", ".scope", ".slice", ".mount", ".socket", ".swap", NULL};
-
-	for (const char *const *x = suffixes; *x; x++)
-		if (g_str_has_suffix(name, *x))
-			return TRUE;
-	return FALSE;
-}
+/* ---- Apps: cgroups and their names (cgroup-unit.h, shared with plinius-energy) ---- */
 
 /* What a cgroup (its path below CGROUP_ROOT) is in the list: an app by desktop id, a user or
- * system unit, Android, the kernel. A cgroup a service makes inside its unit counts for the unit. */
+ * system unit (cgroup-unit.h), Android, the kernel */
 static char *cgroup_key(const char *rel)
 {
-	g_auto(GStrv) parts = NULL;
-	g_autofree char *unit = NULL;
-	char *id;
-	int n;
-
 	if (*rel == '\0')
 		return g_strdup("kernel");
 	if (g_str_has_prefix(rel, "lxc.payload.") || g_str_has_prefix(rel, "lxc.monitor."))
 		return g_strdup("android");
-	parts = g_strsplit(rel, "/", -1);
-	for (n = g_strv_length(parts) - 1; n > 0 && !is_unit(parts[n]); n--)
-		;
-	unit = unescape_unit(parts[n]);
-	if ((id = between(unit, "app-gnome-", ".scope")) || (id = between(unit, "app-flatpak-", ".scope")) ||
-	    (id = dbus_app(unit)) || (id = between(unit, "app-", ".scope"))) {
-		char *key = g_strconcat("app/", id, NULL);
-
-		g_free(id);
-		return key;
-	}
-	if (g_str_has_prefix(unit, "app-") && strchr(unit, '@') && g_str_has_suffix(unit, ".service")) {
-		g_autofree char *app = g_strndup(unit + 4, strchr(unit, '@') - unit - 4);
-
-		return g_strconcat("app/", app, NULL);
-	}
-	if (g_str_has_prefix(rel, "user.slice/")) {
-		if (g_str_has_prefix(unit, "session-") && g_str_has_suffix(unit, ".scope"))
-			return g_strdup("user/session.scope");
-		if (g_str_equal(unit, "init.scope"))
-			return g_strdup("user/systemd");
-		return g_strconcat("user/", unit, NULL);
-	}
-	return g_strconcat("system/", unit, NULL);
+	return cgroup_unit_key(rel);
 }
 
 /* Every cgroup below DIR (REL its path below the root) into self.cgroup_keys, by id (its inode

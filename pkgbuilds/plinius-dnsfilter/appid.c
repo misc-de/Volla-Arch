@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "cgroup-unit.h"
+
 #ifndef INET_DIAG_CGROUP_ID
 #define INET_DIAG_CGROUP_ID 21
 #endif
@@ -26,76 +28,10 @@ static int diag_fd = -1;
 static GHashTable *cgroups; /* inode (guint64*) -> path relative to the root */
 static gint64 last_scan;
 
-/* ---- Names (as plinius-energy) ---- */
-
-/* systemd's \xNN escapes in unit names */
-static char *unescape_unit(const char *text)
-{
-	GString *out = g_string_sized_new(strlen(text));
-
-	for (const char *p = text; *p; p++) {
-		if (p[0] == '\\' && p[1] == 'x' && g_ascii_isxdigit(p[2]) && g_ascii_isxdigit(p[3])) {
-			g_string_append_c(out, g_ascii_xdigit_value(p[2]) * 16 + g_ascii_xdigit_value(p[3]));
-			p += 3;
-		} else {
-			g_string_append_c(out, *p);
-		}
-	}
-	return g_strdelimit(g_string_free(out, FALSE), "\t\n\r", ' ');
-}
-
-/* The part of @text between @prefix and @suffix; for a scope without the "-<pid>" before it */
-static char *between(const char *text, const char *prefix, const char *suffix)
-{
-	const char *start, *end;
-
-	if (!g_str_has_prefix(text, prefix) || !g_str_has_suffix(text, suffix))
-		return NULL;
-	start = text + strlen(prefix);
-	end = text + strlen(text) - strlen(suffix);
-	if (!strcmp(suffix, ".scope")) {
-		const char *digits = end;
-
-		while (digits > start && g_ascii_isdigit(digits[-1]))
-			digits--;
-		if (digits == end || digits <= start + 1 || digits[-1] != '-')
-			return NULL;
-		end = digits - 1;
-	}
-	return end > start ? g_strndup(start, end - start) : NULL;
-}
-
-/* D-Bus activated apps: "dbus-:1.2-org.gnome.Settings@3.service" in "app-dbus-:1.2-org.gnome.Settings.slice" */
-static char *dbus_app(const char *unit)
-{
-	g_autofree char *rest = between(unit, "dbus-:", ".service");
-	const char *dash, *at;
-
-	if (!rest)
-		rest = between(unit, "app-dbus-:", ".slice");
-	if (!rest || !(dash = strchr(rest, '-')) || !dash[1])
-		return NULL;
-	at = strrchr(dash, '@');
-	return at ? (at > dash + 1 ? g_strndup(dash + 1, at - dash - 1) : NULL) : g_strdup(dash + 1);
-}
-
-static gboolean is_unit(const char *name)
-{
-	static const char *const suffixes[] = {".service", ".scope", ".slice", ".mount", ".socket", ".swap"};
-
-	for (guint i = 0; i < G_N_ELEMENTS(suffixes); i++)
-		if (g_str_has_suffix(name, suffixes[i]))
-			return TRUE;
-	return FALSE;
-}
+/* ---- Names (cgroup-unit.h, shared with plinius-energy) ---- */
 
 char *appid_cgroup_key(const char *rel)
 {
-	g_auto(GStrv) parts = NULL;
-	g_autofree char *unit = NULL;
-	char *id;
-	int n;
-
 	if (!*rel)
 		return g_strdup("kernel");
 	if (g_str_has_prefix(rel, "lxc.payload.") || g_str_has_prefix(rel, "lxc.monitor.")) {
@@ -110,31 +46,7 @@ char *appid_cgroup_key(const char *rel)
 		}
 		return g_strconcat("android/", last, NULL);
 	}
-	parts = g_strsplit(rel, "/", -1);
-	for (n = g_strv_length(parts) - 1; n > 0 && !is_unit(parts[n]); n--)
-		;
-	unit = unescape_unit(parts[n]);
-	/* Apps the shell starts, Flatpak apps, autostart, D-Bus activated */
-	if ((id = between(unit, "app-gnome-", ".scope")) || (id = between(unit, "app-flatpak-", ".scope")) ||
-	    (id = dbus_app(unit)) || (id = between(unit, "app-", ".scope"))) {
-		char *key = g_strconcat("app/", id, NULL);
-
-		g_free(id);
-		return key;
-	}
-	if (g_str_has_prefix(unit, "app-") && strchr(unit, '@') && g_str_has_suffix(unit, ".service")) {
-		g_autofree char *app = g_strndup(unit + 4, strchr(unit, '@') - unit - 4);
-
-		return g_strconcat("app/", app, NULL);
-	}
-	if (g_str_has_prefix(rel, "user.slice/")) {
-		if (g_str_has_prefix(unit, "session-") && g_str_has_suffix(unit, ".scope"))
-			return g_strdup("user/session.scope");
-		if (!strcmp(unit, "init.scope"))
-			return g_strdup("user/systemd");
-		return g_strconcat("user/", unit, NULL);
-	}
-	return g_strconcat("system/", unit, NULL);
+	return cgroup_unit_key(rel);
 }
 
 /* ---- cgroup ids ---- */

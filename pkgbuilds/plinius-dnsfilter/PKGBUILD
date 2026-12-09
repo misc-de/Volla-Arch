@@ -2,7 +2,7 @@
 
 pkgname=plinius-dnsfilter
 pkgver=0.1
-pkgrel=15
+pkgrel=16
 pkgdesc="DNS filter of the Volla Phone Plinius: blocklists, own rules, own DNS servers (also DoT/DoH), statistics and a query log, for the phone, its hotspot and USB clients"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -11,6 +11,7 @@ license=(MIT)
 depends=(glib2 glib-networking libsoup3 iptables networkmanager systemd)
 install=plinius-dnsfilter.install
 source=(plinius-dnsfilter.c
+	cgroup-unit.h
 	appid.c
 	appid.h
 	dnsmsg.c
@@ -24,7 +25,8 @@ source=(plinius-dnsfilter.c
 	plinius-dnsfilter.tmpfiles
 	LICENSE)
 sha256sums=('092d2caffec5a57c4ed266dc4bb97f0a8bb45614f09cb10bff240945295cde21'
-	'7a32877b6a6f03dfd2b9b0cba38639c44e8073e1ee14938ee9d51153fbc187d2'
+	'3edb9703a08b597a5d57a21859f390ccafbed34dd8c2e6dfd4f0e1e9d04a5182'
+	'cdcd1bee9e4f8a71501ed73331ca4434e580f61a7d5f1f0f459a31bc8290b9bf'
 	'9d5d757bcb5925653368fc4e34c6c3895362d06a1ee8605fa56140a54df6f699'
 	'0303b319de18a778ad8070fd9639410d61aa702fb13a86439aa0f316f7a9a7f0'
 	'29dbc0bd9b293fa04ac3abcd6b078bd6b448bb058cd4b17f6ff2607d2d1b8389'
