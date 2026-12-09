@@ -3,6 +3,8 @@
 #
 # The mirror is a directory of synthetic databases (urlopen is replaced), the local repo and
 # PKGBUILD lie in tmp_path, readelf is a stub that reads "NEEDED" lines from the fake ELF files.
+# The password prompt's archive in plinius-crypt-ramdisk is a tar inside the package (bsdtar
+# reads it as it reads the zstd cpio of the real one).
 
 import os
 import shutil
@@ -61,6 +63,7 @@ done''')
         if not shutil.which("bsdtar"):
             pytest.skip("bsdtar missing on the host")
         self.ours = {}
+        self.our_files = {}
         self.kern.write_text("# core packages\nglibc\n\nsystemd  # init\n")
 
     def package(self, name, version, arch="aarch64", files=None, built=(), base=None):
@@ -72,6 +75,7 @@ done''')
         if base:
             fields["BASE"] = base
         self.ours[f"{name}-{version}"] = fields
+        self.our_files[f"{name}-{version}"] = [f for f in members if not f.startswith(".")]
 
     def mirror_state(self, versions, files):
         """versions: {name: version} over core/extra/alarm; files: {repo: {entry: [paths]}}."""
@@ -90,6 +94,8 @@ done''')
 
     def run(self, monkeypatch, *args):
         write_db(self.repo / "plinius-local.db", self.ours)
+        write_db(self.repo / "plinius-local.files",
+                 {e: {"FILES": f} for e, f in self.our_files.items()}, member="files")
         monkeypatch.setattr(self.fg.sys, "argv", ["freigabe.py", *args])
         return self.fg.main()
 
@@ -288,3 +294,141 @@ def test_x86_64_uses_its_own_repo_and_mirror(monkeypatch):
     assert fg.REPO.endswith("/build/repo/local-x86_64")
     assert fg.REPOS == ("core", "extra")
     assert fg.MIRROR.format(repo="core") == "https://geo.mirror.pkgbuild.com/core/os/x86_64/core"
+
+
+# --- copies packed into an archive: plinius-crypt-ramdisk -----------------------------------------
+
+PROGRAMS = "usr/lib/plinius-crypt/ramdisk/programs.zst"
+UNL0KR, PWRATE = b"unl0kr of buffybox\n", b"plinius-pwrate\n"
+CORE_ONLY = ['"glibc>2.42-1"  # core list', '"systemd>259.1-1"  # core list']
+
+
+def ramdisk_world(w, cryptsetup="2.8.9-1", xkb="2.49-1"):
+    """The mirror with the Arch packages the prompt copies from; ALARM has a buffybox of its own,
+    ours (in the local repo) comes first."""
+    w.mirror_state(
+        {"glibc": "2.42-1", "systemd": "259.1-1", "cryptsetup": cryptsetup,
+         "xkeyboard-config": xkb, "buffybox": "3.6.0-1"},
+        {"core": {"glibc-2.42-1": ["usr/lib/", "usr/lib/libc.so.6"],
+                  f"cryptsetup-{cryptsetup}": ["usr/bin/cryptsetup", "usr/lib/libcryptsetup.so.12"]},
+         "extra": {f"xkeyboard-config-{xkb}": ["usr/share/X11/", "usr/share/X11/xkb",
+                                               "usr/share/xkeyboard-config-2/symbols/us"],
+                   "buffybox-3.6.0-1": ["usr/bin/unl0kr", "etc/unl0kr.conf"]}})
+    w.approval(CORE_ONLY)
+
+
+def ramdisk(w, tmp_path, copies=None, built=()):
+    """plinius-crypt-ramdisk 0.1-10 with the archive of make-parts' layout."""
+    copies = copies if copies is not None else {
+        "plinius/bin/unl0kr": "#!/bin/sh\nexec ...\n",  # wrapper, made by the build
+        "plinius/libexec/unl0kr": UNL0KR,
+        "plinius/libexec/plinius-pwrate": PWRATE,
+        "plinius/libexec/cryptsetup": "cryptsetup\n",
+        "plinius/lib/libc.so.6": "libc\n",
+        "plinius/lib/libcryptsetup.so.12": "libcryptsetup\n",
+        "etc/unl0kr.conf": "[general]\n",
+        "etc/unl0kr.conf.d/10-plinius-drm.conf": "[general]\nbackend=drm\n",
+        "usr/share/X11/xkb/symbols/us": "xkb_symbols\n",
+        "usr/share/plinius-crypt/glass-background.bin": "made small by the build\n"}
+    files = {PROGRAMS: write_tar(tmp_path / "programs", copies).read_bytes()}
+    w.package("plinius-crypt-ramdisk", "0.1-10", files=files, built=(
+        "buffybox-3.6.0-19-aarch64", "plinius-security-0.1-24-aarch64", "cryptsetup-2.8.9-1-aarch64",
+        "glibc-2.42-1-aarch64", "xkeyboard-config-2.49-1-any", "python-pillow-13.0.0-1-aarch64",
+        *built))
+
+
+def our_parts(w, unl0kr=UNL0KR, buffybox="3.6.0-19", conf=True):
+    files = {"usr/bin/unl0kr": unl0kr}
+    if conf:
+        files["etc/unl0kr.conf"] = "[general]\n"
+    w.package("buffybox", buffybox, files=files)
+    # Rebuilt for its CVE notes since, plinius-pwrate the same: no new build of the ramdisk
+    w.package("plinius-security", "0.1-29", files={"usr/lib/plinius-security/plinius-pwrate": PWRATE})
+    # Not installed when the ramdisk was built: its background there came from the PKGBUILD
+    w.package("plinius-crypt", "0.13-24",
+              files={"usr/share/plinius-crypt/glass-background.bin": "full size\n"})
+
+
+def test_sources_follow_the_layout_of_make_parts(world):
+    s = world.fg.sources
+    assert s("plinius/libexec/plinius-pwrate") == ["usr/bin/plinius-pwrate", "usr/lib/*/plinius-pwrate"]
+    assert s("plinius/lib/libc.so.6") == ["usr/lib/libc.so.6"]
+    assert s("usr/share/X11/xkb/symbols/us") == [
+        "usr/share/X11/xkb/symbols/us", "usr/share/X11/xkb/symbols", "usr/share/X11/xkb",
+        "usr/share/X11", "usr/share", "usr"]
+    assert world.fg.file_key("usr/lib/plinius-security/plinius-pwrate") == [
+        "usr/lib/plinius-security/plinius-pwrate", "usr/lib/*/plinius-pwrate"]
+    assert world.fg.file_key("usr/lib/a/b/c") == ["usr/lib/a/b/c"]
+
+
+def test_path_owners_without_a_local_files_database(world):
+    ramdisk_world(world)
+    assert not (world.repo / "plinius-local.files").exists()
+    owners = world.fg.path_owners({"usr/bin/cryptsetup", "usr/share/X11/xkb", "usr/share/X11"})
+    # Directories ("usr/share/X11/") are no owners, a link ("usr/share/X11/xkb") is
+    assert owners == {"usr/bin/cryptsetup": ("cryptsetup", "usr/bin/cryptsetup"),
+                      "usr/share/X11/xkb": ("xkeyboard-config", "usr/share/X11/xkb")}
+
+
+def test_ramdisk_with_current_copies_passes_and_couples_nothing(world, monkeypatch, tmp_path):
+    ramdisk_world(world)
+    ramdisk(world, tmp_path)
+    our_parts(world)
+    assert world.run(monkeypatch, "--check") is None
+    world.approval([])
+    world.run(monkeypatch)
+    block = world.pkgbuild.read_text().split("conflicts_aarch64=(\n", 1)[1].split("\n)\n", 1)[0]
+    assert block.splitlines() == ["\t" + l for l in CORE_ONLY]
+
+
+def test_ramdisk_behind_the_mirror_needs_a_new_build(world, monkeypatch, tmp_path, capsys):
+    ramdisk_world(world, cryptsetup="2.8.10-1", xkb="2.50-1")
+    ramdisk(world, tmp_path)
+    our_parts(world)
+    with pytest.raises(SystemExit) as e:
+        world.run(monkeypatch, "--check")
+    assert e.value.code == 1
+    err = capsys.readouterr().err
+    # xkeyboard-config through the link usr/share/X11/xkb; no limit for either in the approval
+    assert ("approval aarch64: plinius-crypt-ramdisk was built against a different state "
+            "(cryptsetup 2.8.9-1 → 2.8.10-1, xkeyboard-config 2.49-1 → 2.50-1)") in err
+    assert "missing" not in err and "outdated" not in err
+
+
+def test_ramdisk_with_a_changed_file_of_ours(world, monkeypatch, tmp_path, capsys):
+    ramdisk_world(world)
+    ramdisk(world, tmp_path)
+    # A new unl0kr, and etc/unl0kr.conf gone from the package
+    our_parts(world, unl0kr=b"unl0kr with a fix\n", buffybox="3.6.0-20", conf=False)
+    with pytest.raises(SystemExit):
+        world.run(monkeypatch, "--check")
+    assert ("plinius-crypt-ramdisk was built against a different state "
+            "(buffybox 3.6.0-19 → 3.6.0-20: etc/unl0kr.conf, usr/bin/unl0kr)") in capsys.readouterr().err
+    # Writing the approval names the build to do
+    with pytest.raises(SystemExit) as e:
+        world.run(monkeypatch)
+    assert "No approval written" in str(e.value.code)
+    assert "tools/build.sh plinius-crypt-ramdisk   # buffybox" in capsys.readouterr().err
+
+
+def test_ramdisk_copy_through_a_link_of_ours_goes_by_version(world, monkeypatch, tmp_path, capsys):
+    ramdisk_world(world)
+    copies = {"usr/share/libinput/50-system.quirks": "[quirk]\n"}
+    ramdisk(world, tmp_path, copies=copies, built=("quirks-plinius-1.0-1-any",))
+    world.package("quirks-plinius", "1.0-1", files={"usr/share/libinput": "link\n"})
+    assert world.run(monkeypatch, "--check") is None
+    world.ours.clear()
+    world.our_files.clear()
+    ramdisk(world, tmp_path, copies=copies, built=("quirks-plinius-1.0-1-any",))
+    world.package("quirks-plinius", "1.0-2", files={"usr/share/libinput": "link\n"})
+    with pytest.raises(SystemExit):
+        world.run(monkeypatch, "--check")
+    assert "(quirks-plinius 1.0-1 → 1.0-2)" in capsys.readouterr().err
+
+
+def test_ramdisk_without_its_archive_stops(world, monkeypatch, tmp_path):
+    ramdisk_world(world)
+    world.package("plinius-crypt-ramdisk", "0.1-10", files={"usr/share/doc/x": "x\n"})
+    with pytest.raises(SystemExit) as e:
+        world.run(monkeypatch, "--check")
+    assert str(e.value.code) == f"plinius-crypt-ramdisk-0.1-10-aarch64.pkg.tar.zst holds no {PROGRAMS}"

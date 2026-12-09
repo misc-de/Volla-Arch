@@ -13,13 +13,18 @@ update; plinius-software then shows "Update waiting for approval".
 Only what was built together is approved: for every linked library, the version on the mirrors
 must be the one our package was built against (.BUILDINFO; tools/build.sh builds with
 pacman -Syu against the current state). If the mirror has moved on since, or a package is
-older, the script aborts and names the packages that need to be rebuilt.
+older, the script aborts and names the packages that need to be rebuilt. The same holds for
+copies packed into an archive of ours (ARCHIVES: the password prompt in plinius-crypt-ramdisk):
+an Arch package newer on the mirror than at build time, or a file of one of our packages that
+differs from its copy, asks for a new build. Those packages are not coupled: the copies are the
+archive's own.
 
 Usage (after building and testing): [ARCH=x86_64] tools/freigabe.py [--check | --force]
   --check  write nothing; exit status 1 if the committed approval does not match the repo and
            the mirrors (tools/build.sh runs this after every build)
   --force  approve even if packages were built against a different state
 """
+import hashlib
 import os
 import re
 import shutil
@@ -142,6 +147,119 @@ def built_against(pkgfile):
     return result
 
 
+def archive_files(pkgfile, member):
+    """Path → SHA-256 of the regular files in an archive that a package carries (a cpio or tar,
+    compressed or not, as bsdtar reads it)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        if subprocess.run(["bsdtar", "-xf", pkgfile, "-C", tmp, member], capture_output=True).returncode:
+            sys.exit(f"{os.path.basename(pkgfile)} holds no {member}")
+        inner = os.path.join(tmp, "inner")
+        os.mkdir(inner)
+        subprocess.run(["bsdtar", "-xf", os.path.join(tmp, member), "-C", inner], check=True)
+        result = {}
+        for dirpath, _dirs, files in os.walk(inner):
+            for name in files:
+                path = os.path.join(dirpath, name)
+                if os.path.isfile(path) and not os.path.islink(path):
+                    with open(path, "rb") as fh:
+                        result[os.path.relpath(path, inner)] = hashlib.sha256(fh.read()).hexdigest()
+    return result
+
+
+def package_file(pkgfile, path):
+    """SHA-256 of one file of a package, None if it has none at path."""
+    out = subprocess.run(["bsdtar", "-xOf", pkgfile, path], capture_output=True)
+    return hashlib.sha256(out.stdout).hexdigest() if out.returncode == 0 else None
+
+
+def sources(path):
+    """Where make-parts of plinius-crypt-ramdisk took a file of its archive from, most likely first:
+    the programs from /usr/bin or a directory of their package in /usr/lib, the libraries from
+    /usr/lib, data from its own path or a link above it (usr/share/X11/xkb points to
+    xkeyboard-config's directory)."""
+    folder, name = os.path.split(path)
+    if folder == "plinius/libexec":
+        return [f"usr/bin/{name}", f"usr/lib/*/{name}"]
+    if folder == "plinius/lib":
+        return [f"usr/lib/{name}"]
+    parts = path.split("/")
+    return ["/".join(parts[:n]) for n in range(len(parts), 0, -1)]
+
+
+def file_key(file):
+    """The keys of sources() a file of a package answers to."""
+    keys = [file]
+    if file.startswith("usr/lib/") and file.count("/") == 3:
+        keys.append("usr/lib/*/" + os.path.basename(file))
+    return keys
+
+
+def path_owners(wanted):
+    """Path of sources() → (package, path in it), ours (local .files database) before the mirror's."""
+    owners = {}
+    files = [db_entries(f"{REPO}/plinius-local.files", "files")] if os.path.exists(
+        f"{REPO}/plinius-local.files") else []
+    files += [db_entries(fetch(repo, "files", 86400), "files") for repo in REPOS]
+    for entries in files:
+        for entry, f in entries:
+            name = entry.rsplit("-", 2)[0]
+            for file in f.get("FILES", []):
+                for key in file_key(file):
+                    if key in wanted:
+                        owners.setdefault(key, (name, file))
+    return owners
+
+
+# Our packages that carry copies of other packages' files packed into an archive, where neither
+# pacman nor needed() sees them: package → the archive. A newer version of what was copied
+# (cryptsetup, unl0kr of buffybox, plinius-progress, plinius-pwrate of plinius-security, ...)
+# reaches the phone only with a new build of the package.
+ARCHIVES = {"plinius-crypt-ramdisk": "usr/lib/plinius-crypt/ramdisk/programs.zst"}
+
+
+def stale_copies(ours, have):
+    """Our package (pkgbase) → what it holds older copies of: our packages by content (a new build
+    with the same files needs nothing), the mirror's by version."""
+    stale = {}
+    for name, member in ARCHIVES.items():
+        if name not in ours:
+            continue
+        path, _arch, base = ours[name]
+        copies = archive_files(path, member)
+        wanted = {s for copy in copies for s in sources(copy)}
+        owners = path_owners(wanted)
+        built = built_against(path)
+        changed = {}  # package → (version now, files that differ; none when only the version tells)
+        for copy, digest in sorted(copies.items()):
+            found = next((owners[s] for s in sources(copy) if s in owners), None)
+            if found is None:
+                continue  # made by the build itself (wrappers, configuration, pictures)
+            owner, file = found
+            # Only what was installed at build time: the rest the build made from its own sources
+            # (plinius-crypt's background, from gnome-backgrounds)
+            if owner not in built:
+                continue
+            if owner in ours:
+                now = version_of(ours[owner][0], owner)
+                # The file itself, not a link to its directory: compare the bytes
+                if os.path.basename(file) == os.path.basename(copy):
+                    if package_file(ours[owner][0], file) != digest:
+                        changed.setdefault(owner, (now, []))[1].append(file)
+                elif built[owner] != now:
+                    changed.setdefault(owner, (now, []))
+            elif owner in have and built[owner] != have[owner]:
+                changed.setdefault(owner, (have[owner], []))
+        for owner, (now, files) in sorted(changed.items()):
+            what = f": {', '.join(sorted(set(files)))}" if files else ""
+            stale.setdefault(base, []).append(f"{owner} {built[owner]} → {now}{what}")
+    return stale
+
+
+def version_of(pkgfile, name):
+    """pkgver-pkgrel of a package file named name-pkgver-pkgrel-arch.pkg.tar.*."""
+    return os.path.basename(pkgfile)[len(name) + 1:].rsplit("-", 1)[0]
+
+
 def main():
     """Collects the coupled packages, then checks (--check) or rewrites the conflicts_ARCH block."""
     check = "--check" in sys.argv[1:]
@@ -177,6 +295,9 @@ def main():
         for name, version in linked_by.get(pkg, []):
             if version != have[pkg]:
                 stale.setdefault(name, []).append(f"{pkg} {version or '?'} → {have[pkg]}")
+
+    for base, why in stale_copies(ours, have).items():
+        stale.setdefault(base, []).extend(why)
 
     # Replace the block conflicts_ARCH=( … ) line by line: up to the first line that is just ")"
     old = open(PKGBUILD).read().split("\n")
