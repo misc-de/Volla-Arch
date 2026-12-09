@@ -13,8 +13,8 @@ license=(GPL-3.0-or-later MIT OFL-1.1)
 depends=(glibc libinih libinput systemd-libs libxkbcommon libdrm libevdev "buffybox>=3.6.0-9")
 makedepends=(git meson)
 # Built inside the BuffyBox source tree for its shared display/input/theme code;
-# tag, lvgl commit and patches as in pkgbuilds/buffybox (the 00*.patch files are copies; those only
-# unl0kr needs, as 0009-0012, are left out)
+# tag, lvgl commit and patches as in pkgbuilds/buffybox (the 00*.patch files link to its patches;
+# those only unl0kr needs, as 0009-0012, are left out)
 _bbx_tag=3.6.0
 # Commit of that tag: a tag can be moved later, a commit hash cannot
 _bbx_commit=d0f52495f7f3afa8839eef4b19f43f4ca1243107
