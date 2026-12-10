@@ -41,7 +41,7 @@
 pkgname=plinius-kernel
 _kcommit=746b9617c0f195e71366a9db0f641589c7d377bc
 pkgver=6.1.194
-pkgrel=3
+pkgrel=4
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -79,7 +79,8 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         0009-ALSA-pcm-Protect-delay-DMA-sync-against-concurrent-H.patch
         0010-ALSA-pcm-Protect-delay-DMA-sync-in-forward-and-rewin.patch
         0011-Bluetooth-SMP-Serialize-link-key-updates-from-smp_no.patch
-        0012-net-gro-invalidate-frag0-after-a-pull.patch)
+        0012-net-gro-invalidate-frag0-after-a-pull.patch
+        0013-apparmor-a-regular-user-s-unconfined-task-may-not-ch.patch)
 sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
@@ -106,7 +107,8 @@ sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             '2a563d42fd8e598c41c41d324eae20e4bd8a66bbb96f6952733f5708005c0260'
             '432ebb33724041659c4ed41daf635239edf190f9e09d1598a86565dd78a052e9'
             '6ea15582bc0ce33edc75b4a7c23696e244cb764da511fea5848df5898b0058d5'
-            'aaa7a7f5f23c4741356bf1363a2eaae118698fb841f8c34896e08a30e12c335c')
+            'aaa7a7f5f23c4741356bf1363a2eaae118698fb841f8c34896e08a30e12c335c'
+            '66b5d5c41aaa4cb811ff16841df351975ad8a7329aba387f5e18c68ec4e3f7cd')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

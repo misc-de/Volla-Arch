@@ -48,6 +48,10 @@
 # CVE-2026-143136 (0012): direct GRO pulls invalidate frag0 first, and dev_gro_receive() copies
 # from frag0 only while frag0_len is set; gro.h stays as it is.
 #
+# 6.1.194-4, patch 0013 (no CVE, docs/PLAN-SANDBOX.md B0): an unconfined task of a regular user
+# (uid 1000-60000) without CAP_MAC_ADMIN may not change its AppArmor profile, so a label names a
+# program; system accounts (systemd's AppArmorProfile= after User=) and queries keep it.
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -834,3 +838,22 @@ def test_gro_header_slow_keeps_its_6_1_form(trees):
     invalidate = inline_body(gro, "skb_gro_frag0_invalidate")
     assert "NAPI_GRO_CB(skb)->frag0 = NULL;" in invalidate
     assert "NAPI_GRO_CB(skb)->frag0_len = 0;" in invalidate
+
+
+def test_apparmor_unconfined_regular_user_cannot_choose_a_profile(trees):
+    _, new, _ = trees
+    src = (new / "security/apparmor/domain.c").read_text()
+    helper = function(src, "aa_regular_user")
+    assert "from_kuid(&init_user_ns, kuid)" in helper
+    assert "return uid >= 1000 && uid <= 60000;" in helper
+    body = function(src, "aa_change_profile")
+    guard = body.index("if (unconfined(label) && !(flags & AA_CHANGE_TEST) &&\n"
+                       "\t    aa_regular_user(current_uid()) && !capable(CAP_MAC_ADMIN)) {")
+    refusal = body[guard:body.index("}", guard)]
+    assert "error = -EPERM;" in refusal and "goto audit;" in refusal
+    # After the request is known (the audit names it), before the name is parsed or a null
+    # profile is made for it, and before any label is built or replaced
+    assert body.index("op = OP_CHANGE_PROFILE;") < guard < body.index("aa_label_parse(")
+    assert guard < body.index("aa_replace_current_label(") and guard < body.index("aa_set_current_onexec(")
+    # change_hat stays refused to every unconfined task, as before
+    assert 'info = "unconfined can not change_hat";' in function(src, "aa_change_hat")

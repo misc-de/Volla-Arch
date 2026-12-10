@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 17:51:36 +0100
+Subject: [PATCH] apparmor: a regular user's unconfined task may not choose a
+ profile
+
+Any unconfined process could write "changeprofile <name>" (or "exec
+<name>", "stack <name>") to /proc/self/attr/apparmor/current and run under
+the label of any loaded profile from then on (measured on the phone: a
+Python process of the user became "plinius.geoclue (enforce)"). A label
+then says nothing about which program a process is.
+
+The phone trusts labels: ofono2mm lets the messaging and phone apps send
+SMS and place calls without a question, phoc offers privileged Wayland
+globals only to the shell's own programs. Both read the label of their
+client's socket. A program the person runs must not be able to take one.
+
+aa_change_profile() now refuses the change with -EPERM and an audit
+message for an unconfined task whose uid is in systemd's range of regular
+users (1000-60000) and that lacks CAP_MAC_ADMIN. System accounts keep it:
+systemd enters AppArmorProfile= after switching to the service's User=,
+when the capabilities are already gone (geoclue, avahi). The user's own
+service manager is such a regular, unconfined task too, so a user unit
+can no longer be put into a profile by AppArmorProfile= (nor can
+`systemd-run --user -p AppArmorProfile=...` pick one); user programs get
+their profile by attachment to their path instead, which this does not
+touch. Confined tasks keep following the change_profile rules of their
+profile; change_hat was already refused to unconfined tasks; queries
+(AA_CHANGE_TEST) stay allowed.
+
+Only security/apparmor/domain.c changes; no exported symbol, no KMI type.
+---
+ security/apparmor/domain.c | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/security/apparmor/domain.c b/security/apparmor/domain.c
+index e844e0e..1e7fcf4 100644
+--- a/security/apparmor/domain.c
++++ b/security/apparmor/domain.c
+@@ -8,7 +8,9 @@
+  * Copyright 2009-2010 Canonical Ltd.
+  */
+ 
++#include <linux/capability.h>
+ #include <linux/errno.h>
++#include <linux/cred.h>
+ #include <linux/fdtable.h>
+ #include <linux/fs.h>
+ #include <linux/file.h>
+@@ -1314,6 +1316,14 @@ static int change_profile_perms_wrapper(const char *op, const char *name,
+ 	return error;
+ }
+ 
++/* systemd's range of regular (human) users, see aa_change_profile() */
++static bool aa_regular_user(kuid_t kuid)
++{
++	uid_t uid = from_kuid(&init_user_ns, kuid);
++
++	return uid >= 1000 && uid <= 60000;
++}
++
+ /**
+  * aa_change_profile - perform a one-way profile transition
+  * @fqname: name of profile may include namespace (NOT NULL)
+@@ -1372,6 +1382,26 @@ int aa_change_profile(const char *fqname, int flags)
+ 			op = OP_CHANGE_PROFILE;
+ 	}
+ 
++	/*
++	 * An unconfined task may otherwise move itself, or its next exec,
++	 * into any loaded profile. Its label then no longer tells which
++	 * program it is, and services that trust a label (who may send an
++	 * SMS without asking, which Wayland clients get privileged globals)
++	 * could be fooled by any program a person runs. So an unconfined
++	 * task of a regular user (uid 1000-60000, systemd's range for
++	 * people) may no longer choose, unless it has CAP_MAC_ADMIN.
++	 * System accounts keep choosing: systemd enters AppArmorProfile=
++	 * after it has switched to the service's User=, without
++	 * capabilities. Confined tasks keep following the change_profile
++	 * rules of their profile. Queries (AA_CHANGE_TEST) stay allowed.
++	 */
++	if (unconfined(label) && !(flags & AA_CHANGE_TEST) &&
++	    aa_regular_user(current_uid()) && !capable(CAP_MAC_ADMIN)) {
++		info = "unconfined regular user";
++		error = -EPERM;
++		goto audit;
++	}
++
+ 	if (*fqname == '&') {
+ 		stack = true;
+ 		/* don't have label_parse() do stacking */
+-- 
+2.56.1
+
