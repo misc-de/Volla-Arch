@@ -3,7 +3,7 @@
 
 pkgname=openscq30-cli
 pkgver=2.13.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Settings of Soundcore headphones and earbuds (noise canceling, equalizer, LDAC, buttons), command line"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/Oppzippy/OpenSCQ30"

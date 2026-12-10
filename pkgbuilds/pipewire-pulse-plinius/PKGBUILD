@@ -3,7 +3,7 @@
 pkgname=pipewire-pulse-plinius
 pkgver=1.6.12
 _archrel=1
-pkgrel=1
+pkgrel=2
 epoch=1
 pkgdesc="Arch's pipewire-pulse, whose source list holds only microphones"
 arch=(aarch64)

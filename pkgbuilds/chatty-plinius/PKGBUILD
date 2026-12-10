@@ -2,7 +2,7 @@
 
 pkgname=chatty-plinius
 pkgver=0.8.9
-pkgrel=13
+pkgrel=14
 pkgdesc="Chatty that follows address books appearing later and sends an SMS the voice assistant asks for"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Chatty"

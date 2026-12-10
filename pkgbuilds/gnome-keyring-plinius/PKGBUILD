@@ -2,7 +2,7 @@
 
 pkgname=gnome-keyring-plinius
 pkgver=51.1
-pkgrel=2
+pkgrel=3
 pkgdesc="Stores passwords and encryption keys; asks nothing before the lock screen is first unlocked, keys made with scrypt"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/GNOME/gnome-keyring"
