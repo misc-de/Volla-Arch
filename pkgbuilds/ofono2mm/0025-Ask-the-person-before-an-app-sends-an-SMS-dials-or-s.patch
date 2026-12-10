@@ -1,0 +1,213 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 17:59:51 +0100
+Subject: [PATCH] Ask the person before an app sends an SMS, dials or sends
+ USSD
+
+polkit only knows users, and Messaging, Voice and USSD are allowed for the
+active session: every app of the person could send SMS to a premium number,
+place calls and send USSD requests through ModemManager's API.
+
+Messaging.Create (ofono2mm sends on it), Voice.CreateCall and Ussd.Initiate
+and Respond now also need the app's consent, every time (not covered by the
+60 s polkit cache):
+- root needs none;
+- the messaging and phone apps and SSH sessions (PhoneBridge) are trusted
+  by their AppArmor label (plinius.chatty, plinius.calls, plinius.ssh, in
+  enforce or complain mode), read with GetConnectionCredentials; a program
+  of the user cannot take one (plinius-kernel 0013);
+- for every other sender ofono2mm calls org.plinius.AppAccess1.Ask(label,
+  pid, "sms"|"call", number or "USSD <request>"); plinius-appaccess asks
+  the person and answers within 60 s. No answer, an error or no
+  plinius-appaccessd: refused.
+
+A refused call gets Error.Core.Unauthorized like a polkit refusal.
+Emergency calls never wait for consent.
+---
+ main.py                   | 46 ++++++++++++++++++++-
+ ofono2mm/authorization.py | 84 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 128 insertions(+), 2 deletions(-)
+
+diff --git a/main.py b/main.py
+index 19e07bf..08c4d6d 100755
+--- a/main.py
++++ b/main.py
+@@ -49,6 +49,7 @@ class ModemManagerBus(MessageBus):
+         # Authorization state, see _process_message
+         self._allow_cache = authorization.AllowCache()
+         self._sender_uids = {}
++        self._sender_credentials = {}
+         self._auth_queues = {}
+         self._authorized_calls = set()
+ 
+@@ -156,6 +157,7 @@ class ModemManagerBus(MessageBus):
+                     and len(msg.body) == 3 and msg.body[0].startswith(':') and not msg.body[2]):
+                 self._allow_cache.forget(msg.body[0])
+                 self._sender_uids.pop(msg.body[0], None)
++                self._sender_credentials.pop(msg.body[0], None)
+             return super()._process_message(msg)
+ 
+         if msg.message_type != MessageType.METHOD_CALL:
+@@ -184,7 +186,9 @@ class ModemManagerBus(MessageBus):
+         if queue is not None:
+             queue.append(msg)
+             return
+-        if action is None or self._allow_cache.allowed(msg.sender, action):
++        # A call that sends or dials asks for the app's consent every time (authorization.py)
++        consent = authorization.consent_resource(msg.interface, msg.member)
++        if action is None or (consent is None and self._allow_cache.allowed(msg.sender, action)):
+             return super()._process_message(msg)
+ 
+         self._auth_queues[msg.sender] = [msg]
+@@ -208,6 +212,15 @@ class ModemManagerBus(MessageBus):
+                         allowed = False
+                     if allowed:
+                         self._allow_cache.allow(sender, action)
++                refused_by = action
++                if (allowed and authorization.consent_resource(msg.interface, msg.member)
++                        and not self._is_emergency_request(msg)):
++                    try:
++                        allowed = await self._has_consent(msg)
++                    except Exception as e:
++                        Logger.error(f'Consent for {msg.member} could not be asked: {e!r}')
++                        allowed = False
++                    refused_by = f'{action} (refused by the person)'
+                 queue.pop(0)
+                 if self._disconnected:
+                     return
+@@ -222,10 +235,39 @@ class ModemManagerBus(MessageBus):
+                     except Exception as e:
+                         Logger.debug(f'{msg.interface}.{msg.member} on {msg.path} failed: {e}')
+                 else:
+-                    self._refuse(msg, action, self._sender_uids.get(sender))
++                    self._refuse(msg, refused_by, self._sender_uids.get(sender))
+         finally:
+             del self._auth_queues[sender]
+ 
++    async def _has_consent(self, msg):
++        uid = await self._sender_uid(msg.sender)
++        credentials = self._sender_credentials.get(msg.sender)
++        if credentials is None:
++            reply = await asyncio.wait_for(self.call(Message(
++                destination='org.freedesktop.DBus', path='/org/freedesktop/DBus',
++                interface='org.freedesktop.DBus', member='GetConnectionCredentials',
++                signature='s', body=[msg.sender])), self.AUTHORIZATION_TIMEOUT)
++            if reply.message_type != MessageType.METHOD_RETURN:
++                return False
++            credentials = {k: v.value for k, v in reply.body[0].items()}
++            self._sender_credentials[msg.sender] = credentials
++
++        async def ask(member, signature, body):
++            destination, path, interface = authorization.APPACCESS
++            reply = await asyncio.wait_for(self.call(Message(
++                destination=destination, path=path, interface=interface, member=member,
++                signature=signature, body=body)), authorization.CONSENT_TIMEOUT)
++            if reply.message_type != MessageType.METHOD_RETURN:
++                raise RuntimeError(f'{reply.error_name}: {reply.body}')
++            return reply.body
++
++        allowed = await authorization.has_consent(ask, uid, credentials, msg.interface,
++                                                  msg.member, msg.body)
++        Logger.info(f'{msg.interface}.{msg.member} from {msg.sender} '
++                    f'({authorization.label_text(credentials.get("LinuxSecurityLabel", b"unconfined"))}): '
++                    f'{"allowed" if allowed else "refused"}')
++        return allowed
++
+     def _refuse(self, msg, action, uid):
+         Logger.info(f'{msg.interface}.{msg.member} from {msg.sender} (uid {uid}): '
+                     f'not authorized ({action})')
+diff --git a/ofono2mm/authorization.py b/ofono2mm/authorization.py
+index 8fe7546..9cd1d53 100644
+--- a/ofono2mm/authorization.py
++++ b/ofono2mm/authorization.py
+@@ -230,3 +230,87 @@ class AllowCache:
+ 
+     def __len__(self):
+         return len(self._until)
++
++
++# Consent of the person per app (docs/PLAN-SANDBOX.md B4). polkit only knows users: every app of
++# the session was allowed to send SMS, place calls and send USSD requests (Messaging, Voice and
++# USSD are allow_active). Now a call that sends something in the person's name also needs the
++# app: the messaging and phone apps and SSH sessions (PhoneBridge) are trusted by their AppArmor
++# label, which a program of the user cannot take (plinius-kernel 0013); for every other app
++# plinius-appaccess asks the person ("Fractal wants to send an SMS to ...") and waits for the
++# answer. root needs no consent. Emergency calls never get here.
++#
++# Complain mode counts as well: the kernel keeps a user's unconfined process out of these
++# profiles in either mode, and the profiles only start in complain while their rules are tried.
++
++APPACCESS = ('org.plinius.AppAccess1', '/org/plinius/AppAccess1', 'org.plinius.AppAccess1')
++TRUSTED_LABELS = frozenset(('plinius.chatty', 'plinius.calls', 'plinius.ssh'))
++TRUSTED_MODES = frozenset(('enforce', 'complain'))
++# plinius-appaccessd answers within 60 s (no answer from the person: refused)
++CONSENT_TIMEOUT = 65.0
++
++# interface -> {member: resource}: the calls that send or dial
++CONSENT = {
++    PREFIX + 'Modem.Messaging': {'Create': 'sms'},          # ofono2mm sends on Create
++    PREFIX + 'Modem.Voice': {'CreateCall': 'call'},         # and dials on CreateCall
++    PREFIX + 'Modem.Modem3gpp.Ussd': {'Initiate': 'call', 'Respond': 'call'},
++}
++
++
++def consent_resource(interface, member):
++    """'sms' or 'call' for a call that needs the person's consent for the app, else None."""
++    return CONSENT.get(interface, {}).get(member)
++
++
++def consent_detail(interface, member, body):
++    """What the question shows: the number, or the USSD request. Empty when the call has none
++    (it is still asked; ofono2mm refuses a malformed call itself afterwards)."""
++    try:
++        if interface == PREFIX + 'Modem.Modem3gpp.Ussd':
++            return 'USSD ' + str(body[0])
++        return str(body[0]['number'].value)
++    except (IndexError, KeyError, TypeError, AttributeError):
++        return ''
++
++
++def parse_label(raw):
++    """(profile, mode) of a LinuxSecurityLabel ("plinius.chatty (enforce)" with a NUL at the end
++    from dbus-broker), ('unconfined', '') for an unconfined process."""
++    if isinstance(raw, str):
++        raw = raw.encode()
++    text = bytes(raw).split(b'\0', 1)[0].decode('utf-8', 'replace').strip()
++    if text.endswith(')') and ' (' in text:
++        name, mode = text[:-1].rsplit(' (', 1)
++        return name, mode
++    return text, ''
++
++
++def label_text(raw):
++    name, mode = parse_label(raw)
++    return f'{name} ({mode})' if mode else name
++
++
++def trusted_label(raw):
++    name, mode = parse_label(raw)
++    return name in TRUSTED_LABELS and mode in TRUSTED_MODES
++
++
++async def has_consent(call, uid, credentials, interface, member, body):
++    """Whether the person agrees that the sender sends or dials.
++
++    call(member, signature, body): a coroutine calling plinius-appaccessd, returning its reply
++    body, raising on an error reply. credentials: GetConnectionCredentials of the sender ({name:
++    value}), uid: its uid.
++    """
++    if uid == 0:
++        return True
++    label = credentials.get('LinuxSecurityLabel')
++    if label is not None and trusted_label(label):
++        return True
++    pid = credentials.get('ProcessID')
++    if pid is None:
++        return False
++    reply = await call('Ask', 'suss', [label_text(label if label is not None else b'unconfined'), pid,
++                                       consent_resource(interface, member),
++                                       consent_detail(interface, member, body)])
++    return bool(reply[0])
+-- 
+2.56.1
+

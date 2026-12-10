@@ -2,13 +2,14 @@
 
 pkgname=ofono2mm
 pkgver=1.0.1.20260109
-pkgrel=29
+pkgrel=30
 pkgdesc="ModemManager D-Bus API on top of ofono, so gnome-calls, chatty and NetworkManager work unchanged"
 arch=(any)
 url="https://github.com/droidian/oFono2MM"
 license=(BSD-3-Clause)
 # modemmanager stays installed: its unit (redirected to ofono2mm via drop-in), libmm-glib
-depends=(python python-dbus-next python-gobject geoclue modemmanager ofono-sailfish polkit)
+depends=(python python-dbus-next python-gobject geoclue modemmanager ofono-sailfish polkit
+	plinius-appaccess "plinius-apparmor>=0.1-11")
 makedepends=(git)
 # Droidian original; the FuriLabs offshoot has more fixes but counts as a fork (docs/HARDWARE.md).
 # Last tag 1.0.1 is from 2023: commit pin on the droidian branch, pkgver = tag + commit date
@@ -41,7 +42,8 @@ source=("git+$url.git#commit=$_commit"
 	0021-Emergency-calls-only-for-the-session-root-and-the-group-radio.patch
 	0022-Keep-the-caller-s-number-and-the-location-to-those-allowed.patch
 	0023-Answer-GetManagedObjects-without-waiting-for-oFono.patch
-	0024-Count-a-card-without-an-ICCID-as-no-SIM.patch)
+	0024-Count-a-card-without-an-ICCID-as-no-SIM.patch
+	0025-Ask-the-person-before-an-app-sends-an-SMS-dials-or-s.patch)
 sha256sums=('SKIP'
 	'6d72534a539b6bbb6547b02615a6e076f845bffc4587d6214cfa57418b31c102'
 	'bc37f95e58fdc85adf395331db238487bb788a5f09343c38b2a5d9d2ca292f3c'
@@ -70,7 +72,8 @@ sha256sums=('SKIP'
 	'ec0b965cd9f884b90da596e405ca355fc3437c87fc4d247372e1c36e0f7c7c8c'
 	'd8083b475433a4f83c375f2f6028cfc39b2945bbeffbc95a2a7453741cd8474f'
 	'9f99978d944cb73f41acfc2d11467666c4a12333158ed94191fd8dc0c537b18b'
-	'c4d1f52540eff9ddd4234bceeb4a4383a2c0650dd6b9fffacc27344c82350cb0')
+	'c4d1f52540eff9ddd4234bceeb4a4383a2c0650dd6b9fffacc27344c82350cb0'
+	'024f8bc69b934635a16923359e6ae482aa61b604b82c9e27803892022d2ece98')
 
 prepare() {
 	# Without it Phosh shows no modem at random: a SIM came first in GetManagedObjects
@@ -144,6 +147,9 @@ prepare() {
 	# Since ofono-binder-plugin 1.1.42 the eSIM chip without a profile counts as a SIM: mobile
 	# data went to its modem and timed out every 400 s, the modem with the real SIM stayed unused
 	patch -d oFono2MM -Np1 -i "$srcdir/0024-Count-a-card-without-an-ICCID-as-no-SIM.patch"
+	# An app sends an SMS, dials or sends USSD only with the person's consent, asked through
+	# plinius-appaccess; Messages, Phone and SSH sessions are trusted by their AppArmor label
+	patch -d oFono2MM -Np1 -i "$srcdir/0025-Ask-the-person-before-an-app-sends-an-SMS-dials-or-s.patch"
 }
 
 package() {

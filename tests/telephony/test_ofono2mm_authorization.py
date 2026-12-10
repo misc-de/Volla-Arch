@@ -1,6 +1,7 @@
 # ofono2mm as built (pinned commit + our patches, from the source cache): who may use the modem.
-# authorization.py (patches 0018, 0021) decides which ModemManager call needs which polkit
-# action and who may make an emergency call without polkit. The structural tests keep a new
+# authorization.py (patches 0018, 0021, 0025) decides which ModemManager call needs which polkit
+# action, who may make an emergency call without polkit, and which app may send or dial without
+# the person's consent. The structural tests keep a new
 # upstream method or a writable property from bypassing it.
 
 import ast
@@ -277,3 +278,170 @@ def test_no_property_is_writable(tree):
     writable = [f"{iface}.{name} ({access})" for iface, (_, props) in interfaces(tree).items()
                 for name, access in props if not access.endswith("PropertyAccess.READ")]
     assert not writable, writable
+
+
+# --- consent of the person per app (0025) ---------------------------------------------------
+
+@pytest.mark.parametrize("interface,member,resource", [
+    (PREFIX + "Modem.Messaging", "Create", "sms"),
+    (PREFIX + "Modem.Voice", "CreateCall", "call"),
+    (PREFIX + "Modem.Modem3gpp.Ussd", "Initiate", "call"),
+    (PREFIX + "Modem.Modem3gpp.Ussd", "Respond", "call"),
+    (PREFIX + "Modem.Messaging", "List", None),
+    (PREFIX + "Modem.Messaging", "Delete", None),
+    (PREFIX + "Sms", "Send", None),            # a no-op here: Create already sent
+    (PREFIX + "Modem.Voice", "HangupAll", None),
+    (PREFIX + "Modem.Modem3gpp.Ussd", "Cancel", None),
+    (PREFIX + "Call", "Hangup", None),
+])
+def test_consent_resource(auth, interface, member, resource):
+    assert auth.consent_resource(interface, member) == resource
+
+
+def test_every_consent_call_needs_a_polkit_action_too(auth):
+    for interface, members in auth.CONSENT.items():
+        for member in members:
+            assert auth.required_action(interface, member, "/m/0") is not None
+
+
+@pytest.mark.parametrize("interface,member,body,detail", [
+    (PREFIX + "Modem.Messaging", "Create", [{"number": V("+4915112345678"), "text": V("hi")}],
+     "+4915112345678"),
+    (PREFIX + "Modem.Voice", "CreateCall", [{"number": V("0900 123")}], "0900 123"),
+    (PREFIX + "Modem.Modem3gpp.Ussd", "Initiate", ["*100#"], "USSD *100#"),
+    (PREFIX + "Modem.Modem3gpp.Ussd", "Respond", ["1"], "USSD 1"),
+    (PREFIX + "Modem.Messaging", "Create", [{"text": V("no number")}], ""),
+    (PREFIX + "Modem.Voice", "CreateCall", [], ""),
+    (PREFIX + "Modem.Modem3gpp.Ussd", "Initiate", [], ""),
+])
+def test_consent_detail(auth, interface, member, body, detail):
+    assert auth.consent_detail(interface, member, body) == detail
+
+
+@pytest.mark.parametrize("raw,parsed", [
+    (b"plinius.chatty (enforce)\0", ("plinius.chatty", "enforce")),
+    (b"plinius.ssh (complain)\0", ("plinius.ssh", "complain")),
+    (b"unconfined\0", ("unconfined", "")),
+    (b"unconfined", ("unconfined", "")),
+    ("plinius.calls (enforce)", ("plinius.calls", "enforce")),
+    (b"", ("", "")),
+    # a stacked label keeps its last mode; the name is the whole rest, never a trusted one
+    (b"plinius.waydroid//&plinius.chatty (enforce)\0", ("plinius.waydroid//&plinius.chatty", "enforce")),
+])
+def test_parse_label(auth, raw, parsed):
+    assert auth.parse_label(raw) == parsed
+
+
+@pytest.mark.parametrize("raw,trusted", [
+    (b"plinius.chatty (enforce)\0", True),
+    (b"plinius.calls (complain)\0", True),
+    (b"plinius.ssh (enforce)\0", True),
+    (b"plinius.ai (enforce)\0", False),       # asks Chatty or Calls, never ModemManager itself
+    (b"plinius.chatty (kill)\0", False),
+    (b"plinius.chatty (unconfined)\0", False),
+    (b"plinius.chatty\0", False),
+    (b"unconfined\0", False),
+    (b"plinius.chattyx (enforce)\0", False),
+    (b"plinius.waydroid//&plinius.chatty (enforce)\0", False),
+])
+def test_trusted_label(auth, raw, trusted):
+    assert auth.trusted_label(raw) is trusted
+
+
+class AppAccess:
+    """plinius-appaccessd's Ask as has_consent calls it."""
+
+    def __init__(self, answer=True, error=None):
+        self.answer, self.error, self.calls = answer, error, []
+
+    async def __call__(self, member, signature, body):
+        self.calls.append((member, signature, body))
+        if self.error:
+            raise self.error
+        return [self.answer]
+
+
+def consent(auth, appaccess, uid=32011, credentials=None, interface=PREFIX + "Modem.Messaging",
+            member="Create", body=None):
+    import asyncio
+    if credentials is None:
+        credentials = {"LinuxSecurityLabel": b"unconfined\0", "ProcessID": 4242}
+    if body is None:
+        body = [{"number": V("0900123"), "text": V("x")}]
+    return asyncio.run(auth.has_consent(appaccess, uid, credentials, interface, member, body))
+
+
+def test_consent_root_is_never_asked(auth):
+    appaccess = AppAccess(answer=False)
+    assert consent(auth, appaccess, uid=0) is True
+    assert appaccess.calls == []
+
+
+@pytest.mark.parametrize("label", [b"plinius.chatty (enforce)\0", b"plinius.calls (complain)\0",
+                                   b"plinius.ssh (enforce)\0"])
+def test_consent_trusted_apps_are_not_asked(auth, label):
+    appaccess = AppAccess(answer=False)
+    assert consent(auth, appaccess, credentials={"LinuxSecurityLabel": label, "ProcessID": 7}) is True
+    assert appaccess.calls == []
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_consent_other_apps_ask_the_person(auth, answer):
+    appaccess = AppAccess(answer=answer)
+    assert consent(auth, appaccess) is answer
+    assert appaccess.calls == [("Ask", "suss", ["unconfined", 4242, "sms", "0900123"])]
+
+
+def test_consent_passes_the_label_without_nul_and_the_call(auth):
+    appaccess = AppAccess()
+    consent(auth, appaccess, credentials={"LinuxSecurityLabel": b"plinius.app-chat (enforce)\0",
+                                          "ProcessID": 9},
+            interface=PREFIX + "Modem.Voice", member="CreateCall", body=[{"number": V("0900 5")}])
+    assert appaccess.calls == [("Ask", "suss", ["plinius.app-chat (enforce)", 9, "call", "0900 5"])]
+
+
+def test_consent_without_label_counts_as_unconfined(auth):
+    # dbus-broker gives no label when no LSM is active: such a sender is asked
+    appaccess = AppAccess()
+    assert consent(auth, appaccess, credentials={"ProcessID": 5},
+                   interface=PREFIX + "Modem.Modem3gpp.Ussd", member="Initiate", body=["*100#"])
+    assert appaccess.calls == [("Ask", "suss", ["unconfined", 5, "call", "USSD *100#"])]
+
+
+def test_consent_without_pid_is_refused(auth):
+    appaccess = AppAccess()
+    assert consent(auth, appaccess, credentials={"LinuxSecurityLabel": b"unconfined\0"}) is False
+    assert appaccess.calls == []
+
+
+def test_consent_error_of_appaccess_reaches_the_caller(auth):
+    # main.py refuses the call when asking fails (no plinius-appaccessd, a timeout)
+    with pytest.raises(RuntimeError):
+        consent(auth, AppAccess(error=RuntimeError("org.freedesktop.DBus.Error.ServiceUnknown")))
+
+
+def test_consent_waits_longer_than_appaccess(auth):
+    # plinius-appaccessd answers within 60 s; ofono2mm must not give up first
+    assert auth.CONSENT_TIMEOUT > 60
+    assert auth.APPACCESS == ("org.plinius.AppAccess1", "/org/plinius/AppAccess1",
+                              "org.plinius.AppAccess1")
+
+
+def test_main_asks_for_consent_after_polkit(tree):
+    # The queue in main.py: a consent call never takes the cached fast path, is asked after
+    # polkit allowed it, never for an emergency call, and a refusal answers Unauthorized
+    src = (tree / "main.py").read_text()
+    assert ("consent = authorization.consent_resource(msg.interface, msg.member)\n"
+            "        if action is None or (consent is None and self._allow_cache.allowed(msg.sender, action)):") in src
+    queue = src[src.index("async def _authorize_queue"):src.index("def _refuse")]
+    assert queue.index("self._allow_cache.allow(sender, action)") < queue.index(
+        "allowed = await self._has_consent(msg)")
+    assert ("if (allowed and authorization.consent_resource(msg.interface, msg.member)\n"
+            "                        and not self._is_emergency_request(msg)):") in queue
+    assert "self._refuse(msg, refused_by, self._sender_uids.get(sender))" in queue
+    has = src[src.index("async def _has_consent"):]
+    assert "member='GetConnectionCredentials'" in has
+    assert "authorization.CONSENT_TIMEOUT" in has
+    # The credentials of a sender are forgotten once it leaves the bus
+    assert "self._sender_credentials.pop(msg.body[0], None)" in src
+
