@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 11:04:36 +0100
+Subject: [PATCH] ALSA: pcm: Protect delay DMA sync against concurrent HW_FREE
+
+[ Upstream commit 50f413b83b31ea8d8ee4276165ab95ed5ab0e10f ]
+
+A PCM DMA buffer must remain allocated until explicit DMA synchronization
+finishes. snd_pcm_delay() calls snd_pcm_dma_buffer_sync() after dropping
+the stream lock, without participating in the buffer-access exclusion
+used by HW_FREE.
+
+With a managed NONCONTIG buffer requiring explicit sync, HW_PARAMS can
+allocate a separate runtime descriptor when the requested ring exceeds
+the preallocation. In PREPARED state with mmap_count zero, concurrent
+HWSYNC and HW_FREE calls on the same open PCM file can interleave:
+
+1. HWSYNC checks the state in snd_pcm_delay() under the stream lock and
+   releases that lock.
+2. The sync helper fetches runtime->dma_buffer_p and enters
+   snd_dma_noncontig_sync() with that descriptor.
+3. HW_FREE takes the negative buffer-access count, checks PREPARED under
+   the stream lock, releases the lock, and frees the DMA allocation and
+   dynamic descriptor through snd_pcm_lib_free_pages().
+4. The sync callback resumes and reads the freed descriptor.
+
+The stream lock does not cover the allocation's release, and the sync
+operation has no positive buffer-access count to prevent it. The stale
+read causes a use-after-free in snd_dma_noncontig_sync(). DELAY uses the
+same snd_pcm_delay() path.
+
+Take a positive buffer-access count before checking the state and keep it
+until the DMA sync finishes, as the transfer and mmap paths already do.
+HW_FREE then returns -EBUSY while this access is active. If a buffer
+writer has already entered, snd_pcm_delay() returns -EBUSY before using
+the buffer. Keep the sync outside the stream lock and balance the count
+on the state-error path as well.
+
+[ sashal: Kept the explicit snd_pcm_stream_lock_irq()/unlock_irq() calls
+  in snd_pcm_delay() instead of upstream's scoped_guard(), since the
+  scoped-guard cleanup is missing here. ]
+
+(cherry picked from commit d6b01aeb26c3f9a6ac075e5de2761f687ac639d6)
+
+For CVE-2026-142913.
+
+No type changes.
+---
+ sound/core/pcm_native.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/sound/core/pcm_native.c b/sound/core/pcm_native.c
+index 647783f0..759d44d3 100644
+--- a/sound/core/pcm_native.c
++++ b/sound/core/pcm_native.c
+@@ -3030,14 +3030,19 @@ static snd_pcm_sframes_t snd_pcm_forward(struct snd_pcm_substream *substream,
+ static int snd_pcm_delay(struct snd_pcm_substream *substream,
+ 			 snd_pcm_sframes_t *delay)
+ {
++	struct snd_pcm_runtime *runtime = substream->runtime;
+ 	int err;
+ 
++	/* Keep the DMA buffer alive through the sync below. */
++	if (!atomic_inc_unless_negative(&runtime->buffer_accessing))
++		return -EBUSY;
+ 	snd_pcm_stream_lock_irq(substream);
+ 	err = do_pcm_hwsync(substream);
+ 	if (delay && !err)
+ 		*delay = snd_pcm_calc_delay(substream);
+ 	snd_pcm_stream_unlock_irq(substream);
+ 	snd_pcm_dma_buffer_sync(substream, SNDRV_DMA_SYNC_CPU);
++	atomic_dec(&runtime->buffer_accessing);
+ 
+ 	return err;
+ }
+-- 
+2.56.1
+

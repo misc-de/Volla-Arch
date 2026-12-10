@@ -20,6 +20,10 @@
 # patch names its CVE. 0001 (TCP Fast Open accept) and 0005 (l2cap_data) are our own 6.1 variants:
 # upstream adds a field to struct tcp_sock and to struct hci_conn, which the vendor modules see.
 # 0006 adds the L2CAP locking helpers that 0007 and 0008 use.
+# 0009-0012: the same for four more CVEs. 0009/0010 (ALSA PCM delay, forward and rewind against
+# HW_FREE) are the 6.6 backports, 0012 (GRO frag0) is the 6.12 backport ported to 6.1, whose GRO
+# predates most of what upstream fixes. 0011 (Bluetooth SMP link keys) is our own 6.1 variant:
+# upstream adds a lock to struct hci_dev, which the vendor modules see.
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -37,7 +41,7 @@
 pkgname=plinius-kernel
 _kcommit=746b9617c0f195e71366a9db0f641589c7d377bc
 pkgver=6.1.194
-pkgrel=2
+pkgrel=3
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -71,7 +75,11 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         0005-Bluetooth-L2CAP-guard-l2cap_data-with-a-lock-of-its-.patch
         0006-Bluetooth-L2CAP-add-l2cap_chan_lock_conn-and-l2cap_c.patch
         0007-Bluetooth-L2CAP-fix-race-condition-in-l2cap_sock_shu.patch
-        0008-Bluetooth-L2CAP-hold-conn-lock-for-__l2cap_ecred_con.patch)
+        0008-Bluetooth-L2CAP-hold-conn-lock-for-__l2cap_ecred_con.patch
+        0009-ALSA-pcm-Protect-delay-DMA-sync-against-concurrent-H.patch
+        0010-ALSA-pcm-Protect-delay-DMA-sync-in-forward-and-rewin.patch
+        0011-Bluetooth-SMP-Serialize-link-key-updates-from-smp_no.patch
+        0012-net-gro-invalidate-frag0-after-a-pull.patch)
 sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
@@ -94,7 +102,11 @@ sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             '27e66a69ca8d78b823be2f11801830f08b3057489403f7626278ecad1d25f771'
             '4e7f91c1fc4c553808194cd9c0328051cf99771f09aa316f7d0b734eee9e06a1'
             '78356086e22142bfd7a53d0a169bfb7994462d98cf113ddd155833520a78c736'
-            'c2e8f038b58563e9eecb5ada3d1991596aea535d8dca6799968ae38546ea6e62')
+            'c2e8f038b58563e9eecb5ada3d1991596aea535d8dca6799968ae38546ea6e62'
+            '2a563d42fd8e598c41c41d324eae20e4bd8a66bbb96f6952733f5708005c0260'
+            '432ebb33724041659c4ed41daf635239edf190f9e09d1598a86565dd78a052e9'
+            '6ea15582bc0ce33edc75b4a7c23696e244cb764da511fea5848df5898b0058d5'
+            'aaa7a7f5f23c4741356bf1363a2eaae118698fb841f8c34896e08a30e12c335c')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

@@ -39,6 +39,15 @@
 # CVE-2026-139085, CVE-2026-139082 (0006-0008): l2cap_sock_shutdown() and the deferred setup of
 # l2cap_sock_recvmsg() take conn->lock before chan->lock through l2cap_chan_lock_conn().
 #
+# 6.1.194-3, patches 0009-0012:
+# CVE-2026-142913, CVE-2026-142910 (0009, 0010): snd_pcm_delay(), snd_pcm_forward() and
+# snd_pcm_rewind() hold a positive buffer_accessing count across their DMA sync, so HW_FREE cannot
+# free the buffer under it.
+# CVE-2026-143777 (0011): the writers of hdev->link_keys and SMP's key update take one mutex of
+# hci_core.c (struct hci_dev has no link_keys_lock in 6.1).
+# CVE-2026-143136 (0012): direct GRO pulls invalidate frag0 first, and dev_gro_receive() copies
+# from frag0 only while frag0_len is set; gro.h stays as it is.
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -67,6 +76,7 @@ DISABLED_STUBS = {
 FILES = {
     "drivers/cpufreq/cpufreq.c", "drivers/ufs/core/ufshcd.c", "fs/namei.c",
     "include/linux/if_vlan.h", "include/net/bluetooth/hci.h", "include/linux/refcount.h", "include/linux/skbuff.h",
+    "include/net/gro.h",
     "net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c", "net/bluetooth/hci_event.c", "net/bluetooth/iso.c",
     "net/bluetooth/l2cap_core.c", "net/bluetooth/sco.c", "net/core/filter.c", "net/core/gro.c",
     "net/ipv4/inet_connection_sock.c", "net/ipv4/inet_hashtables.c",
@@ -703,3 +713,124 @@ def test_l2cap_deferred_setup_holds_conn_and_chan(trees):
     recv = function(src, "l2cap_sock_recvmsg")
     assert "rsp_defer" not in recv
     assert recv.index("err = l2cap_sock_defer(sk);") < recv.index("bt_sock_recvmsg")
+
+
+@pytest.mark.parametrize("name,sync", [
+    ("snd_pcm_delay", "snd_pcm_dma_buffer_sync(substream, SNDRV_DMA_SYNC_CPU);"),
+    ("snd_pcm_forward", "snd_pcm_dma_buffer_sync(substream, SNDRV_DMA_SYNC_DEVICE);"),
+    ("snd_pcm_rewind", "snd_pcm_dma_buffer_sync(substream, SNDRV_DMA_SYNC_DEVICE);"),
+])
+def test_pcm_sync_holds_buffer_access(trees, name, sync):
+    # A positive buffer_accessing count from before the state check to after the DMA sync makes
+    # HW_FREE (which takes it negative) fail with -EBUSY instead of freeing the buffer
+    _, new, _ = trees
+    body = function((new / "sound/core/pcm_native.c").read_text(), name)
+    take = body.index("if (!atomic_inc_unless_negative(&runtime->buffer_accessing))\n\t\treturn -EBUSY;")
+    give = body.index("atomic_dec(&runtime->buffer_accessing);")
+    assert take < body.index("snd_pcm_stream_lock_irq(substream);") < body.index(sync) < give
+    assert body.count("atomic_dec(&runtime->buffer_accessing);") == 1
+    # No way out between taking and giving back the count
+    assert "return" not in body[body.index("return -EBUSY;") + 1:give]
+    assert body.rstrip().endswith(("return ret;", "return err;"))
+
+
+def test_pcm_hw_free_still_excludes_buffer_access(trees):
+    _, new, _ = trees
+    body = function((new / "sound/core/pcm_native.c").read_text(), "snd_pcm_hw_free")
+    assert body.index("result = snd_pcm_buffer_access_lock(runtime);") < body.index(
+        "result = do_hw_free(substream);")
+
+
+def test_link_key_writers_take_the_link_keys_lock(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/hci_core.c").read_text()
+    assert src.count("static DEFINE_MUTEX(link_keys_lock);") == 1
+    lock, unlock = "mutex_lock(&link_keys_lock);", "mutex_unlock(&link_keys_lock);"
+    for name, step in (("hci_link_keys_clear", "list_del_rcu(&key->list);"),
+                       ("hci_remove_link_key", "list_del_rcu(&key->list);"),
+                       ("hci_del_link_key", "list_del_rcu(&key->list);"),
+                       ("hci_add_link_key", "key = __hci_add_link_key(hdev, conn, bdaddr, val, type, pin_len,")):
+        body = function(src, name)
+        assert body.index(lock) < body.index(step) < body.rindex(unlock), name
+    # The early exit of hci_remove_link_key() lets go of the lock
+    remove = function(src, "hci_remove_link_key")
+    assert remove.index(unlock) < remove.index("return -ENOENT;")
+    assert "lockdep_assert_held(&link_keys_lock);" in function(src, "__hci_add_link_key")
+    assert function(src, "hci_link_keys_lock").strip() == lock
+    assert function(src, "hci_link_keys_unlock").strip() == unlock
+    # hci_del_link_key() removes the key only while it is still on the list
+    delete = function(src, "hci_del_link_key")
+    assert delete.index("if (k == key) {") < delete.index("list_del_rcu(&key->list);")
+    # The lock is not in struct hci_dev: the vendor modules see that type
+    header = (new / "include/net/bluetooth/hci_core.h").read_text()
+    assert "link_keys_lock" not in KMI.definitions(header)[("struct", "hci_dev")]
+
+
+def test_smp_updates_link_keys_under_the_lock(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/smp.c").read_text()
+    body = function(src, "smp_notify_keys")
+    lock = body.index("hci_link_keys_lock(hdev);")
+    steps = ["key = __hci_add_link_key(hdev,", "mgmt_new_link_key(hdev, key, persistent);",
+             "list_del_rcu(&key->list);", "kfree_rcu(key, rcu);", "hci_link_keys_unlock(hdev);"]
+    pos = [body.index(st) for st in steps]
+    assert lock < pos[0] and pos == sorted(pos)
+    assert "hci_add_link_key(" not in body.replace("__hci_add_link_key(", "")
+    # hdev->lock stays out of it (ordered before the channel lock SMP holds)
+    assert "hci_dev_lock(" not in body
+
+
+def test_link_key_notify_deletes_debug_keys_by_reference(trees):
+    _, new, _ = trees
+    body = function((new / "net/bluetooth/hci_event.c").read_text(), "hci_link_key_notify_evt")
+    assert "list_del_rcu(" not in body and "kfree_rcu(" not in body
+    assert body.index("key->type == HCI_LK_DEBUG_COMBINATION") < body.index(
+        "hci_del_link_key(hdev, key);")
+
+
+def test_gro_pulls_from_frag0_only_while_it_is_valid(trees):
+    _, new, _ = trees
+    src = (new / "net/core/gro.c").read_text()
+    helper = function(src, "gro_try_pull_from_frag0")
+    assert helper.index("if (grow <= 0)\n\t\treturn true;") < helper.index(
+        "if (likely(NAPI_GRO_CB(skb)->frag0_len)) {") < helper.index(
+        "gro_pull_from_frag0(skb, grow);") < helper.index(
+        "return pskb_may_pull(skb, skb_gro_offset(skb));")
+    body = function(src, "dev_gro_receive")
+    assert "gro_pull_from_frag0(" not in body and "\npull:\n" not in body
+    # A held packet has its headers in the linear part before it goes on the list
+    hold = body.index("if (unlikely(!gro_try_pull_from_frag0(skb)))\n\t\tgoto normal;")
+    assert body.index("if (NAPI_GRO_CB(skb)->flush)\n\t\tgoto normal;") < hold < body.index(
+        "list_add(&skb->list, &gro_list->list);")
+    normal = body.index("\nnormal:\n")
+    assert re.fullmatch(r"\s*ret = GRO_NORMAL;\s*gro_try_pull_from_frag0\(skb\);\s*goto ok;\s*",
+                        body[normal + len("\nnormal:\n"):])
+
+
+@pytest.mark.parametrize("path,name,pull", [
+    ("net/ipv4/udp_offload.c", "udp_gro_receive_segment",
+     "if (!pskb_may_pull(skb, skb_gro_offset(skb))) {"),
+    ("net/ipv4/esp4_offload.c", "esp4_gro_receive", "if (!pskb_pull(skb, offset))"),
+    ("net/ipv6/esp6_offload.c", "esp6_gro_receive", "if (!pskb_pull(skb, offset))"),
+])
+def test_gro_direct_pulls_invalidate_frag0_first(trees, path, name, pull):
+    _, new, _ = trees
+    body = function((new / path).read_text(), name)
+    assert body.count(pull) == 1
+    at = body.index(pull)
+    assert body.rindex("skb_gro_frag0_invalidate(skb);", 0, at) == body.rindex(";", 0, at) - len(
+        "skb_gro_frag0_invalidate(skb)")
+
+
+def test_gro_header_slow_keeps_its_6_1_form(trees):
+    # 6.1 clears frag0 (pointer and length) after a successful slow pull, and
+    # skb_gro_network_header() falls back to skb->data on a NULL frag0; the vendor modules have
+    # both compiled in, so gro.h stays unchanged
+    orig, new, _ = trees
+    assert (new / "include/net/gro.h").read_bytes() == (orig / "include/net/gro.h").read_bytes()
+    gro = (new / "include/net/gro.h").read_text()
+    slow = inline_body(gro, "skb_gro_header_slow")
+    assert slow.index("if (!pskb_may_pull(skb, hlen))") < slow.index("skb_gro_frag0_invalidate(skb);")
+    invalidate = inline_body(gro, "skb_gro_frag0_invalidate")
+    assert "NAPI_GRO_CB(skb)->frag0 = NULL;" in invalidate
+    assert "NAPI_GRO_CB(skb)->frag0_len = 0;" in invalidate
