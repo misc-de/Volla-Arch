@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261209.1530
+pkgver=20261210.0759
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -28,7 +28,7 @@ conflicts_aarch64=(
 	"cjson>1.7.19-1"  # linked by lpac
 	"cryptsetup>2.8.9-1"  # linked by plinius-crypt
 	"curl>8.23.0-2"  # linked by lpac
-	"dbus>1.16.4-1"  # linked by bluez-obex-plinius
+	"dbus>1.16.6-1"  # linked by bluez-obex-plinius
 	"dconf>51.0-1"  # linked by phosh-plinius
 	"espeak-ng>1.52.0-1"  # linked by plinius-speech
 	"evince>1:48.5-1"  # linked by phosh-plinius
@@ -76,7 +76,7 @@ conflicts_aarch64=(
 	"libcloudproviders>0.4.2-1"  # linked by gtk3-plinius
 	"libcmatrix>0.0.4-2"  # linked by chatty-plinius
 	"libcolord>1.4.8-2"  # linked by gtk3-plinius
-	"libcups>2:2.4.20-2"  # linked by cups-plinius
+	"libcups>2:2.4.21-1"  # linked by cups-plinius
 	"libdisplay-info>0.3.0-1"  # linked by phoc-plinius
 	"libdrm>2.4.134-1"  # linked by buffybox
 	"libebur128>1.2.6-2"  # linked by pipewire-audio-plinius
@@ -85,18 +85,18 @@ conflicts_aarch64=(
 	"libfreeaptx>0.2.2-1"  # linked by pipewire-audio-plinius
 	"libgbinder>1.1.56-1"  # linked by biomd
 	"libgcc>16.1.1+r12+g301eb08fa2c5-1"  # linked by audio-hal-bridge
-	"libgcrypt>1.12.4-1"  # linked by gnome-keyring-plinius
+	"libgcrypt>1.12.5-1"  # linked by gnome-keyring-plinius
 	"libgee>0.20.8-1"  # linked by gnome-calls-plinius
 	"libglibutil>1.0.83-1"  # linked by libdbusaccess
 	"libglvnd>1.7.0-3"  # linked by gl4es
 	"libgmobile>0.7.5-1"  # linked by phoc-plinius
 	"libgoa>3.58.1-1"  # linked by gnome-control-center-plinius
-	"libgtop>2.41.4-1"  # linked by gnome-control-center-plinius
+	"libgtop>2.41.5-1"  # linked by gnome-control-center-plinius
 	"libgudev>238-4"  # linked by gnome-control-center-plinius
 	"libgweather-4>4.6.0-1"  # linked by gnome-clocks-plinius
 	"libhandy>1.8.3-3"  # linked by stevia-plinius
 	"libibus>1.5.35-1"  # linked by gnome-control-center-plinius
-	"libical>4.0.8-1"  # linked by phosh-plinius
+	"libical>4.0.9-1"  # linked by phosh-plinius
 	"libinih>62-2"  # linked by buffybox
 	"libinput>1.32.0-2"  # linked by buffybox
 	"libjpeg-turbo>3.2.1-1"  # linked by salutations
@@ -112,7 +112,7 @@ conflicts_aarch64=(
 	"libnotify>0.8.9-1"  # linked by geoclue-plinius
 	"libpaper>2.2.8-1"  # linked by cups-plinius
 	"libpeas-2>2.2.1-1"  # linked by gnome-calls-plinius
-	"libphonenumber>1:9.0.45-1"  # linked by chatty-plinius
+	"libphonenumber>1:9.0.45-2"  # linked by chatty-plinius
 	"libpipewire>1:1.6.12-1"  # linked by audio-hal-bridge
 	"libpulse>17.0+r134+g77d25a1e6-2"  # linked by gnome-control-center-plinius
 	"libpwquality>1.4.5-7"  # linked by gnome-control-center-plinius
@@ -161,7 +161,7 @@ conflicts_aarch64=(
 	"smbclient>2:4.25.1-1"  # linked by gnome-control-center-plinius
 	"sofia-sip>1.13.20-1"  # linked by gnome-calls-plinius
 	"spandsp>3.1.2-1"  # linked by pipewire-audio-plinius
-	"sqlite>3.54.1-1"  # linked by biomd
+	"sqlite>3.55.0-1"  # linked by biomd
 	"systemd>262.2-1"  # core list
 	"systemd-libs>262.2-1"  # linked by bluebinder
 	"tinysparql>3.12.0-1"  # linked by gnome-usage-plinius
