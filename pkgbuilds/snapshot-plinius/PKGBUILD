@@ -2,8 +2,8 @@
 
 pkgname=snapshot-plinius
 pkgver=51.0
-pkgrel=17
-pkgdesc="GNOME Snapshot (camera) with a flash button, the last camera kept, real photos with noise reduction, exposure and scene settings through camera-hal-bridge, a top bar below the front camera and the thumbnail opening the default app for pictures instead of the own gallery"
+pkgrel=18
+pkgdesc="GNOME Snapshot (camera) with a flash button, the last camera kept, real photos with noise reduction, exposure and scene settings through camera-hal-bridge, the place of a photo on request and a hint to hold still during long shots, a top bar below the front camera and the thumbnail opening the default app for pictures instead of the own gallery"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://apps.gnome.org/Snapshot"
 license=(GPL-3.0-or-later)
@@ -29,6 +29,7 @@ source=(
 	0006-window-The-thumbnail-opens-the-default-app-instead-of.patch
 	0007-camera-Noise-reduction-and-exposure-for-cameras-of-c.patch
 	0008-camera-A-video-resolution-button-for-cameras-of-came.patch
+	0009-camera-Location-in-photos-and-a-hint-to-hold-still-t.patch
 )
 sha256sums=('SKIP'
             '58e5813ca0f9ee847a7e98e54451dd8a8fd4cbef795b1850be5266405e605b71'
@@ -37,7 +38,8 @@ sha256sums=('SKIP'
             '8a45e7b9a2fd216d0aff9bc3dc32fb8adad6e409125048de3705c84d21c6faf6'
             '354a84d211a81a7c71a184f9d92a3bede6653293804ff1554e147e4aae12fa07'
             '368129541d9695d96b1b0050f8605c6290e6719b8f25233cb417667a54a0eb4d'
-            '04e24e5892ab5b711b12b3cbc23d61cd75d5ccc0e30a01a3c55125a3a8c8fc6a')
+            '04e24e5892ab5b711b12b3cbc23d61cd75d5ccc0e30a01a3c55125a3a8c8fc6a'
+            'eff1229279a533738097c4d3fe76326509e25fe3d73936c1290dab024cea3847')
 
 prepare() {
 	# The flash LED (plinius-torch) as off, a lamp with a dimmer or a flash for pictures,
@@ -63,6 +65,10 @@ prepare() {
 	# encoder) among the stream sizes camera-hal-bridge offers; aperture's viewfinder gets a
 	# video-size property for it
 	patch -d snapshot -Np1 -i "$srcdir/0008-camera-A-video-resolution-button-for-cameras-of-came.patch"
+	# Save Location (off by default) puts where a photo is taken into its EXIF: the place
+	# comes from the location portal and goes to camera-hal-bridge's TakePictureWithOptions.
+	# A photo of the bridge that takes longer (night, HDR) shows "Hold Still" until it is done
+	patch -d snapshot -Np1 -i "$srcdir/0009-camera-Location-in-photos-and-a-hint-to-hold-still-t.patch"
 
 	# Fetch the crates now (CARGO_HOME as in src/meson.build), not during the build
 	cd snapshot

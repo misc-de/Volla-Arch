@@ -1,0 +1,853 @@
+From 7210b8e91f2822fcba304c6e55bcdcc4e077ddf1 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 15:20:33 +0100
+Subject: [PATCH] camera: Location in photos and a hint to hold still, through
+ camera-hal-bridge
+
+A new setting, Save Location (save-location, off by default), puts where a
+photo of a camera-hal-bridge camera is taken into its EXIF. While it is on
+and such a camera is being looked at, a session of the location portal
+keeps the latest fix; the system asks the user once whether Snapshot may
+know the place. A photo takes the fix if it is at most ten minutes old,
+through the bridge's TakePictureWithOptions; a bridge without that method
+takes it without the place. If the portal says no, the setting goes off
+again and a toast says so.
+
+A photo of the bridge that takes longer than 400 ms (in the dark with noise
+reduction, or HDR of three exposures) shows "Hold Still" until it is done.
+The timeout of a photo goes up to 30 s for HDR.
+---
+ data/org.gnome.Snapshot.gschema.xml.in  |   5 +
+ data/resources/style.css                |   5 +
+ data/resources/ui/camera.ui             |  18 ++
+ data/resources/ui/preferences_window.ui |   8 +
+ po/de.po                                |  16 ++
+ po/es.po                                |  16 ++
+ po/fr.po                                |  16 ++
+ po/it.po                                |  16 ++
+ po/nl.po                                |  16 ++
+ po/pl.po                                |  16 ++
+ po/pt.po                                |  16 ++
+ po/ru.po                                |  16 ++
+ src/camera_bridge.rs                    |  37 ++-
+ src/location.rs                         | 284 ++++++++++++++++++++++++
+ src/main.rs                             |   1 +
+ src/widgets/camera.rs                   |  78 ++++++-
+ src/widgets/preferences_window.rs       |   1 +
+ 17 files changed, 558 insertions(+), 7 deletions(-)
+ create mode 100644 src/location.rs
+
+diff --git a/data/org.gnome.Snapshot.gschema.xml.in b/data/org.gnome.Snapshot.gschema.xml.in
+index aa329d2..c2f56d2 100644
+--- a/data/org.gnome.Snapshot.gschema.xml.in
++++ b/data/org.gnome.Snapshot.gschema.xml.in
+@@ -49,6 +49,11 @@
+       <summary>Play shutter sound</summary>
+       <description>Whether to play a shutter sound when taking pictures</description>
+     </key>
++    <key name="save-location" type="b">
++      <default>false</default>
++      <summary>Save location</summary>
++      <description>Whether photos of camera-hal-bridge cameras get the place where they were taken, from the location portal</description>
++    </key>
+     <key name="show-composition-guidelines" type="b">
+       <default>false</default>
+       <summary>Show composition guidelines</summary>
+diff --git a/data/resources/style.css b/data/resources/style.css
+index 2a4040c..a955931 100644
+--- a/data/resources/style.css
++++ b/data/resources/style.css
+@@ -88,6 +88,11 @@ camera.portrait .recording-label {
+   margin-bottom: 24px;
+ }
+ 
++camera .hold-still-label {
++  padding: 12px 24px;
++  border-radius: 500px;
++}
++
+ /* Phones in portrait: the top bar starts below the front camera and its light
+    ring, and the mode toggles are easier to hit */
+ camera.mobile .top.controlsframe {
+diff --git a/data/resources/ui/camera.ui b/data/resources/ui/camera.ui
+index 551ba3b..a771d66 100644
+--- a/data/resources/ui/camera.ui
++++ b/data/resources/ui/camera.ui
+@@ -99,6 +99,24 @@
+                   <object class="GtkWindowHandle">
+                     <child>
+                       <object class="GtkOverlay">
++                        <child type="overlay">
++                          <object class="GtkRevealer" id="hold_still_revealer">
++                            <property name="halign">center</property>
++                            <property name="valign">center</property>
++                            <property name="can-target">False</property>
++                            <property name="transition-type">crossfade</property>
++                            <child>
++                              <object class="GtkLabel">
++                                <property name="label" translatable="yes">Hold Still</property>
++                                <style>
++                                  <class name="hold-still-label"/>
++                                  <class name="heading"/>
++                                  <class name="osd"/>
++                                </style>
++                              </object>
++                            </child>
++                          </object>
++                        </child>
+                         <child type="overlay">
+                           <object class="GtkRevealer" id="recording_revealer">
+                             <property name="halign">center</property>
+diff --git a/data/resources/ui/preferences_window.ui b/data/resources/ui/preferences_window.ui
+index b10ef3a..333b01f 100644
+--- a/data/resources/ui/preferences_window.ui
++++ b/data/resources/ui/preferences_window.ui
+@@ -23,6 +23,14 @@
+                 <property name="use-underline">True</property>
+               </object>
+             </child>
++            <child>
++              <object class="AdwSwitchRow">
++                <property name="title" translatable="yes">Save _Location</property>
++                <property name="subtitle" translatable="yes">Store where photos are taken in them</property>
++                <property name="action-name">preferences-window.save-location</property>
++                <property name="use-underline">True</property>
++              </object>
++            </child>
+           </object>
+         </child>
+         <child>
+diff --git a/po/de.po b/po/de.po
+index ad251c1..9a01eb7 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -567,3 +567,19 @@ msgstr "Glühlampe"
+ #: data/resources/ui/camera.ui
+ msgid "Video Resolution"
+ msgstr "Videoauflösung"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Save _Location"
++msgstr "_Ort speichern"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Store where photos are taken in them"
++msgstr "Speichert in Fotos, wo sie aufgenommen wurden"
++
++#: data/resources/ui/camera.ui
++msgid "Hold Still"
++msgstr "Bitte stillhalten"
++
++#: src/widgets/camera.rs
++msgid "Photos Are Saved Without Location"
++msgstr "Fotos werden ohne Ort gespeichert"
+diff --git a/po/es.po b/po/es.po
+index 060fd59..1003e18 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -552,3 +552,19 @@ msgstr "Incandescente"
+ #: data/resources/ui/camera.ui
+ msgid "Video Resolution"
+ msgstr "Resolución de vídeo"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Save _Location"
++msgstr "Guardar _ubicación"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Store where photos are taken in them"
++msgstr "Guarda en las fotos dónde se tomaron"
++
++#: data/resources/ui/camera.ui
++msgid "Hold Still"
++msgstr "No se mueva"
++
++#: src/widgets/camera.rs
++msgid "Photos Are Saved Without Location"
++msgstr "Las fotos se guardan sin ubicación"
+diff --git a/po/fr.po b/po/fr.po
+index 2d28524..00ae439 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -570,3 +570,19 @@ msgstr "Incandescent"
+ #: data/resources/ui/camera.ui
+ msgid "Video Resolution"
+ msgstr "Résolution vidéo"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Save _Location"
++msgstr "Enregistrer la _position"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Store where photos are taken in them"
++msgstr "Enregistre dans les photos l’endroit de la prise de vue"
++
++#: data/resources/ui/camera.ui
++msgid "Hold Still"
++msgstr "Ne bougez pas"
++
++#: src/widgets/camera.rs
++msgid "Photos Are Saved Without Location"
++msgstr "Les photos sont enregistrées sans position"
+diff --git a/po/it.po b/po/it.po
+index 98c88cf..94a0ebc 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -548,3 +548,19 @@ msgstr "Incandescenza"
+ #: data/resources/ui/camera.ui
+ msgid "Video Resolution"
+ msgstr "Risoluzione video"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Save _Location"
++msgstr "Salva _posizione"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Store where photos are taken in them"
++msgstr "Salva nelle foto il luogo dello scatto"
++
++#: data/resources/ui/camera.ui
++msgid "Hold Still"
++msgstr "Restare fermi"
++
++#: src/widgets/camera.rs
++msgid "Photos Are Saved Without Location"
++msgstr "Le foto vengono salvate senza posizione"
+diff --git a/po/nl.po b/po/nl.po
+index 6daacee..5186b3d 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -568,3 +568,19 @@ msgstr "Gloeilamp"
+ #: data/resources/ui/camera.ui
+ msgid "Video Resolution"
+ msgstr "Videoresolutie"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Save _Location"
++msgstr "_Locatie opslaan"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Store where photos are taken in them"
++msgstr "Slaat in foto’s op waar ze zijn genomen"
++
++#: data/resources/ui/camera.ui
++msgid "Hold Still"
++msgstr "Stilhouden"
++
++#: src/widgets/camera.rs
++msgid "Photos Are Saved Without Location"
++msgstr "Foto’s worden zonder locatie opgeslagen"
+diff --git a/po/pl.po b/po/pl.po
+index f4bfd63..901a315 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -546,3 +546,19 @@ msgstr "Żarówka"
+ #: data/resources/ui/camera.ui
+ msgid "Video Resolution"
+ msgstr "Rozdzielczość wideo"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Save _Location"
++msgstr "Zapisuj _lokalizację"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Store where photos are taken in them"
++msgstr "Zapisuje w zdjęciach miejsce ich wykonania"
++
++#: data/resources/ui/camera.ui
++msgid "Hold Still"
++msgstr "Nie ruszaj się"
++
++#: src/widgets/camera.rs
++msgid "Photos Are Saved Without Location"
++msgstr "Zdjęcia są zapisywane bez lokalizacji"
+diff --git a/po/pt.po b/po/pt.po
+index e8ace09..2e4e19d 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -568,3 +568,19 @@ msgstr "Incandescente"
+ #: data/resources/ui/camera.ui
+ msgid "Video Resolution"
+ msgstr "Resolução de vídeo"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Save _Location"
++msgstr "Guardar _localização"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Store where photos are taken in them"
++msgstr "Guarda nas fotos o local onde foram tiradas"
++
++#: data/resources/ui/camera.ui
++msgid "Hold Still"
++msgstr "Não se mexa"
++
++#: src/widgets/camera.rs
++msgid "Photos Are Saved Without Location"
++msgstr "As fotos são guardadas sem localização"
+diff --git a/po/ru.po b/po/ru.po
+index 228f6a5..22bcf9a 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -562,3 +562,19 @@ msgstr "Лампа накаливания"
+ #: data/resources/ui/camera.ui
+ msgid "Video Resolution"
+ msgstr "Разрешение видео"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Save _Location"
++msgstr "Сохранять _местоположение"
++
++#: data/resources/ui/preferences_window.ui
++msgid "Store where photos are taken in them"
++msgstr "Записывать в фото место съёмки"
++
++#: data/resources/ui/camera.ui
++msgid "Hold Still"
++msgstr "Не двигайтесь"
++
++#: src/widgets/camera.rs
++msgid "Photos Are Saved Without Location"
++msgstr "Фото сохраняются без местоположения"
+diff --git a/src/camera_bridge.rs b/src/camera_bridge.rs
+index 02e36e0..cb33a04 100644
+--- a/src/camera_bridge.rs
++++ b/src/camera_bridge.rs
+@@ -7,13 +7,17 @@
+ //! real photo through the HAL on `org.plinius.CameraBridge.TakePicture` and
+ //! writes it where asked; it also sets the HAL's scene mode, white balance,
+ //! exposure compensation and multi-frame noise reduction for all its cameras.
++//! With `TakePictureWithOptions` the photo's EXIF also gets where it was taken.
+ use gtk::{gio, glib, prelude::*};
+ 
++use crate::location::Place;
++
+ const BRIDGE: &str = "org.plinius.CameraBridge";
+ const BRIDGE_PATH: &str = "/org/plinius/CameraBridge";
+ const NODE_PREFIX: &str = "hal_camera_";
+-/// A photo takes up to about 2 s, with noise reduction in the dark
+-const PICTURE_TIMEOUT_MS: i32 = 15000;
++/// A photo takes up to about 2 s, with noise reduction in the dark, longer as
++/// HDR of three exposures
++const PICTURE_TIMEOUT_MS: i32 = 30000;
+ const CALL_TIMEOUT_MS: i32 = 2000;
+ 
+ #[derive(Debug)]
+@@ -40,23 +44,44 @@ impl CameraBridge {
+             .filter(|name| name.starts_with(NODE_PREFIX))
+     }
+ 
+-    /// Takes a photo with the streaming camera `node` as a JPEG at `path`;
+-    /// returns once the file is written
++    /// Takes a photo with the streaming camera `node` as a JPEG at `path`,
++    /// with `place` in its EXIF if given; returns once the file is written. An
++    /// older bridge without `TakePictureWithOptions` takes it without the place.
+     pub async fn take_picture(
+         &self,
+         node: &str,
+         path: &std::path::Path,
++        place: Option<Place>,
+     ) -> Result<(), glib::Error> {
+         let path = path.to_str().ok_or_else(|| {
+             glib::Error::new(gio::IOErrorEnum::InvalidFilename, "path is not UTF-8")
+         })?;
++        if let Some(place) = place {
++            let res = self
++                .call_picture(
++                    "TakePictureWithOptions",
++                    &(node, path, place.to_options()).to_variant(),
++                )
++                .await;
++            match res {
++                Err(err) if err.matches(gio::DBusError::UnknownMethod) => {
++                    log::warn!("The camera bridge cannot save the place of a photo: {err}");
++                }
++                res => return res,
++            }
++        }
++        self.call_picture("TakePicture", &(node, path).to_variant())
++            .await
++    }
++
++    async fn call_picture(&self, method: &str, args: &glib::Variant) -> Result<(), glib::Error> {
+         self.bus
+             .call_future(
+                 Some(BRIDGE),
+                 BRIDGE_PATH,
+                 BRIDGE,
+-                "TakePicture",
+-                Some(&(node, path).to_variant()),
++                method,
++                Some(args),
+                 None,
+                 gio::DBusCallFlags::NONE,
+                 PICTURE_TIMEOUT_MS,
+diff --git a/src/location.rs b/src/location.rs
+new file mode 100644
+index 0000000..82a9f7a
+--- /dev/null
++++ b/src/location.rs
+@@ -0,0 +1,284 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//! Where a photo is taken, for its EXIF, when the user wants that.
++//!
++//! The place comes from the location portal (`org.freedesktop.portal.Location`):
++//! the system asks the user once whether Snapshot may know it, and the user can
++//! take that back in the privacy settings. While the setting `save-location` is
++//! on and the camera runs, a portal session keeps the latest fix; a photo gets
++//! it if it is recent enough.
++use std::cell::{Cell, RefCell};
++use std::rc::Rc;
++use std::time::{Duration, SystemTime, UNIX_EPOCH};
++
++use gtk::{gio, glib, prelude::*};
++
++const PORTAL: &str = "org.freedesktop.portal.Desktop";
++const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
++const LOCATION_IFACE: &str = "org.freedesktop.portal.Location";
++const REQUEST_IFACE: &str = "org.freedesktop.portal.Request";
++const SESSION_IFACE: &str = "org.freedesktop.portal.Session";
++/// GeoClue's accuracy level "exact": a photo's place should be the street, not the town
++const ACCURACY_EXACT: u32 = 5;
++/// An older fix is not where the photo is taken any more
++const MAX_AGE: Duration = Duration::from_secs(10 * 60);
++const CALL_TIMEOUT_MS: i32 = 10000;
++
++/// A place as the bridge takes it
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct Place {
++    pub latitude: f64,
++    pub longitude: f64,
++    pub altitude: f64,
++    /// When it was found, seconds since 1970
++    pub time: i64,
++}
++
++impl Place {
++    /// The options of `TakePictureWithOptions` for this place
++    pub fn to_options(self) -> glib::VariantDict {
++        let dict = glib::VariantDict::new(None);
++        dict.insert("latitude", self.latitude);
++        dict.insert("longitude", self.longitude);
++        dict.insert("altitude", self.altitude);
++        dict.insert("location-time", self.time);
++        dict
++    }
++
++    /// From the portal's `LocationUpdated`; the altitude it does not know is
++    /// -1.7976931348623157e308, which goes in as 0
++    fn from_portal(location: &glib::VariantDict) -> Option<Self> {
++        let latitude = location.lookup::<f64>("Latitude").ok()??;
++        let longitude = location.lookup::<f64>("Longitude").ok()??;
++        let altitude = location
++            .lookup::<f64>("Altitude")
++            .ok()
++            .flatten()
++            .filter(|altitude| altitude.is_finite() && altitude.abs() < 1e5)
++            .unwrap_or(0.0);
++        let time = location
++            .lookup::<(u64, u64)>("Timestamp")
++            .ok()
++            .flatten()
++            .map(|(seconds, _)| seconds as i64)
++            .unwrap_or_else(now);
++        Some(Self {
++            latitude,
++            longitude,
++            altitude,
++            time,
++        })
++    }
++}
++
++fn now() -> i64 {
++    SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map(|d| d.as_secs() as i64)
++        .unwrap_or(0)
++}
++
++#[derive(Debug, Default)]
++struct State {
++    session: Option<String>,
++    subscriptions: Vec<gio::SignalSubscription>,
++}
++
++/// The portal session while the place is wanted
++#[derive(Debug)]
++pub struct Location {
++    bus: gio::DBusConnection,
++    state: RefCell<State>,
++    last: Cell<Option<Place>>,
++    /// Between `start` and `stop`
++    active: Cell<bool>,
++    /// Counts the starts, so that a late answer of an old one changes nothing
++    generation: Cell<u32>,
++}
++
++impl Location {
++    pub fn new() -> Option<Rc<Self>> {
++        let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
++            .inspect_err(|err| log::warn!("No session bus for the location portal: {err}"))
++            .ok()?;
++        Some(Rc::new(Self {
++            bus,
++            state: RefCell::default(),
++            last: Cell::new(None),
++            active: Cell::new(false),
++            generation: Cell::new(0),
++        }))
++    }
++
++    /// The place for a photo now: the latest fix, unless it is too old
++    pub fn place(&self) -> Option<Place> {
++        self.last
++            .get()
++            .filter(|place| now() - place.time <= MAX_AGE.as_secs() as i64)
++    }
++
++    /// Starts a portal session; `denied` runs if the user (or the portal) says
++    /// no
++    pub fn start(self: &Rc<Self>, denied: impl Fn() + 'static) {
++        if self.active.replace(true) {
++            return;
++        }
++        let generation = self.generation.get().wrapping_add(1);
++        self.generation.set(generation);
++        let this = self.clone();
++        glib::spawn_future_local(async move {
++            if let Err(err) = this.run(generation).await {
++                log::warn!("No place for photos: {err}");
++                if this.generation.get() == generation {
++                    this.stop();
++                    denied();
++                }
++            }
++        });
++    }
++
++    async fn run(self: &Rc<Self>, generation: u32) -> Result<(), glib::Error> {
++        // Names of our session and request objects, as the portal makes them
++        let sender = self
++            .bus
++            .unique_name()
++            .map(|name| name.trim_start_matches(':').replace('.', "_"))
++            .unwrap_or_default();
++        let token = format!("snapshot{}_{generation}", std::process::id());
++
++        let options = glib::VariantDict::new(None);
++        options.insert("session_handle_token", token.as_str());
++        options.insert("accuracy", ACCURACY_EXACT);
++        let reply = self
++            .bus
++            .call_future(
++                Some(PORTAL),
++                PORTAL_PATH,
++                LOCATION_IFACE,
++                "CreateSession",
++                Some(&(options,).to_variant()),
++                Some(glib::VariantTy::new("(o)").unwrap()),
++                gio::DBusCallFlags::NONE,
++                CALL_TIMEOUT_MS,
++            )
++            .await?;
++        let session = reply.child_value(0).str().unwrap_or_default().to_owned();
++        if self.generation.get() != generation {
++            self.close_session(&session);
++            return Ok(());
++        }
++
++        // The bus matches arg0 only on strings, the session is an object path:
++        // the callback compares it
++        let weak = Rc::downgrade(self);
++        let ours = session.clone();
++        let fixes = self.bus.subscribe_to_signal(
++            Some(PORTAL),
++            Some(LOCATION_IFACE),
++            Some("LocationUpdated"),
++            Some(PORTAL_PATH),
++            None,
++            gio::DBusSignalFlags::NONE,
++            move |signal| {
++                let Some(this) = weak.upgrade() else {
++                    return;
++                };
++                if signal.parameters.child_value(0).str() != Some(ours.as_str()) {
++                    return;
++                }
++                let location = glib::VariantDict::new(Some(&signal.parameters.child_value(1)));
++                if let Some(place) = Place::from_portal(&location) {
++                    this.last.set(Some(place));
++                }
++            },
++        );
++
++        // Start answers through a request object; subscribed before the call,
++        // so that no answer is missed
++        let request = format!("{PORTAL_PATH}/request/{sender}/{token}");
++        let (answer_tx, answer_rx) = futures_channel::oneshot::channel::<u32>();
++        let answer_tx = RefCell::new(Some(answer_tx));
++        let answer = self.bus.subscribe_to_signal(
++            Some(PORTAL),
++            Some(REQUEST_IFACE),
++            Some("Response"),
++            Some(&request),
++            None,
++            gio::DBusSignalFlags::NONE,
++            move |signal| {
++                let response = signal.parameters.child_value(0).get::<u32>().unwrap_or(2);
++                if let Some(tx) = answer_tx.borrow_mut().take() {
++                    let _ = tx.send(response);
++                }
++            },
++        );
++        {
++            let mut state = self.state.borrow_mut();
++            state.session = Some(session.clone());
++            state.subscriptions = vec![fixes];
++        }
++
++        let session_path = glib::variant::ObjectPath::try_from(session.as_str()).map_err(|_| {
++            glib::Error::new(gio::IOErrorEnum::InvalidData, "no session from the portal")
++        })?;
++        let start = glib::VariantDict::new(None);
++        start.insert("handle_token", token.as_str());
++        self.bus
++            .call_future(
++                Some(PORTAL),
++                PORTAL_PATH,
++                LOCATION_IFACE,
++                "Start",
++                Some(&(session_path, "", start).to_variant()),
++                None,
++                gio::DBusCallFlags::NONE,
++                CALL_TIMEOUT_MS,
++            )
++            .await?;
++        let response = answer_rx.await.unwrap_or(2);
++        drop(answer);
++        if response != 0 {
++            return Err(glib::Error::new(
++                gio::IOErrorEnum::PermissionDenied,
++                "the location portal said no",
++            ));
++        }
++        log::debug!("Location portal session {session} started");
++        Ok(())
++    }
++
++    fn close_session(&self, session: &str) {
++        self.bus.call(
++            Some(PORTAL),
++            session,
++            SESSION_IFACE,
++            "Close",
++            None,
++            None,
++            gio::DBusCallFlags::NONE,
++            CALL_TIMEOUT_MS,
++            gio::Cancellable::NONE,
++            |_| {},
++        );
++    }
++
++    /// Ends the session and forgets the place
++    pub fn stop(&self) {
++        self.active.set(false);
++        self.generation.set(self.generation.get().wrapping_add(1));
++        let session = {
++            let mut state = self.state.borrow_mut();
++            state.subscriptions.clear();
++            state.session.take()
++        };
++        if let Some(session) = session {
++            self.close_session(&session);
++        }
++        self.last.set(None);
++    }
++}
++
++impl Drop for Location {
++    fn drop(&mut self) {
++        self.stop();
++    }
++}
+diff --git a/src/main.rs b/src/main.rs
+index 81e1d01..9151336 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -4,6 +4,7 @@ mod config;
+ mod application;
+ mod camera_bridge;
+ mod enums;
++mod location;
+ mod torch;
+ mod utils;
+ mod widgets;
+diff --git a/src/widgets/camera.rs b/src/widgets/camera.rs
+index e86b6fe..e4b4836 100644
+--- a/src/widgets/camera.rs
++++ b/src/widgets/camera.rs
+@@ -12,6 +12,7 @@ use gtk::{gio, glib};
+ use super::CameraControls;
+ use crate::camera_bridge::CameraBridge;
+ use crate::enums::ControlsLayout;
++use crate::location::Location;
+ use crate::torch::Torch;
+ use crate::{config, utils};
+ 
+@@ -19,6 +20,9 @@ use crate::{config, utils};
+ /// camera's exposure needs a moment to follow the light, whether the picture
+ /// comes from the running preview or from camera-hal-bridge.
+ const FLASH_LEAD: std::time::Duration = std::time::Duration::from_millis(800);
++/// A photo of camera-hal-bridge that takes longer than this (in the dark, or HDR
++/// of several exposures) asks to hold still until it is done
++const HOLD_STILL_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+ 
+ mod imp {
+     use std::cell::{Cell, OnceCell, RefCell};
+@@ -58,6 +62,11 @@ mod imp {
+         pub flashing: Cell<bool>,
+         /// camera-hal-bridge, for real photos and scene settings
+         pub bridge: OnceCell<CameraBridge>,
++        /// Where photos are taken, while `save-location` is on
++        pub location: OnceCell<std::rc::Rc<Location>>,
++        /// Counts the photos of the bridge, so that the hint to hold still
++        /// shows only while one is being taken
++        pub bridge_pictures: Cell<u32>,
+         /// Where stored pictures show up
+         pub gallery: glib::WeakRef<crate::Gallery>,
+ 
+@@ -68,6 +77,8 @@ mod imp {
+         #[template_child]
+         pub dual_portrait_bp: TemplateChild<adw::Breakpoint>,
+ 
++        #[template_child]
++        pub hold_still_revealer: TemplateChild<gtk::Revealer>,
+         #[template_child]
+         pub recording_revealer: TemplateChild<gtk::Revealer>,
+         #[template_child]
+@@ -500,7 +511,29 @@ impl Camera {
+             if imp.settings().boolean("play-shutter-sound") {
+                 self.play_shutter_sound();
+             }
+-            match bridge.take_picture(&node, &path).await {
++            let place = imp.location.get().and_then(|location| location.place());
++            if imp.settings().boolean("save-location") && place.is_none() {
++                log::info!("No place known yet, the photo goes without one");
++            }
++            let picture = imp.bridge_pictures.get().wrapping_add(1);
++            imp.bridge_pictures.set(picture);
++            glib::timeout_add_local_once(
++                HOLD_STILL_DELAY,
++                glib::clone!(
++                    #[weak(rename_to = obj)]
++                    self,
++                    move || {
++                        let imp = obj.imp();
++                        if imp.bridge_pictures.get() == picture {
++                            imp.hold_still_revealer.set_reveal_child(true);
++                        }
++                    }
++                ),
++            );
++            let res = bridge.take_picture(&node, &path, place).await;
++            imp.bridge_pictures.set(picture.wrapping_add(1));
++            imp.hold_still_revealer.set_reveal_child(false);
++            match res {
+                 Ok(()) => {
+                     self.picture_stored(Some(&gio::File::for_path(&path)));
+                     return Ok(());
+@@ -657,6 +690,42 @@ impl Camera {
+         self.imp().page_visible.set(visible);
+         self.update_idle_inhibit();
+         self.update_torch();
++        self.update_location();
++    }
++
++    /// Asks the location portal for the place while it is wanted: the setting
++    /// is on and a camera of camera-hal-bridge is being looked at. If the
++    /// user says no, the setting goes off again.
++    fn update_location(&self) {
++        let imp = self.imp();
++        let Some(location) = imp.location.get() else {
++            return;
++        };
++        let wanted = imp.settings().boolean("save-location")
++            && imp.page_visible.get()
++            && imp
++                .viewfinder
++                .camera()
++                .as_ref()
++                .and_then(CameraBridge::node)
++                .is_some();
++        if !wanted {
++            location.stop();
++            return;
++        }
++        location.start(glib::clone!(
++            #[weak(rename_to = obj)]
++            self,
++            move || {
++                obj.imp()
++                    .settings()
++                    .set_boolean("save-location", false)
++                    .ok();
++                if let Some(window) = obj.root().and_downcast::<crate::Window>() {
++                    window.send_toast(&gettext("Photos Are Saved Without Location"));
++                }
++            }
++        ));
+     }
+ 
+     fn setup_flash(&self) {
+@@ -723,6 +792,9 @@ impl Camera {
+             return;
+         };
+         imp.bridge.set(bridge).unwrap();
++        if let Some(location) = Location::new() {
++            imp.location.set(location).unwrap();
++        }
+ 
+         let settings = imp.settings();
+         let actions = gio::SimpleActionGroup::new();
+@@ -745,6 +817,8 @@ impl Camera {
+                         obj.send_bridge_settings();
+                     } else if key == "video-resolution" {
+                         obj.update_video_resolution();
++                    } else if key == "save-location" {
++                        obj.update_location();
+                     }
+                 }
+             ),
+@@ -755,6 +829,7 @@ impl Camera {
+             move |_| {
+                 obj.send_bridge_settings();
+                 obj.update_video_resolution();
++                obj.update_location();
+             }
+         ));
+         imp.viewfinder.connect_is_recording_notify(glib::clone!(
+@@ -766,6 +841,7 @@ impl Camera {
+         ));
+         self.send_bridge_settings();
+         self.update_video_resolution();
++        self.update_location();
+     }
+ 
+     /// The video resolutions on offer, as shorter sides from the smallest:
+diff --git a/src/widgets/preferences_window.rs b/src/widgets/preferences_window.rs
+index 8c28e22..52b90cb 100644
+--- a/src/widgets/preferences_window.rs
++++ b/src/widgets/preferences_window.rs
+@@ -50,6 +50,7 @@ mod imp {
+ 
+             let play_shutter_sound = settings.create_action("play-shutter-sound");
+             action_group.add_action(&play_shutter_sound);
++            action_group.add_action(&settings.create_action("save-location"));
+             let show_composition_guidelines = settings.create_action("show-composition-guidelines");
+             action_group.add_action(&show_composition_guidelines);
+             if !self.obj().is_app_recording() {
+-- 
+2.56.1
+
