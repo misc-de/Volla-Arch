@@ -96,6 +96,7 @@ enum { METADATA_TYPE_BYTE = 0, METADATA_TYPE_INT32 = 1, METADATA_TYPE_RATIONAL =
 
 /* Android's tags */
 #define TAG_CONTROL_AE_EXPOSURE_COMPENSATION 0x00010001
+#define TAG_CONTROL_AE_MODE 0x00010003
 #define TAG_CONTROL_AWB_MODE 0x0001000b
 #define TAG_CONTROL_MODE 0x0001000f
 #define TAG_CONTROL_SCENE_MODE 0x00010010
@@ -103,11 +104,20 @@ enum { METADATA_TYPE_BYTE = 0, METADATA_TYPE_INT32 = 1, METADATA_TYPE_RATIONAL =
 #define TAG_CONTROL_AE_COMPENSATION_STEP 0x00010016
 #define TAG_CONTROL_AVAILABLE_SCENE_MODES 0x00010019
 #define TAG_FLASH_MODE 0x00040002
+#define TAG_JPEG_GPS_COORDINATES 0x00070000
+#define TAG_JPEG_GPS_PROCESSING_METHOD 0x00070001
+#define TAG_JPEG_GPS_TIMESTAMP 0x00070002
 #define TAG_JPEG_ORIENTATION 0x00070003
 #define TAG_JPEG_QUALITY 0x00070004
 #define TAG_LENS_FACING 0x00080005
+#define TAG_REQUEST_AVAILABLE_CAPABILITIES 0x000c000c
 #define TAG_SCALER_AVAILABLE_STREAM_CONFIGURATIONS 0x000d000a
+#define TAG_SENSOR_EXPOSURE_TIME 0x000e0000
+#define TAG_SENSOR_FRAME_DURATION 0x000e0001
+#define TAG_SENSOR_SENSITIVITY 0x000e0002
 #define TAG_SENSOR_ORIENTATION 0x000e000e
+#define TAG_SENSOR_INFO_SENSITIVITY_RANGE 0x000f0001
+#define TAG_SENSOR_INFO_EXPOSURE_TIME_RANGE 0x000f0003
 /* MediaTek's, as "dumpsys media.camera" lists them */
 #define TAG_MTK_MFB_MODE 0x80040000
 #define TAG_MTK_MFB_AVAILABLE 0x80040002
@@ -115,6 +125,8 @@ enum { METADATA_TYPE_BYTE = 0, METADATA_TYPE_INT32 = 1, METADATA_TYPE_RATIONAL =
 /* Values of the tags above */
 enum { LENS_FACING_FRONT = 0, LENS_FACING_BACK = 1 };
 enum { CONTROL_MODE_AUTO = 1, CONTROL_MODE_USE_SCENE_MODE = 2 };
+enum { CONTROL_AE_MODE_OFF = 0, CONTROL_AE_MODE_ON = 1 };
+enum { REQUEST_CAPABILITY_MANUAL_SENSOR = 1 };
 enum { FLASH_MODE_OFF = 0 };
 #define STREAM_FORMAT_BLOB 0x21
 #define STREAM_FORMAT_YUV_420_888 0x23
@@ -142,6 +154,8 @@ static void (*ACameraOutputTarget_free)(ACameraOutputTarget *);
 static int (*ACaptureRequest_addTarget)(ACaptureRequest *, const ACameraOutputTarget *);
 static int (*ACaptureRequest_setEntry_i32)(ACaptureRequest *, uint32_t, uint32_t, const int32_t *);
 static int (*ACaptureRequest_setEntry_u8)(ACaptureRequest *, uint32_t, uint32_t, const uint8_t *);
+static int (*ACaptureRequest_setEntry_i64)(ACaptureRequest *, uint32_t, uint32_t, const int64_t *);
+static int (*ACaptureRequest_setEntry_double)(ACaptureRequest *, uint32_t, uint32_t, const double *);
 static void (*ACaptureRequest_free)(ACaptureRequest *);
 static int (*ACameraCaptureSession_setRepeatingRequest)(ACameraCaptureSession *,
 							ACameraCaptureSession_captureCallbacks *, int,
@@ -156,6 +170,7 @@ static void (*AImageReader_delete)(AImageReader *);
 static int (*AImageReader_getWindow)(AImageReader *, ANativeWindow **);
 static int (*AImageReader_setImageListener)(AImageReader *, AImageReader_ImageListener *);
 static int (*AImageReader_acquireLatestImage)(AImageReader *, AImage **);
+static int (*AImageReader_acquireNextImage)(AImageReader *, AImage **);
 static int (*AImage_getWidth)(const AImage *, int32_t *);
 static int (*AImage_getHeight)(const AImage *, int32_t *);
 static int (*AImage_getPlaneData)(const AImage *, int, uint8_t **, int *);
@@ -207,6 +222,8 @@ static bool camera_ndk_load(void)
 	CAMERA_NDK_RESOLVE(camera, ACaptureRequest_addTarget);
 	CAMERA_NDK_RESOLVE(camera, ACaptureRequest_setEntry_i32);
 	CAMERA_NDK_RESOLVE(camera, ACaptureRequest_setEntry_u8);
+	CAMERA_NDK_RESOLVE(camera, ACaptureRequest_setEntry_i64);
+	CAMERA_NDK_RESOLVE(camera, ACaptureRequest_setEntry_double);
 	CAMERA_NDK_RESOLVE(camera, ACaptureRequest_free);
 	CAMERA_NDK_RESOLVE(camera, ACameraCaptureSession_setRepeatingRequest);
 	CAMERA_NDK_RESOLVE(camera, ACameraCaptureSession_stopRepeating);
@@ -217,6 +234,7 @@ static bool camera_ndk_load(void)
 	CAMERA_NDK_RESOLVE(media, AImageReader_getWindow);
 	CAMERA_NDK_RESOLVE(media, AImageReader_setImageListener);
 	CAMERA_NDK_RESOLVE(media, AImageReader_acquireLatestImage);
+	CAMERA_NDK_RESOLVE(media, AImageReader_acquireNextImage);
 	CAMERA_NDK_RESOLVE(media, AImage_getWidth);
 	CAMERA_NDK_RESOLVE(media, AImage_getHeight);
 	CAMERA_NDK_RESOLVE(media, AImage_getPlaneData);

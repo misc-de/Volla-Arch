@@ -60,9 +60,9 @@ def built(tmp_path_factory):
         '"/sys/devices/platform/soc/1a00e000.seninf-top/1a00e000.seninf-top:seninf-csi-port-1/"',
         f'"{d}/front-port/"'), ('#define PROC_DIR "/proc/"', f'#define PROC_DIR "{d}/proc/"'), *TIMINGS])
     exe = build_harness(d, "camera_bridge", HARNESS.read_text(),
-                        flags=[f"-I{SRC.parent}", "-DFAKE_HYBRIS_HOOKS",
+                        flags=[f"-I{SRC.parent}", "-DFAKE_HYBRIS_HOOKS", str(SRC.parent / "hdr.c"),
                                *(f"-Wl,--wrap={f}" for f in WRAPPED)],
-                        pkgs=("libpipewire-0.3", "libsystemd"))
+                        pkgs=("libpipewire-0.3", "libsystemd", "libturbojpeg"))
     return d, exe
 
 
@@ -280,12 +280,16 @@ def set_(bus, prop, value):
     return gdbus(bus, "org.freedesktop.DBus.Properties.Set", f"'{BRIDGE}'", f"'{prop}'", f"<'{value}'>")
 
 
-def take_picture_async(bus, node, path):
-    """TakePicture in the background (it is answered once the still is there)"""
+def take_picture_async(bus, node, path, options=None):
+    """TakePicture in the background (it is answered once the still is there); with options (a
+    GVariant text of a{sv}) TakePictureWithOptions"""
     result = {}
 
     def call():
-        result["reply"] = gdbus(bus, f"{BRIDGE}.TakePicture", f"'{node}'", f"'{path}'")
+        if options is None:
+            result["reply"] = gdbus(bus, f"{BRIDGE}.TakePicture", f"'{node}'", f"'{path}'")
+        else:
+            result["reply"] = gdbus(bus, f"{BRIDGE}.TakePictureWithOptions", f"'{node}'", f"'{path}'", options)
 
     t = threading.Thread(target=call, daemon=True)
     t.start()
@@ -331,7 +335,7 @@ def settings_of(b, cam, request, since):
     out = {}
     for line in b.lines(f"ndk set {cam} {request} ", since):
         k, v = line.split()[-1].split("=")
-        out[k] = int(v)
+        out[k] = int(v) if re.fullmatch(r"-?\d+", v) else v
     return out
 
 
@@ -517,7 +521,7 @@ def test_still_size(start, cameras, cam, still):
     b = start(cameras=cameras)
     since = open_camera(b, cam)
     assert b.lines("ndk AImageReader_new", since) == [
-        "ndk AImageReader_new 1280x720 yuv max=4", f"ndk AImageReader_new {still} jpeg max=2"]
+        "ndk AImageReader_new 1280x720 yuv max=4", f"ndk AImageReader_new {still} jpeg max=4"]
     assert b.quit() == 0
 
 
@@ -565,7 +569,7 @@ def test_streaming_opens_the_camera_and_pausing_closes_it(start):
     assert b.lines("ndk ", since) == [
         "ndk ACameraManager_openCamera 0",
         "ndk AImageReader_new 1280x720 yuv max=4",
-        "ndk AImageReader_new 4608x3456 jpeg max=2",
+        "ndk AImageReader_new 4608x3456 jpeg max=4",  # room for an HDR bracket
         "ndk ACaptureSessionOutputContainer_add yuv",
         "ndk ACaptureSessionOutputContainer_add jpeg",
         "ndk ACameraDevice_createCaptureRequest 0 preview",
@@ -576,6 +580,7 @@ def test_streaming_opens_the_camera_and_pausing_closes_it(start):
         "ndk set 0 preview CONTROL_MODE=1",
         "ndk set 0 preview SCENE_MODE=0",
         "ndk set 0 preview AWB_MODE=1",
+        "ndk set 0 preview AE_MODE=1",
         "ndk set 0 preview FLASH_MODE=0",
         "ndk set 0 preview AE_EXPOSURE_COMPENSATION=0",
         "ndk ACameraDevice_createCaptureSession 0 outputs=2",
@@ -647,10 +652,12 @@ def test_frames_the_bridge_cannot_use(start):
     assert not b.lines("pw trigger", since)
     # The reader has no image after all: nothing to copy, nothing to give back
     b.cmd("fail AImageReader_acquireLatestImage")
+    b.cmd("fail AImageReader_acquireNextImage")
     since = b.cmd("frame 0")
     b.cmd("still 0")
     assert not b.lines("pw trigger", since) and not b.lines("ndk AImage_delete", since)
     b.cmd("unfail AImageReader_acquireLatestImage")
+    b.cmd("unfail AImageReader_acquireNextImage")
     since = b.cmd("frame 0")
     assert b.lines("pw trigger", since)
     assert objects(b)["image"] == "0"
@@ -873,12 +880,12 @@ def test_a_setting_made_before_streaming_applies_when_the_camera_opens(start, bu
 JPEG = bytes([0xff, 0xd8]) + b"JPG0" + bytes([0xff, 0xd9])
 
 
-def take(b, bus, path, node="hal_camera_0"):
-    """TakePicture up to the HAL's capture call; returns the answer's waiter and the mark"""
+def take(b, bus, path, node="hal_camera_0", options=None, captures=1):
+    """TakePicture up to the HAL's capture calls; returns the answer's waiter and the mark"""
     viewer(b, node[-1])
     since = b.mark()
-    answer = take_picture_async(bus, node, path)
-    b.wait(f"ndk ACameraCaptureSession_capture {node[-1]}", since=since)
+    answer = take_picture_async(bus, node, path, options)
+    b.wait(f"ndk ACameraCaptureSession_capture {node[-1]}", since=since, count=captures)
     return answer, since
 
 
@@ -895,8 +902,10 @@ def test_take_picture(start, bus, tmp_path):
     # The settings, the JPEG quality, the rotation for how the phone is held (portrait: the
     # sensor's 90) and MediaTek's noise reduction (off: 0) in the still request
     assert settings_of(b, "0", "still", since) == {
-        "CONTROL_MODE": 1, "SCENE_MODE": 0, "AWB_MODE": 1, "FLASH_MODE": 0, "AE_EXPOSURE_COMPENSATION": 0,
-        "JPEG_QUALITY": 95, "JPEG_ORIENTATION": 90, "MTK_MFB_MODE": 0}
+        "CONTROL_MODE": 1, "SCENE_MODE": 0, "AWB_MODE": 1, "AE_MODE": 1, "FLASH_MODE": 0,
+        "AE_EXPOSURE_COMPENSATION": 0, "JPEG_QUALITY": 95, "JPEG_ORIENTATION": 90, "MTK_MFB_MODE": 0,
+        # no place given: none in the photo (-1: the entry removed)
+        "GPS_COORDINATES": -1, "GPS_TIMESTAMP": -1}
     assert b.lines("ndk ACameraCaptureSession_capture", since) == ["ndk ACameraCaptureSession_capture 0 still n=1"]
     b.cmd("still 0")
     assert answer() == (True, "()")
@@ -932,6 +941,240 @@ def test_photo_rotation_and_noise_reduction(start, bus, tmp_path, cam, orientati
     assert applied.get("MTK_MFB_MODE") == mfb
     b.cmd(f"still {cam}")
     assert answer() == (True, "()")
+    assert b.quit() == 0
+
+
+def test_night_always_has_the_multi_frame_noise_reduction(start, bus, tmp_path):
+    b = start()
+    open_camera(b, "0")
+    for prop, value in (("NoiseReduction", "off"), ("SceneMode", "night")):
+        assert set_(bus, prop, value)[0]
+        b.wait(f"bridge-changed {prop}={value}")
+    answer, since = take(b, bus, tmp_path / "night.jpg")
+    applied = settings_of(b, "0", "still", since)
+    assert applied["MTK_MFB_MODE"] == 1 and applied["SCENE_MODE"] == 5
+    b.cmd("still 0")
+    assert answer() == (True, "()")
+    assert b.quit() == 0
+
+
+# ----- HDR of the bridge's own -----
+
+def bracket_files(tmp_path, exif=True):
+    """Three real JPEGs of one scene at -2, 0 and +2 EV, the middle one with the camera's EXIF"""
+    from test_dhw_camera_hdr import camera_exif, scene, shoot
+    rad = scene()
+    return [shoot(rad, g, tmp_path / f"b{i}.jpg", seed=i + 1, exif=camera_exif() if exif and i == 1 else None)
+            for i, g in enumerate((0.25, 1.0, 4.0))]
+
+
+def captures(b, cam, since):
+    """The values of each still request in the order they were queued"""
+    out, cur = [], {}
+    for line in b.lines("ndk ", since):
+        if line.startswith(f"ndk set {cam} still "):
+            k, v = line.split()[-1].split("=")
+            cur[k] = v
+        elif line.startswith(f"ndk ACameraCaptureSession_capture {cam} still"):
+            out.append(dict(cur))
+    return out
+
+
+def hdr_camera(b, bus, cam="0", exposure=20000000, iso=400):
+    open_camera(b, cam)
+    assert set_(bus, "SceneMode", "hdr")[0]
+    b.wait("bridge-changed SceneMode=hdr")
+    if exposure is not None:
+        b.cmd(f"result {cam} {exposure} {iso}")
+
+
+def test_hdr_is_a_bracket_fused_into_one_photo(start, bus, tmp_path):
+    pytest.importorskip("PIL")
+    from PIL import Image
+    b = start()
+    hdr_camera(b, bus)
+    target = tmp_path / "hdr.jpg"
+    answer, since = take(b, bus, target, captures=3)
+    shots = captures(b, "0", since)
+    assert len(shots) == 3
+    # From the preview's 20 ms at ISO 400: a quarter, the same, four times as much light, the
+    # last one at 66 ms with the rest in ISO; auto exposure and noise reduction off; the HAL's
+    # scene left at auto, the HDR is the bridge's
+    assert [(s["EXPOSURE_TIME"], s["SENSITIVITY"], s["FRAME_DURATION"]) for s in shots] == [
+        ("5000000", "400", "33333333"), ("20000000", "400", "33333333"), ("66000000", "485", "66000000")]
+    assert all(s["AE_MODE"] == "0" and s["MTK_MFB_MODE"] == "0" and s["SCENE_MODE"] == "0" for s in shots)
+    b.wait("hal_camera_0: HDR bracket from 20000000 ns at ISO 400", err=True)
+    for f in bracket_files(tmp_path):
+        b.cmd(f"still 0 {f}")
+    assert answer() == (True, "()")
+    b.wait("hal_camera_0: HDR, shifts 0,0 and 0,0", err=True)
+    b.wait("hal_camera_0: picture of", err=True)
+    im = Image.open(target)
+    assert im.size == (640, 480) and im.getexif()[0x010F] == "PliniusTestCam"
+    import numpy as np
+    clip = (np.asarray(im.convert("L")) >= 250).mean()
+    mid = (np.asarray(Image.open(tmp_path / "b1.jpg").convert("L")) >= 250).mean()
+    assert clip < mid / 3
+    assert objects(b)["image"] == "0"
+    # The next normal photo has auto exposure back
+    assert set_(bus, "SceneMode", "auto")[0]
+    b.wait("bridge-changed SceneMode=auto")
+    answer, since = take(b, bus, tmp_path / "normal.jpg")
+    assert settings_of(b, "0", "still", since)["AE_MODE"] == 1
+    b.cmd("still 0")
+    assert answer() == (True, "()")
+    assert b.quit() == 0
+
+
+@pytest.mark.parametrize("exposure,iso,expected", [
+    # long already (dim light): the preview's time is the limit, ISO up to the camera's 6400
+    (100000000, 6000, [("25000000", "6000"), ("100000000", "6000"), ("100000000", "6400")]),
+    # very short: not below the camera's 0.1 ms, nor below ISO 100
+    (200000, 100, [("100000", "100"), ("200000", "100"), ("800000", "100")]),
+])
+def test_hdr_exposures_stay_in_the_cameras_ranges(start, bus, tmp_path, exposure, iso, expected):
+    b = start()
+    hdr_camera(b, bus, exposure=exposure, iso=iso)
+    answer, since = take(b, bus, tmp_path / "hdr.jpg", captures=3)
+    assert [(s["EXPOSURE_TIME"], s["SENSITIVITY"]) for s in captures(b, "0", since)] == expected
+    for _ in range(3):
+        b.cmd("still 0")
+    assert answer() == (True, "()")
+    assert b.quit() == 0
+
+
+def test_a_failed_fusion_keeps_the_middle_still(start, bus, tmp_path):
+    b = start()
+    hdr_camera(b, bus)
+    target = tmp_path / "hdr.jpg"
+    answer, _ = take(b, bus, target, captures=3)
+    for _ in range(3):
+        b.cmd("still 0")   # not JPEGs one can decode
+    assert answer() == (True, "()")
+    assert target.read_bytes() == JPEG
+    b.wait("hal_camera_0: no HDR (Invalid argument), the middle still instead", err=True)
+    assert objects(b)["image"] == "0"
+    assert b.quit() == 0
+
+
+@pytest.mark.parametrize("how", ["empty", "capture", "two"])
+def test_an_hdr_bracket_that_fails(start, bus, tmp_path, how):
+    b = start()
+    hdr_camera(b, bus)
+    target = tmp_path / "hdr.jpg"
+    if how == "capture":
+        b.cmd("fail ACameraCaptureSession_capture@2")
+    answer, since = take(b, bus, target, captures=1 if how == "capture" else 3)
+    if how == "empty":
+        b.cmd("still 0")
+        b.cmd("still 0 empty")
+        b.cmd("still 0")
+    elif how == "two":
+        # two stills and then the stream stops
+        b.cmd("still 0")
+        b.cmd("still 0")
+        b.cmd("stream hal_camera_0 paused")
+    ok, out = answer()
+    assert not ok and not target.exists()
+    if how == "empty":
+        assert "Input/output error" in out
+    else:
+        assert "Operation canceled" in out
+    if how == "capture":
+        b.wait("hal_camera_0: cannot request a still: -10001", err=True)
+        # the bracket stops at the failed request
+        assert b.lines("ndk ACameraCaptureSession_capture 0", since) == [
+            "ndk ACameraCaptureSession_capture 0 still n=1", "ndk ACameraCaptureSession_capture 0 failed"]
+    assert objects(b)["image"] == "0"
+    assert b.quit() == 0
+
+
+@pytest.mark.parametrize("cameras,cam,result", [
+    ("0:b:90", "0", None),          # no preview result yet: one still
+    ("0:b:90", "0", "0 400"),       # a result without exposure time is no result
+    ("0:b:90", "0", "20000000 0"),  # nor one without ISO
+    ("0:b:90:m", "0", "20000000 400"),  # no manual exposure: one still with the HAL's scene
+])
+def test_hdr_without_what_it_needs_is_one_photo(start, bus, tmp_path, cameras, cam, result):
+    b = start(cameras=cameras)
+    hdr_camera(b, bus, cam, exposure=None)
+    if result:
+        b.cmd(f"result {cam} {result}")
+    answer, since = take(b, bus, tmp_path / "one.jpg")
+    b.cmd(f"still {cam}")
+    assert answer() == (True, "()")
+    assert len(b.lines(f"ndk ACameraCaptureSession_capture {cam}", since)) == 1
+    assert settings_of(b, cam, "still", since)["AE_MODE"] == 1
+    assert b.quit() == 0
+
+
+def test_a_new_session_waits_for_its_own_preview_result(start, bus, tmp_path):
+    b = start()
+    hdr_camera(b, bus)
+    stop_camera(b, "0")
+    open_camera(b, "0")
+    answer, since = take(b, bus, tmp_path / "one.jpg")
+    b.cmd("still 0")
+    assert answer() == (True, "()")
+    assert len(b.lines("ndk ACameraCaptureSession_capture 0", since)) == 1
+    assert b.quit() == 0
+
+
+def test_a_preview_result_without_preview_callbacks(start):
+    b = start()
+    b.wait("pw context_new")
+    since = b.cmd("result 0 20000000 400")
+    assert b.lines("no preview callbacks for 0", since)
+    assert b.quit() == 0
+
+
+# ----- the place in the EXIF -----
+
+def test_the_place_goes_into_the_photo(start, bus, tmp_path):
+    b = start()
+    open_camera(b, "0")
+    answer, since = take(b, bus, tmp_path / "here.jpg", options=(
+        "{'latitude': <48.1371>, 'longitude': <11.5754>, 'altitude': <519.5>, "
+        "'location-time': <int64 1796900000>, 'something-later': <'x'>}"))
+    applied = settings_of(b, "0", "still", since)
+    assert applied["GPS_COORDINATES"] == "48.1371,11.5754,519.5"
+    assert applied["GPS_TIMESTAMP"] == 1796900000
+    b.cmd("still 0")
+    assert answer() == (True, "()")
+    # Without a time: now; without altitude: 0
+    before = int(time.time())
+    answer, since = take(b, bus, tmp_path / "now.jpg", options="{'latitude': <-33.9>, 'longitude': <151.2>}")
+    applied = settings_of(b, "0", "still", since)
+    assert applied["GPS_COORDINATES"] == "-33.9,151.2,0"
+    assert before <= applied["GPS_TIMESTAMP"] <= int(time.time())
+    b.cmd("still 0")
+    assert answer() == (True, "()")
+    # No options, no place: the next photo has none
+    answer, since = take(b, bus, tmp_path / "none.jpg", options="@a{sv} {}")
+    applied = settings_of(b, "0", "still", since)
+    assert applied["GPS_COORDINATES"] == -1 and applied["GPS_TIMESTAMP"] == -1
+    b.cmd("still 0")
+    assert answer() == (True, "()")
+    assert b.quit() == 0
+
+
+@pytest.mark.parametrize("options,message", [
+    ("{'latitude': <48.1>}", "a place needs latitude and longitude"),
+    ("{'longitude': <11.5>}", "a place needs latitude and longitude"),
+    ("{'latitude': <91.0>, 'longitude': <11.5>}", "no place on earth"),
+    ("{'latitude': <48.1>, 'longitude': <-180.5>}", "no place on earth"),
+    ("{'latitude': <'north'>, 'longitude': <11.5>}", "option latitude of the wrong type"),
+    ("{'latitude': <48.1>, 'longitude': <11.5>, 'location-time': <'today'>}",
+     "option location-time of the wrong type"),
+])
+def test_a_place_that_is_none(start, bus, tmp_path, options, message):
+    b = start()
+    open_camera(b, "0")
+    viewer(b, "0")
+    target = tmp_path / "p.jpg"
+    ok, out = gdbus(bus, f"{BRIDGE}.TakePictureWithOptions", "'hal_camera_0'", f"'{target}'", options)
+    assert not ok and "org.freedesktop.DBus.Error.InvalidArgs" in out and message in out, out
+    assert not b.lines("ndk ACameraCaptureSession_capture")
     assert b.quit() == 0
 
 

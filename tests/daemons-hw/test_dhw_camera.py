@@ -197,7 +197,8 @@ def built(tmp_path_factory):
     sandboxed_source(SRC, d, [(
         '"/sys/devices/platform/soc/1a00e000.seninf-top/1a00e000.seninf-top:seninf-csi-port-1/"',
         f'"{d}/front-port/"'), ('#define PROC_DIR "/proc/"', f'#define PROC_DIR "{d}/proc/"')])
-    exe = build_harness(d, "camera", HARNESS, flags=[f"-I{SRC.parent}"], pkgs=("libpipewire-0.3", "libsystemd", "glib-2.0"))
+    exe = build_harness(d, "camera", HARNESS, flags=[f"-I{SRC.parent}", str(SRC.parent / "hdr.c")],
+                        pkgs=("libpipewire-0.3", "libsystemd", "glib-2.0", "libturbojpeg"))
     return d, functools.partial(run, exe)
 
 

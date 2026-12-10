@@ -21,10 +21,20 @@
 // Photos: the nodes carry preview frames (1280x720), far below what the sensors give. A camera
 // app takes a real photo through TakePicture on the same bus object: the streaming camera shoots
 // a still through the HAL's capture pipeline at the sensor's native size and the bridge writes
-// the JPEG where the app asked, which has to be in the user's pictures folder. MediaTek's multi-frame noise reduction runs on these stills
-// (NoiseReduction), which takes several frames but keeps the preview running. The scene mode,
-// white balance and exposure compensation (SceneMode, WhiteBalance, ExposureCompensation) apply
-// to every camera, live to the one streaming.
+// the JPEG where the app asked, which has to be in the user's pictures folder. MediaTek's
+// multi-frame noise reduction runs on these stills (NoiseReduction), which takes several frames
+// but keeps the preview running; the scene night always has it on, that is all the HAL's night
+// scene does. The scene mode, white balance and exposure compensation (SceneMode, WhiteBalance,
+// ExposureCompensation) apply to every camera, live to the one streaming.
+//
+// HDR: the HAL's own HDR does nothing on this phone, its scene included. With the scene hdr a
+// camera that takes manual exposure shoots three stills at -2, 0 and +2 EV instead, from the
+// exposure time and ISO the preview's auto exposure last chose, and the bridge fuses them into one
+// JPEG (hdr.c) with the EXIF of the middle one. A fusion that fails stores the middle still.
+//
+// Location: TakePictureWithOptions takes a place (latitude, longitude, altitude, its time) that
+// the app got with the user's consent; the HAL writes it into the photo's EXIF. Without one the
+// photo has none.
 //
 // Uses per app: each time a camera starts streaming, the apps it streams to are told to
 // plinius-appaccess (CountUse on the system bus), which counts them for the app's page in GNOME
@@ -46,6 +56,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -66,6 +77,7 @@
 #include <systemd/sd-bus.h>
 
 #include "camera-ndk.h"
+#include "hdr.h"
 
 #define FPS 30
 /* The stream sizes a camera can offer, as the sensor delivers them (landscape), from the
@@ -90,7 +102,11 @@ static const struct size {
 
 #define JPEG_QUALITY 95
 #define PREVIEW_IMAGES 4
-#define STILL_IMAGES 2
+#define HDR_FRAMES 3	  /* -HDR_EV, 0, +HDR_EV */
+#define HDR_EV 2
+#define HDR_REF 1	  /* the middle one: alignment, what moved and the EXIF follow it */
+#define HDR_MAX_EXPOSURE_NS 66000000LL /* longer shakes in the hand: the rest goes into the ISO */
+#define STILL_IMAGES (HDR_FRAMES + 1)
 #define CAPTURE_TIMEOUT_S 12 /* measured: 2.1 s for six frames of MFNR in the dark */
 #define SESSION_CLOSE_TIMEOUT_S 5
 #define OPEN_RETRIES_FAST 12 /* three seconds of tries before counting as really busy */
@@ -110,6 +126,13 @@ enum { FACING_BACK, FACING_FRONT };
 
 /* A TakePicture call on its way: the bus thread asks, the camera thread shoots and answers */
 enum capture_state { CAPTURE_IDLE, CAPTURE_REQUESTED, CAPTURE_TAKING, CAPTURE_DONE };
+
+/* A place for a photo's EXIF */
+struct location {
+	bool valid;
+	double latitude, longitude, altitude; /* degrees, degrees, metres */
+	int64_t time;			      /* when it was found, seconds since 1970 (UTC) */
+};
 
 /* Everything that lives while a camera is open */
 struct session {
@@ -147,6 +170,11 @@ struct camera {
 	int picture_width, picture_height; /* still size */
 	uint32_t scene_modes; /* bit per available Android scene mode */
 	bool has_mfb; /* MediaTek's multi-frame modes are on offer */
+	bool manual_sensor; /* takes exposure time and ISO as given: HDR of our own */
+	int32_t iso_min, iso_max;
+	int64_t exposure_min, exposure_max; /* ns */
+	int64_t preview_exposure; /* what the preview's auto exposure chose last, 0 before */
+	int32_t preview_iso;
 	int ae_min, ae_max; /* exposure compensation range, in steps */
 	double ae_step; /* EV per step, 0: no compensation */
 	bool settings_dirty; /* a setting changed while open */
@@ -158,12 +186,14 @@ struct camera {
 	int capture_dir; /* the open folder of capture_path, until the call is answered */
 	const char *capture_name; /* its name in there, part of capture_path */
 	int capture_result; /* 0 or -errno, once CAPTURE_DONE */
-	AImage *still; /* the still from the HAL, while CAPTURE_TAKING */
+	struct location capture_location; /* where the photo is taken, if the app said */
+	AImage *stills[HDR_FRAMES]; /* the stills from the HAL, while CAPTURE_TAKING */
+	int n_stills, stills_wanted;
 	bool still_failed;
 	/* The NDK keeps pointers to these while the session lives */
 	ACameraDevice_StateCallbacks device_callbacks;
 	ACameraCaptureSession_stateCallbacks session_callbacks;
-	ACameraCaptureSession_captureCallbacks still_callbacks;
+	ACameraCaptureSession_captureCallbacks still_callbacks, preview_callbacks;
 	AImageReader_ImageListener preview_listener, still_listener;
 };
 
@@ -270,6 +300,7 @@ static int do_trigger(struct spa_loop *loop, bool async, uint32_t seq, const voi
 
 /* The settings of the bus, each with the values for the HAL: the first one is the default */
 static const char *const scene_modes[] = {"auto", "action", "night", "party", "sunset", "hdr"};
+enum { SCENE_NIGHT = 2, SCENE_HDR = 5 }; /* indices in scene_modes */
 static const uint8_t scene_mode_values[] = {0, 2, 5, 14, 10, 18}; /* CONTROL_SCENE_MODE_* */
 static const char *const white_balances[] = {"auto", "daylight", "cloudy-daylight", "fluorescent",
 					     "incandescent"};
@@ -278,6 +309,7 @@ static const char *const exposures[] = {"0", "-2", "-1", "+1", "+2"};
 static const int exposure_values[] = {0, -2, -1, 1, 2}; /* EV */
 static const char *const noise_reductions[] = {"auto", "on", "off"};
 static const int32_t noise_reduction_values[] = {255, 1, 0}; /* com.mediatek.mfnrfeature.mfbmode */
+enum { MFB_OFF = 0, MFB_ON = 1 };
 
 /* Turns an image of the HAL's YUV 4:2:0 into our NV21, whatever its strides. In practice the HAL
  * delivers NV21 with a stride of its own, then the chroma rows can be copied whole. */
@@ -342,23 +374,45 @@ static void on_preview_image(void *context, AImageReader *reader)
 		pw_loop_invoke(pw_stream_get_data_loop(c->stream), do_trigger, 0, NULL, 0, false, c);
 }
 
-/* The JPEG of a still, on the image reader's thread. One that comes after its call gave up is
- * only released. */
+/* The JPEGs of stills, on the image reader's thread, each one in turn: an HDR bracket comes as
+ * three. One that comes after its call gave up, or that nobody asked for, is only released. */
 static void on_still_image(void *context, AImageReader *reader)
 {
 	struct camera *c = context;
 	AImage *image = NULL;
-	if (AImageReader_acquireLatestImage(reader, &image) != 0 || !image)
+	while (AImageReader_acquireNextImage(reader, &image) == 0 && image) {
+		pthread_mutex_lock(&c->lock);
+		if (c->capture == CAPTURE_TAKING && c->n_stills < c->stills_wanted) {
+			c->stills[c->n_stills++] = image;
+			image = NULL;
+			pthread_cond_signal(&c->cond);
+		}
+		pthread_mutex_unlock(&c->lock);
+		if (image)
+			AImage_delete(image);
+		image = NULL;
+	}
+}
+
+/* The exposure the preview's auto exposure chose, from each preview result: an HDR bracket starts
+ * from it */
+static void on_preview_result(void *context, ACameraCaptureSession *session, ACaptureRequest *request,
+			      const ACameraMetadata *result)
+{
+	struct camera *c = context;
+	ACameraMetadata_const_entry e;
+	int64_t exposure = 0;
+	int32_t iso = 0;
+	if (ACameraMetadata_getConstEntry(result, TAG_SENSOR_EXPOSURE_TIME, &e) == 0 && e.count > 0)
+		exposure = e.data.i64[0];
+	if (ACameraMetadata_getConstEntry(result, TAG_SENSOR_SENSITIVITY, &e) == 0 && e.count > 0)
+		iso = e.data.i32[0];
+	if (exposure <= 0 || iso <= 0)
 		return;
 	pthread_mutex_lock(&c->lock);
-	if (c->capture == CAPTURE_TAKING && !c->still) {
-		c->still = image;
-		image = NULL;
-		pthread_cond_signal(&c->cond);
-	}
+	c->preview_exposure = exposure;
+	c->preview_iso = iso;
 	pthread_mutex_unlock(&c->lock);
-	if (image)
-		AImage_delete(image);
 }
 
 static void on_still_failed(void *context, ACameraCaptureSession *session, ACaptureRequest *request,
@@ -411,14 +465,18 @@ static void wake_orientation_thread(struct bridge *b);
 static void apply_settings(struct camera *c, ACaptureRequest *request)
 {
 	struct bridge *b = c->bridge;
-	uint8_t scene = scene_mode_values[atomic_load(&b->scene_mode)];
-	if (scene >= 32 || !(c->scene_modes & (1u << scene)))
+	int index = atomic_load(&b->scene_mode);
+	uint8_t scene = scene_mode_values[index];
+	/* hdr is ours where the camera takes manual exposure: the HAL's scene would do nothing */
+	if (scene >= 32 || !(c->scene_modes & (1u << scene)) || (index == SCENE_HDR && c->manual_sensor))
 		scene = 0;
 	uint8_t mode = scene ? CONTROL_MODE_USE_SCENE_MODE : CONTROL_MODE_AUTO;
 	ACaptureRequest_setEntry_u8(request, TAG_CONTROL_MODE, 1, &mode);
 	ACaptureRequest_setEntry_u8(request, TAG_CONTROL_SCENE_MODE, 1, &scene);
 	uint8_t white_balance = white_balance_values[atomic_load(&b->white_balance)];
 	ACaptureRequest_setEntry_u8(request, TAG_CONTROL_AWB_MODE, 1, &white_balance);
+	uint8_t ae = CONTROL_AE_MODE_ON; /* off only for the stills of an HDR bracket */
+	ACaptureRequest_setEntry_u8(request, TAG_CONTROL_AE_MODE, 1, &ae);
 	uint8_t flash = FLASH_MODE_OFF; /* the flash button uses the LED past the camera */
 	ACaptureRequest_setEntry_u8(request, TAG_FLASH_MODE, 1, &flash);
 	int32_t steps = 0;
@@ -566,13 +624,83 @@ static int picture_target(const char *path, int *dir, size_t *name)
 	return 0;
 }
 
-/* Shoots a still for the pending TakePicture call, called and returning with c->lock held. The
- * preview keeps running on the HAL's side and the still request feeds it too. */
+/* The exposure of still i of an HDR bracket: 2^((i - HDR_REF) × HDR_EV) times the light of the
+ * preview's, in exposure time up to HDR_MAX_EXPOSURE_NS (or the preview's own, if that is longer)
+ * and the rest in ISO, both kept in the camera's ranges */
+static void bracket_exposure(const struct camera *c, int64_t exposure, int32_t iso, int i, int64_t *time,
+			     int32_t *sensitivity)
+{
+	int ev = (i - HDR_REF) * HDR_EV;
+	double light = (double)exposure * iso * (ev < 0 ? 1.0 / (1 << -ev) : (double)(1 << ev));
+	double limit = exposure > HDR_MAX_EXPOSURE_NS ? exposure : HDR_MAX_EXPOSURE_NS;
+	double t = light / iso;
+	t = t > limit ? limit : t;
+	t = c->exposure_max > 0 && t > c->exposure_max ? c->exposure_max : t;
+	t = t < c->exposure_min ? c->exposure_min : t < 1 ? 1 : t;
+	double s = light / t;
+	s = c->iso_max > 0 && s > c->iso_max ? c->iso_max : s;
+	s = s < c->iso_min ? c->iso_min : s < 1 ? 1 : s;
+	*time = (int64_t)(t + 0.5);
+	*sensitivity = (int32_t)(s + 0.5);
+}
+
+/* The place of the photo into the still request, or no place: the HAL writes it as EXIF GPS */
+static void set_location(ACaptureRequest *request, const struct location *l)
+{
+	if (l->valid) {
+		double coordinates[3] = {l->latitude, l->longitude, l->altitude};
+		ACaptureRequest_setEntry_double(request, TAG_JPEG_GPS_COORDINATES, 3, coordinates);
+		ACaptureRequest_setEntry_i64(request, TAG_JPEG_GPS_TIMESTAMP, 1, &l->time);
+	} else {
+		ACaptureRequest_setEntry_double(request, TAG_JPEG_GPS_COORDINATES, 0, NULL);
+		ACaptureRequest_setEntry_i64(request, TAG_JPEG_GPS_TIMESTAMP, 0, NULL);
+	}
+}
+
+/* The HDR of the bracket in images, written as the photo; the middle still if the fusion fails.
+ * -ENODATA if the HAL gave an empty still. */
+static int write_hdr(struct camera *c, AImage *const *images, const double *light, size_t *written)
+{
+	struct hdr_frame frames[HDR_FRAMES];
+	for (int i = 0; i < HDR_FRAMES; i++) {
+		uint8_t *data = NULL;
+		int size = 0;
+		if (AImage_getPlaneData(images[i], 0, &data, &size) != 0 || size <= 0)
+			return -ENODATA;
+		frames[i] = (struct hdr_frame){data, (size_t)size, light[i]};
+	}
+	uint8_t *fused = NULL;
+	size_t size = 0;
+	struct hdr_result r;
+	int res = hdr_fuse(frames, HDR_FRAMES, HDR_REF, JPEG_QUALITY, &fused, &size, &r);
+	if (res) {
+		pw_log_warn("%s: no HDR (%s), the middle still instead", c->name, strerror(-res));
+		*written = frames[HDR_REF].size;
+		return write_jpeg(c->capture_dir, c->capture_name, frames[HDR_REF].jpeg, frames[HDR_REF].size);
+	}
+	pw_log_info("%s: HDR, shifts %d,%d and %d,%d, moved %.1f %% and %.1f %%", c->name, r.shift_x[0],
+		    r.shift_y[0], r.shift_x[2], r.shift_y[2], r.ghost[0] * 100, r.ghost[2] * 100);
+	*written = size;
+	res = write_jpeg(c->capture_dir, c->capture_name, fused, size);
+	free(fused);
+	return res;
+}
+
+/* Shoots the photo for the pending TakePicture call, called and returning with c->lock held: one
+ * still, or an HDR bracket of HDR_FRAMES with the scene hdr. The preview keeps running on the
+ * HAL's side and the still requests feed it too. */
 static int take_picture(struct camera *c, struct session *s)
 {
 	struct bridge *b = c->bridge;
+	int scene = atomic_load(&b->scene_mode);
+	int64_t exposure = c->preview_exposure;
+	int32_t iso = c->preview_iso;
+	bool hdr = scene == SCENE_HDR && c->manual_sensor && exposure > 0 && iso > 0;
+	int wanted = hdr ? HDR_FRAMES : 1;
+	struct location location = c->capture_location;
 	c->capture = CAPTURE_TAKING;
-	c->still = NULL;
+	c->n_stills = 0;
+	c->stills_wanted = wanted;
 	c->still_failed = false;
 	pthread_mutex_unlock(&c->lock);
 
@@ -583,11 +711,34 @@ static int take_picture(struct camera *c, struct session *s)
 	ACaptureRequest_setEntry_u8(s->still_request, TAG_JPEG_QUALITY, 1, &quality);
 	int32_t rotation = picture_rotation(c);
 	ACaptureRequest_setEntry_i32(s->still_request, TAG_JPEG_ORIENTATION, 1, &rotation);
+	set_location(s->still_request, &location);
 	if (c->has_mfb) {
-		int32_t mfb = noise_reduction_values[atomic_load(&b->noise_reduction)];
+		/* night is the multi-frame noise reduction; an HDR bracket goes without, it takes the
+		 * frames in a row */
+		int32_t mfb = hdr ? MFB_OFF : scene == SCENE_NIGHT ? MFB_ON : noise_reduction_values[atomic_load(&b->noise_reduction)];
 		ACaptureRequest_setEntry_i32(s->still_request, TAG_MTK_MFB_MODE, 1, &mfb);
 	}
-	int res = ACameraCaptureSession_capture(s->capture_session, &c->still_callbacks, 1, &s->still_request, NULL);
+	double light[HDR_FRAMES] = {0};
+	int res = 0;
+	if (hdr) {
+		uint8_t off = CONTROL_AE_MODE_OFF;
+		ACaptureRequest_setEntry_u8(s->still_request, TAG_CONTROL_AE_MODE, 1, &off);
+		/* The NDK copies a request when it is queued: one request, changed between the three */
+		for (int i = 0; i < HDR_FRAMES && res == 0; i++) {
+			int64_t time, frame;
+			int32_t sensitivity;
+			bracket_exposure(c, exposure, iso, i, &time, &sensitivity);
+			frame = time > 1000000000 / FPS ? time : 1000000000 / FPS;
+			ACaptureRequest_setEntry_i64(s->still_request, TAG_SENSOR_EXPOSURE_TIME, 1, &time);
+			ACaptureRequest_setEntry_i32(s->still_request, TAG_SENSOR_SENSITIVITY, 1, &sensitivity);
+			ACaptureRequest_setEntry_i64(s->still_request, TAG_SENSOR_FRAME_DURATION, 1, &frame);
+			light[i] = (double)time * sensitivity;
+			res = ACameraCaptureSession_capture(s->capture_session, &c->still_callbacks, 1, &s->still_request,
+							    NULL);
+		}
+		pw_log_info("%s: HDR bracket from %lld ns at ISO %d", c->name, (long long)exposure, iso);
+	} else
+		res = ACameraCaptureSession_capture(s->capture_session, &c->still_callbacks, 1, &s->still_request, NULL);
 
 	pthread_mutex_lock(&c->lock);
 	if (res != 0) {
@@ -598,28 +749,40 @@ static int take_picture(struct camera *c, struct session *s)
 	clock_gettime(CLOCK_REALTIME, &until);
 	until.tv_sec += CAPTURE_TIMEOUT_S;
 	int wait = 0;
-	while (!c->still && !c->still_failed && wait != ETIMEDOUT && c->active && !c->quit && !c->device_lost)
+	while (c->n_stills < wanted && !c->still_failed && wait != ETIMEDOUT && c->active && !c->quit &&
+	       !c->device_lost)
 		wait = pthread_cond_timedwait(&c->cond, &c->lock, &until);
-	AImage *image = c->still;
-	c->still = NULL;
+	AImage *images[HDR_FRAMES];
+	int got = c->n_stills;
+	memcpy(images, c->stills, sizeof(images));
+	c->n_stills = 0;
+	c->stills_wanted = 0;
 	pthread_mutex_unlock(&c->lock);
 
-	int result;
-	uint8_t *data = NULL;
-	int size = 0;
-	if (image && AImage_getPlaneData(image, 0, &data, &size) == 0 && size > 0) {
-		result = write_jpeg(c->capture_dir, c->capture_name, data, size);
+	int result = -ENODATA;
+	size_t written = 0;
+	if (got == wanted && hdr)
+		result = write_hdr(c, images, light, &written);
+	else if (got == wanted) {
+		uint8_t *data = NULL;
+		int size = 0;
+		if (AImage_getPlaneData(images[0], 0, &data, &size) == 0 && size > 0) {
+			written = size;
+			result = write_jpeg(c->capture_dir, c->capture_name, data, size);
+		}
+	}
+	if (got == wanted && result != -ENODATA) {
 		struct timespec now;
 		clock_gettime(CLOCK_MONOTONIC, &now);
-		pw_log_info("%s: picture of %d bytes in %ld ms to %s: %s", c->name, size,
+		pw_log_info("%s: picture of %zu bytes in %ld ms to %s: %s", c->name, written,
 			    (now.tv_sec - started.tv_sec) * 1000 + (now.tv_nsec - started.tv_nsec) / 1000000,
 			    c->capture_path, result ? strerror(-result) : "ok");
 	} else {
-		result = wait == ETIMEDOUT ? -ETIMEDOUT : image ? -EIO : -ECANCELED;
+		result = wait == ETIMEDOUT ? -ETIMEDOUT : got == wanted ? -EIO : -ECANCELED;
 		pw_log_warn("%s: no picture from the HAL: %s", c->name, strerror(-result));
 	}
-	if (image)
-		AImage_delete(image);
+	for (int i = 0; i < got; i++)
+		AImage_delete(images[i]);
 	pthread_mutex_lock(&c->lock);
 	return result;
 }
@@ -718,7 +881,8 @@ static bool open_session(struct camera *c, struct session *s)
 	STEP(ACaptureRequest_addTarget(s->still_request, s->still_target));
 	apply_settings(c, s->preview_request);
 	STEP(ACameraDevice_createCaptureSession(s->device, s->outputs, &c->session_callbacks, &s->capture_session));
-	STEP(ACameraCaptureSession_setRepeatingRequest(s->capture_session, NULL, 1, &s->preview_request, NULL));
+	STEP(ACameraCaptureSession_setRepeatingRequest(s->capture_session, &c->preview_callbacks, 1, &s->preview_request,
+						       NULL));
 #undef STEP
 	return true;
 }
@@ -731,6 +895,7 @@ static void *camera_thread(void *data)
 	c->session_callbacks = (ACameraCaptureSession_stateCallbacks){c, on_session_closed, on_session_state,
 								      on_session_state};
 	c->still_callbacks = (ACameraCaptureSession_captureCallbacks){.context = c, .onCaptureFailed = on_still_failed};
+	c->preview_callbacks = (ACameraCaptureSession_captureCallbacks){.context = c, .onCaptureCompleted = on_preview_result};
 	c->preview_listener = (AImageReader_ImageListener){c, on_preview_image};
 	c->still_listener = (AImageReader_ImageListener){c, on_still_image};
 
@@ -744,6 +909,8 @@ static void *camera_thread(void *data)
 		}
 		c->device_lost = false;
 		c->settings_dirty = false;
+		c->preview_exposure = 0; /* until this session's preview says */
+		c->preview_iso = 0;
 		pthread_mutex_unlock(&c->lock);
 		struct session s = {0};
 		bool open = open_session(c, &s);
@@ -764,7 +931,7 @@ static void *camera_thread(void *data)
 				c->settings_dirty = false;
 				pthread_mutex_unlock(&c->lock);
 				apply_settings(c, s.preview_request);
-				ACameraCaptureSession_setRepeatingRequest(s.capture_session, NULL, 1,
+				ACameraCaptureSession_setRepeatingRequest(s.capture_session, &c->preview_callbacks, 1,
 									  &s.preview_request, NULL);
 				pthread_mutex_lock(&c->lock);
 				continue;
@@ -1218,6 +1385,17 @@ static void read_characteristics(struct camera *c, const ACameraMetadata *meta)
 			if (e.data.u8[i] < 32)
 				c->scene_modes |= 1u << e.data.u8[i];
 	c->has_mfb = ACameraMetadata_getConstEntry(meta, TAG_MTK_MFB_AVAILABLE, &e) == 0 && e.count > 1;
+	if (ACameraMetadata_getConstEntry(meta, TAG_REQUEST_AVAILABLE_CAPABILITIES, &e) == 0)
+		for (uint32_t i = 0; i < e.count; i++)
+			c->manual_sensor |= e.data.u8[i] == REQUEST_CAPABILITY_MANUAL_SENSOR;
+	if (ACameraMetadata_getConstEntry(meta, TAG_SENSOR_INFO_SENSITIVITY_RANGE, &e) == 0 && e.count == 2) {
+		c->iso_min = e.data.i32[0];
+		c->iso_max = e.data.i32[1];
+	}
+	if (ACameraMetadata_getConstEntry(meta, TAG_SENSOR_INFO_EXPOSURE_TIME_RANGE, &e) == 0 && e.count == 2) {
+		c->exposure_min = e.data.i64[0];
+		c->exposure_max = e.data.i64[1];
+	}
 	if (ACameraMetadata_getConstEntry(meta, TAG_CONTROL_AE_COMPENSATION_RANGE, &e) == 0 && e.count == 2) {
 		c->ae_min = e.data.i32[0];
 		c->ae_max = e.data.i32[1];
@@ -1566,15 +1744,65 @@ static uint32_t sender_pid(sd_bus_message *m)
 	return pid > 0 ? (uint32_t)pid : 0;
 }
 
-/* TakePicture(s node, s path): a still from the streaming camera node (hal_camera_<id>) as a JPEG
- * at path, a new file in the pictures folder (picture_target). Answered once the file is written,
- * by answer_captures in this thread. */
+/* The options of TakePictureWithOptions: a place as "latitude" and "longitude" (degrees, both or
+ * neither), "altitude" (metres) and "location-time" (seconds since 1970, else now); what else is
+ * in there is for later versions and passed over */
+static int read_options(sd_bus_message *m, struct location *l, sd_bus_error *error)
+{
+	*l = (struct location){0};
+	bool has_latitude = false, has_longitude = false;
+	int res = sd_bus_message_enter_container(m, 'a', "{sv}");
+	if (res < 0)
+		return res;
+	while ((res = sd_bus_message_enter_container(m, 'e', "sv")) > 0) {
+		const char *key;
+		if ((res = sd_bus_message_read(m, "s", &key)) < 0)
+			return res;
+		double *d = strcmp(key, "latitude") == 0    ? &l->latitude
+			    : strcmp(key, "longitude") == 0 ? &l->longitude
+			    : strcmp(key, "altitude") == 0  ? &l->altitude
+							    : NULL;
+		if (d)
+			res = sd_bus_message_read(m, "v", "d", d);
+		else if (strcmp(key, "location-time") == 0)
+			res = sd_bus_message_read(m, "v", "x", &l->time);
+		else
+			res = sd_bus_message_skip(m, "v");
+		if (res < 0)
+			return sd_bus_error_setf(error, SD_BUS_ERROR_INVALID_ARGS, "option %s of the wrong type", key);
+		has_latitude |= d == &l->latitude;
+		has_longitude |= d == &l->longitude;
+		if ((res = sd_bus_message_exit_container(m)) < 0)
+			return res;
+	}
+	if (res < 0 || (res = sd_bus_message_exit_container(m)) < 0)
+		return res;
+	if (has_latitude != has_longitude)
+		return sd_bus_error_setf(error, SD_BUS_ERROR_INVALID_ARGS, "a place needs latitude and longitude");
+	if (!has_latitude)
+		return 0;
+	if (!(fabs(l->latitude) <= 90) || !(fabs(l->longitude) <= 180) || !isfinite(l->altitude))
+		return sd_bus_error_setf(error, SD_BUS_ERROR_INVALID_ARGS, "no place on earth: %f, %f, %f",
+					 l->latitude, l->longitude, l->altitude);
+	if (l->time <= 0)
+		l->time = time(NULL);
+	l->valid = true;
+	return 0;
+}
+
+/* TakePicture(s node, s path) and TakePictureWithOptions(s node, s path, a{sv} options): a still
+ * from the streaming camera node (hal_camera_<id>) as a JPEG at path, a new file in the pictures
+ * folder (picture_target). Answered once the file is written, by answer_captures in this thread. */
 static int take_picture_call(sd_bus_message *m, void *userdata, sd_bus_error *error)
 {
 	struct bridge *b = userdata;
 	const char *node, *path;
 	int res = sd_bus_message_read(m, "ss", &node, &path);
 	if (res < 0)
+		return res;
+	struct location location = {0};
+	if (strcmp(sd_bus_message_get_member(m), "TakePictureWithOptions") == 0 &&
+	    (res = read_options(m, &location, error)) != 0)
 		return res;
 	if (path[0] != '/')
 		return sd_bus_error_setf(error, SD_BUS_ERROR_INVALID_ARGS, "not an absolute path: %s", path);
@@ -1621,6 +1849,7 @@ static int take_picture_call(sd_bus_message *m, void *userdata, sd_bus_error *er
 					 busy ? "%s is taking a picture already" : "%s is not streaming", node);
 	}
 	c->capture = CAPTURE_REQUESTED;
+	c->capture_location = location;
 	c->capture_call = sd_bus_message_ref(m);
 	c->capture_path = copy;
 	c->capture_dir = dir;
@@ -1676,6 +1905,10 @@ static const sd_bus_vtable bridge_vtable[] = {
 				 SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
 	SD_BUS_METHOD_WITH_ARGS("TakePicture", SD_BUS_ARGS("s", node, "s", path), SD_BUS_NO_RESULT,
 				take_picture_call, SD_BUS_VTABLE_UNPRIVILEGED),
+	/* The same with options: where the photo is taken (latitude, longitude, altitude: d;
+	 * location-time: x), for its EXIF */
+	SD_BUS_METHOD_WITH_ARGS("TakePictureWithOptions", SD_BUS_ARGS("s", node, "s", path, "a{sv}", options),
+				SD_BUS_NO_RESULT, take_picture_call, SD_BUS_VTABLE_UNPRIVILEGED),
 	SD_BUS_VTABLE_END,
 };
 

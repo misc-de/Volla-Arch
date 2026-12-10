@@ -23,7 +23,9 @@
  * HARNESS_CAMERAS: "id:facing:orientation[:options]", facing b(ack) or f(ront); options:
  * p plain (no optional characteristics), n no multi-frame noise reduction, z exposure step 0,
  * s exposure range -6..6 in steps of 0.3 EV, a every stream size (4K too; others offer 720p and
- * 1080p). */
+ * 1080p), m no manual exposure (no HDR of the bridge's own).
+ * "result <camera> <exposure ns> <iso>" gives the preview's result to the bridge; "still <camera>
+ * [empty|<file>]" a still, the fake JPEG or the file's bytes. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -222,6 +224,9 @@ struct ACameraManager {
 };
 struct ACameraMetadata {
 	struct fake_camera *fc;
+	bool result; /* a capture result, not the characteristics */
+	int64_t exposure;
+	int32_t iso;
 };
 struct ACameraDevice {
 	struct fake_camera *fc;
@@ -265,12 +270,12 @@ struct fake_camera {
 	char id[8];
 	uint8_t lens_facing;
 	int32_t orientation;
-	bool plain, no_mfb, zero_step, small_range, all_sizes;
+	bool plain, no_mfb, zero_step, small_range, all_sizes, no_manual;
 	/* live objects, to fire their callbacks */
 	ACameraDevice *device;
 	AImageReader *preview, *still;
 	ACameraCaptureSession *session;
-	ACameraCaptureSession_captureCallbacks capture_callbacks;
+	ACameraCaptureSession_captureCallbacks capture_callbacks, preview_callbacks;
 	bool capturing;
 };
 
@@ -306,6 +311,7 @@ static void parse_cameras(const char *spec)
 		fc->zero_step = strchr(opt, 'z');
 		fc->small_range = strchr(opt, 's');
 		fc->all_sizes = strchr(opt, 'a');
+		fc->no_manual = strchr(opt, 'm');
 	}
 }
 
@@ -321,6 +327,12 @@ static const char *tag_name(uint32_t tag)
 {
 	switch (tag) {
 	case TAG_CONTROL_AE_EXPOSURE_COMPENSATION: return "AE_EXPOSURE_COMPENSATION";
+	case TAG_CONTROL_AE_MODE: return "AE_MODE";
+	case TAG_JPEG_GPS_COORDINATES: return "GPS_COORDINATES";
+	case TAG_JPEG_GPS_TIMESTAMP: return "GPS_TIMESTAMP";
+	case TAG_SENSOR_EXPOSURE_TIME: return "EXPOSURE_TIME";
+	case TAG_SENSOR_SENSITIVITY: return "SENSITIVITY";
+	case TAG_SENSOR_FRAME_DURATION: return "FRAME_DURATION";
 	case TAG_CONTROL_AWB_MODE: return "AWB_MODE";
 	case TAG_CONTROL_MODE: return "CONTROL_MODE";
 	case TAG_CONTROL_SCENE_MODE: return "SCENE_MODE";
@@ -411,9 +423,26 @@ static int f_get_const_entry(const ACameraMetadata *m, uint32_t tag, ACameraMeta
 		0x23, 3840, 2160, 1,		   /* an input */
 		0x23, 1280, 720, 0,
 	};
+	static const uint8_t capabilities[] = {0, 1, 5}, no_manual[] = {0, 5};
+	static const int32_t iso_range[] = {100, 6400};
+	static const int64_t exposure_range[] = {100000, 400000000};
 	const struct fake_camera *fc = m->fc;
 	memset(e, 0, sizeof(*e));
 	e->tag = tag;
+	if (m->result) {
+		/* a preview result; 0 is a value the HAL left out */
+		if (tag == TAG_SENSOR_EXPOSURE_TIME && m->exposure) {
+			e->count = 1;
+			e->data.i64 = &m->exposure;
+			return 0;
+		}
+		if (tag == TAG_SENSOR_SENSITIVITY && m->iso) {
+			e->count = 1;
+			e->data.i32 = &m->iso;
+			return 0;
+		}
+		return -1;
+	}
 	switch (tag) {
 	case TAG_LENS_FACING: e->count = 1; e->data.u8 = &fc->lens_facing; return 0;
 	case TAG_SENSOR_ORIENTATION: e->count = 1; e->data.i32 = &fc->orientation; return 0;
@@ -422,6 +451,12 @@ static int f_get_const_entry(const ACameraMetadata *m, uint32_t tag, ACameraMeta
 		return -1;
 	switch (tag) {
 	case TAG_CONTROL_AVAILABLE_SCENE_MODES: e->count = 4; e->data.u8 = scenes; return 0;
+	case TAG_REQUEST_AVAILABLE_CAPABILITIES:
+		e->count = fc->no_manual ? 2 : 3;
+		e->data.u8 = fc->no_manual ? no_manual : capabilities;
+		return 0;
+	case TAG_SENSOR_INFO_SENSITIVITY_RANGE: e->count = 2; e->data.i32 = iso_range; return 0;
+	case TAG_SENSOR_INFO_EXPOSURE_TIME_RANGE: e->count = 2; e->data.i64 = exposure_range; return 0;
 	case TAG_MTK_MFB_AVAILABLE: e->count = fc->no_mfb ? 1 : 2; e->data.u8 = mfb; return 0;
 	case TAG_CONTROL_AE_COMPENSATION_RANGE:
 		e->count = 2;
@@ -576,6 +611,21 @@ static int f_set_u8(ACaptureRequest *r, uint32_t tag, uint32_t count, const uint
 	return 0;
 }
 
+static int f_set_i64(ACaptureRequest *r, uint32_t tag, uint32_t count, const int64_t *v)
+{
+	say("ndk set %s %s %s=%" PRId64, r->fc->id, template_name(r->template_id), tag_name(tag), count ? v[0] : -1);
+	return 0;
+}
+
+static int f_set_double(ACaptureRequest *r, uint32_t tag, uint32_t count, const double *v)
+{
+	char values[128] = "-1";
+	for (uint32_t i = 0, n = 0; i < count && n < sizeof(values); i++)
+		n += snprintf(values + n, sizeof(values) - n, "%s%g", i ? "," : "", v[i]);
+	say("ndk set %s %s %s=%s", r->fc->id, template_name(r->template_id), tag_name(tag), values);
+	return 0;
+}
+
 static void f_request_free(ACaptureRequest *r)
 {
 	free(r);
@@ -591,6 +641,9 @@ static int f_set_repeating(ACameraCaptureSession *s, ACameraCaptureSession_captu
 	}
 	say("ndk ACameraCaptureSession_setRepeatingRequest %s %s n=%d", s->fc->id,
 	    template_name(requests[0]->template_id), n);
+	pthread_mutex_lock(&ndk_lock);
+	s->fc->preview_callbacks = cb ? *cb : (ACameraCaptureSession_captureCallbacks){0};
+	pthread_mutex_unlock(&ndk_lock);
 	s->callbacks.onActive(s->callbacks.context, s);
 	return 0;
 }
@@ -697,6 +750,19 @@ static int f_acquire(AImageReader *r, AImage **out)
 	return 0;
 }
 
+/* The still reader hands its images out one by one; none left is an error, as in the NDK */
+static int f_acquire_next(AImageReader *r, AImage **out)
+{
+	*out = NULL;
+	if (fails("AImageReader_acquireNextImage"))
+		return FAIL_CODE;
+	if (!r->pending)
+		return -30001; /* AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE */
+	*out = r->pending;
+	r->pending = NULL;
+	return 0;
+}
+
 static int f_image_width(const AImage *i, int32_t *v)
 {
 	if (fails("AImage_getWidth"))
@@ -786,15 +852,25 @@ static AImage *preview_image(int width, int height)
 	return im;
 }
 
-/* A JPEG as the HAL gives it: one plane with the file */
-static AImage *still_image(const char *id, bool empty)
+/* A JPEG as the HAL gives it: one plane with the file; a fake one, or the bytes of a real file */
+static AImage *still_image(const char *id, bool empty, const char *file)
 {
 	AImage *im = calloc(1, sizeof(*im));
 	im->width = 4000;
 	im->height = 3000;
-	im->data[0] = malloc(8);
-	memcpy(im->data[0], (const uint8_t[]){0xff, 0xd8, 'J', 'P', 'G', (uint8_t)id[0], 0xff, 0xd9}, 8);
-	im->size[0] = empty ? 0 : 8;
+	FILE *f = file ? fopen(file, "rb") : NULL;
+	if (f) {
+		fseek(f, 0, SEEK_END);
+		long n = ftell(f);
+		fseek(f, 0, SEEK_SET);
+		im->data[0] = malloc(n);
+		im->size[0] = (int)fread(im->data[0], 1, n, f);
+		fclose(f);
+	} else {
+		im->data[0] = malloc(8);
+		memcpy(im->data[0], (const uint8_t[]){0xff, 0xd8, 'J', 'P', 'G', (uint8_t)id[0], 0xff, 0xd9}, 8);
+		im->size[0] = empty ? 0 : 8;
+	}
 	live[OBJ_IMAGE]++;
 	return im;
 }
@@ -823,6 +899,8 @@ static const struct {
 	{"ACaptureRequest_addTarget", f_add_target},
 	{"ACaptureRequest_setEntry_i32", f_set_i32},
 	{"ACaptureRequest_setEntry_u8", f_set_u8},
+	{"ACaptureRequest_setEntry_i64", f_set_i64},
+	{"ACaptureRequest_setEntry_double", f_set_double},
 	{"ACaptureRequest_free", f_request_free},
 	{"ACameraCaptureSession_setRepeatingRequest", f_set_repeating},
 	{"ACameraCaptureSession_stopRepeating", f_stop_repeating},
@@ -833,6 +911,7 @@ static const struct {
 	{"AImageReader_getWindow", f_reader_window},
 	{"AImageReader_setImageListener", f_reader_listener},
 	{"AImageReader_acquireLatestImage", f_acquire},
+	{"AImageReader_acquireNextImage", f_acquire_next},
 	{"AImage_getWidth", f_image_width},
 	{"AImage_getHeight", f_image_height},
 	{"AImage_getPlaneData", f_image_data},
@@ -1396,13 +1475,13 @@ static void fire_frame(const char *id, int width, int height)
 	}
 }
 
-static void fire_still(const char *id, bool empty)
+static void fire_still(const char *id, bool empty, const char *file)
 {
 	struct fake_camera *fc = fake_camera(id);
 	pthread_mutex_lock(&ndk_lock);
 	AImageReader *r = fc ? fc->still : NULL;
 	if (r)
-		r->pending = still_image(id, empty);
+		r->pending = still_image(id, empty, file);
 	pthread_mutex_unlock(&ndk_lock);
 	if (!r) {
 		say("no still reader for %s", id);
@@ -1472,7 +1551,19 @@ static void command(char *line)
 		/* frame <camera> [<width> [<height>]] */
 		fire_frame(a[1], n > 2 ? atoi(a[2]) : WIDTH, n > 3 ? atoi(a[3]) : HEIGHT);
 	} else if (strcmp(a[0], "still") == 0 && n >= 2) {
-		fire_still(a[1], n > 2 && strcmp(a[2], "empty") == 0);
+		bool empty = n > 2 && strcmp(a[2], "empty") == 0;
+		fire_still(a[1], empty, n > 2 && !empty ? a[2] : NULL);
+	} else if (strcmp(a[0], "result") == 0 && n == 4 && (fc = fake_camera(a[1]))) {
+		/* result <camera> <exposure ns> <iso>: what the preview's auto exposure chose */
+		pthread_mutex_lock(&ndk_lock);
+		ACameraCaptureSession_captureCallbacks cb = fc->preview_callbacks;
+		ACameraCaptureSession *session = fc->session;
+		pthread_mutex_unlock(&ndk_lock);
+		ACameraMetadata meta = {.fc = fc, .result = true, .exposure = atoll(a[2]), .iso = atoi(a[3])};
+		if (cb.onCaptureCompleted)
+			cb.onCaptureCompleted(cb.context, session, NULL, &meta);
+		else
+			say("no preview callbacks for %s", a[1]);
 	} else if (strcmp(a[0], "stillfail") == 0 && n == 2 && (fc = fake_camera(a[1]))) {
 		pthread_mutex_lock(&ndk_lock);
 		ACameraCaptureSession_captureCallbacks cb = fc->capture_callbacks;

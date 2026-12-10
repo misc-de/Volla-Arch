@@ -1,21 +1,25 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=camera-hal-bridge
-pkgver=0.8
-pkgrel=12
-pkgdesc="Android cameras (Camera2 NDK through libhybris) as PipeWire camera nodes, real photos with multi-frame noise reduction and camera settings over the session bus, and whether the front camera is on"
+pkgver=0.9
+pkgrel=1
+pkgdesc="Android cameras (Camera2 NDK through libhybris) as PipeWire camera nodes, real photos with multi-frame noise reduction, an HDR of its own, the place in the EXIF and camera settings over the session bus, and whether the front camera is on"
 arch=(aarch64)  # needs the Android camera stack through libhybris
 license=(MIT)
-depends=(libhybris pipewire systemd-libs "wireplumber>=0.5.19")
+depends=(libhybris libjpeg-turbo pipewire systemd-libs "wireplumber>=0.5.19")
 source=(camera-hal-bridge.c
 	camera-ndk.h
+	hdr.c
+	hdr.h
 	camera-hal-bridge.service
 	73-camera-hal-bridge.rules
 	LICENSE
 	find-plinius-camera-access.lua
 	70-plinius-camera-access.conf)
-sha256sums=('ceccf4e315a3c47aee524f7599071240d8d47dae2cba9c44d8e6039cecd7ac08'
-	'6b9cf4985f2ce24ce4d7e4f752581e163bc04cc2d3fc258601e81f93881db95c'
+sha256sums=('23d9d12b9da155e3f47953f49c11dcbcff99f4e98074e7957b1b9663e4ef29f3'
+	'cb0c5ce318f34fb1b2283f1b191b3f82ce3b39008f7974bcf0c00cd6260e88d2'
+	'a89f38c07151ab0d40b7acfc7218415d315391c145f30ddd34ca0d980c260750'
+	'a445afff3599519e1e0a0bf3119447bb564afffc15df68276eccf657a3dbed5c'
 	'11101f6a10c37acc78873aaf98f9168a89106689130dcca1492b5f2cfd5324d3'
 	'da74d95b0d328d78566024e35a891bcce41520448d27fbfd2176480abd9fef05'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
@@ -25,8 +29,9 @@ sha256sums=('ceccf4e315a3c47aee524f7599071240d8d47dae2cba9c44d8e6039cecd7ac08'
 build() {
 	# shellcheck disable=SC2046
 	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
-		-o camera-hal-bridge camera-hal-bridge.c \
-		$(pkg-config --cflags --libs libpipewire-0.3 libsystemd) -lhybris-common -lpthread $LDFLAGS
+		-o camera-hal-bridge camera-hal-bridge.c hdr.c \
+		$(pkg-config --cflags --libs libpipewire-0.3 libsystemd libturbojpeg) -lhybris-common -lpthread -lm \
+		$LDFLAGS
 }
 
 package() {
