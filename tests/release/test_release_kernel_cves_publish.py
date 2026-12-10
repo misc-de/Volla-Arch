@@ -169,3 +169,24 @@ def test_a_missing_patch_stops_the_upload(kernel):
     assert r.returncode != 0
     assert "no patch" in r.stderr
     assert kernel.uploaded("commits") is None
+
+
+def test_package_prefers_the_history_to_a_snapshot_branch(kernel):
+    # The source commit is a parentless snapshot of a history commit; a branch that points at
+    # the snapshot itself must not stand in for the history, whose backports it would lose
+    kgit = kernel.env["KERNEL_GIT"]
+    git(kgit, "commit", "-q", "--allow-empty", "-m", "Merge 6.1.193\n\n[ Upstream commit " + "e" * 40 + " ]")
+    merged = git(kgit, "rev-parse", "HEAD")
+    # Newer than the history, so the branch log lists the snapshot first
+    snapshot = subprocess.run(
+        ["git", "-C", str(kgit), "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree",
+         f"{merged}^{{tree}}", "-m", "snapshot"], check=True, capture_output=True, text=True,
+        env={**kernel.env, "GIT_COMMITTER_DATE": "2099-01-01T00:00:00"}).stdout.strip()
+    git(kgit, "branch", "plinius-snapshot", snapshot)
+    pkgbuild = kernel.kdir / "PKGBUILD"
+    pkgbuild.write_text(pkgbuild.read_text().replace(kernel.head, snapshot))
+    r = kernel.run("package", kernel.pkg)
+    assert r.returncode == 0, r.stderr
+    ids = kernel.uploaded("commits")
+    assert merged in ids and kernel.head in ids and "e" * 40 in ids and HISTORY_UP in ids
+    assert snapshot not in ids

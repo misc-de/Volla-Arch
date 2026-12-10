@@ -156,9 +156,15 @@ from_package() {
 		kcommit=$(sed -n 's/^_kcommit=//p' "$kdir/PKGBUILD")
 		tree=$(git -C "$KERNEL_GIT" rev-parse --verify -q "$kcommit^{tree}") ||
 			die "$KERNEL_GIT does not have the source commit $kcommit (git fetch github)"
-		# The source commit is a snapshot of one commit of the merge history: same tree
-		KERNEL_REV=$(git -C "$KERNEL_GIT" log --format='%H %T' -n 5000 --branches='plinius-*' |
-			awk -v t="$tree" '$2 == t && !h { h = $1 } END { print h }')
+		# The source commit is a snapshot of one commit of the merge history: same tree. Several
+		# commits may have it (a branch may point at the snapshot itself, whose history in this
+		# shallow clone is short): the one with the longest history is the merge history
+		KERNEL_REV= best=-1
+		while read -r c t; do
+			[[ $t == "$tree" ]] || continue
+			n=$(git -C "$KERNEL_GIT" rev-list --count "$c")
+			((n > best)) && KERNEL_REV=$c best=$n
+		done < <(git -C "$KERNEL_GIT" log --format='%H %T' -n 5000 --branches='plinius-*')
 		[[ -n $KERNEL_REV ]] || die "no plinius-* branch commit has the tree of $kcommit"
 	fi
 	msg "$RELEASE: $(git -C "$KERNEL_GIT" log -1 --format='%h %s' "$KERNEL_REV")"
