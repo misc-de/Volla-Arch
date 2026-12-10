@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 17:10:00 +0100
+Subject: [PATCH] bluez5: modemmanager: never take a failed modem
+
+A dual-SIM phone with one SIM shows ModemManager two modems: the slot
+with the SIM, and the empty one in state FAILED. The hands-free gateway
+took whichever came first in GetManagedObjects() and kept it. With the
+empty slot it told headsets and cars that there is no network service
+(+CIND: 0,...) and answered their call commands (ATA, AT+CHUP, ATD, ...)
+with ERROR, although the phone was registered.
+
+A modem in state FAILED is not taken. When the modem taken fails later
+(it was still starting up when found), it is let go and the modems are
+listed again.
+---
+ spa/plugins/bluez5/modemmanager.c | 45 +++++++++++++++++++++++++++++++
+ 1 file changed, 45 insertions(+)
+
+diff --git a/spa/plugins/bluez5/modemmanager.c b/spa/plugins/bluez5/modemmanager.c
+index 587bd90..396a8fa 100644
+--- a/spa/plugins/bluez5/modemmanager.c
++++ b/spa/plugins/bluez5/modemmanager.c
+@@ -18,6 +18,7 @@ SPA_LOG_TOPIC_DEFINE_STATIC(log_topic, "spa.bluez5.modemmanager");
+ 
+ struct modem {
+ 	char *path;
++	MMModemState state;
+ 	bool network_has_service;
+ 	unsigned int signal_strength;
+ };
+@@ -315,6 +316,7 @@ static DBusHandlerResult mm_parse_modem_properties(struct impl *this, DBusMessag
+ 
+ 			dbus_message_iter_get_basic(&value_i, &state);
+ 			spa_log_debug(this->log, "Network state: %d", state);
++			this->modem.state = state;
+ 
+ 			has_service = (state >= MM_MODEM_STATE_REGISTERED);
+ 			if (this->ops->set_modem_service)
+@@ -327,6 +329,32 @@ static DBusHandlerResult mm_parse_modem_properties(struct impl *this, DBusMessag
+ 	return DBUS_HANDLER_RESULT_HANDLED;
+ }
+ 
++/* The State among a Modem interface's properties, MM_MODEM_STATE_UNKNOWN without one */
++static MMModemState mm_modem_state(DBusMessageIter *props_i)
++{
++	DBusMessageIter i = *props_i;
++
++	while (dbus_message_iter_get_arg_type(&i) == DBUS_TYPE_DICT_ENTRY) {
++		DBusMessageIter key_i, value_i;
++		const char *key;
++
++		dbus_message_iter_recurse(&i, &key_i);
++		dbus_message_iter_get_basic(&key_i, &key);
++		dbus_message_iter_next(&key_i);
++		dbus_message_iter_recurse(&key_i, &value_i);
++
++		if (spa_streq(key, MM_MODEM_PROPERTY_STATE) &&
++		    dbus_message_iter_get_arg_type(&value_i) == DBUS_TYPE_INT32) {
++			dbus_int32_t state;
++
++			dbus_message_iter_get_basic(&value_i, &state);
++			return state;
++		}
++		dbus_message_iter_next(&i);
++	}
++	return MM_MODEM_STATE_UNKNOWN;
++}
++
+ static DBusHandlerResult mm_parse_interfaces(struct impl *this, DBusMessageIter *dict_i)
+ {
+ 	DBusMessageIter element_i, props_i;
+@@ -352,6 +380,13 @@ static DBusHandlerResult mm_parse_interfaces(struct impl *this, DBusMessageIter
+ 
+ 		if (spa_streq(interface, MM_DBUS_INTERFACE_MODEM)) {
+ 			spa_log_debug(this->log, "Found Modem interface %s, path %s", interface, path);
++			/* A failed modem (one of a dual-SIM phone's slots without a SIM)
++			 * would hide the one that works: never take it */
++			if (this->modem.path == NULL &&
++			    mm_modem_state(&props_i) == MM_MODEM_STATE_FAILED) {
++				spa_log_debug(this->log, "Modem failed, not taken: %s", path);
++				goto next;
++			}
+ 			if (this->modem.path == NULL) {
+ 				if (this->allowed_modem_device) {
+ 					DBusMessageIter i;
+@@ -524,6 +559,7 @@ static void mm_clean_modem(struct impl *this)
+ 		free(this->modem.path);
+ 		this->modem.path = NULL;
+ 	}
++	this->modem.state = MM_MODEM_STATE_UNKNOWN;
+ 	if(this->ops->set_modem_signal_strength)
+ 		this->ops->set_modem_signal_strength(0, this->user_data);
+ 	if (this->ops->set_modem_service)
+@@ -632,6 +668,15 @@ static DBusHandlerResult mm_filter_cb(DBusConnection *bus, DBusMessage *m, void
+ 		if (spa_streq(interface, MM_DBUS_INTERFACE_MODEM)) {
+ 			spa_log_debug(this->log, "Properties changed on %s", path);
+ 			mm_parse_modem_properties(this, &props_i);
++			/* Taken before it failed: another modem may work */
++			if (this->modem.state == MM_MODEM_STATE_FAILED) {
++				spa_log_info(this->log, "Modem %s failed, looking for another one", path);
++				mm_clean_voice(this);
++				mm_clean_modem3gpp(this);
++				mm_clean_modem(this);
++				cancel_and_unref(&this->pending);
++				mm_get_managed_objects(this);
++			}
+ 		} else if (spa_streq(interface, MM_DBUS_INTERFACE_MODEM_MODEM3GPP)) {
+ 			spa_log_debug(this->log, "Properties changed on %s", path);
+ 			mm_parse_modem3gpp_properties(this, &props_i);

@@ -16,15 +16,19 @@ assistant records from the headset, which opens the audio connection;
 when that is released, the headset learns that voice recognition is
 over (+BVRA: 0).
 
+AT+BVRA is handled before the checks for a modem and its network: the
+assistant runs on the phone, and without a SIM or service the headset
+would get ERROR.
+
 While voice recognition holds the audio connection there is no dummy
 call: in a call the headset's button hangs up (AT+CHUP) instead of
 ending voice recognition.
 ---
- spa/plugins/bluez5/backend-native.c | 69 ++++++++++++++++++++++++++++-
- 1 file changed, 68 insertions(+), 1 deletion(-)
+ spa/plugins/bluez5/backend-native.c | 70 ++++++++++++++++++++++++++++-
+ 1 file changed, 69 insertions(+), 1 deletion(-)
 
 diff --git a/spa/plugins/bluez5/backend-native.c b/spa/plugins/bluez5/backend-native.c
-index 61ce8d7b2..c262e7c73 100644
+index 61ce8d7..d15e940 100644
 --- a/spa/plugins/bluez5/backend-native.c
 +++ b/spa/plugins/bluez5/backend-native.c
 @@ -130,6 +130,7 @@ struct impl {
@@ -103,12 +107,13 @@ index 61ce8d7b2..c262e7c73 100644
  		rfcomm->in_band_ring = rfcomm_in_band_ring(rfcomm);
  		if (rfcomm->in_band_ring)
  			ag_features |= SPA_BT_HFP_AG_FEATURE_IN_BAND_RING_TONE;
-@@ -1539,6 +1587,17 @@ next_indicator:
- 			rfcomm_send_error(rfcomm, error);
- 			return true;
- 		}
+@@ -1468,6 +1516,18 @@ next_indicator:
+ 	} else if (spa_strstartswith(buf, "AT+APLSIRI?")) {
+ 		// This command is sent when we activate Apple extensions
+ 		rfcomm_send_reply(rfcomm, "OK");
 +	} else if (sscanf(buf, "AT+BVRA=%u", &value) == 1) {
-+		/* Enhanced voice recognition (2) is not offered */
++		/* Before the modem checks: the assistant needs neither a modem nor the
++		 * network. Enhanced voice recognition (2) is not offered */
 +		if (value > 1)
 +			return false;
 +		if ((value == 1) != rfcomm->voice_recognition &&
@@ -118,10 +123,10 @@ index 61ce8d7b2..c262e7c73 100644
 +		}
 +		rfcomm->voice_recognition = value == 1;
 +		rfcomm_send_reply(rfcomm, "OK");
- 	} else {
- 		return false;
- 	}
-@@ -2856,7 +2915,9 @@ static int sco_acquire_cb(void *data, bool optional)
+ 	} else if (!mm_is_available(backend->modemmanager)) {
+ 		spa_log_info(backend->log, "RFCOMM receive command but modem not available: %s", buf);
+ 		rfcomm_send_error(rfcomm, CMEE_NO_CONNECTION_TO_PHONE);
+@@ -2856,7 +2916,9 @@ static int sco_acquire_cb(void *data, bool optional)
  		goto fail;
  
  #ifdef HAVE_BLUEZ_5_BACKEND_HFP_NATIVE
@@ -132,7 +137,7 @@ index 61ce8d7b2..c262e7c73 100644
  		rfcomm_hfp_ag_set_cind(td->rfcomm, true);
  #endif
  
-@@ -2913,6 +2974,11 @@ static int sco_release_cb(void *data)
+@@ -2913,6 +2975,11 @@ static int sco_release_cb(void *data)
  #ifdef HAVE_BLUEZ_5_BACKEND_HFP_NATIVE
  	if (!td->rfcomm->device->disable_dummy_call)
  		rfcomm_hfp_ag_set_cind(td->rfcomm, false);
@@ -144,7 +149,7 @@ index 61ce8d7b2..c262e7c73 100644
  #endif
  
  	sco_destroy_cb(t);
-@@ -4156,6 +4222,7 @@ static int backend_native_free(void *data)
+@@ -4156,6 +4223,7 @@ static int backend_native_free(void *data)
  	}
  
  	spa_clear_ptr(backend->telephony, telephony_free);
