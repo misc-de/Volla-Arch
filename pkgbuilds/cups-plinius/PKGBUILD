@@ -1,11 +1,11 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
-# Based on Arch's cups 2:2.4.20-1 (Andreas Radke): the daemon package of its split PKGBUILD;
+# Based on Arch's cups 2:2.4.21-1 (Andreas Radke): the daemon package of its split PKGBUILD;
 # cups.logrotate, cups.pam, cups.sysusers and the patches cups-2.4.0-statedir, cups-freebind and
 # guid are taken from there. libcups stays Arch's.
 
 pkgname=cups-plinius
-pkgver=2.4.20
-pkgrel=6
+pkgver=2.4.21
+pkgrel=1
 epoch=2
 pkgdesc="OpenPrinting CUPS - daemon package, printing to printers found on the network"
 arch=(aarch64)
@@ -23,11 +23,10 @@ optdepends=('cups-browsed: to browse the network for remote CUPS queues and IPP 
 	'xdg-utils: xdg .desktop file support'
 	'colord: for ICC color profile support'
 	'logrotate: for logfile rotation support')
-# Why not cups from ALARM: CUPS 2.4.20 sets the device URI of a temporary queue (a printer found
-# on the network and not added, the first job or Settings' "Print Test Page" creates the queue)
-# to "://": every job to such a printer fails with "Bad device URI" (2026-11-13, a
-# network laser printer). Fixed on the 2.4.x branch after the release (patches 0001 and 0002, Issue #1751).
-# Drop this package for Arch's cups once a release has both.
+# Why not cups from ALARM: cupsd needs nss-mdns in /etc/nsswitch.conf to reach a printer found on
+# the network by its .local name, and Arch's cups neither depends on it nor sets it up. CUPS 2.4.21
+# carries the fix for temporary queues (Issue #1751) this package once patched in. Drop this
+# package for Arch's cups once nss-mdns and its nsswitch.conf entry come from elsewhere.
 provides=("cups=$epoch:$pkgver")
 conflicts=(cups)
 # Updates switch from cups to this package
@@ -41,27 +40,23 @@ backup=(etc/cups/cupsd.conf
 	etc/cups/subscriptions.conf
 	etc/logrotate.d/cups
 	etc/pam.d/cups)
-# Commit of tag v2.4.20: a tag can be moved later, a commit hash cannot (Arch takes the release
+# Commit of tag v2.4.21: a tag can be moved later, a commit hash cannot (Arch takes the release
 # tarball; the configure script is made again from the sources either way)
-_commit=ef80eeaea51430a055948240eea3f28ef5354edf
+_commit=e888cb5424610033d0a5b1f761d35fea82a8ea90
 source=("git+https://github.com/OpenPrinting/cups.git#commit=$_commit"
 	cups.logrotate
 	cups.pam
 	cups.sysusers
 	cups-2.4.0-statedir.patch
 	cups-freebind.patch
-	guid.patch
-	0001-scheduler-device-URI-of-a-temporary-queue-Issue-1751.patch
-	0002-scheduler-device-URI-of-a-temporary-queue-without-a-server-name-Issue-1751.patch)
+	guid.patch)
 sha256sums=('SKIP'
 	'd87fa0f0b5ec677aae34668f260333db17ce303aa1a752cba5f8e72623d9acf9'
 	'57dfd072fd7ef0018c6b0a798367aac1abb5979060ff3f9df22d1048bb71c0d5'
 	'5324bd933385713e0dfd0b20cf5f861d1401bdeb693c5be7edc3ca4404e78e2b'
 	'7bdc78183d56497d17984bb7c66e98f3965b52ef9bc20fd6c52bd51ebe59f3b1'
 	'3385047b9ac8a7b13aeb8f0ca55d15f793ce7283516db0155fe28a67923c592d'
-	'8becc2ad17787ef755fb77f83a87cf52f1a38154c5dde0f4a0051e06a0583fb9'
-	'e94035e0c9eedcf5d93c7c7591512e5f4c0ff49237c0cac726256459a6fa78b1'
-	'e46330412c0d3db8d1c87e2c0bfc1d91c126885b117ea5f844077e6749351ca5')
+	'8becc2ad17787ef755fb77f83a87cf52f1a38154c5dde0f4a0051e06a0583fb9')
 
 prepare() {
 	cd cups
@@ -73,10 +68,6 @@ prepare() {
 	patch -Np1 -i "$srcdir/cups-freebind.patch"
 	# FS#56818 - https://github.com/apple/cups/issues/5236
 	patch -Np1 -i "$srcdir/guid.patch"
-	# Upstream 67dcee9 and e11ff1a (2.4.x branch, 2026-10-09): CUPS-Create-Local-Printer read the
-	# device URI from the end of the printer's name, an empty string
-	patch -Np1 -i "$srcdir/0001-scheduler-device-URI-of-a-temporary-queue-Issue-1751.patch"
-	patch -Np1 -i "$srcdir/0002-scheduler-device-URI-of-a-temporary-queue-without-a-server-name-Issue-1751.patch"
 
 	# Rebuild configure script
 	aclocal -I config-scripts
