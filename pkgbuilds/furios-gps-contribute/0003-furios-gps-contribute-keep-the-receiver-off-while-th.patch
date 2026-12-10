@@ -1,0 +1,64 @@
+From 9092e8cbe101295e027c5e7f07e3c23322f23ead Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 11:04:37 +0100
+Subject: [PATCH] furios-gps-contribute: keep the receiver off while the phone
+ stays put
+
+A night indoors with the switch on: every attempt failed, the pause after
+them stopped growing at 20 min, and the receiver ran for two minutes out of
+every 22 - 1.5 h in one night, for nothing.
+
+The pause now keeps doubling up to 6 h (MISS_PAUSE_MAX_S). That cannot
+sleep through a walk: the networks in range are compared with those of the
+last failed attempt before every pass, and a move (overlap under 0.5) still
+tries at once. A move also starts the doubling afresh, so the first failure
+at a new place waits 3 min, not the pause the old place had reached.
+---
+ tools/furios-gps-contribute | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/tools/furios-gps-contribute b/tools/furios-gps-contribute
+index 72c29c0..22be49c 100755
+--- a/tools/furios-gps-contribute
++++ b/tools/furios-gps-contribute
+@@ -106,9 +106,13 @@ BACKOFF_S = [60, 300, 1800]
+ # minutes, so nearly every attempt is a cold start, and a cold start takes
+ # about a minute under open sky (67 s measured on a Volla Phone Quintus).
+ FIX_WAIT_S = int(os.environ.get("CONTRIB_FIX_WAIT", "120"))
+-# Failed attempts stretch the pause before the next one (see measure()), but
+-# not beyond this: an hour lets a whole walk pass without a single attempt.
+-MISS_PAUSE_MAX_S = int(os.environ.get("CONTRIB_MISS_PAUSE_MAX", "1200"))
++# Failed attempts stretch the pause before the next one (see measure()), up to
++# this. While the networks around stay those of the last failed attempt the
++# phone has not moved - indoors, a night on the bedside table - and a fix there
++# fails again: a night with the pause capped at 20 min kept the receiver
++# running for 1.5 h. A move cuts the pause short (MOVED_OVERLAP) and starts the
++# doubling afresh, so a walk is not slept through however long the pause.
++MISS_PAUSE_MAX_S = int(os.environ.get("CONTRIB_MISS_PAUSE_MAX", "21600"))
+ # Below this overlap with the networks of the last failed attempt the phone
+ # has gone somewhere else, and the pause is cut short. Looser than
+ # same_surroundings(): a flickering network at home must not read as a move,
+@@ -549,6 +553,8 @@ def measure(dry=False):
+                  and overlap(aps, s["miss_aps"]) < MOVED_OVERLAP)
+         if moved:
+             log("other networks than at the last failed fix - trying now")
++            # A new place: its first failure is not the tenth of the old one
++            misses = 0
+         elif time.time() < next_try:
+             log(f"skipped: {misses} fixes in a row came to nothing, "
+                 f"waiting {int((next_try - time.time())/60)} min")
+@@ -564,8 +570,9 @@ def measure(dry=False):
+         return None
+     if fix is None:
+         s["gnss_misses"] = misses + 1
+-        # 3, 6, 12 ... minutes between attempts, up to MISS_PAUSE_MAX_S.
+-        delay = min(MISS_PAUSE_MAX_S, INTERVAL_S * (2 ** min(misses, 5)))
++        # 3, 6, 12 ... minutes between attempts, up to MISS_PAUSE_MAX_S
++        # (the exponent only bounded so that the number stays small).
++        delay = min(MISS_PAUSE_MAX_S, INTERVAL_S * (2 ** min(misses, 16)))
+         s["gnss_next_try"] = time.time() + delay
+         s["miss_aps"] = [a["macAddress"] for a in aps]
+         save_stats(s)
+-- 
+2.56.1
+

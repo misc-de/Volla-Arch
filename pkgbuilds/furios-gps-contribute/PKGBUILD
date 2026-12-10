@@ -2,7 +2,7 @@
 
 pkgname=furios-gps-contribute
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Contribute Wi-Fi observations with a GPS fix to beaconDB - off until switched on"
 arch=(any)
 url="https://github.com/misc-de/furios_gps"
@@ -23,15 +23,20 @@ source=("git+$url.git#commit=$_commit"
 	0001-wait-past-geoclue-s-cached-location-for-a-fresh-fix.patch
 	# 120 s for a cold start, the pause after failed fixes at most 20 min and cut short
 	# when the networks change (to be sent upstream)
-	0002-furios-gps-contribute-give-a-cold-start-time-and-do-.patch)
+	0002-furios-gps-contribute-give-a-cold-start-time-and-do-.patch
+	# After failed fixes at the same place the pause grows to 6 h, a move still tries at
+	# once (to be sent upstream)
+	0003-furios-gps-contribute-keep-the-receiver-off-while-th.patch)
 sha256sums=('SKIP'
 	'83a92c48fbc3195625b944207018c5e29f184c8bf628929cc03b1fa3f08189ea'
-	'b9762dfa46ff389e32ba758e6fed6a139800c4319d5560e2e9ecf428ca1208ca')
+	'b9762dfa46ff389e32ba758e6fed6a139800c4319d5560e2e9ecf428ca1208ca'
+	'3b0ede0f9fbd1d4d5df4a38c239012d07b595ef9afffbd282bb645b3a6c67e0b')
 
 prepare() {
 	cd furios_gps
 	patch -Np1 -i "$srcdir/0001-wait-past-geoclue-s-cached-location-for-a-fresh-fix.patch"
 	patch -Np1 -i "$srcdir/0002-furios-gps-contribute-give-a-cold-start-time-and-do-.patch"
+	patch -Np1 -i "$srcdir/0003-furios-gps-contribute-keep-the-receiver-off-while-th.patch"
 }
 
 package() {
