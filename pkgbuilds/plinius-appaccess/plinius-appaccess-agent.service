@@ -1,5 +1,5 @@
 [Unit]
-Description=Ask when an app was refused a camera, a security key or the network
+Description=Ask when an app was refused a camera, a security key, the network or the microphone, or wants to send an SMS or call
 PartOf=graphical-session.target
 After=graphical-session.target
 

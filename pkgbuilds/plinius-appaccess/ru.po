@@ -50,3 +50,63 @@ msgstr "Не разрешать"
 #: plinius-appaccess-agent.c:107
 msgid "Access was blocked. If you allow it, try again in the app."
 msgstr "Доступ заблокирован. Если вы его разрешите, повторите попытку в приложении."
+
+#: plinius-appaccess-agent.c
+msgid "Send SMS?"
+msgstr "Отправить SMS?"
+
+#: plinius-appaccess-agent.c
+msgid "Send Request?"
+msgstr "Отправить запрос?"
+
+#: plinius-appaccess-agent.c
+msgid "Place Call?"
+msgstr "Позвонить?"
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to send an SMS to %s."
+msgstr "%s хочет отправить SMS на номер %s."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a request such as *100#
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to send the request %s to your mobile network."
+msgstr "%s хочет отправить запрос %s в вашу мобильную сеть."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to call %s."
+msgstr "%s хочет позвонить на номер %s."
+
+#: plinius-appaccess-agent.c
+msgid "SMS Blocked"
+msgstr "SMS заблокировано"
+
+#: plinius-appaccess-agent.c
+msgid "Request Blocked"
+msgstr "Запрос заблокирован"
+
+#: plinius-appaccess-agent.c
+msgid "Call Blocked"
+msgstr "Звонок заблокирован"
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to send an SMS to %s while the phone was locked."
+msgstr "%s: отправка SMS на номер %s запрещена, так как телефон был заблокирован."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a request such as *100#
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to send the request %s to your mobile network while the phone was locked."
+msgstr "%s: отправка запроса %s в вашу мобильную сеть запрещена, так как телефон был заблокирован."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to call %s while the phone was locked."
+msgstr "%s: звонок на номер %s запрещён, так как телефон был заблокирован."

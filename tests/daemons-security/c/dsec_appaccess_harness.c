@@ -62,7 +62,22 @@
  *   micidle                        whether a publication waits for the idle main loop, then runs
  *                                  the main loop's pending sources: "idle 0|1"
  *   nopasswd UID[,UID] | nopasswd -  getpwuid() knows no such users (else every uid is one, its
- *                                  group 100000 + uid); "bpf fail chown" fails fchown()
+ *                                  group 100000 + uid, its home /home/u<uid>); "bpf fail chown"
+ *                                  fails fchown()
+ *   sender NAME                    the unique name the next calls come from (default ":1.9")
+ *   asked N                        the answer to the N-th call that was still pending when it
+ *                                  returned (an Ask waiting for the agent), as "call" prints it
+ *   timers                         the timeouts added (g_timeout_add_seconds) and not removed:
+ *                                  "SECONDS:DATA ..." ("-" none)
+ *   expire DATA                    runs the timeout added with that data (a question's id) now
+ *   gone NAME                      NameOwnerChanged: NAME left the bus
+ *   pending                        the questions waiting: "ID AGENT PID RES APP" ("-" none)
+ *   grants                         what was allowed once to processes: "PID RES APP" ("-" none)
+ *   lastq N                        the id of the last question
+ *   write PATH TEXT / link PATH TARGET   a file (TEXT with C escapes) / a symbolic link below
+ *                                  the test directory
+ *
+ * The bus's signal subscriptions are printed ("subscribe ..."), not made.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -142,9 +157,13 @@ fake_getpwuid (uid_t uid)
 
     if (g_strv_contains ((const char *const *) parts, id))
         return NULL;
+    static char home[64];
+
     memset (&pw, 0, sizeof pw);
     pw.pw_uid = uid;
     pw.pw_gid = 100000 + uid;
+    snprintf (home, sizeof home, "/home/u%u", (unsigned) uid);
+    pw.pw_dir = home;
     return &pw;
 }
 
@@ -201,9 +220,57 @@ aa_emit_signal (GDBusConnection *bus, const char *dest, const char *path, const 
 
     if (!signals_log)
         signals_log = g_string_new (NULL);
-    g_string_append_printf (signals_log, "%s%s %s %s%s %s", signals_log->len ? " | " : "",
-                            path, iface, dest ? "dest " : "", signal, text);
+    g_string_append_printf (signals_log, "%s%s %s %s%s%s%s %s", signals_log->len ? " | " : "",
+                            path, iface, dest ? "to " : "", dest ? dest : "", dest ? " " : "", signal, text);
     return TRUE;
+}
+
+static guint
+fake_signal_subscribe (GDBusConnection *bus, const char *sender, const char *iface, const char *member,
+                       const char *path, const char *arg0, GDBusSignalFlags flags,
+                       GDBusSignalCallback callback, gpointer user_data, GDestroyNotify free_data)
+{
+    printf ("subscribe sender=%s iface=%s member=%s path=%s arg0=%s\n", sender, iface, member, path,
+            arg0 ? arg0 : "*");
+    return 1;
+}
+
+/* ---- Timeouts in seconds: kept, run by "expire" ---- */
+
+typedef struct {
+    guint id;
+    guint seconds;
+    GSourceFunc func;
+    gpointer data;
+} FakeTimer;
+
+static GPtrArray *fake_timers;
+static guint fake_timer_ids = 1000000;
+
+static guint
+fake_timeout_add_seconds (guint seconds, GSourceFunc func, gpointer data)
+{
+    FakeTimer *f = g_new0 (FakeTimer, 1);
+
+    if (!fake_timers)
+        fake_timers = g_ptr_array_new_with_free_func (g_free);
+    f->id = ++fake_timer_ids;
+    f->seconds = seconds;
+    f->func = func;
+    f->data = data;
+    g_ptr_array_add (fake_timers, f);
+    return f->id;
+}
+
+static gboolean
+fake_source_remove (guint id)
+{
+    for (guint i = 0; fake_timers && i < fake_timers->len; i++)
+        if (((FakeTimer *) fake_timers->pdata[i])->id == id) {
+            g_ptr_array_remove_index (fake_timers, i);
+            return TRUE;
+        }
+    return g_source_remove (id);
 }
 
 static int fake_conn;
@@ -569,6 +636,9 @@ fake_ring_consume (struct ring_buffer *rb)
 #define g_dbus_connection_emit_signal aa_emit_signal
 #define g_bus_own_name fake_bus_own_name
 #define g_dbus_connection_register_object fake_register_object
+#define g_dbus_connection_signal_subscribe fake_signal_subscribe
+#define g_timeout_add_seconds fake_timeout_add_seconds
+#define g_source_remove fake_source_remove
 #define readlink fake_readlink
 #define open_by_handle_at fake_open_by_handle_at
 #define getpwuid fake_getpwuid
@@ -616,6 +686,9 @@ init_state (void)
     aa.device_dirs = g_hash_table_new_full (NULL, NULL, NULL, g_free);
     aa.links = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) links_free);
     aa.to_attach = g_ptr_array_new_with_free_func (g_free);
+    aa.agents = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+    aa.pending = g_hash_table_new_full (NULL, NULL, NULL, (GDestroyNotify) pending_free);
+    aa.grants = g_ptr_array_new_with_free_func ((GDestroyNotify) grant_free);
     aa.loop = g_main_loop_new (NULL, FALSE);
     aa.cgroup_fd = open (CGROUP_ROOT, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     aa.inotify_fd = inotify_init1 (IN_NONBLOCK | IN_CLOEXEC);
@@ -677,7 +750,7 @@ print_app (const char *app)
         puts ("-");
         return;
     }
-    for (int i = 0; i < AA_RES_MAX; i++)
+    for (int i = 0; i < RES_MAX; i++)
         printf ("%s%s policy=%u set=%d allowed=%" G_GUINT64_FORMAT " denied=%" G_GUINT64_FORMAT
                 " last=%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT,
                 i ? " | " : "", res_names[i], a->policy[i], a->set[i], a->allowed[i], a->denied[i],
@@ -747,10 +820,70 @@ fill_event (struct aa_event *ev, long long id, const char *res, long long kind, 
     memcpy (ev->comm, "dsec-comm-name16", 16);
 }
 
+static void
+print_pending (void)
+{
+    g_autoptr (GPtrArray) list = g_ptr_array_new_with_free_func (g_free);
+    GHashTableIter iter;
+    Pending *q;
+
+    g_hash_table_iter_init (&iter, aa.pending);
+    while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &q))
+        g_ptr_array_add (list, g_strdup_printf ("%u %s %u %s %s", q->id, q->agent, q->proc.pid, res_names[q->res],
+                                                q->proc.app ? q->proc.app : "-"));
+    g_ptr_array_sort (list, str_order);
+    for (guint i = 0; i < list->len; i++)
+        printf ("%s%s", i ? " | " : "", (char *) list->pdata[i]);
+    puts (list->len ? "" : "-");
+}
+
+static void
+print_grants (void)
+{
+    for (guint i = 0; i < aa.grants->len; i++) {
+        Grant *g = aa.grants->pdata[i];
+
+        printf ("%s%u %s %s", i ? " | " : "", g->proc.pid, res_names[g->res], g->proc.app ? g->proc.app : "-");
+    }
+    puts (aa.grants->len ? "" : "-");
+}
+
+static void
+print_timers (void)
+{
+    for (guint i = 0; fake_timers && i < fake_timers->len; i++) {
+        FakeTimer *f = fake_timers->pdata[i];
+
+        printf ("%s%u:%u", i ? " " : "", f->seconds, GPOINTER_TO_UINT (f->data));
+    }
+    puts (fake_timers && fake_timers->len ? "" : "-");
+}
+
+static void
+expire (guint data)
+{
+    for (guint i = 0; fake_timers && i < fake_timers->len; i++) {
+        FakeTimer *f = fake_timers->pdata[i];
+
+        if (GPOINTER_TO_UINT (f->data) == data) {
+            GSourceFunc func = f->func;
+
+            /* As GLib: the source is gone once its function says G_SOURCE_REMOVE */
+            g_ptr_array_remove_index (fake_timers, i);
+            func (GUINT_TO_POINTER (data));
+            puts ("ok");
+            return;
+        }
+    }
+    puts ("none");
+}
+
 int
 main (int argc, char **argv)
 {
     static char line[1 << 16];
+    static char sender[256] = ":1.9";
+    g_autoptr (GPtrArray) asks = g_ptr_array_new ();
 
     setvbuf (stdout, NULL, _IOLBF, 0);
     if (!realpath (".", test_root))
@@ -891,19 +1024,64 @@ main (int argc, char **argv)
 
             puts (app ? app : "-");
         } else if (sscanf (line, "call %4095s %4095[^\n]", a, b) >= 1) {
-            FakeInv inv = { 0 };
+            /* On the heap: an Ask the agent is asked about is answered later ("asked") */
+            FakeInv *inv = g_new0 (FakeInv, 1);
             GVariant *params = b[0] ? g_variant_parse (NULL, b, NULL, NULL, NULL) : g_variant_new ("()");
 
             if (!params) {
                 printf ("<bad parameters: %s>\n", b);
                 b[0] = '\0';
+                g_free (inv);
                 continue;
             }
-            fake_inv_reset (&inv, a, params);
-            on_method_call (aa.bus, ":1.9", OBJECT_PATH, BUS_NAME, a, inv.params,
-                            (GDBusMethodInvocation *) &inv, NULL);
-            fake_inv_print (&inv);
-            fake_inv_reset (&inv, NULL, NULL);
+            fake_inv_reset (inv, g_intern_string (a), params);
+            on_method_call (aa.bus, sender, OBJECT_PATH, BUS_NAME, inv->method, inv->params,
+                            (GDBusMethodInvocation *) inv, NULL);
+            fake_inv_print (inv);
+            if (inv->answered) {
+                fake_inv_reset (inv, NULL, NULL);
+                g_free (inv);
+            } else {
+                g_ptr_array_add (asks, inv);
+            }
+            b[0] = '\0';
+        } else if (sscanf (line, "sender %255s", a) == 1) {
+            g_strlcpy (sender, a, sizeof sender);
+            puts ("ok");
+        } else if (sscanf (line, "asked %lld", &n1) == 1) {
+            if (n1 >= 1 && n1 <= asks->len)
+                fake_inv_print (asks->pdata[n1 - 1]);
+            else
+                puts ("<no such call>");
+        } else if (!strcmp (line, "timers")) {
+            print_timers ();
+        } else if (sscanf (line, "expire %lld", &n1) == 1) {
+            expire ((guint) n1);
+        } else if (sscanf (line, "gone %255s", a) == 1) {
+            on_name_owner_changed (aa.bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                   "NameOwnerChanged", g_variant_new ("(sss)", a, a, ""), NULL);
+            puts ("ok");
+        } else if (!strncmp (line, "owner ", 6)) {
+            GVariant *v = g_variant_parse (NULL, line + 6, NULL, NULL, NULL);
+
+            on_name_owner_changed (aa.bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                   "NameOwnerChanged", v, NULL);
+            g_variant_unref (g_variant_ref_sink (v));
+            puts ("ok");
+        } else if (!strcmp (line, "pending")) {
+            print_pending ();
+        } else if (!strcmp (line, "grants")) {
+            print_grants ();
+        } else if (sscanf (line, "lastq %lld", &n1) == 1) {
+            aa.last_question = (guint32) n1;
+            puts ("ok");
+        } else if (sscanf (line, "write %4095s %4095[^\n]", a, b) == 2) {
+            g_autofree char *text = g_strcompress (b);
+
+            puts (g_file_set_contents (a, text, -1, NULL) ? "ok" : "fail");
+            b[0] = '\0';
+        } else if (sscanf (line, "link %4095s %4095s", a, b) == 2) {
+            puts (symlink (b, a) == 0 ? "ok" : "fail");
             b[0] = '\0';
         } else if (!strcmp (line, "signals")) {
             puts (signals_log && signals_log->len ? signals_log->str : "-");

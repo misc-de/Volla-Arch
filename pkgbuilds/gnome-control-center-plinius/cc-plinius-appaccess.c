@@ -1,10 +1,16 @@
 /*
  * cc-plinius-appaccess.c: the group "Access" on an app's page (Apps › app): whether the app may use
- * a camera, the microphone, a FIDO key (a security key for passkeys) and the network - Ask, Allow
- * or Don't Allow - and how often it used them or was blocked, from plinius-appaccessd
- * (org.plinius.AppAccess1 on the system bus). The group is the page's own group of Required
- * Permissions: the four rows go on top of it, the page's rows stay below them. Without the daemon
- * the group is as the page has it.
+ * a camera, the microphone, a FIDO key (a security key for passkeys) and the network, send SMS and
+ * place calls - Ask, Allow or Don't Allow - and how often it used them or was blocked, from
+ * plinius-appaccessd (org.plinius.AppAccess1 on the system bus). The group is the page's own group
+ * of Required Permissions: our rows go on top of it, the page's rows stay below them. Without the
+ * daemon the group is as the page has it.
+ *
+ * SMS and Calls: ofono2mm asks plinius-appaccessd before an app sends an SMS, calls or sends a USSD
+ * request. The daemon keeps a policy for an app only when it knows the app for sure (a program
+ * confined by its own AppArmor profile, found through its desktop file); any other program is
+ * asked about every time. So the two rows show only for an app the daemon lists them for: one that
+ * asked already, or one with a policy for them.
  *
  * Camera: the phone's own cameras reach the apps through the camera portal, which keeps its own
  * answer per app (permission store, table devices, id camera: yes/no, none = it asks); cameras on
@@ -104,10 +110,10 @@ static const struct {
     { "sensors", N_("Body Sensors") },
 };
 
-enum { RES_CAMERA, RES_MICROPHONE, RES_KEY, RES_NETWORK, RES_MAX };
+enum { RES_CAMERA, RES_MICROPHONE, RES_KEY, RES_NETWORK, RES_SMS, RES_CALL, RES_MAX };
 
 /* The daemon's names; the rows' choices are its policies in this order: 0 ask, 1 allow, 2 deny */
-static const char *const res_names[RES_MAX] = { "camera", "microphone", "security-key", "network" };
+static const char *const res_names[RES_MAX] = { "camera", "microphone", "security-key", "network", "sms", "call" };
 
 typedef struct {
     CcPanel         *panel;  /* owns this */
@@ -131,6 +137,7 @@ typedef struct {
     gboolean         android_updating;
     GCancellable    *android_cancellable;
     guint32          allowed[RES_MAX], denied[RES_MAX];  /* the daemon's counts */
+    gboolean         listed[RES_MAX];  /* in the daemon's answer: SMS and Calls show only then */
     gint64           last_allowed[RES_MAX], last_denied[RES_MAX];
     gint64           connections;  /* plinius-netlogd's, -1 unknown */
     char            *app;
@@ -187,7 +194,7 @@ show_access (Access *a, gboolean shown)
     if (a->android_remove)
         gtk_widget_set_visible (a->android_remove, FALSE);
     for (int i = 0; i < RES_MAX; i++)
-        gtk_widget_set_visible (GTK_WIDGET (a->rows[i]), shown);
+        gtk_widget_set_visible (GTK_WIDGET (a->rows[i]), shown && (i < RES_SMS || a->listed[i]));
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (a->group), shown ? P_("Access") : a->title);
     adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (a->group),
                                            !shown ? a->description
@@ -650,6 +657,7 @@ on_got (GObject *source, GAsyncResult *result, gpointer user_data)
         if (res < 0 || policy > 2)
             continue;
         adw_combo_row_set_selected (a->rows[res], policy);
+        a->listed[res] = TRUE;
         a->allowed[res] = allowed;
         a->denied[res] = denied;
         a->last_allowed[res] = last_allowed;
@@ -743,6 +751,7 @@ fetch (Access *a)
     memset (a->denied, 0, sizeof (a->denied));
     memset (a->last_allowed, 0, sizeof (a->last_allowed));
     memset (a->last_denied, 0, sizeof (a->last_denied));
+    memset (a->listed, 0, sizeof (a->listed));
     a->connections = -1;
     g_dbus_connection_call (a->bus, AA_NAME, AA_PATH, AA_INTERFACE, "Get", g_variant_new ("(s)", a->app),
                             G_VARIANT_TYPE ("(a(suuuxx))"), G_DBUS_CALL_FLAGS_NONE, -1, a->cancellable,
@@ -819,7 +828,8 @@ app_id_of (GAppInfo *info)
 static Access *
 access_new (CcPanel *panel, GtkWidget *group)
 {
-    static const char *const titles[RES_MAX] = { N_("Camera"), N_("Microphone"), N_("FIDO Key"), N_("Network") };
+    static const char *const titles[RES_MAX] = { N_("Camera"), N_("Microphone"), N_("FIDO Key"), N_("Network"),
+                                                 N_("SMS"), N_("Calls") };
     const char *choices[] = { P_("Ask"), P_("Allow"), P_("Don't Allow"), NULL };
     Access *a = g_new0 (Access, 1);
     GtkWidget *row;
@@ -885,7 +895,7 @@ access_new (CcPanel *panel, GtkWidget *group)
  * @panel: the Apps panel
  * @info: the app the page is about
  * @group: the page's group of Required Permissions, its rows already set for the app; it becomes
- *   the group "Access", the four rows on top
+ *   the group "Access", our rows on top
  * @gnome_camera: GNOME's camera switch of Flatpak apps, hidden while "Access" shows
  * @gnome_microphone: GNOME's microphone switch of Flatpak apps, hidden as well
  * @launch_button: the page's Open button: Remove of Android apps goes next to it

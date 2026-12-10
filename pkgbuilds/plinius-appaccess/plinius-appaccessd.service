@@ -2,7 +2,7 @@
 # counts the attempts (plinius-appaccessd), for the app pages of GNOME Settings. Started early, so the apps
 # of the first session already meet their policy. Nothing is refused while it is not running.
 [Unit]
-Description=Decide and count per app: cameras, security keys, network, microphone
+Description=Decide and count per app: cameras, security keys, network, microphone, SMS and calls
 After=dbus.socket
 Requires=dbus.socket
 Before=systemd-user-sessions.service

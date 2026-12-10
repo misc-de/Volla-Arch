@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=41
+pkgrel=42
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -85,7 +85,7 @@ optdepends=(
 	'plinius-webapps: Search under Apps > Web Apps > Add (well-known websites with their settings)'
 	'plinius-widevine: Protected Content (DRM) on the Privacy page'
 	'mmsd4ofono>=1.3.2.20261111-4: the MMS switch of each SIM (Mobile Network)'
-	'plinius-appaccess: Access on each app'"'"'s page under Apps (USB camera, security key, network: ask, allow or not, with the attempts)'
+	'plinius-appaccess: Access on each app'"'"'s page under Apps (USB camera, security key, network, microphone, SMS, calls: ask, allow or not, with the attempts)'
 )
 provides=("gnome-control-center=$pkgver")
 conflicts=(gnome-control-center 'plinius-software<0.12-16')
@@ -490,7 +490,7 @@ sha256sums=('SKIP'
 	'821d79feed2709976784464c9b7dca2d51eeb6a118cba1e3ef4afd1bf3f82c2f'
 	'1adb5ba19193459775d14d1c9ef2b86dd70df5291ab3f02a16fdb6d21c76a179'
 	'd396fdfea9e197d7e910eae9629b882099ac929cf9fedd706d38ef6a444a73af'
-	'8e6c5656f390c2b571fb61287fc4940ef02e06d62069678ade2ffc015fd3a379'
+	'dcf1e5917eee9760116b0bd145db045c48d1f509beb5c75cff1cd55b0483565a'
 	'36d6d359258456d91fb1ceb6306fc3a07f5493a37f355f6f7060f75c92575cc6'
 	'aa8e7553818883ab95a98749ff9936b1d24499607d719acc14e97d09477db2bb'
 	'777c37ee6a95fe2c72e1bf1c3489b779e067ed2b475d8705817ae437e73c4163'

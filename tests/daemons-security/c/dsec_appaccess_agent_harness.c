@@ -49,6 +49,14 @@
  *   mic event N                    the file monitor's "changed" with event N (GFileMonitorEvent)
  *   file PATH TEXT                 writes TEXT (C escapes: \n) to PATH below the test directory
  *                                  (its directories made)
+ *   register                       register_agent()
+ *   aaowner GVARIANT               NameOwnerChanged of the daemon's name
+ *
+ * The daemon's questions come with "signal Question (...)" and "signal QuestionClosed (...)";
+ * "dialogs" and "questions" show them as "#ID RES". logind's answers (whether the session is
+ * locked) are dsec_fakebus.h's ("bus locked 1", "bus suid N", "bus session -"); its session's
+ * user starts as 1000, this process's uid. The system's desktop files are share/applications in
+ * the test directory.
  */
 #define _GNU_SOURCE
 #include <gio/gdesktopappinfo.h>
@@ -178,6 +186,10 @@ agent_call_sync (GDBusConnection *bus, const char *dest, const char *path, const
 
     if (!is_fake (bus))
         return real_call_sync (bus, dest, path, iface, method, params, reply_type, flags, timeout, cancellable,
+                               error);
+    /* logind: whether the session is locked, as dsec_fakebus.h scripts it */
+    if (strcmp (dest, "org.freedesktop.login1") == 0)
+        return fake_call_sync (bus, dest, path, iface, method, params, reply_type, flags, timeout, cancellable,
                                error);
     p = params ? g_variant_ref_sink (params) : NULL;
     text = p ? g_variant_print (p, FALSE) : g_strdup ("");
@@ -341,6 +353,7 @@ fake_signal_subscribe (GDBusConnection *bus, const char *sender, const char *ifa
 #define g_dbus_connection_signal_subscribe fake_signal_subscribe
 #define g_get_monotonic_time fake_monotonic_time
 
+#define AA_SYSTEM_APPS "share/applications"
 #define main agent_main
 #include "plinius-appaccess-agent.c"
 #undef main
@@ -363,7 +376,10 @@ print_questions (void)
 
     g_hash_table_iter_init (&iter, self.questions);
     while (g_hash_table_iter_next (&iter, &k, (gpointer *) &q))
-        g_ptr_array_add (list, g_strdup_printf ("%u %s %s", GPOINTER_TO_UINT (k), q->app, q->resource));
+        if (q->id)
+            g_ptr_array_add (list, g_strdup_printf ("%u #%u %s", GPOINTER_TO_UINT (k), q->id, q->resource));
+        else
+            g_ptr_array_add (list, g_strdup_printf ("%u %s %s", GPOINTER_TO_UINT (k), q->app, q->resource));
     g_ptr_array_sort_values (list, (GCompareFunc) strcmp);
     for (guint i = 0; i < list->len; i++)
         printf ("%s%s", i ? " | " : "", (char *) list->pdata[i]);
@@ -371,14 +387,22 @@ print_questions (void)
 }
 
 static void
+print_question (const Question *q)
+{
+    if (q->id)
+        printf ("#%u %s", q->id, q->resource);
+    else
+        printf ("%s %s", q->app, q->resource);
+}
+
+static void
 print_dialogs (void)
 {
     if (self.dialog)
-        printf ("%s %s", self.dialog->app, self.dialog->resource);
+        print_question (self.dialog);
     for (GList *l = self.waiting.head; l; l = l->next) {
-        Question *q = l->data;
-
-        printf (" | wait %s %s", q->app, q->resource);
+        printf (" | wait ");
+        print_question (l->data);
     }
     puts (self.dialog || self.waiting.length ? "" : "-");
 }
@@ -483,6 +507,7 @@ main (int argc, char **argv)
     }
     setlocale (LC_ALL, "");
     textdomain (GETTEXT_DOMAIN);
+    fb.session_uid = fake_uid;
     self.system = (GDBusConnection *) &system_bus_marker;
     self.session = (GDBusConnection *) &session_bus_marker;
     self.questions = g_hash_table_new_full (NULL, NULL, NULL, (GDestroyNotify) question_free);
@@ -556,6 +581,13 @@ main (int argc, char **argv)
 
             g_mkdir_with_parents (dir, 0700);
             g_file_set_contents (a, text, -1, NULL);
+        } else if (!strcmp (line, "register")) {
+            register_agent ();
+        } else if (!strncmp (line, "aaowner ", 8)) {
+            g_autoptr (GVariant) v = g_variant_ref_sink (g_variant_parse (NULL, line + 8, NULL, NULL, NULL));
+
+            on_aa_owner ((GDBusConnection *) &system_bus_marker, DBUS_NAME, DBUS_PATH, DBUS_NAME, "NameOwnerChanged",
+                         v, NULL);
         } else if (!strcmp (line, "mic read")) {
             mic_reports_read (TRUE);
         } else if (sscanf (line, "mic event %lld", &n1) == 1) {

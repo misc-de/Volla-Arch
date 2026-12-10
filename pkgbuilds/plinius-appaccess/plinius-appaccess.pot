@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: plinius-appaccess\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 19:00+0100\n"
+"POT-Creation-Date: 2026-12-10 12:00+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -12,41 +12,105 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 
 #. TRANSLATORS: %s is the name of an app
-#: plinius-appaccess-agent.c:162
+#: plinius-appaccess-agent.c:213
 #, c-format
 msgid "%s wants to use a camera"
 msgstr ""
 
 #. TRANSLATORS: %s is the name of an app
-#: plinius-appaccess-agent.c:165
+#: plinius-appaccess-agent.c:216
 #, c-format
 msgid "%s wants to use a FIDO key"
 msgstr ""
 
 #. TRANSLATORS: %s is the name of an app
-#: plinius-appaccess-agent.c:168
+#: plinius-appaccess-agent.c:219
 #, c-format
 msgid "%s wants to use the microphone"
 msgstr ""
 
 #. TRANSLATORS: %s is the name of an app
-#: plinius-appaccess-agent.c:170
+#: plinius-appaccess-agent.c:221
 #, c-format
 msgid "%s wants to use the network"
 msgstr ""
 
-#: plinius-appaccess-agent.c:206
+#: plinius-appaccess-agent.c:254
+msgid "Send SMS?"
+msgstr ""
+
+#: plinius-appaccess-agent.c:256
+msgid "Send Request?"
+msgstr ""
+
+#: plinius-appaccess-agent.c:257
+msgid "Place Call?"
+msgstr ""
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c:264
+#, c-format
+msgid "%s wants to send an SMS to %s."
+msgstr ""
+
+#. TRANSLATORS: the name of an app (or a program's path), then a request such as *100#
+#: plinius-appaccess-agent.c:267
+#, c-format
+msgid "%s wants to send the request %s to your mobile network."
+msgstr ""
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c:270
+#, c-format
+msgid "%s wants to call %s."
+msgstr ""
+
+#: plinius-appaccess-agent.c:276
+msgid "SMS Blocked"
+msgstr ""
+
+#: plinius-appaccess-agent.c:278
+msgid "Request Blocked"
+msgstr ""
+
+#: plinius-appaccess-agent.c:279
+msgid "Call Blocked"
+msgstr ""
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c:286
+#, c-format
+msgid "%s tried to send an SMS to %s while the phone was locked."
+msgstr ""
+
+#. TRANSLATORS: the name of an app (or a program's path), then a request such as *100#
+#: plinius-appaccess-agent.c:290
+#, c-format
+msgid ""
+"%s tried to send the request %s to your mobile network while the phone was "
+"locked."
+msgstr ""
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c:294
+#, c-format
+msgid "%s tried to call %s while the phone was locked."
+msgstr ""
+
+#: plinius-appaccess-agent.c:365
 msgid "Access was blocked. If you allow it, try again in the app."
 msgstr ""
 
-#: plinius-appaccess-agent.c:211 plinius-appaccess-agent.c:214
+#: plinius-appaccess-agent.c:396 plinius-appaccess-agent.c:399
+#: plinius-appaccess-agent.c:432 plinius-appaccess-agent.c:434
 msgid "Allow Once"
 msgstr ""
 
-#: plinius-appaccess-agent.c:211
+#: plinius-appaccess-agent.c:396 plinius-appaccess-agent.c:432
 msgid "Always Allow"
 msgstr ""
 
-#: plinius-appaccess-agent.c:212 plinius-appaccess-agent.c:214
+#: plinius-appaccess-agent.c:397 plinius-appaccess-agent.c:399
+#: plinius-appaccess-agent.c:433 plinius-appaccess-agent.c:434
 msgid "Don't Allow"
 msgstr ""

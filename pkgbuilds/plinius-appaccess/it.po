@@ -50,3 +50,63 @@ msgstr "Non consentire"
 #: plinius-appaccess-agent.c:107
 msgid "Access was blocked. If you allow it, try again in the app."
 msgstr "L’accesso è stato bloccato. Se lo consenti, riprova nell’app."
+
+#: plinius-appaccess-agent.c
+msgid "Send SMS?"
+msgstr "Inviare un SMS?"
+
+#: plinius-appaccess-agent.c
+msgid "Send Request?"
+msgstr "Inviare la richiesta?"
+
+#: plinius-appaccess-agent.c
+msgid "Place Call?"
+msgstr "Chiamare?"
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to send an SMS to %s."
+msgstr "%s vuole inviare un SMS a %s."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a request such as *100#
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to send the request %s to your mobile network."
+msgstr "%s vuole inviare la richiesta %s alla tua rete mobile."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to call %s."
+msgstr "%s vuole chiamare %s."
+
+#: plinius-appaccess-agent.c
+msgid "SMS Blocked"
+msgstr "SMS bloccato"
+
+#: plinius-appaccess-agent.c
+msgid "Request Blocked"
+msgstr "Richiesta bloccata"
+
+#: plinius-appaccess-agent.c
+msgid "Call Blocked"
+msgstr "Chiamata bloccata"
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to send an SMS to %s while the phone was locked."
+msgstr "%s ha provato a inviare un SMS a %s mentre il telefono era bloccato."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a request such as *100#
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to send the request %s to your mobile network while the phone was locked."
+msgstr "%s ha provato a inviare la richiesta %s alla tua rete mobile mentre il telefono era bloccato."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to call %s while the phone was locked."
+msgstr "%s ha provato a chiamare %s mentre il telefono era bloccato."

@@ -50,3 +50,63 @@ msgstr "Ne pas autoriser"
 #: plinius-appaccess-agent.c:107
 msgid "Access was blocked. If you allow it, try again in the app."
 msgstr "L’accès a été bloqué. Si vous l’autorisez, réessayez dans l’application."
+
+#: plinius-appaccess-agent.c
+msgid "Send SMS?"
+msgstr "Envoyer un SMS ?"
+
+#: plinius-appaccess-agent.c
+msgid "Send Request?"
+msgstr "Envoyer la requête ?"
+
+#: plinius-appaccess-agent.c
+msgid "Place Call?"
+msgstr "Appeler ?"
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to send an SMS to %s."
+msgstr "%s veut envoyer un SMS à %s."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a request such as *100#
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to send the request %s to your mobile network."
+msgstr "%s veut envoyer la requête %s à votre réseau mobile."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s wants to call %s."
+msgstr "%s veut appeler %s."
+
+#: plinius-appaccess-agent.c
+msgid "SMS Blocked"
+msgstr "SMS bloqué"
+
+#: plinius-appaccess-agent.c
+msgid "Request Blocked"
+msgstr "Requête bloquée"
+
+#: plinius-appaccess-agent.c
+msgid "Call Blocked"
+msgstr "Appel bloqué"
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to send an SMS to %s while the phone was locked."
+msgstr "%s a tenté d’envoyer un SMS à %s pendant que le téléphone était verrouillé."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a request such as *100#
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to send the request %s to your mobile network while the phone was locked."
+msgstr "%s a tenté d’envoyer la requête %s à votre réseau mobile pendant que le téléphone était verrouillé."
+
+#. TRANSLATORS: the name of an app (or a program's path), then a phone number
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "%s tried to call %s while the phone was locked."
+msgstr "%s a tenté d’appeler %s pendant que le téléphone était verrouillé."

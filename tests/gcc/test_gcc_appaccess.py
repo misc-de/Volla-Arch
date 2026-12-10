@@ -1,6 +1,7 @@
 # The group "Access" on an app's page under Apps (cc-plinius-appaccess.c): plinius-appaccessd's
 # policies and counts per app, the camera's answer shared with the portal's permission store. The
-# group is the page's group of Required Permissions, the four rows on top of the page's rows.
+# group is the page's group of Required Permissions, our rows on top of the page's rows (SMS and
+# Calls only for an app the daemon lists them for).
 # The daemon (org.plinius.AppAccess1, interface from its C source) and the permission store are
 # fakes on the test's private buses. Android apps (Waydroid's launchers) get Android's sandbox and
 # a way to their permissions in Android instead, and their row in the list Android's icon.
@@ -528,6 +529,37 @@ def test_changes_elsewhere_are_read_again(program, gcc_world):
     assert access_rows(r.dump("denied"))[3][1:] == (
         "Don't Allow", "1 attempt blocked, last 01/02/26 03:04")
     assert len(gcc_world.calls(AA, "Get")) == 2
+
+
+def test_sms_and_calls_show_for_an_app_the_daemon_lists_them_for(program, gcc_world):
+    desktop(gcc_world, "org.example.Chat")
+    daemon(gcc_world, get=["([('camera', uint32 0, uint32 0, uint32 0, int64 0, int64 0), "
+                           "('call', uint32 2, uint32 0, uint32 3, int64 0, int64 1767323040), "
+                           "('sms', uint32 1, uint32 2, uint32 0, int64 1767323040, int64 0)],)",
+                           # Forgotten elsewhere: the daemon lists them no more
+                           "([('camera', uint32 0, uint32 0, uint32 0, int64 0, int64 0)],)"])
+    store(gcc_world)
+    ctl = gcc_world.control("system")
+    r = gcc_world.run(program, [settle(), dump("listed"),
+                                ctl.emit(AA_PATH, AA, "Changed", "('org.example.Chat',)"), settle(), dump("gone")],
+                      params={"app": "org.example.Chat.desktop"})
+    assert access_rows(r.dump("listed"))[4:] == [
+        ("SMS", "Allow", "Used 2 times, last 01/02/26 03:04"),
+        ("Calls", "Don't Allow", "3 attempts blocked, last 01/02/26 03:04"),
+    ]
+    assert group_rows(r.dump("listed"), "Access")[4:] == ["SMS", "Calls", "Required Permissions"]
+    assert [row[0] for row in access_rows(r.dump("gone"))] == ["Camera", "Microphone", "FIDO Key", "Network"]
+
+
+@pytest.mark.parametrize("row, index, resource", [("SMS", 2, "sms"), ("Calls", 1, "call")])
+def test_sms_and_calls_choice_sets_the_policy(program, gcc_world, row, index, resource):
+    desktop(gcc_world, "org.example.Chat")
+    daemon(gcc_world, [("sms", 0, 0, 1, 0, 0), ("call", 0, 0, 1, 0, 0)])
+    store(gcc_world)
+    gcc_world.run(program, [settle(), select(index, type="AdwComboRow", text=row), settle()],
+                  params={"app": "org.example.Chat.desktop"})
+    assert [c["args"] for c in gcc_world.calls(AA, "SetPolicy")] == [["org.example.Chat", resource, index]]
+    assert not gcc_world.calls(PS, "SetPermission") and not gcc_world.calls(PS, "DeletePermission")
 
 
 def test_page_of_another_app_reuses_the_group(program, gcc_world):

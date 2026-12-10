@@ -23,6 +23,25 @@
  *   (their cgroups are gone) or a policy is set for it (Don't Allow closes them again).
  * - A cgroup an app makes below its scope belongs to the app (its ancestor below app.slice).
  * - Policies and counts in /var/lib/plinius-appaccess/apps.ini.
+ * - SMS and calls (resources "sms" and "call", a USSD request is a call; default ask) are not the
+ *   programs' but ofono2mm's: before it sends an SMS, dials or sends a USSD request for a caller
+ *   that is not on its own list, it asks here (Ask) and waits for the answer. The cgroup an app
+ *   says it is cannot decide that (see Limits), so the app is known only by what the kernel
+ *   vouches for: a process confined by an AppArmor profile in enforce mode cannot run another
+ *   program than its profile lets it, so its executable (/proc/<pid>/exe) names it; the desktop
+ *   file in /usr/share/applications whose TryExec, else first word of Exec (a bare name below
+ *   /usr/bin), is that executable gives its application id, under which its policy and counts
+ *   are kept as the other resources'. Any other process (unconfined, complain mode, no desktop
+ *   file) has no such id: it is asked about every time, and Allow Once holds only for that
+ *   process (pid, start time, executable and label), until it ends. Allow Once of an app holds
+ *   the same way: for the process that asked, never for a cgroup. allow and deny answer at
+ *   once; ask, and nothing allowed once, sends the question (Question) to the agent of the
+ *   account the process runs as, which answers with Answer; no agent: refused at once, no
+ *   answer within 60 s: refused (QuestionClosed takes the question back). The question names the
+ *   app by its desktop file, a process without an id by its executable ("~/Downloads/x"), never
+ *   by its cgroup or a desktop file it chose itself; the number is shown with digits and dial
+ *   characters only ("?" for anything else), so that no text of the app's own reads as ours.
+ *   The counts are per application id; a process without one is not counted.
  * - D-Bus (system bus) org.plinius.AppAccess1 at /org/plinius/AppAccess1:
  *     Get (s app) -> a(suuuxx): resource, policy, allowed, denied, last allowed, last denied
  *                                (the defaults for an app it does not know, which it does not add)
@@ -50,8 +69,30 @@
  *                                               only "camera"); counted for the app of @pid as
  *                                               a denied attempt, without a question; returns
  *                                               the app counted ("" for none)
+ *     Ask (s label, u pid, s resource, s detail) -> b   ofono2mm (root only): may process @pid,
+ *                                               confined by AppArmor label @label (as the bus
+ *                                               daemon's LinuxSecurityLabel has it: "NAME (enforce)",
+ *                                               "NAME (complain)", "unconfined"), send an SMS
+ *                                               (@resource "sms") or call / send a USSD request
+ *                                               ("call") to @detail (the number, "USSD *100#")?
+ *                                               Answers within 60 s.
+ *     RegisterAgent ()                          the agent of a session: the questions of its account
+ *                                               go to it (the last to register), until it leaves the bus
+ *     Answer (u id, u choice)                   the agent's answer to question @id: 0 Don't Allow,
+ *                                               1 Allow Once, 2 Always Allow (only for a question
+ *                                               about an app). Always Allow and Don't Allow set the
+ *                                               app's policy only for an administrator; another
+ *                                               user's Don't Allow only refuses
  *     signal AccessDenied (s app, s resource, u policy, u uid)   uid: whose session the app runs in
  *     signal Changed (s app)
+ *     signal Question (u id, s app, s name, s icon, s resource, s detail, b persistent, u uid)
+ *                                               to the asked agent alone: @app the application id
+ *                                               ("" for a process without one: @persistent false,
+ *                                               no Always Allow), @name and @icon from its desktop
+ *                                               file or the executable's path and "", @detail the
+ *                                               number as it may be shown, @uid the account
+ *     signal QuestionClosed (u id)              to the asked agent alone: decided without it (no
+ *                                               answer in time)
  *   Get and List: root and regular users (uid >= 1000) with a session at logind. SetPolicy,
  *   AllowOnce and Forget: root, or such a user calling from GNOME Settings or the agent; the
  *   policies are per app for every account on the phone, so SetPolicy and Forget only if that
@@ -59,6 +100,9 @@
  *   the caller's own account (attack review 2026-11-18, L15).
  *   CountUse: root or camera-hal-bridge. CountRefused and CountAttempt: root, or the agent for an
  *   app that runs in the caller's own account (no account adds refusals to another account's apps).
+ *   Ask: root. RegisterAgent: the agent of a regular user with a session. Answer: the agent the
+ *   question went to. Get and List show "sms" and "call" only for an app that has a policy or a
+ *   count for them: only an app with an id of its own (above) ever has one.
  *
  * Limits: a native app runs as the user like every other one and can start a scope under any
  * name, so for it the app id is what it says it is: these switches keep honest apps from
@@ -102,6 +146,10 @@
 #define MIC_DIR       "/run/plinius-appaccess"
 #define BUS_NAME      "org.plinius.AppAccess1"
 #define OBJECT_PATH   "/org/plinius/AppAccess1"
+/* The desktop files that name the program of a confined process (Ask) */
+#define APPS_DIR      "/usr/share/applications"
+/* What Exec= runs without a folder: everything the phone installs is in /usr/bin */
+#define BIN_DIR       "/usr/bin/"
 
 /* Who may change policies besides root: GNOME Settings and the agent's question */
 static const char *const changers[] = {
@@ -118,12 +166,23 @@ static const char *const refusers[] = { "/usr/lib/plinius-appaccess/plinius-appa
 #define SAVE_EVERY    60
 /* A question for the same app and resource at most this often (seconds) */
 #define ASK_REPEAT    20
+/* How long Ask waits for the user (ofono2mm waits 65 s for Ask) */
+#define ASK_TIMEOUT   60
+/* The number in a question: at most this many characters, then "…" */
+#define DETAIL_MAX    64
 
 enum { POLICY_ASK = 0, POLICY_ALLOW = 1, POLICY_DENY = 2, POLICY_MAX = 3 };
 
-static const char *const res_names[AA_RES_MAX] = { "camera", "security-key", "network", "microphone" };
+/* Besides the programs' resources (appaccess.h): what ofono2mm asks about (Ask), per process */
+enum { RES_SMS = AA_RES_MAX, RES_CALL, RES_MAX };
+
+/* Answer's choices */
+enum { CHOICE_DENY = 0, CHOICE_ONCE = 1, CHOICE_ALWAYS = 2, CHOICE_MAX = 3 };
+
+static const char *const res_names[RES_MAX] = { "camera", "security-key", "network", "microphone", "sms", "call" };
 static const char *const policy_names[POLICY_MAX] = { "ask", "allow", "deny" };
-static const guint default_policy[AA_RES_MAX] = { POLICY_ASK, POLICY_ASK, POLICY_ALLOW, POLICY_ASK };
+static const guint default_policy[RES_MAX] = { POLICY_ASK, POLICY_ASK, POLICY_ALLOW, POLICY_ASK, POLICY_ASK,
+                                               POLICY_ASK };
 /*
  * The phone's own parts that run as apps and record: they have the microphone unless set otherwise.
  * GNOME Settings (Sound: the inputs and their level), the dictation of the keyboard (D-Bus
@@ -134,13 +193,13 @@ static const guint default_policy[AA_RES_MAX] = { POLICY_ASK, POLICY_ASK, POLICY
 static const char *const mic_own[] = { "org.gnome.Settings", "org.plinius.Dictate1", "plinius-callfocus", NULL };
 
 typedef struct {
-    gboolean set[AA_RES_MAX];  /* policy chosen by the user, else the default */
-    guint    policy[AA_RES_MAX];
-    guint64  allowed[AA_RES_MAX];
-    guint64  denied[AA_RES_MAX];
-    gint64   last_allowed[AA_RES_MAX];  /* unix time, 0 never */
-    gint64   last_denied[AA_RES_MAX];
-    gint64   last_asked[AA_RES_MAX];    /* monotonic seconds */
+    gboolean set[RES_MAX];  /* policy chosen by the user, else the default */
+    guint    policy[RES_MAX];
+    guint64  allowed[RES_MAX];
+    guint64  denied[RES_MAX];
+    gint64   last_allowed[RES_MAX];  /* unix time, 0 never */
+    gint64   last_denied[RES_MAX];
+    gint64   last_asked[RES_MAX];    /* monotonic seconds */
 } App;
 
 typedef struct {
@@ -151,6 +210,32 @@ typedef struct {
     guint32  uid;      /* of user@<uid>.service */
     gboolean once[AA_RES_MAX];
 } Cgroup;
+
+/* A process as Ask knows it: the same pid with another start time, executable or label is
+ * another process (or another program in it) */
+typedef struct {
+    guint32  pid;
+    guint64  start;    /* clock ticks after boot, /proc/<pid>/stat field 22 */
+    char    *exe;
+    char    *label;
+    char    *app;      /* its application id (a confined program with a desktop file), else NULL */
+} Proc;
+
+/* Allow Once of an SMS or a call: for that process (and resource) until it ends */
+typedef struct {
+    Proc     proc;
+    int      res;
+} Grant;
+
+/* An Ask waiting for the agent's answer */
+typedef struct {
+    guint32  id;
+    GDBusMethodInvocation *invocation;
+    char    *agent;    /* the unique bus name of the agent asked */
+    Proc     proc;
+    int      res;
+    guint    timeout;
+} Pending;
 
 static struct {
     GMainLoop        *loop;
@@ -176,6 +261,10 @@ static struct {
     GDBusNodeInfo    *introspection;
     guint             mic_idle;      /* the microphone's verdicts are to be published */
     GHashTable       *mic_uids;      /* uid -> TRUE: its file is published */
+    GHashTable       *agents;        /* uid -> unique bus name of its agent */
+    GHashTable       *pending;       /* question id -> Pending */
+    GPtrArray        *grants;        /* Grant */
+    guint32           last_question;
 } aa;
 
 /* ----- Apps ----- */
@@ -183,7 +272,7 @@ static struct {
 static int
 res_from_name (const char *name)
 {
-    for (int i = 0; i < AA_RES_MAX; i++)
+    for (int i = 0; i < RES_MAX; i++)
         if (g_str_equal (name, res_names[i]))
             return i;
     return -1;
@@ -215,7 +304,7 @@ default_policy_of (const char *app, int res)
 static void
 app_defaults (App *a, const char *app)
 {
-    for (int i = 0; i < AA_RES_MAX; i++)
+    for (int i = 0; i < RES_MAX; i++)
         a->policy[i] = default_policy_of (app, i);
 }
 
@@ -739,7 +828,7 @@ devices_scan (void)
         int res;
 
         if (sscanf (*t, "%u:%u=%31s", &major, &minor, name) == 3 && (res = res_from_name (name)) >= 0 &&
-            res != AA_NETWORK)
+            res != AA_NETWORK && res < AA_RES_MAX)
             g_hash_table_insert (found, GUINT_TO_POINTER (AA_DEV (major, minor)), GINT_TO_POINTER (res));
         else
             g_warning ("Ignoring --test-device %s", *t);
@@ -1084,7 +1173,7 @@ state_load (void)
         if (!app_id_valid (*g))
             continue;
         a = app_get (*g);
-        for (int i = 0; i < AA_RES_MAX; i++) {
+        for (int i = 0; i < RES_MAX; i++) {
             g_autofree char *policy = g_key_file_get_string (kf, *g, res_names[i], NULL);
             g_autofree char *k_allowed = g_strconcat (res_names[i], "-allowed", NULL);
             g_autofree char *k_denied = g_strconcat (res_names[i], "-denied", NULL);
@@ -1116,7 +1205,7 @@ state_save (void)
 
     g_hash_table_iter_init (&iter, aa.apps);
     while (g_hash_table_iter_next (&iter, (gpointer *) &app, (gpointer *) &a)) {
-        for (int i = 0; i < AA_RES_MAX; i++) {
+        for (int i = 0; i < RES_MAX; i++) {
             g_autofree char *k_allowed = g_strconcat (res_names[i], "-allowed", NULL);
             g_autofree char *k_denied = g_strconcat (res_names[i], "-denied", NULL);
             g_autofree char *k_last_allowed = g_strconcat (res_names[i], "-last-allowed", NULL);
@@ -1198,6 +1287,18 @@ static const char introspection_xml[] =
     "      <arg direction='in' type='s' name='resource'/>"
     "      <arg direction='out' type='s' name='counted'/>"
     "    </method>"
+    "    <method name='Ask'>"
+    "      <arg direction='in' type='s' name='label'/>"
+    "      <arg direction='in' type='u' name='pid'/>"
+    "      <arg direction='in' type='s' name='resource'/>"
+    "      <arg direction='in' type='s' name='detail'/>"
+    "      <arg direction='out' type='b' name='allowed'/>"
+    "    </method>"
+    "    <method name='RegisterAgent'/>"
+    "    <method name='Answer'>"
+    "      <arg direction='in' type='u' name='id'/>"
+    "      <arg direction='in' type='u' name='choice'/>"
+    "    </method>"
     "    <signal name='AccessDenied'>"
     "      <arg type='s' name='app'/>"
     "      <arg type='s' name='resource'/>"
@@ -1207,16 +1308,36 @@ static const char introspection_xml[] =
     "    <signal name='Changed'>"
     "      <arg type='s' name='app'/>"
     "    </signal>"
+    "    <signal name='Question'>"
+    "      <arg type='u' name='id'/>"
+    "      <arg type='s' name='app'/>"
+    "      <arg type='s' name='name'/>"
+    "      <arg type='s' name='icon'/>"
+    "      <arg type='s' name='resource'/>"
+    "      <arg type='s' name='detail'/>"
+    "      <arg type='b' name='persistent'/>"
+    "      <arg type='u' name='uid'/>"
+    "    </signal>"
+    "    <signal name='QuestionClosed'>"
+    "      <arg type='u' name='id'/>"
+    "    </signal>"
     "  </interface>"
     "</node>";
+
+/* @signal to @dest alone, to everyone for NULL */
+static void
+emit_to (const char *dest, const char *signal, GVariant *params)
+{
+    if (aa.bus)
+        g_dbus_connection_emit_signal (aa.bus, dest, OBJECT_PATH, BUS_NAME, signal, params, NULL);
+    else
+        g_variant_unref (g_variant_ref_sink (params));
+}
 
 static void
 emit (const char *signal, GVariant *params)
 {
-    if (aa.bus)
-        g_dbus_connection_emit_signal (aa.bus, NULL, OBJECT_PATH, BUS_NAME, signal, params, NULL);
-    else
-        g_variant_unref (g_variant_ref_sink (params));
+    emit_to (NULL, signal, params);
 }
 
 static void
@@ -1359,7 +1480,11 @@ add_rows (GVariantBuilder *b, const char *app, gboolean with_app)
         a = &unknown;
     }
 
-    for (int i = 0; i < AA_RES_MAX; i++) {
+    for (int i = 0; i < RES_MAX; i++) {
+        /* SMS and calls only of an app that has a policy or a count for them: only an app that
+         * asked with an id of its own (Ask), the others never get one */
+        if (i >= AA_RES_MAX && !a->set[i] && !a->allowed[i] && !a->denied[i])
+            continue;
         if (with_app)
             g_variant_builder_add (b, "(ssuuuxx)", app, res_names[i], a->policy[i],
                                    (guint32) MIN (a->allowed[i], G_MAXUINT32),
@@ -1533,6 +1658,479 @@ on_count_attempt (GVariant *params, guint32 caller, GDBusMethodInvocation *invoc
     g_dbus_method_invocation_return_value (invocation, g_variant_new ("(s)", cg->app));
 }
 
+/* ----- SMS and calls: Ask ----- */
+
+/* Field 22 of /proc/<pid>/stat, the start time: the fields after the command (in parentheses, which
+ * may hold anything) begin with field 3 */
+static gboolean
+proc_start (guint32 pid, guint64 *start)
+{
+    g_autofree char *file = g_strdup_printf ("/proc/%u/stat", pid);
+    g_autofree char *text = NULL;
+    g_auto(GStrv) fields = NULL;
+    char *p;
+
+    if (!g_file_get_contents (file, &text, NULL, NULL) || !(p = strrchr (text, ')')) || p[1] != ' ')
+        return FALSE;
+    fields = g_strsplit (p + 2, " ", 21);
+    if (g_strv_length (fields) < 20)
+        return FALSE;
+    *start = g_ascii_strtoull (fields[19], NULL, 10);
+    return *start != 0;
+}
+
+/* The real uid of process @pid: whose session it runs in */
+static gboolean
+proc_uid (guint32 pid, guint32 *uid)
+{
+    g_autofree char *file = g_strdup_printf ("/proc/%u/status", pid);
+    g_autofree char *text = NULL;
+    const char *line;
+
+    if (!g_file_get_contents (file, &text, NULL, NULL))
+        return FALSE;
+    line = g_str_has_prefix (text, "Uid:") ? text : strstr (text, "\nUid:");
+    return line && sscanf (line + (line[0] == '\n'), "Uid: %u", uid) == 1;
+}
+
+static char *
+proc_exe (guint32 pid)
+{
+    char link[64], target[PATH_MAX];
+    ssize_t n;
+
+    g_snprintf (link, sizeof (link), "/proc/%u/exe", pid);
+    n = readlink (link, target, sizeof (target) - 1);
+    if (n <= 0)
+        return NULL;
+    target[n] = '\0';
+    return g_strdup (target);
+}
+
+/* AppArmor's label of process @pid now ("NAME (enforce)", "unconfined"), NULL unknown; its own
+ * file first, the LSM's shared one when AppArmor is the only major LSM */
+static char *
+proc_label (guint32 pid)
+{
+    static const char *const files[] = { "/proc/%u/attr/apparmor/current", "/proc/%u/attr/current" };
+
+    for (gsize i = 0; i < G_N_ELEMENTS (files); i++) {
+        g_autofree char *file = g_strdup_printf (files[i], pid);
+        g_autofree char *text = NULL;
+        gsize len;
+
+        if (!g_file_get_contents (file, &text, &len, NULL))
+            continue;
+        while (len && (text[len - 1] == '\n' || text[len - 1] == '\0'))
+            text[--len] = '\0';
+        if (len && strlen (text) == len)
+            return g_steal_pointer (&text);
+    }
+    return NULL;
+}
+
+/* A profile in enforce mode: only then does the profile decide what the process runs */
+static gboolean
+label_enforced (const char *label)
+{
+    return g_str_has_suffix (label, " (enforce)") && strlen (label) > strlen (" (enforce)");
+}
+
+/* The program a desktop file starts: TryExec, else the first word of Exec; a bare name in /usr/bin */
+static char *
+desktop_program (GKeyFile *kf)
+{
+    g_autofree char *exec = g_key_file_get_string (kf, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_TRY_EXEC,
+                                                   NULL);
+    g_auto(GStrv) argv = NULL;
+
+    if (!exec || !*exec) {
+        g_free (exec);
+        exec = g_key_file_get_string (kf, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_EXEC, NULL);
+        if (!exec || !g_shell_parse_argv (exec, NULL, &argv, NULL))
+            return NULL;
+        g_free (exec);
+        exec = g_strdup (argv[0]);
+    }
+    return g_path_is_absolute (exec) ? g_steal_pointer (&exec) : g_strconcat (BIN_DIR, exec, NULL);
+}
+
+/*
+ * The application id of program @exe: the desktop file in /usr/share/applications (root's, not one
+ * an app can write) that starts it, the first by name; NULL for none. @name and @icon: its Name and
+ * Icon ("" without one).
+ */
+static char *
+app_of_exe (const char *exe, char **name, char **icon)
+{
+    g_autoptr(GDir) dir = g_dir_open (APPS_DIR, 0, NULL);
+    g_autoptr(GPtrArray) files = g_ptr_array_new_with_free_func (g_free);
+    const char *f;
+
+    while (dir && (f = g_dir_read_name (dir)))
+        if (g_str_has_suffix (f, ".desktop"))
+            g_ptr_array_add (files, g_strdup (f));
+    g_ptr_array_sort (files, str_compare);
+    for (guint i = 0; i < files->len; i++) {
+        const char *file = files->pdata[i];
+        g_autofree char *id = g_strndup (file, strlen (file) - strlen (".desktop"));
+        g_autofree char *path = g_build_filename (APPS_DIR, file, NULL);
+        g_autoptr(GKeyFile) kf = g_key_file_new ();
+        g_autofree char *program = NULL;
+
+        if (!app_id_valid (id) || !g_key_file_load_from_file (kf, path, G_KEY_FILE_NONE, NULL))
+            continue;
+        program = desktop_program (kf);
+        if (!program || !g_str_equal (program, exe))
+            continue;
+        *name = g_key_file_get_string (kf, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL);
+        *icon = g_key_file_get_string (kf, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_ICON, NULL);
+        if (!*name)
+            *name = g_strdup (id);
+        if (!*icon)
+            *icon = g_strdup ("");
+        return g_steal_pointer (&id);
+    }
+    return NULL;
+}
+
+/* A program without an application id as the question names it: its path, the home as "~" */
+static char *
+exe_shown (const char *exe, guint32 uid)
+{
+    struct passwd *pw = getpwuid (uid);
+    const char *home = pw ? pw->pw_dir : NULL;
+    size_t n = home ? strlen (home) : 0;
+
+    if (n > 1 && strncmp (exe, home, n) == 0 && exe[n] == '/')
+        return g_strconcat ("~", exe + n, NULL);
+    return g_strdup (exe);
+}
+
+/* The number as the question may show it: digits and dial characters, "?" for anything else
+ * (byte by byte), "USSD " kept, at most DETAIL_MAX characters */
+static char *
+detail_shown (const char *detail)
+{
+    GString *out = g_string_new (NULL);
+    const char *p = detail;
+
+    if (g_str_has_prefix (p, "USSD ")) {
+        g_string_append (out, "USSD ");
+        p += 5;
+    }
+    for (int n = 0; *p && n < DETAIL_MAX; p++, n++)
+        g_string_append_c (out, strchr ("0123456789+*#,;()-/ pPwW", *p) ? *p : '?');
+    if (*p)
+        g_string_append (out, "…");
+    if (out->len == 0 || g_str_equal (out->str, "USSD "))
+        g_string_append_c (out, '?');
+    return g_string_free (out, FALSE);
+}
+
+static void
+proc_clear (Proc *p)
+{
+    g_free (p->exe);
+    g_free (p->label);
+    g_free (p->app);
+}
+
+static void
+proc_copy (Proc *to, const Proc *from)
+{
+    to->pid = from->pid;
+    to->start = from->start;
+    to->exe = g_strdup (from->exe);
+    to->label = g_strdup (from->label);
+    to->app = g_strdup (from->app);
+}
+
+static gboolean
+proc_same (const Proc *a, const Proc *b)
+{
+    return a->pid == b->pid && a->start == b->start && g_str_equal (a->exe, b->exe) &&
+           g_str_equal (a->label, b->label);
+}
+
+/* Process @pid as the bus saw it with @label into @p; FALSE when it is gone or no longer that:
+ * another label (a pid used again, another program) or a start time that changed while it was
+ * read. @vouched: /proc has the same label (without it the profile is not known to be its own) */
+static gboolean
+proc_read (guint32 pid, const char *label, Proc *p, guint32 *uid, gboolean *vouched)
+{
+    g_autofree char *current = NULL;
+    guint64 again = 0;
+
+    memset (p, 0, sizeof (*p));
+    p->pid = pid;
+    p->label = g_strdup (label);
+    if (pid == 0 || !proc_start (pid, &p->start) || !proc_uid (pid, uid) || !(p->exe = proc_exe (pid)))
+        return FALSE;
+    current = proc_label (pid);
+    *vouched = current != NULL;
+    return (!current || g_str_equal (current, label)) && proc_start (pid, &again) && again == p->start;
+}
+
+static void
+grant_free (Grant *g)
+{
+    proc_clear (&g->proc);
+    g_free (g);
+}
+
+/* Forgets what was allowed once to processes that have ended */
+static void
+grants_prune (void)
+{
+    for (guint i = aa.grants->len; i-- > 0;) {
+        Grant *g = aa.grants->pdata[i];
+        guint64 start = 0;
+
+        if (!proc_start (g->proc.pid, &start) || start != g->proc.start)
+            g_ptr_array_remove_index (aa.grants, i);
+    }
+}
+
+/* Ends what was allowed once to @app's processes, for @res (-1: all) */
+static void
+grants_clear (const char *app, int res)
+{
+    for (guint i = aa.grants->len; i-- > 0;) {
+        Grant *g = aa.grants->pdata[i];
+
+        if (g->proc.app && g_str_equal (g->proc.app, app) && (res < 0 || g->res == res))
+            g_ptr_array_remove_index (aa.grants, i);
+    }
+}
+
+static gboolean
+granted (const Proc *p, int res)
+{
+    for (guint i = 0; i < aa.grants->len; i++) {
+        Grant *g = aa.grants->pdata[i];
+
+        if (g->res == res && proc_same (&g->proc, p))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* An attempt of @p decided: counted for its app, if it has one */
+static void
+ask_counted (const Proc *p, int res, gboolean allowed)
+{
+    if (!p->app)
+        return;
+    if (allowed)
+        count_use (p->app, 0, res);
+    else
+        count_refused (p->app, res);
+    emit ("Changed", g_variant_new ("(s)", p->app));
+}
+
+static void
+pending_free (Pending *q)
+{
+    if (q->timeout)
+        g_source_remove (q->timeout);
+    g_free (q->agent);
+    proc_clear (&q->proc);
+    g_free (q);
+}
+
+/* Answers the Ask of question @q, counts it and forgets it */
+static void
+pending_finish (Pending *q, gboolean allowed)
+{
+    ask_counted (&q->proc, q->res, allowed);
+    g_dbus_method_invocation_return_value (q->invocation, g_variant_new ("(b)", allowed));
+    g_hash_table_remove (aa.pending, GUINT_TO_POINTER (q->id));
+}
+
+/* No answer in time: refused, and the agent takes the question back. The question is there:
+ * forgetting it removes this timeout */
+static gboolean
+on_ask_timeout (gpointer user_data)
+{
+    Pending *q = g_hash_table_lookup (aa.pending, user_data);
+
+    q->timeout = 0;
+    emit_to (q->agent, "QuestionClosed", g_variant_new ("(u)", q->id));
+    pending_finish (q, FALSE);
+    return G_SOURCE_REMOVE;
+}
+
+static void
+on_ask (GDBusConnection *bus, const char *sender, GVariant *params, GDBusMethodInvocation *invocation)
+{
+    const char *label = NULL, *resource = NULL, *detail = NULL, *agent;
+    g_autofree char *name = NULL, *icon = NULL, *shown = NULL;
+    guint32 pid, uid = G_MAXUINT32;
+    gboolean vouched = FALSE;
+    Proc proc;
+    Pending *q;
+    int res;
+
+    if (caller_uint (bus, sender, "GetConnectionUnixUser") != 0) {
+        g_dbus_method_invocation_return_error_literal (invocation, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
+                                                       "Not allowed");
+        return;
+    }
+    g_variant_get (params, "(&su&s&s)", &label, &pid, &resource, &detail);
+    res = res_from_name (resource);
+    if (res != RES_SMS && res != RES_CALL) {
+        g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+                                               res < 0 ? "Unknown resource %s" : "Ask is for sms and call, not %s",
+                                               resource);
+        return;
+    }
+    if (!proc_read (pid, label, &proc, &uid, &vouched)) {
+        g_message ("Refused %s of process %u: gone, or not the one the bus saw", resource, pid);
+        proc_clear (&proc);
+        g_dbus_method_invocation_return_value (invocation, g_variant_new ("(b)", FALSE));
+        return;
+    }
+    if (label_enforced (label) && vouched)
+        proc.app = app_of_exe (proc.exe, &name, &icon);
+    if (proc.app && app_policy (proc.app, res) != POLICY_ASK) {
+        gboolean allowed = app_policy (proc.app, res) == POLICY_ALLOW;
+
+        ask_counted (&proc, res, allowed);
+        proc_clear (&proc);
+        g_dbus_method_invocation_return_value (invocation, g_variant_new ("(b)", allowed));
+        return;
+    }
+    grants_prune ();
+    agent = g_hash_table_lookup (aa.agents, GUINT_TO_POINTER (uid));
+    if (granted (&proc, res) || !agent) {
+        gboolean allowed = agent != NULL;
+
+        if (!agent)
+            g_message ("Refused %s of %s: no agent of user %u to ask", resource, proc.exe, uid);
+        ask_counted (&proc, res, allowed);
+        proc_clear (&proc);
+        g_dbus_method_invocation_return_value (invocation, g_variant_new ("(b)", allowed));
+        return;
+    }
+    q = g_new0 (Pending, 1);
+    if (++aa.last_question == 0)
+        aa.last_question = 1;
+    q->id = aa.last_question;
+    q->invocation = invocation;
+    q->agent = g_strdup (agent);
+    q->proc = proc;
+    q->res = res;
+    q->timeout = g_timeout_add_seconds (ASK_TIMEOUT, on_ask_timeout, GUINT_TO_POINTER (q->id));
+    g_hash_table_insert (aa.pending, GUINT_TO_POINTER (q->id), q);
+    if (!name)
+        name = exe_shown (proc.exe, uid);
+    shown = detail_shown (detail);
+    emit_to (agent, "Question", g_variant_new ("(usssssbu)", q->id, proc.app ? proc.app : "", name,
+                                                icon ? icon : "", resource, shown, proc.app != NULL, uid));
+}
+
+/* The answers of the questions that went to agent @name, which left the bus: refused */
+static void
+agent_gone (const char *name)
+{
+    GHashTableIter iter;
+    gpointer value;
+    g_autoptr(GPtrArray) gone = g_ptr_array_new ();
+
+    g_hash_table_iter_init (&iter, aa.agents);
+    while (g_hash_table_iter_next (&iter, NULL, &value))
+        if (g_str_equal (value, name))
+            g_hash_table_iter_remove (&iter);
+    g_hash_table_iter_init (&iter, aa.pending);
+    while (g_hash_table_iter_next (&iter, NULL, &value))
+        if (g_str_equal (((Pending *) value)->agent, name))
+            g_ptr_array_add (gone, value);
+    for (guint i = 0; i < gone->len; i++)
+        pending_finish (gone->pdata[i], FALSE);
+}
+
+static void
+on_name_owner_changed (GDBusConnection *bus, const char *sender, const char *path, const char *iface,
+                       const char *signal_name, GVariant *params, gpointer user_data)
+{
+    const char *name = NULL, *new_owner = NULL;
+
+    if (!g_variant_is_of_type (params, G_VARIANT_TYPE ("(sss)")))
+        return;
+    g_variant_get (params, "(&s&s&s)", &name, NULL, &new_owner);
+    if (name[0] == ':' && !new_owner[0])
+        agent_gone (name);
+}
+
+static void
+on_register_agent (GDBusConnection *bus, const char *sender, GDBusMethodInvocation *invocation)
+{
+    guint32 uid = caller_uint (bus, sender, "GetConnectionUnixUser");
+
+    if (uid == G_MAXUINT32 || uid < 1000 || !uid_has_session (uid) || !caller_runs (bus, sender, refusers)) {
+        g_dbus_method_invocation_return_error_literal (invocation, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
+                                                       "Not allowed");
+        return;
+    }
+    g_hash_table_replace (aa.agents, GUINT_TO_POINTER (uid), g_strdup (sender));
+    g_dbus_method_invocation_return_value (invocation, NULL);
+}
+
+/* The policy an administrator's Always Allow or Don't Allow gives the app of question @q */
+static void
+ask_set_policy (Pending *q, guint policy)
+{
+    App *a = app_get (q->proc.app);
+
+    a->policy[q->res] = policy;
+    a->set[q->res] = TRUE;
+    grants_clear (q->proc.app, q->res);
+    aa.dirty = TRUE;
+    state_save ();
+}
+
+static void
+on_answer (GDBusConnection *bus, const char *sender, GVariant *params, GDBusMethodInvocation *invocation)
+{
+    guint32 id, choice;
+    gboolean admin;
+    Pending *q;
+
+    g_variant_get (params, "(uu)", &id, &choice);
+    q = g_hash_table_lookup (aa.pending, GUINT_TO_POINTER (id));
+    if (!q || !g_str_equal (q->agent, sender)) {
+        /* Another agent's question, or one decided already (in time, or not at all) */
+        g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, q ? G_DBUS_ERROR_ACCESS_DENIED
+                                                                         : G_DBUS_ERROR_INVALID_ARGS,
+                                               q ? "Not allowed" : "No question %u", id);
+        return;
+    }
+    if (choice >= CHOICE_MAX || (choice == CHOICE_ALWAYS && !q->proc.app)) {
+        g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+                                               "No answer %u to this question", choice);
+        return;
+    }
+    /* A policy holds for every account: only an administrator's (as SetPolicy) */
+    admin = q->proc.app && choice != CHOICE_ONCE && caller_in_wheel (bus, sender);
+    if (choice == CHOICE_ALWAYS && !admin) {
+        g_dbus_method_invocation_return_error_literal (invocation, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
+                                                       "Not allowed");
+        return;
+    }
+    g_dbus_method_invocation_return_value (invocation, NULL);
+    if (choice == CHOICE_ONCE) {
+        Grant *g = g_new0 (Grant, 1);
+
+        proc_copy (&g->proc, &q->proc);
+        g->res = q->res;
+        g_ptr_array_add (aa.grants, g);
+    } else if (admin) {
+        ask_set_policy (q, choice == CHOICE_ALWAYS ? POLICY_ALLOW : POLICY_DENY);
+    }
+    pending_finish (q, choice != CHOICE_DENY);
+}
+
 static void
 on_method_call (GDBusConnection *bus, const char *sender, const char *path, const char *iface,
                 const char *method, GVariant *params, GDBusMethodInvocation *invocation, gpointer user_data)
@@ -1546,6 +2144,19 @@ on_method_call (GDBusConnection *bus, const char *sender, const char *path, cons
     gboolean opened = FALSE;
     int res = 0;
 
+    /* Who may: as each of them says */
+    if (g_str_equal (method, "Ask")) {
+        on_ask (bus, sender, params, invocation);
+        return;
+    }
+    if (g_str_equal (method, "RegisterAgent")) {
+        on_register_agent (bus, sender, invocation);
+        return;
+    }
+    if (g_str_equal (method, "Answer")) {
+        on_answer (bus, sender, params, invocation);
+        return;
+    }
     if (!caller_allowed (bus, sender,
                          refused  ? CALL_REFUSED
                          : check  ? CALL_COUNT
@@ -1589,6 +2200,11 @@ on_method_call (GDBusConnection *bus, const char *sender, const char *path, cons
                                                    "Unknown resource %s", resource);
             return;
         }
+        if (res >= AA_RES_MAX) {
+            g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+                                                   "Uses of %s are counted by Ask", resource);
+            return;
+        }
         counted = count_use (app, pid, res);
         if (counted)
             emit ("Changed", g_variant_new ("(s)", counted));
@@ -1608,6 +2224,13 @@ on_method_call (GDBusConnection *bus, const char *sender, const char *path, cons
         if (res < 0) {
             g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
                                                    "Unknown resource %s", resource);
+            return;
+        }
+        /* An SMS or a call is allowed once only as the answer to its question (Ask) */
+        if (res >= AA_RES_MAX && g_str_equal (method, "AllowOnce")) {
+            g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+                                                   "%s is allowed once only as the answer to its question",
+                                                   resource);
             return;
         }
     }
@@ -1635,7 +2258,10 @@ on_method_call (GDBusConnection *bus, const char *sender, const char *path, cons
         a->policy[res] = policy;
         a->set[res] = TRUE;
         /* A policy replaces what was allowed once: Don't Allow closes the running instances too */
-        once_clear (app, res);
+        if (res < AA_RES_MAX)
+            once_clear (app, res);
+        else
+            grants_clear (app, res);
     } else if (g_str_equal (method, "AllowOnce")) {
         GHashTableIter iter;
         Cgroup *cg;
@@ -1657,6 +2283,7 @@ on_method_call (GDBusConnection *bus, const char *sender, const char *path, cons
         app_defaults (a, app);
         for (int i = 0; i < AA_RES_MAX; i++)
             once_clear (app, i);
+        grants_clear (app, -1);
     }
     app_rewrite (app);
     /* Also for an app without a running instance: the hook's list of apps */
@@ -1681,6 +2308,10 @@ on_bus_acquired (GDBusConnection *bus, const char *name, gpointer user_data)
     if (!g_dbus_connection_register_object (bus, OBJECT_PATH, aa.introspection->interfaces[0], &vtable,
                                             NULL, NULL, &error))
         g_warning ("Cannot export %s: %s", OBJECT_PATH, error->message);
+    /* Agents that leave the bus: their questions are refused */
+    g_dbus_connection_signal_subscribe (bus, "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+                                        "/org/freedesktop/DBus", NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+                                        on_name_owner_changed, NULL, NULL);
 }
 
 static void
@@ -1769,7 +2400,7 @@ main (int argc, char **argv)
         { NULL }
     };
 
-    context = g_option_context_new ("- decide and count per app: cameras, security keys, network, microphone");
+    context = g_option_context_new ("- decide and count per app: cameras, security keys, network, microphone, SMS, calls");
     g_option_context_add_main_entries (context, entries, NULL);
     if (!g_option_context_parse (context, &argc, &argv, &error)) {
         g_printerr ("%s\n", error->message);
@@ -1790,6 +2421,9 @@ main (int argc, char **argv)
     aa.device_dirs = g_hash_table_new_full (NULL, NULL, NULL, g_free);
     aa.links = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) links_free);
     aa.to_attach = g_ptr_array_new_with_free_func (g_free);
+    aa.agents = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+    aa.pending = g_hash_table_new_full (NULL, NULL, NULL, (GDestroyNotify) pending_free);
+    aa.grants = g_ptr_array_new_with_free_func ((GDestroyNotify) grant_free);
     aa.loop = g_main_loop_new (NULL, FALSE);
     state_load ();
 

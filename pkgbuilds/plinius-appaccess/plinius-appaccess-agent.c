@@ -33,6 +33,18 @@
 // "<serial of the stream> = used|refused <pid> <app>" (pid 0 and app "-" when not known), the
 // last few. The agent passes each new one on (CountAttempt): plinius-appaccessd counts it and,
 // for a refusal of an app that asks, sends the AccessDenied that brings the question here.
+//
+// SMS and calls: ofono2mm waits with the SMS, the call or the USSD request until the user has
+// answered (plinius-appaccessd's Ask). The agent registers with the daemon (RegisterAgent, again
+// whenever the daemon comes back), which sends it the questions of its account alone (Question)
+// and takes back one it decided without it (QuestionClosed: no answer in 60 s). The question is
+// Phosh's dialog again, with the number: Allow Once (for that process, until it ends), Always
+// Allow (only for an app the daemon knows by its desktop file, and only for an administrator),
+// Don't Allow; swiped away, or the notification closed, is Don't Allow. The app's name comes from
+// its desktop file in /usr/share/applications (translated), never from the user's own data
+// directories, where any program may put one; a program without an app is named by its path.
+// While the phone is locked (logind's LockedHint of the session in front, or that session is not
+// this user's) nobody can answer: Don't Allow at once, and a notification says what was blocked.
 #include <gio/gdesktopappinfo.h>
 #include <grp.h>
 #include <gio/gio.h>
@@ -42,6 +54,14 @@
 #include <unistd.h>
 
 #define GETTEXT_DOMAIN "plinius-appaccess"
+
+/* The desktop files that name an app of a question (root's, as the daemon's) */
+#ifndef AA_SYSTEM_APPS
+#define AA_SYSTEM_APPS "/usr/share/applications"
+#endif
+
+#define LOGIN_NAME "org.freedesktop.login1"
+#define LOGIN_SEAT "/org/freedesktop/login1/seat/seat0"
 
 #define AA_NAME "org.plinius.AppAccess1"
 #define AA_PATH "/org/plinius/AppAccess1"
@@ -64,6 +84,8 @@
 #define DBUS_NAME "org.freedesktop.DBus"
 #define DBUS_PATH "/org/freedesktop/DBus"
 
+#define DIALOG_REQUEST_INTERFACE "org.freedesktop.impl.portal.Request"
+
 #define PORTAL_CAMERA_INTERFACE "org.freedesktop.portal.Camera"
 #define PORTAL_REQUEST_INTERFACE "org.freedesktop.portal.Request"
 #define PORTAL_REQUEST_PREFIX "/org/freedesktop/portal/desktop/request/"
@@ -75,9 +97,21 @@
 
 enum { POLICY_ASK = 0, POLICY_ALLOW = 1, POLICY_DENY = 2 };
 
+/* The answers to the daemon's Question (Answer) */
+enum { CHOICE_DENY = 0, CHOICE_ONCE = 1, CHOICE_ALWAYS = 2 };
+
 typedef struct {
 	char *app;
 	char *resource;
+	/* A question of the daemon (an SMS or a call that waits for the answer), else 0: an app was
+	 * refused and may try again */
+	guint32 id;
+	char *name;	    /* the app's name or the program's path */
+	char *icon;	    /* "" none */
+	char *detail;	    /* the number, or "USSD " and the request */
+	gboolean persistent; /* an app the daemon knows: Always Allow can be answered */
+	char *handle;	    /* the dialog's request handle while it shows */
+	gboolean closed;    /* the daemon took it back: no answer any more */
 } Question;
 
 /* An app's AccessCamera call the portal has not answered yet (reference counted: GRcBox) */
@@ -127,12 +161,29 @@ static void question_free(Question *q)
 {
 	g_free(q->app);
 	g_free(q->resource);
+	g_free(q->name);
+	g_free(q->icon);
+	g_free(q->detail);
+	g_free(q->handle);
 	g_free(q);
 }
 
+static Question *question_dup(const Question *q)
+{
+	Question *c = question_new(q->app, q->resource);
+
+	c->id = q->id;
+	c->name = g_strdup(q->name);
+	c->icon = g_strdup(q->icon);
+	c->detail = g_strdup(q->detail);
+	c->persistent = q->persistent;
+	return c;
+}
+
+/* The same refusal: an app and a resource (a question of the daemon is always one of its own) */
 static gboolean question_is(const Question *q, const char *app, const char *resource)
 {
-	return g_str_equal(q->app, app) && g_str_equal(q->resource, resource);
+	return q->id == 0 && g_str_equal(q->app, app) && g_str_equal(q->resource, resource);
 }
 
 /* The app's name as its desktop file has it, else its id; @has_desktop: there is a desktop file */
@@ -178,7 +229,115 @@ static const char *icon_for(const char *resource)
 		return "security-high-symbolic";
 	if (g_str_equal(resource, "microphone"))
 		return "audio-input-microphone-symbolic";
+	if (g_str_equal(resource, "sms"))
+		return "mail-message-new-symbolic";
+	if (g_str_equal(resource, "call"))
+		return "call-start-symbolic";
 	return "network-workgroup-symbolic";
+}
+
+/* ----- SMS and calls: the daemon's questions ----- */
+
+static gboolean is_sms(const Question *q)
+{
+	return g_str_equal(q->resource, "sms");
+}
+
+static gboolean is_ussd(const Question *q)
+{
+	return !is_sms(q) && g_str_has_prefix(q->detail, "USSD ");
+}
+
+static const char *ask_title(const Question *q)
+{
+	if (is_sms(q))
+		return _("Send SMS?");
+	if (is_ussd(q))
+		return _("Send Request?");
+	return _("Place Call?");
+}
+
+static char *ask_body(const Question *q)
+{
+	if (is_sms(q))
+		/* TRANSLATORS: the name of an app (or a program's path), then a phone number */
+		return g_strdup_printf(_("%s wants to send an SMS to %s."), q->name, q->detail);
+	if (is_ussd(q))
+		/* TRANSLATORS: the name of an app (or a program's path), then a request such as *100# */
+		return g_strdup_printf(_("%s wants to send the request %s to your mobile network."), q->name,
+				       q->detail + strlen("USSD "));
+	/* TRANSLATORS: the name of an app (or a program's path), then a phone number */
+	return g_strdup_printf(_("%s wants to call %s."), q->name, q->detail);
+}
+
+static const char *locked_title(const Question *q)
+{
+	if (is_sms(q))
+		return _("SMS Blocked");
+	if (is_ussd(q))
+		return _("Request Blocked");
+	return _("Call Blocked");
+}
+
+static char *locked_body(const Question *q)
+{
+	if (is_sms(q))
+		/* TRANSLATORS: the name of an app (or a program's path), then a phone number */
+		return g_strdup_printf(_("%s tried to send an SMS to %s while the phone was locked."), q->name,
+				       q->detail);
+	if (is_ussd(q))
+		/* TRANSLATORS: the name of an app (or a program's path), then a request such as *100# */
+		return g_strdup_printf(_("%s tried to send the request %s to your mobile network while the phone "
+					 "was locked."),
+				       q->name, q->detail + strlen("USSD "));
+	/* TRANSLATORS: the name of an app (or a program's path), then a phone number */
+	return g_strdup_printf(_("%s tried to call %s while the phone was locked."), q->name, q->detail);
+}
+
+/* The app's name in the user's language from its desktop file among root's, NULL without one */
+static char *system_app_name(const char *app)
+{
+	g_autofree char *path = g_strconcat(AA_SYSTEM_APPS "/", app, ".desktop", NULL);
+	g_autoptr(GKeyFile) kf = g_key_file_new();
+
+	if (!g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL))
+		return NULL;
+	return g_key_file_get_locale_string(kf, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL, NULL);
+}
+
+static GVariant *login_property(const char *path, const char *iface, const char *property)
+{
+	g_autoptr(GVariant) reply = NULL;
+	GVariant *value = NULL;
+
+	reply = g_dbus_connection_call_sync(self.system, LOGIN_NAME, path, "org.freedesktop.DBus.Properties", "Get",
+					    g_variant_new("(ss)", iface, property), G_VARIANT_TYPE("(v)"),
+					    G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL);
+	if (reply)
+		g_variant_get(reply, "(v)", &value);
+	return value;
+}
+
+/* Someone can answer here: the session in front on seat0 is this user's and not locked; anything
+ * logind does not say counts as no */
+static gboolean session_open(void)
+{
+	g_autoptr(GVariant) session = login_property(LOGIN_SEAT, "org.freedesktop.login1.Seat", "ActiveSession");
+	g_autoptr(GVariant) user = NULL;
+	g_autoptr(GVariant) locked = NULL;
+	const char *path;
+	guint32 uid;
+
+	if (!session || !g_variant_is_of_type(session, G_VARIANT_TYPE("(so)")))
+		return FALSE;
+	g_variant_get(session, "(&s&o)", NULL, &path);
+	user = login_property(path, "org.freedesktop.login1.Session", "User");
+	locked = login_property(path, "org.freedesktop.login1.Session", "LockedHint");
+	if (!user || !g_variant_is_of_type(user, G_VARIANT_TYPE("(uo)")) || !locked ||
+	    !g_variant_is_of_type(locked, G_VARIANT_TYPE_BOOLEAN))
+		return FALSE;
+	g_variant_get(user, "(uo)", &uid, NULL);
+	return uid == getuid() && !g_variant_get_boolean(locked);
 }
 
 /* This session's user is an administrator: the process is in the group wheel */
@@ -205,6 +364,32 @@ static gboolean is_admin(void)
 
 #define BODY N_("Access was blocked. If you allow it, try again in the app.")
 
+/* Notification bodies may be markup: a program's path is taken as text */
+static void notify(const char *icon, const char *title, const char *body, const char *const *actions,
+		   const char *desktop, guint32 replaces, guint32 *id)
+{
+	g_autofree char *escaped = g_markup_escape_text(body, -1);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder hints;
+
+	g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
+	g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(1));
+	g_variant_builder_add(&hints, "{sv}", "category", g_variant_new_string("device"));
+	if (desktop)
+		g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string(desktop));
+	reply = g_dbus_connection_call_sync(self.session, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_INTERFACE, "Notify",
+					    g_variant_new("(susss^asa{sv}i)", "plinius-appaccess", replaces, icon, title,
+							  escaped, actions, &hints, -1),
+					    G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 2000, NULL, &error);
+	if (!reply) {
+		g_warning("Cannot show the notification: %s", error->message);
+		return;
+	}
+	if (id)
+		g_variant_get(reply, "(u)", id);
+}
+
 /* The question as a notification: without Phosh's dialog */
 static void notify_ask(const char *app, const char *resource)
 {
@@ -212,20 +397,15 @@ static void notify_ask(const char *app, const char *resource)
 					     _("Don't Allow"), NULL};
 	/* "dismiss": closes the question, sets nothing */
 	const char *const user_actions[] = {"once", _("Allow Once"), "dismiss", _("Don't Allow"), NULL};
-	const char *const *actions = is_admin() ? admin_actions : user_actions;
 	gboolean has_desktop = FALSE;
 	g_autofree char *name = app_name(app, &has_desktop);
 	g_autofree char *title = title_for(resource, name);
-	g_autoptr(GVariant) reply = NULL;
-	g_autoptr(GError) error = NULL;
 	GHashTableIter iter;
+	gpointer key;
 	Question *q;
 	guint32 id = 0, replaces = 0;
-	GVariantBuilder hints;
 
 	/* The same question still open: show it again instead of a second one */
-	gpointer key;
-
 	g_hash_table_iter_init(&iter, self.questions);
 	while (g_hash_table_iter_next(&iter, &key, (gpointer *)&q))
 		if (question_is(q, app, resource)) {
@@ -233,25 +413,32 @@ static void notify_ask(const char *app, const char *resource)
 			g_hash_table_iter_remove(&iter);
 			break;
 		}
-
-	g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
-	g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(1));
-	g_variant_builder_add(&hints, "{sv}", "category", g_variant_new_string("device"));
 	/* Not Settings: a button would open it (at its top level); the app itself is where to go on */
-	if (has_desktop)
-		g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string(app));
+	notify(icon_for(resource), title, _(BODY), is_admin() ? admin_actions : user_actions, has_desktop ? app : NULL,
+	       replaces, &id);
+	if (id)
+		g_hash_table_replace(self.questions, GUINT_TO_POINTER(id), question_new(app, resource));
+}
 
-	reply = g_dbus_connection_call_sync(
-		self.session, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_INTERFACE, "Notify",
-		g_variant_new("(susss^asa{sv}i)", "plinius-appaccess", replaces, icon_for(resource), title,
-			      _(BODY), actions, &hints, -1),
-		G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 2000, NULL, &error);
-	if (!reply) {
-		g_warning("Cannot show the notification: %s", error->message);
-		return;
-	}
-	g_variant_get(reply, "(u)", &id);
-	g_hash_table_replace(self.questions, GUINT_TO_POINTER(id), question_new(app, resource));
+/* The buttons of a question of the daemon: Always Allow only about an app, for an administrator */
+static gboolean ask_always(const Question *q)
+{
+	return q->persistent && is_admin();
+}
+
+/* A question of the daemon as a notification: without Phosh's dialog */
+static void notify_question(const Question *q)
+{
+	const char *const admin_actions[] = {"once", _("Allow Once"), "always", _("Always Allow"), "never",
+					     _("Don't Allow"), NULL};
+	const char *const user_actions[] = {"once", _("Allow Once"), "never", _("Don't Allow"), NULL};
+	g_autofree char *body = ask_body(q);
+	guint32 id = 0;
+
+	notify(*q->icon ? q->icon : icon_for(q->resource), ask_title(q), body,
+	       ask_always(q) ? admin_actions : user_actions, q->persistent ? q->app : NULL, 0, &id);
+	if (id)
+		g_hash_table_replace(self.questions, GUINT_TO_POINTER(id), question_dup(q));
 }
 
 static void on_answered(GObject *source, GAsyncResult *result, gpointer user_data)
@@ -277,9 +464,20 @@ static void portal_camera_set(const char *app, gboolean allowed)
 }
 
 /* What an answer does: "once" allows until the app is closed; "always" and "never" set the
- * policy, only for an administrator; anything else ("dismiss", "cancel") nothing */
+ * policy, only for an administrator; anything else ("dismiss", "cancel") nothing. A question of
+ * the daemon gets its answer: anything but "once" and "always" is Don't Allow */
 static void answer(const Question *q, const char *key)
 {
+	if (q->id) {
+		guint32 choice = g_str_equal(key, "once")     ? CHOICE_ONCE
+				 : g_str_equal(key, "always") ? CHOICE_ALWAYS
+							      : CHOICE_DENY;
+
+		g_dbus_connection_call(self.system, AA_NAME, AA_PATH, AA_INTERFACE, "Answer",
+				       g_variant_new("(uu)", q->id, choice), NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
+				       on_answered, NULL);
+		return;
+	}
 	if (g_str_equal(key, "once")) {
 		g_dbus_connection_call(self.system, AA_NAME, AA_PATH, AA_INTERFACE, "AllowOnce",
 				       g_variant_new("(ss)", q->app, q->resource), NULL, G_DBUS_CALL_FLAGS_NONE, -1,
@@ -313,9 +511,14 @@ static void on_dialog_answered(GObject *source, GAsyncResult *result, gpointer u
 
 	reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
 	self.dialog = NULL;
-	if (!reply) {
+	if (q->closed) {
+		/* The daemon decided without it: the dialog was closed, nothing to answer */
+	} else if (!reply) {
 		g_warning("No dialog from Phosh, a notification instead: %s", error->message);
-		notify_ask(q->app, q->resource);
+		if (q->id)
+			notify_question(q);
+		else
+			notify_ask(q->app, q->resource);
 	} else {
 		g_autoptr(GVariant) results = NULL;
 		const char *key = NULL;
@@ -337,24 +540,37 @@ static void dialog_open(Question *q)
 	const char *const admin_buttons[] = {"once", "always", "never", NULL};
 	/* "never" of another user only closes it (answer()) */
 	const char *const user_buttons[] = {"once", "never", NULL};
-	gboolean has_desktop = FALSE;
-	g_autofree char *name = app_name(q->app, &has_desktop);
-	g_autofree char *icon = app_icon(q->app);
-	g_autofree char *title = title_for(q->resource, name);
-	g_autofree char *handle = g_strdup_printf(DIALOG_HANDLE "%u", ++self.dialogs);
+	gboolean has_desktop = FALSE, admin = q->id ? ask_always(q) : is_admin();
+	g_autofree char *name = q->id ? NULL : app_name(q->app, &has_desktop);
+	g_autofree char *icon = q->id ? g_strdup(*q->icon ? q->icon : NULL) : app_icon(q->app);
+	g_autofree char *title = q->id ? g_strdup(ask_title(q)) : title_for(q->resource, name);
+	g_autofree char *body = q->id ? ask_body(q) : g_strdup(_(BODY));
 	GVariantBuilder options;
 
+	g_free(q->handle);
+	q->handle = g_strdup_printf(DIALOG_HANDLE "%u", ++self.dialogs);
 	g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&options, "{sv}", "icon", g_variant_new_string(icon ? icon : icon_for(q->resource)));
 	g_variant_builder_add(&options, "{sv}", "plinius-once", g_variant_new_boolean(TRUE));
 	g_variant_builder_add(&options, "{sv}", "plinius-buttons",
-			      g_variant_new_strv(is_admin() ? admin_buttons : user_buttons, -1));
+			      g_variant_new_strv(admin ? admin_buttons : user_buttons, -1));
 	self.dialog = q;
-	/* No timeout: the dialog stays until it is answered */
+	/* No timeout: the dialog stays until it is answered (or the daemon takes the question back).
+	 * A program without an app is no app for Phosh either */
 	g_dbus_connection_call(self.session, DIALOG_NAME, DIALOG_PATH, DIALOG_INTERFACE, "AccessDialog",
-			       g_variant_new("(osssssa{sv})", handle, q->app, "", title, "", _(BODY), &options),
+			       g_variant_new("(osssssa{sv})", q->handle, q->id && !q->persistent ? "" : q->app, "",
+					     title, "", body, &options),
 			       G_VARIANT_TYPE("(ua{sv})"), G_DBUS_CALL_FLAGS_NO_AUTO_START, G_MAXINT, NULL,
 			       on_dialog_answered, q);
+}
+
+/* Phosh shows the question, or it waits for the one Phosh shows */
+static void dialog_ask(Question *q)
+{
+	if (self.dialog)
+		g_queue_push_tail(&self.waiting, q);
+	else
+		dialog_open(q);
 }
 
 static void ask(const char *app, const char *resource)
@@ -375,11 +591,70 @@ static void ask(const char *app, const char *resource)
 			notify_ask(app, resource);
 			return;
 		}
+	dialog_ask(question_new(app, resource));
+}
+
+/* An SMS or a call waits for the answer to question @params of the daemon */
+static void on_question(GVariant *params)
+{
+	const char *app, *name, *icon, *resource, *detail;
+	gboolean persistent;
+	guint32 id, uid;
+	Question *q;
+
+	g_variant_get(params, "(u&s&s&s&s&sbu)", &id, &app, &name, &icon, &resource, &detail, &persistent, &uid);
+	if (uid != getuid())
+		return;
 	q = question_new(app, resource);
-	if (self.dialog)
-		g_queue_push_tail(&self.waiting, q);
-	else
-		dialog_open(q);
+	q->id = id;
+	q->icon = g_strdup(icon);
+	q->detail = g_strdup(detail);
+	q->persistent = persistent;
+	q->name = persistent ? system_app_name(app) : NULL;
+	if (!q->name)
+		q->name = g_strdup(name);
+	if (!session_open()) {
+		g_autofree char *body = locked_body(q);
+
+		/* Nobody can answer now: no, and say what was blocked */
+		answer(q, "never");
+		notify(icon_for(q->resource), locked_title(q), body, (const char *const[]){NULL},
+		       persistent ? app : NULL, 0, NULL);
+		question_free(q);
+		return;
+	}
+	dialog_ask(q);
+}
+
+/* The daemon decided question @id without the user: it goes, wherever it is */
+static void on_question_closed(guint32 id)
+{
+	GHashTableIter iter;
+	gpointer key;
+	Question *q;
+
+	if (self.dialog && self.dialog->id == id) {
+		/* Phosh answers the dialog's call once it is closed; that answer is no answer */
+		self.dialog->closed = TRUE;
+		g_dbus_connection_call(self.session, DIALOG_NAME, self.dialog->handle, DIALOG_REQUEST_INTERFACE, "Close",
+				       NULL, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
+		return;
+	}
+	for (GList *l = self.waiting.head; l; l = l->next)
+		if (((Question *)l->data)->id == id) {
+			question_free(l->data);
+			g_queue_delete_link(&self.waiting, l);
+			return;
+		}
+	g_hash_table_iter_init(&iter, self.questions);
+	while (g_hash_table_iter_next(&iter, &key, (gpointer *)&q))
+		if (q->id == id) {
+			g_dbus_connection_call(self.session, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_INTERFACE,
+					       "CloseNotification", g_variant_new("(u)", GPOINTER_TO_UINT(key)), NULL,
+					       G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
+			g_hash_table_iter_remove(&iter);
+			return;
+		}
 }
 
 static void on_aa_signal(GDBusConnection *connection, const char *sender, const char *path, const char *iface,
@@ -388,6 +663,15 @@ static void on_aa_signal(GDBusConnection *connection, const char *sender, const 
 	const char *app = NULL, *resource = NULL;
 	guint32 policy, uid;
 
+	if (g_str_equal(signal_name, "Question") && g_variant_is_of_type(params, G_VARIANT_TYPE("(usssssbu)"))) {
+		on_question(params);
+		return;
+	}
+	if (g_str_equal(signal_name, "QuestionClosed") && g_variant_is_of_type(params, G_VARIANT_TYPE("(u)"))) {
+		g_variant_get(params, "(u)", &policy);
+		on_question_closed(policy);
+		return;
+	}
 	if (!g_str_equal(signal_name, "AccessDenied") || !g_variant_is_of_type(params, G_VARIANT_TYPE("(ssuu)")))
 		return;
 	g_variant_get(params, "(&s&suu)", &app, &resource, &policy, &uid);
@@ -403,7 +687,13 @@ static void on_notify_signal(GDBusConnection *connection, const char *sender, co
 	guint32 id = 0;
 
 	if (g_str_equal(signal_name, "NotificationClosed")) {
+		Question *q;
+
 		g_variant_get(params, "(uu)", &id, NULL);
+		q = g_hash_table_lookup(self.questions, GUINT_TO_POINTER(id));
+		/* A question of the daemon closed without a button: Don't Allow, the app waits for it */
+		if (q && q->id)
+			answer(q, "never");
 		g_hash_table_remove(self.questions, GUINT_TO_POINTER(id));
 	} else if (g_str_equal(signal_name, "ActionInvoked")) {
 		const char *key = NULL;
@@ -676,6 +966,38 @@ static void monitor_start(void)
 	g_debug("Counting the refusals of the camera portal");
 }
 
+/* ----- The daemon: this session's agent ----- */
+
+static void on_registered(GObject *source, GAsyncResult *result, gpointer user_data)
+{
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+
+	reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+	if (!reply)
+		g_warning("No questions about SMS and calls: %s", error->message);
+}
+
+/* The daemon sends the questions about SMS and calls of this account here */
+static void register_agent(void)
+{
+	g_dbus_connection_call(self.system, AA_NAME, AA_PATH, AA_INTERFACE, "RegisterAgent", NULL, NULL,
+			       G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, on_registered, NULL);
+}
+
+/* The daemon came (back): it knows no agent of this session yet */
+static void on_aa_owner(GDBusConnection *connection, const char *sender, const char *path, const char *iface,
+			const char *signal_name, GVariant *params, gpointer user_data)
+{
+	const char *new_owner = NULL;
+
+	if (!g_variant_is_of_type(params, G_VARIANT_TYPE("(sss)")))
+		return;
+	g_variant_get(params, "(&s&s&s)", NULL, NULL, &new_owner);
+	if (*new_owner)
+		register_agent();
+}
+
 static gboolean on_signal(gpointer user_data)
 {
 	g_main_loop_quit(self.loop);
@@ -705,6 +1027,14 @@ int main(void)
 
 	g_dbus_connection_signal_subscribe(self.system, AA_NAME, AA_INTERFACE, "AccessDenied", AA_PATH, NULL,
 					   G_DBUS_SIGNAL_FLAGS_NONE, on_aa_signal, NULL, NULL);
+	/* Sent to this agent alone */
+	g_dbus_connection_signal_subscribe(self.system, AA_NAME, AA_INTERFACE, "Question", AA_PATH, NULL,
+					   G_DBUS_SIGNAL_FLAGS_NONE, on_aa_signal, NULL, NULL);
+	g_dbus_connection_signal_subscribe(self.system, AA_NAME, AA_INTERFACE, "QuestionClosed", AA_PATH, NULL,
+					   G_DBUS_SIGNAL_FLAGS_NONE, on_aa_signal, NULL, NULL);
+	g_dbus_connection_signal_subscribe(self.system, DBUS_NAME, DBUS_NAME, "NameOwnerChanged", DBUS_PATH, AA_NAME,
+					   G_DBUS_SIGNAL_FLAGS_NONE, on_aa_owner, NULL, NULL);
+	register_agent();
 	g_dbus_connection_signal_subscribe(self.session, NOTIFY_NAME, NOTIFY_INTERFACE, NULL, NOTIFY_PATH, NULL,
 					   G_DBUS_SIGNAL_FLAGS_NONE, on_notify_signal, NULL, NULL);
 	monitor_start();
