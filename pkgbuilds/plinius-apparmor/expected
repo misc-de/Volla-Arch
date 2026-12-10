@@ -13,5 +13,7 @@ plinius.nfcd
 plinius.obexd
 plinius.ofono2mm
 plinius.ofonod
+plinius.phosh
 plinius.ssh
+plinius.stevia
 plinius.wpa_supplicant

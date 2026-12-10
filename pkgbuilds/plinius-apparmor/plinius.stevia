@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# AppArmor profile of the phone (plinius-apparmor), attached to the program's path: it runs as a
+# user unit, and a user's service manager may not choose a profile (plinius-kernel 0013).
+abi <abi/4.0>,
+include <tunables/global>
+
+# Stevia, the on-screen keyboard (mobi.phosh.OSK.service): input method and virtual keyboard.
+# A label, not a confinement: phoc offers its privileged Wayland globals (virtual input, screen
+# capture, clipboard, input method, layer shell) only to clients whose profile is on its list
+# (phoc-plinius 0052, docs/PLAN-SANDBOX.md B1). Everything is allowed except executable mappings
+# from places a program of the user can write to, and the label never passes to the programs it
+# starts (pux). Complain mode while phoc only logs; enforce before phoc does.
+profile plinius.stevia /usr/bin/phosh-osk-stevia flags=(complain, attach_disconnected) {
+  /{,**} rwlkm,
+  /** pux,
+  deny @{HOME}/** m,
+  deny /tmp/** m,
+  deny /var/tmp/** m,
+  deny /dev/shm/** m,
+  deny @{run}/user/** m,
+  capability,
+  network,
+  signal,
+  ptrace,
+  unix,
+  dbus,
+  mount, remount, umount, pivot_root,
+  mqueue,
+  userns,
+  io_uring,
+}
