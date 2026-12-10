@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=23
+pkgrel=24
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -78,6 +78,8 @@ source=(
 	0049-view-A-window-on-a-second-screen-keeps-a-desktop-s-s.patch
 	0050-view-The-area-a-window-left-on-a-screen-is-drawn-ane.patch
 	0051-seat-A-tap-from-a-virtual-touchscreen-wakes-a-dozing.patch
+	0052-server-Privileged-globals-only-for-clients-on-a-list.patch
+	plinius-privileged.conf
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -128,7 +130,9 @@ sha256sums=('SKIP'
 	'5a8d57d3032e3f34bccc9756a39879d952c5529801827fa1ae33c7ff2baf0a9f'
 	'f417bd8169f3ae6cae024a615477ac0196d36a80f49f9323668461cb115f1a9b'
 	'3d96afe561dcc9508ef43f023c8d3ccbba284d5672818044397f7df46cf24d31'
-	'7d6838de307f6a8bd497166029ccf18904503f6654a564fe587167fcdb354b61')
+	'7d6838de307f6a8bd497166029ccf18904503f6654a564fe587167fcdb354b61'
+	'ea14249fbeb51dee42d38f7cc85fb9f4118da6523e8670766cb79f68819af0e6'
+	'2f28cb86151f3bd39de1b413d3d8120f98eeecb156e4cecc84262ea73abc610a')
 
 prepare() {
 	# Place the subprojects where phoc's .wrap files expect them (no download during build)
@@ -276,6 +280,11 @@ prepare() {
 	# always-on display wakes it there, as a double tap does on the phone; the panel's own touches
 	# stay ignored while it dozes
 	patch -d phoc -Np1 -i "$srcdir/0051-seat-A-tap-from-a-virtual-touchscreen-wakes-a-dozing.patch"
+	# Privileged globals (virtual input, screen capture, clipboard, input method, layer shell,
+	# window lists) only for clients whose AppArmor profile is on the list of
+	# plinius-privileged.conf, and for the session phoc spawns; mode log (the default) only logs
+	# who binds what, enforce hides them (docs/PLAN-SANDBOX.md, B1)
+	patch -d phoc -Np1 -i "$srcdir/0052-server-Privileged-globals-only-for-clients-on-a-list.patch"
 }
 
 build() {
@@ -290,4 +299,6 @@ build() {
 package() {
 	# Only phoc itself; do not install the embedded wlroots/gvdb (conflicts with wlroots0.20)
 	meson install -C build --destdir "$pkgdir" --skip-subprojects
+	# Who gets the privileged globals (0052); /etc/phoc/plinius-privileged.conf counts instead
+	install -Dm644 plinius-privileged.conf "$pkgdir/usr/share/phoc/plinius-privileged.conf"
 }

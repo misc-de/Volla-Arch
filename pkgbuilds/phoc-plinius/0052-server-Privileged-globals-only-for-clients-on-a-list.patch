@@ -1,0 +1,621 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 18:00:00 +0100
+Subject: [PATCH] server: Privileged globals only for clients on a list
+
+Plinius: every native client could bind the privileged globals (virtual
+pointer and keyboard, screen capture, clipboard, input method, layer
+shell, window lists, ...), so an app could record the screen, read the
+clipboard or press "Allow" in a consent dialog of the system. Only
+clients with a security context (Flatpak) were kept out.
+
+The global filter now asks for the others too: a privileged global
+goes to a client whose AppArmor label (SO_PEERSEC of its Wayland
+socket) names a profile on the list of plinius-privileged.conf
+(/etc/phoc, else /usr/share/phoc), and to the session phoc spawned
+itself (-E), whatever its label. Mode "log" lets every client have
+them and logs the first bind of each global by a client not on the
+list with its pid, program and label; mode "enforce" hides them from
+it, "off" is phoc as before. Without AppArmor, or when a client's
+label cannot be read, a client is only logged, never shut out.
+
+The output capture source of image-copy-capture counts as privileged
+too, like image-copy-capture itself.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ meson.build              |   2 +
+ src/meson.build          |   2 +
+ src/privileged-clients.c | 393 +++++++++++++++++++++++++++++++++++++++
+ src/privileged-clients.h |  49 +++++
+ src/server.c             |  32 +++-
+ 5 files changed, 472 insertions(+), 6 deletions(-)
+ create mode 100644 src/privileged-clients.c
+ create mode 100644 src/privileged-clients.h
+
+diff --git a/meson.build b/meson.build
+index 3fa68f2e..159755e9 100644
+--- a/meson.build
++++ b/meson.build
+@@ -161,6 +161,8 @@ config_h.set_quoted('GETTEXT_PACKAGE', meson.project_name())
+ config_h.set_quoted('LOCALEDIR', localedir)
+ config_h.set_quoted('PHOC_APP_ID', 'mobi.phosh.Phoc')
+ config_h.set_quoted('PHOC_VERSION', meson.project_version())
++config_h.set_quoted('PHOC_PKGDATADIR', pkgdatadir)
++config_h.set_quoted('PHOC_SYSCONFDIR', prefix / get_option('sysconfdir'))
+ config_h.set('PHOC_XWAYLAND', have_xwayland, description: 'Whether xwayland is enabled')
+ config_h.set('PHOC_USE_DTRACE', use_dtrace, description: 'Whether tracing via dtrace/stp is enabled')
+ config_h.set('PHOC_USE_SYSPROF', use_sysprof, description: 'Whether tracing via sysprof is enabled')
+diff --git a/src/meson.build b/src/meson.build
+index 69e811a4..53832b00 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -100,6 +100,8 @@ sources = files(
+   'phosh-thumbnail-private.h',
+   'pointer.c',
+   'pointer.h',
++  'privileged-clients.c',
++  'privileged-clients.h',
+   'render-private.h',
+   'render.c',
+   'render.h',
+diff --git a/src/privileged-clients.c b/src/privileged-clients.c
+new file mode 100644
+index 00000000..e80d4374
+--- /dev/null
++++ b/src/privileged-clients.c
+@@ -0,0 +1,393 @@
++/*
++ * Copyright (C) 2026 The Plinius Developers
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phoc-privileged"
++
++#include "privileged-clients.h"
++
++#include <wayland-server.h>
++
++#include <errno.h>
++#include <string.h>
++#include <sys/socket.h>
++
++#define CONF_GROUP "Privileged"
++#define LABEL_SIZE 256
++
++static const char * const mode_names[] = { "off", "log", "enforce" };
++
++/**
++ * PhocPrivilegedClients:
++ *
++ * Which client gets phoc's privileged globals (virtual input, screen capture, clipboard,
++ * input method, layer shell, window lists, ...) besides those with a security context, which
++ * never get them.
++ *
++ * A client is known by the AppArmor label of its Wayland socket (SO_PEERSEC): its profile has
++ * to be on the list `allow` of the configuration. The session phoc spawned itself (`-E`) always
++ * passes. Without AppArmor, or when a client's label cannot be read, nothing is hidden: such a
++ * client is only logged, as every client not on the list is in mode `log`.
++ *
++ * In modes `log` and `enforce` a client not on the list that binds a privileged global is
++ * logged once per global with its pid, program and label: this tells which programs need what.
++ */
++struct _PhocPrivilegedClients {
++  struct wl_display         *display;
++  struct wl_protocol_logger *logger;
++  PhocPrivilegedMode         mode;
++  GHashTable                *allow;      /* profile names */
++  gboolean                   apparmor;
++  pid_t                      session_pid;
++  GHashTable                *clients;    /* struct wl_client * → ClientInfo */
++};
++
++typedef struct {
++  PhocPrivilegedClients *self;
++  struct wl_client      *client;
++  struct wl_listener     destroy;
++  pid_t                  pid;
++  char                  *label;          /* NULL: unreadable */
++  char                  *profile;
++  char                  *exe;            /* read when first logged */
++  gboolean               hidden_logged;
++  GHashTable            *unlisted;       /* interface name → bind logged */
++} ClientInfo;
++
++
++/**
++ * phoc_privileged_parse_label:
++ * @buf: What SO_PEERSEC gave
++ * @len: Its length, a terminating NUL included or not
++ * @label:(out): The label without trailing NULs and white space
++ * @profile:(out): The profile's name: the label without its mode (" (enforce)")
++ *
++ * Returns: %FALSE if there is no label
++ */
++gboolean
++phoc_privileged_parse_label (const char *buf, gsize len, char **label, char **profile)
++{
++  g_autofree char *text = NULL;
++  char *mode;
++
++  *label = *profile = NULL;
++  text = g_strndup (buf, len);    /* stops at the first NUL */
++  g_strchomp (text);
++  if (*text == '\0')
++    return FALSE;
++
++  *profile = g_strdup (text);
++  mode = g_strrstr (*profile, " (");
++  if (mode && g_str_has_suffix (mode, ")"))
++    *mode = '\0';
++  *label = g_steal_pointer (&text);
++  return TRUE;
++}
++
++
++static void
++read_label (int fd, char **label, char **profile)
++{
++  g_autofree char *buf = g_malloc (LABEL_SIZE);
++  socklen_t size = LABEL_SIZE, len = size;
++  int ret;
++
++  ret = getsockopt (fd, SOL_SOCKET, SO_PEERSEC, buf, &len);
++  if (ret < 0 && errno == ERANGE && len > size) {
++    /* len is the size the label needs */
++    size = len;
++    buf = g_realloc (buf, size);
++    ret = getsockopt (fd, SOL_SOCKET, SO_PEERSEC, buf, &len);
++  }
++
++  if (ret < 0) {
++    *label = *profile = NULL;
++    return;
++  }
++  phoc_privileged_parse_label (buf, MIN (len, size), label, profile);
++}
++
++
++static gboolean
++read_apparmor (const char *lsm_file)
++{
++  g_autofree char *contents = NULL;
++  g_auto (GStrv) lsms = NULL;
++
++  if (lsm_file == NULL || !g_file_get_contents (lsm_file, &contents, NULL, NULL))
++    return FALSE;
++
++  g_strstrip (contents);
++  lsms = g_strsplit (contents, ",", -1);
++  return g_strv_contains ((const char * const *)lsms, "apparmor");
++}
++
++
++static gboolean
++load_conf (PhocPrivilegedClients *self, const char *path)
++{
++  g_autoptr (GKeyFile) keyfile = g_key_file_new ();
++  g_autoptr (GError) err = NULL;
++  g_autofree char *mode = NULL;
++  g_auto (GStrv) allow = NULL;
++
++  if (!g_key_file_load_from_file (keyfile, path, G_KEY_FILE_NONE, &err)) {
++    if (!g_error_matches (err, G_FILE_ERROR, G_FILE_ERROR_NOENT))
++      g_warning ("Ignoring %s: %s", path, err->message);
++    return FALSE;
++  }
++
++  mode = g_key_file_get_string (keyfile, CONF_GROUP, "mode", NULL);
++  if (mode)
++    g_strstrip (mode);
++  if (g_strcmp0 (mode, "off") == 0) {
++    self->mode = PHOC_PRIVILEGED_MODE_OFF;
++  } else if (g_strcmp0 (mode, "enforce") == 0) {
++    self->mode = PHOC_PRIVILEGED_MODE_ENFORCE;
++  } else {
++    if (mode && g_strcmp0 (mode, "log") != 0)
++      g_warning ("%s: unknown mode '%s', using 'log'", path, mode);
++    self->mode = PHOC_PRIVILEGED_MODE_LOG;
++  }
++
++  allow = g_key_file_get_string_list (keyfile, CONF_GROUP, "allow", NULL, NULL);
++  for (int i = 0; allow && allow[i]; i++) {
++    g_strstrip (allow[i]);
++    if (*allow[i])
++      g_hash_table_add (self->allow, g_strdup (allow[i]));
++  }
++
++  g_message ("Privileged globals: mode %s from %s, %u profiles allowed",
++             mode_names[self->mode], path, g_hash_table_size (self->allow));
++  return TRUE;
++}
++
++
++static void
++client_info_free (ClientInfo *info)
++{
++  wl_list_remove (&info->destroy.link);
++  g_clear_pointer (&info->unlisted, g_hash_table_destroy);
++  g_free (info->label);
++  g_free (info->profile);
++  g_free (info->exe);
++  g_free (info);
++}
++
++
++static void
++on_client_destroy (struct wl_listener *listener, void *data)
++{
++  ClientInfo *info = wl_container_of (listener, info, destroy);
++
++  g_hash_table_remove (info->self->clients, info->client);
++}
++
++
++static ClientInfo *
++client_info_get (PhocPrivilegedClients *self, struct wl_client *client)
++{
++  ClientInfo *info = g_hash_table_lookup (self->clients, client);
++
++  if (info)
++    return info;
++
++  info = g_new0 (ClientInfo, 1);
++  info->self = self;
++  info->client = client;
++  info->unlisted = g_hash_table_new (g_str_hash, g_str_equal);
++  wl_client_get_credentials (client, &info->pid, NULL, NULL);
++  read_label (wl_client_get_fd (client), &info->label, &info->profile);
++  info->destroy.notify = on_client_destroy;
++  wl_client_add_destroy_listener (client, &info->destroy);
++  g_hash_table_insert (self->clients, client, info);
++  return info;
++}
++
++
++static const char *
++client_info_get_exe (ClientInfo *info)
++{
++  if (info->exe == NULL) {
++    g_autofree char *link = g_strdup_printf ("/proc/%d/exe", (int)info->pid);
++
++    info->exe = g_file_read_link (link, NULL) ?: g_strdup ("?");
++  }
++  return info->exe;
++}
++
++
++static gboolean
++client_is_allowed (PhocPrivilegedClients *self, ClientInfo *info)
++{
++  if (self->session_pid > 0 && info->pid == self->session_pid)
++    return TRUE;
++
++  return phoc_privileged_clients_is_allowed (self, info->profile);
++}
++
++
++static void
++on_protocol_message (void                                    *data,
++                     enum wl_protocol_logger_type             direction,
++                     const struct wl_protocol_logger_message *message)
++{
++  PhocPrivilegedClients *self = data;
++  struct wl_client *client;
++  ClientInfo *info;
++  const char *interface;
++  gpointer key, logged;
++
++  /* wl_registry.bind is the registry's only request */
++  if (direction != WL_PROTOCOL_LOGGER_REQUEST ||
++      message->message != &wl_registry_interface.methods[0] ||
++      message->arguments_count < 2)
++    return;
++
++  client = wl_resource_get_client (message->resource);
++  info = g_hash_table_lookup (self->clients, client);
++  interface = message->arguments[1].s;
++  /* Only globals the filter passed to a client not on the list are in unlisted */
++  if (info == NULL || interface == NULL ||
++      !g_hash_table_lookup_extended (info->unlisted, interface, &key, &logged) ||
++      GPOINTER_TO_INT (logged))
++    return;
++
++  g_hash_table_insert (info->unlisted, key, GINT_TO_POINTER (TRUE));
++  g_message ("Client not on the list binds %s: pid %d, exe %s, label %s",
++             interface, (int)info->pid, client_info_get_exe (info),
++             info->label ?: "(unreadable)");
++}
++
++
++/**
++ * phoc_privileged_clients_new:
++ * @display: The Wayland display, for the log of binds
++ * @conf_files: Configuration files, the first readable one counts
++ * @lsm_file: The list of active security modules (/sys/kernel/security/lsm)
++ *
++ * Returns:(transfer full): The filter of privileged globals
++ */
++PhocPrivilegedClients *
++phoc_privileged_clients_new (struct wl_display  *display,
++                             const char * const *conf_files,
++                             const char         *lsm_file)
++{
++  PhocPrivilegedClients *self = g_new0 (PhocPrivilegedClients, 1);
++
++  self->display = display;
++  self->allow = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
++  self->clients = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL,
++                                         (GDestroyNotify)client_info_free);
++  self->mode = PHOC_PRIVILEGED_MODE_LOG;
++  self->apparmor = read_apparmor (lsm_file);
++
++  for (int i = 0; conf_files && conf_files[i]; i++) {
++    if (load_conf (self, conf_files[i]))
++      break;
++  }
++
++  if (!self->apparmor && self->mode == PHOC_PRIVILEGED_MODE_ENFORCE)
++    g_warning ("AppArmor is not active, privileged globals are only logged");
++
++  if (self->mode != PHOC_PRIVILEGED_MODE_OFF)
++    self->logger = wl_display_add_protocol_logger (display, on_protocol_message, self);
++
++  return self;
++}
++
++
++void
++phoc_privileged_clients_free (PhocPrivilegedClients *self)
++{
++  if (self == NULL)
++    return;
++
++  g_clear_pointer (&self->logger, wl_protocol_logger_destroy);
++  g_hash_table_destroy (self->clients);
++  g_hash_table_destroy (self->allow);
++  g_free (self);
++}
++
++/**
++ * phoc_privileged_clients_set_session_pid:
++ * @self: The filter
++ * @pid: The process phoc spawned as its session
++ *
++ * That process gets the privileged globals whatever its label is.
++ */
++void
++phoc_privileged_clients_set_session_pid (PhocPrivilegedClients *self, pid_t pid)
++{
++  g_return_if_fail (self);
++
++  self->session_pid = pid;
++}
++
++
++PhocPrivilegedMode
++phoc_privileged_clients_get_mode (PhocPrivilegedClients *self)
++{
++  g_return_val_if_fail (self, PHOC_PRIVILEGED_MODE_OFF);
++
++  return self->mode;
++}
++
++
++gboolean
++phoc_privileged_clients_get_apparmor (PhocPrivilegedClients *self)
++{
++  g_return_val_if_fail (self, FALSE);
++
++  return self->apparmor;
++}
++
++
++gboolean
++phoc_privileged_clients_is_allowed (PhocPrivilegedClients *self, const char *profile)
++{
++  g_return_val_if_fail (self, FALSE);
++
++  return profile && g_hash_table_contains (self->allow, profile);
++}
++
++/**
++ * phoc_privileged_clients_filter:
++ * @self: The filter
++ * @client: A client without a security context
++ * @global: A privileged global
++ *
++ * Returns: Whether @client may see and bind @global
++ */
++gboolean
++phoc_privileged_clients_filter (PhocPrivilegedClients  *self,
++                                const struct wl_client *client,
++                                const struct wl_global *global)
++{
++  ClientInfo *info;
++  const char *interface;
++
++  if (self == NULL || self->mode == PHOC_PRIVILEGED_MODE_OFF)
++    return TRUE;
++
++  info = client_info_get (self, (struct wl_client *)client);
++  if (client_is_allowed (self, info))
++    return TRUE;
++
++  interface = wl_global_get_interface (global)->name;
++  /* Never hidden without a label to go by: only logged, as in mode log */
++  if (self->mode == PHOC_PRIVILEGED_MODE_ENFORCE && self->apparmor && info->label) {
++    if (!info->hidden_logged) {
++      info->hidden_logged = TRUE;
++      g_debug ("Privileged globals hidden from pid %d, exe %s, label %s",
++               (int)info->pid, client_info_get_exe (info), info->label);
++    }
++    return FALSE;
++  }
++
++  if (!g_hash_table_contains (info->unlisted, interface))
++    g_hash_table_insert (info->unlisted, (gpointer)interface, GINT_TO_POINTER (FALSE));
++  return TRUE;
++}
+diff --git a/src/privileged-clients.h b/src/privileged-clients.h
+new file mode 100644
+index 00000000..5caafba5
+--- /dev/null
++++ b/src/privileged-clients.h
+@@ -0,0 +1,49 @@
++/*
++ * Copyright (C) 2026 The Plinius Developers
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <glib.h>
++#include <sys/types.h>
++#include <wayland-server-core.h>
++
++G_BEGIN_DECLS
++
++/**
++ * PhocPrivilegedMode:
++ * @PHOC_PRIVILEGED_MODE_OFF: Every client gets the privileged globals, nothing is logged
++ * @PHOC_PRIVILEGED_MODE_LOG: Every client gets them, a client not on the list is logged
++ *   when it binds one
++ * @PHOC_PRIVILEGED_MODE_ENFORCE: Only clients on the list (and the session phoc spawned)
++ *   see them
++ */
++typedef enum {
++  PHOC_PRIVILEGED_MODE_OFF,
++  PHOC_PRIVILEGED_MODE_LOG,
++  PHOC_PRIVILEGED_MODE_ENFORCE,
++} PhocPrivilegedMode;
++
++typedef struct _PhocPrivilegedClients PhocPrivilegedClients;
++
++PhocPrivilegedClients *phoc_privileged_clients_new             (struct wl_display     *display,
++                                                                const char * const    *conf_files,
++                                                                const char            *lsm_file);
++void                   phoc_privileged_clients_free            (PhocPrivilegedClients *self);
++void                   phoc_privileged_clients_set_session_pid (PhocPrivilegedClients *self,
++                                                                pid_t                  pid);
++PhocPrivilegedMode     phoc_privileged_clients_get_mode        (PhocPrivilegedClients *self);
++gboolean               phoc_privileged_clients_get_apparmor    (PhocPrivilegedClients *self);
++gboolean               phoc_privileged_clients_is_allowed      (PhocPrivilegedClients *self,
++                                                                const char            *profile);
++gboolean               phoc_privileged_clients_filter          (PhocPrivilegedClients *self,
++                                                                const struct wl_client *client,
++                                                                const struct wl_global *global);
++gboolean               phoc_privileged_parse_label             (const char            *buf,
++                                                                gsize                  len,
++                                                                char                 **label,
++                                                                char                 **profile);
++
++G_END_DECLS
+diff --git a/src/server.c b/src/server.c
+index c005dcc3..53022e26 100644
+--- a/src/server.c
++++ b/src/server.c
+@@ -12,6 +12,7 @@
+ #include "phoc-config.h"
+ #include "phoc-enums.h"
+ #include "debug-control.h"
++#include "privileged-clients.h"
+ #include "render-private.h"
+ #include "seat.h"
+ #include "server-private.h"
+@@ -48,6 +49,13 @@
+ #define PHOC_XDG_DIALOG_VERSION 1
+ #define PHOC_XDG_SHELL_VERSION 6
+ 
++/* Who gets privileged globals: the first readable file counts */
++static const char * const privileged_conf_files[] = {
++  PHOC_SYSCONFDIR "/phoc/plinius-privileged.conf",
++  PHOC_PKGDATADIR "/plinius-privileged.conf",
++  NULL
++};
++
+ enum {
+   PROP_0,
+   PROP_DEBUG_FLAGS,
+@@ -91,6 +99,7 @@ typedef struct _PhocServer {
+   struct rlimit                                 saved_nofile_rlimit;
+ 
+   struct wl_display                            *wl_display;
++  PhocPrivilegedClients                        *privileged_clients;
+   guint                                         wl_source;
+ 
+   struct wlr_compositor                        *compositor;
+@@ -103,6 +112,7 @@ typedef struct _PhocServer {
+   struct wlr_data_device_manager               *data_device_manager;
+   struct wlr_ext_data_control_manager_v1       *ext_data_control_manager_v1;
+   struct wlr_ext_image_copy_capture_manager_v1 *ext_image_copy_capture_manager_v1;
++  struct wlr_ext_output_image_capture_source_manager_v1 *ext_output_image_capture_source_manager_v1;
+   struct wlr_xdg_decoration_manager_v1         *xdg_decoration_manager;
+   struct wlr_xdg_shell                         *xdg_shell;
+   struct wlr_xdg_wm_dialog_v1                  *xdg_wm_dialog;
+@@ -275,6 +285,7 @@ phoc_startup_session_in_idle (gpointer data)
+                      on_child_setup, self, &pid, &err)) {
+     g_child_watch_add (pid, (GChildWatchFunc)on_session_exit, self);
+     self->session_pid = pid;
++    phoc_privileged_clients_set_session_pid (self->privileged_clients, pid);
+     g_unix_signal_add (SIGTERM, on_shutdown_signal, self);
+   } else {
+     g_critical ("Failed to launch session: %s", err->message);
+@@ -374,7 +385,8 @@ phoc_server_init_protocols (PhocServer *self)
+   self->ext_data_control_manager_v1 = wlr_ext_data_control_manager_v1_create (self->wl_display, 1);
+   self->ext_image_copy_capture_manager_v1 =
+     wlr_ext_image_copy_capture_manager_v1_create (self->wl_display, 1);
+-  wlr_ext_output_image_capture_source_manager_v1_create (self->wl_display, 1);
++  self->ext_output_image_capture_source_manager_v1 =
++    wlr_ext_output_image_capture_source_manager_v1_create (self->wl_display, 1);
+ 
+   self->xdg_shell = wlr_xdg_shell_create (self->wl_display, PHOC_XDG_SHELL_VERSION);
+   wl_signal_add (&self->xdg_shell->events.new_toplevel, &self->xdg_shell_toplevel);
+@@ -427,7 +439,8 @@ phoc_server_is_privileged_protocol (PhocServer *self, const struct wl_global *gl
+     global == phoc_toplevel_identifier_manager_get_global (self->toplevel_identifier_manager) ||
+     global == phoc_toplevel_pidfd_manager_get_global (self->toplevel_pidfd_manager) ||
+     global == self->ext_data_control_manager_v1->global ||
+-    global == self->ext_image_copy_capture_manager_v1->global;
++    global == self->ext_image_copy_capture_manager_v1->global ||
++    global == self->ext_output_image_capture_source_manager_v1->global;
+ }
+ 
+ 
+@@ -444,10 +457,13 @@ phoc_server_filter_globals (const struct wl_client *client,
+     return xwayland->server && client == xwayland->server->client;
+ #endif
+ 
+-  /* Clients with a security context can request privileged protocols */
+-  if (phoc_server_is_privileged_protocol (self, global) &&
+-      phoc_server_client_has_security_context (self, client)) {
+-    return false;
++  if (phoc_server_is_privileged_protocol (self, global)) {
++    /* Clients with a security context can't request privileged protocols */
++    if (phoc_server_client_has_security_context (self, client))
++      return false;
++
++    /* Others only with an AppArmor label on the list (plinius-privileged.conf) */
++    return phoc_privileged_clients_filter (self->privileged_clients, client, global);
+   }
+ 
+   return true;
+@@ -479,6 +495,9 @@ phoc_server_initable_init (GInitable    *initable,
+                  "Could not create wayland display");
+     return FALSE;
+   }
++  self->privileged_clients = phoc_privileged_clients_new (self->wl_display,
++                                                          privileged_conf_files,
++                                                          "/sys/kernel/security/lsm");
+   wl_display_set_global_filter (self->wl_display, phoc_server_filter_globals, self);
+   wl_display_set_default_max_buffer_size (self->wl_display, 1024 * 1024);
+ 
+@@ -634,6 +653,7 @@ phoc_server_finalize (GObject *object)
+   }
+ 
+   g_clear_pointer (&self->config, phoc_config_destroy);
++  g_clear_pointer (&self->privileged_clients, phoc_privileged_clients_free);
+ 
+   wl_display_terminate (self->wl_display);
+   g_clear_pointer (&self->wl_display, wl_display_destroy);
