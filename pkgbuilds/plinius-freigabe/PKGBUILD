@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261210.0759
+pkgver=20261210.0947
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -15,19 +15,18 @@ license=(MIT)
 conflicts_aarch64=(
 	"abseil-cpp>20260817.0-2"  # linked by audio-hal-bridge
 	"accountsservice>26.27.3-1"  # linked by gnome-control-center-plinius
-	"acl>2.4.0-1"  # linked by cups-plinius
 	"alsa-lib>1.2.16.1-1"  # linked by audio-hal-bridge
 	"aml>1.0.0-1"  # linked by wayvnc-plinius
 	"appstream>1.2.3-1"  # linked by gnome-control-center-plinius
 	"assimp>6.0.6-1"  # linked by vkmark-plinius
 	"at-spi2-core>2.62.2-1"  # linked by gtk3-plinius
-	"avahi>1:0.9rc5-2"  # linked by cups-plinius
+	"avahi>1:0.9rc5-2"  # linked by geoclue-plinius
 	"bluez-libs>5.88-1"  # linked by pipewire-audio-plinius
 	"cairo>1.18.6-1"  # linked by chatty-plinius
 	"callaudiod>0.1.99-3"  # linked by gnome-calls-plinius
 	"cjson>1.7.19-1"  # linked by lpac
 	"cryptsetup>2.8.9-1"  # linked by plinius-crypt
-	"curl>8.23.0-2"  # linked by lpac
+	"curl>8.24.0-1"  # linked by lpac
 	"dbus>1.16.6-1"  # linked by bluez-obex-plinius
 	"dconf>51.0-1"  # linked by phosh-plinius
 	"espeak-ng>1.52.0-1"  # linked by plinius-speech
@@ -76,7 +75,7 @@ conflicts_aarch64=(
 	"libcloudproviders>0.4.2-1"  # linked by gtk3-plinius
 	"libcmatrix>0.0.4-2"  # linked by chatty-plinius
 	"libcolord>1.4.8-2"  # linked by gtk3-plinius
-	"libcups>2:2.4.21-1"  # linked by cups-plinius
+	"libcups>2:2.4.21-1"  # linked by gnome-control-center-plinius
 	"libdisplay-info>0.3.0-1"  # linked by phoc-plinius
 	"libdrm>2.4.134-1"  # linked by buffybox
 	"libebur128>1.2.6-2"  # linked by pipewire-audio-plinius
@@ -110,7 +109,6 @@ conflicts_aarch64=(
 	"libnm>1.58.1-3"  # linked by gnome-control-center-plinius
 	"libnma-gtk4>1.10.6-3"  # linked by gnome-control-center-plinius
 	"libnotify>0.8.9-1"  # linked by geoclue-plinius
-	"libpaper>2.2.8-1"  # linked by cups-plinius
 	"libpeas-2>2.2.1-1"  # linked by gnome-calls-plinius
 	"libphonenumber>1:9.0.45-2"  # linked by chatty-plinius
 	"libpipewire>1:1.6.12-1"  # linked by audio-hal-bridge
@@ -123,7 +121,7 @@ conflicts_aarch64=(
 	"libsoup3>3.8.1-1"  # linked by geoclue-plinius
 	"libspelling>0.4.11-1"  # linked by chatty-plinius
 	"libstdc++>16.1.1+r12+g301eb08fa2c5-1"  # linked by audio-hal-bridge
-	"libusb>1.0.30-1"  # linked by cups-plinius
+	"libusb>1.0.30-1"  # linked by pipewire-audio-plinius
 	"libwacom>2.20.1-1"  # linked by gnome-control-center-plinius
 	"libx11>1.8.14-1"  # linked by gnome-control-center-plinius
 	"libxcb>1.17.0-1"  # linked by phoc-plinius
