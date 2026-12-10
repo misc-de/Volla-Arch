@@ -1,0 +1,17 @@
+[Unit]
+Description=Battery gauge not counted as a power adapter by UPower
+# The vendor fuel gauge driver registers mtk-gauge, a power_supply of type Unknown with online=1.
+# UPower takes a supply of unknown type with an online attribute for a power adapter, and this one
+# is always connected: OnBattery stayed false while the battery discharged (measured 2026-12-09).
+# upowerd runs as root without capabilities, so without permission bits it cannot read online and
+# leaves the device out; chargers (primary_chg, wpc) still count. The kernel and root processes
+# with CAP_DAC_OVERRIDE read it as before. The gauge is there long before upowerd starts.
+ConditionPathExists=/sys/class/power_supply/mtk-gauge/online
+Before=upower.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chmod 0000 /sys/class/power_supply/mtk-gauge/online
+
+[Install]
+WantedBy=upower.service

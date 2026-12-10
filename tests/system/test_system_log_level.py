@@ -113,3 +113,10 @@ def test_no_drop_in_for_a_unit_the_tree_does_not_have(installed):
 def test_the_android_container_keeps_the_default(installed):
     assert (PKG / "lxc-android-halium/lxc-android-config.service").is_file()
     assert not list(installed.glob(f"usr/lib/systemd/*/lxc-android-config.service.d/{DROPIN.name}"))
+
+
+def test_ofono_stderr_is_stored(installed):
+    # ofono.service comes from ofono-sailfish; its drop-in of ours carries the level, so what
+    # ofonod writes before an abort (GLib, libdbus) is kept
+    conf = installed / "usr/lib/systemd/system/ofono.service.d/plinius.conf"
+    assert settings(conf)["Service"]["SyslogLevel"] == "notice"

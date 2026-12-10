@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=109
+pkgrel=110
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -61,6 +61,7 @@ source=(
 	plinius-wlan.service
 	plinius-mobile-data
 	plinius-mobile-data.service
+	plinius-upower-gauge.service
 	50-plinius-nm.conf
 	droid-get-bt-address.sh
 	bluebinder-plinius.conf
@@ -169,11 +170,12 @@ sha256sums=(
 	'73c4207681787e90e086ce629d78c27d9427b3a91fb48ab98024010d8fb2e295'
 	'4d86a7924a324877c2b370cce22f9baf48512be65694e199720d6484504f3ffb'
 	'9099243f07ba94a278d7bcaee0780c67e96138fb6e54304b054dda02297529cb'
+	'976bd7d4f9c8a8a91ea01802426ba1bc324c2497c78e6db033df824a15f2b261'
 	'd43476809c7869882f4f6f21566a1c690d2d43f47385ce6f24ca23779b3771dd'
 	'1cbf4a85e42c0618bf2902fa3af4bd2ff9dc35538d417a8d72deaa4364c3ffcc'
 	'fc42667f192d4e347a8b77e67f5ce81062dfd7a19f7e785f7ba09922a3cc20f1'
 	'a8a4e926d02020b6373f81618722fbc108358bece6947fba3a3808091d4b5f5d'
-	'2e52214ae7479aecc4e5cf076be07045da30c8cafa628b9c801a1226d5fbff3d'
+	'0ae334f8abfd49dcf60f1a4554c324f3c460d916f55ed1e0428b9654e2de64dd'
 	'e14633d5803a6bf3c8bc7ba0047b5e3c8abce611ab1d2719ada0985854716212'
 	'b2ec82bedd18b308a8a6a387c0dbc858bc42c697edddf19e3946c8536d5318af'
 	'671c0ffafc74b1a6cce1a14e075375531abfb8513a9352bba329b9eba6fe9302'
@@ -361,6 +363,10 @@ package() {
 	install -Dm755 plinius-hardware-info -t "$pkgdir/usr/lib/plinius"
 	install -Dm644 plinius-hardware-info.service -t "$pkgdir/usr/lib/systemd/system"
 	ln -s ../plinius-hardware-info.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# UPower: the battery gauge is not a power adapter (OnBattery while the battery discharges)
+	install -Dm644 plinius-upower-gauge.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/upower.service.wants"
+	ln -s ../plinius-upower-gauge.service "$pkgdir/usr/lib/systemd/system/upower.service.wants/"
 	# Bluetooth: bluebinder after the container, address from NVRAM
 	install -Dm755 droid-get-bt-address.sh -t "$pkgdir/usr/bin/droid"
 	install -Dm644 bluebinder-plinius.conf "$pkgdir/usr/lib/systemd/system/bluebinder.service.d/plinius.conf"
