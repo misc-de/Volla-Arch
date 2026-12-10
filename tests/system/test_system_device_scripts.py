@@ -524,6 +524,7 @@ class DeviceInstall:
         self.sudoers = tmp_path / "sudoers.d" / "wheel"
         self.sudoers.parent.mkdir()
         self.bashrc = tmp_path / "bash.bashrc"
+        self.nsswitch = tmp_path / "nsswitch.conf"
         self.sys = tmp_path / "sys"
         self.dev = tmp_path / "dev"
         for d in ("class/video4linux", "bus/media/devices", "devices/gadget/video9",
@@ -544,6 +545,7 @@ class DeviceInstall:
                 f"{self.sys}/class/video4linux/* {self.sys}/bus/media/devices/*",
             "/dev/${node##*/}": f"{self.dev}/${{node##*/}}",
             "/etc/bash.bashrc": self.bashrc,
+            "/etc/nsswitch.conf": self.nsswitch,
         }, check_left=("/etc/", "/sys/", " /dev/", '"/dev/'))
         fake_bin.stub("setfacl")
         fake_bin.stub("gpasswd")
@@ -616,6 +618,38 @@ def test_upgrade_takes_plinius_out_of_input(device):
     assert "no longer in the group input" in r.stdout
     device.call("post_upgrade", GROUPS_OF_PLINIUS="plinius wheel inputx")
     assert len(device.bin.calls("gpasswd")) == 1
+
+
+ARCH_HOSTS = "hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns\n"
+
+
+@pytest.mark.parametrize("before,after", [
+    (ARCH_HOSTS,
+     "hosts: mymachines mdns_minimal [NOTFOUND=return] resolve [!UNAVAIL=return] files myhostname dns\n"),
+    ("hosts: files dns\n", "hosts: files mdns_minimal [NOTFOUND=return] dns\n"),
+    # Already there, also as mdns4_minimal or added by hand: unchanged
+    ("hosts: files mdns4_minimal [NOTFOUND=return] dns\n",
+     "hosts: files mdns4_minimal [NOTFOUND=return] dns\n"),
+    ("hosts: mymachines mdns_minimal [NOTFOUND=return] resolve files\n",
+     "hosts: mymachines mdns_minimal [NOTFOUND=return] resolve files\n"),
+])
+def test_install_mdns_in_nsswitch(device, before, after):
+    device.nsswitch.write_text("passwd: files systemd\n" + before + "networks: files\n")
+    device.call("post_install")
+    device.call("post_upgrade")
+    assert device.nsswitch.read_text() == "passwd: files systemd\n" + after + "networks: files\n"
+
+
+def test_install_mdns_after_files_at_the_end_of_the_line(device):
+    device.nsswitch.write_text("hosts:\tfiles\n")
+    device.call("post_upgrade")
+    assert device.nsswitch.read_text().split() == [
+        "hosts:", "files", "mdns_minimal", "[NOTFOUND=return]"]
+
+
+def test_install_without_nsswitch(device):
+    device.call("post_install")
+    assert not device.nsswitch.exists()
 
 
 # --- schwupp launcher ---

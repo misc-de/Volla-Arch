@@ -3,6 +3,24 @@
 # updates (backup=), a new version of its own lands next to it as .pacnew.
 _bashrc_files=(/usr/lib/plinius/bash-prompt.sh /usr/lib/plinius/bash-aliases.sh)
 
+# .local names (a printer announces e.g. printer.local, the phone itself is plinius.local): nss-mdns
+# (a dependency) resolves them once it is in the hosts line of /etc/nsswitch.conf, before
+# systemd-resolved (as the Arch wiki has it: mdns_minimal [NOTFOUND=return] in front of resolve).
+# Without it no .local name resolved on the phone (getent hosts, 2026-11-13), not even its own.
+_mdns() {
+	local conf=/etc/nsswitch.conf
+
+	[[ -f $conf ]] || return 0
+	# Already there (also added by hand, or mdns4_minimal and the like)
+	grep -qE '^hosts:.*[[:space:]]mdns' "$conf" && return 0
+	if grep -qE '^hosts:.*[[:space:]]resolve' "$conf"; then
+		sed -i -E 's/^(hosts:.*[[:space:]])(resolve([[:space:]]|$))/\1mdns_minimal [NOTFOUND=return] \2/' "$conf"
+	else
+		# Behind files, with a space of its own: files may also end the line
+		sed -i -E 's/^(hosts:.*[[:space:]])files([[:space:]]+|$)/\1files mdns_minimal [NOTFOUND=return] /' "$conf"
+	fi
+}
+
 post_install() {
 	local f
 	# image/mkimage.sh wrote the sudo rule for wheel with 0644 up to 2026-11-07; sudo accepts it,
@@ -11,6 +29,7 @@ post_install() {
 		[[ $(stat -c %u /etc/sudoers.d/wheel) == 0 ]]; then
 		chmod 0440 /etc/sudoers.d/wheel
 	fi
+	_mdns
 	# The mobile data rule for a connection that is up already (else from its next change on)
 	/usr/lib/NetworkManager/dispatcher.d/10-plinius-mobile-firewall apply >/dev/null 2>&1 || true
 	# Camera nodes: 72-plinius-camera-no-uaccess.rules keeps the session off them from now on, but

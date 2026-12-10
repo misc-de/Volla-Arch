@@ -4,7 +4,6 @@
 Type = Package
 Operation = Install
 Target = cups
-Target = cups-plinius
 
 [Action]
 Description = Enabling the printing service and printer discovery...

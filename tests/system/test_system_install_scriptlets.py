@@ -1,5 +1,5 @@
-# pacman install scripts (*.install) that edit shared system files (PAM stacks, nsswitch.conf,
-# resolv.conf, CUPS configuration) or start and stop units. Sourced from a copy whose paths are
+# pacman install scripts (*.install) that edit shared system files (PAM stacks, resolv.conf,
+# CUPS configuration) or start and stop units. Sourced from a copy whose paths are
 # in tmp_path; systemctl and the other programs are stubs. The scripts of plinius-swap,
 # plinius-ssh, plinius-pdf-printer, plinius-apparmor and device-volla-ansuz are tested next to
 # their programs.
@@ -222,98 +222,46 @@ def test_security_rating_modes_on_upgrade(tmp_path, fake_bin, pam):
     assert fake_bin.calls("chown") == [["root:anna", str(lock / "anna")]]
 
 
-# --- cups-plinius: nsswitch.conf and the configuration saved by pacman ---
+# --- cups-plinius (transitional): the defaults Arch's cups left next to the configuration ---
 
-ARCH_HOSTS = "hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns\n"
-
-
-def cups(tmp_path, fake_bin, nsswitch=None, booted=False):
-    etc = tmp_path / "etc"
-    (etc / "cups").mkdir(parents=True)
-    if nsswitch is not None:
-        (etc / "nsswitch.conf").write_text(nsswitch)
-    run_dir = tmp_path / "run-systemd"
-    if booted:
-        run_dir.mkdir()
-    fake_bin.stub("chown")
-    fake_bin.stub("systemctl")
-    script = scriptlet("cups-plinius", tmp_path, {
-        "/etc/nsswitch.conf": etc / "nsswitch.conf",
-        "f=/etc/cups/$f": f"f={etc}/cups/$f",
-        "/run/systemd/system": run_dir,
-    }, check_left=("=/etc", "/run/"))
-    return script, etc
+def cups(tmp_path, fake_bin):
+    conf = tmp_path / "etc" / "cups"
+    conf.mkdir(parents=True)
+    script = scriptlet("cups-plinius", tmp_path, {"/etc/cups/": f"{conf}/"},
+                       check_left=("/etc/",))
+    return script, conf
 
 
-@pytest.mark.parametrize("before,after", [
-    (ARCH_HOSTS,
-     "hosts: mymachines mdns_minimal [NOTFOUND=return] resolve [!UNAVAIL=return] files myhostname dns\n"),
-    ("hosts: files dns\n", "hosts: files mdns_minimal [NOTFOUND=return] dns\n"),
-    # Already there, also as mdns4_minimal or added by hand: unchanged
-    ("hosts: files mdns4_minimal [NOTFOUND=return] dns\n",
-     "hosts: files mdns4_minimal [NOTFOUND=return] dns\n"),
-    ("hosts: mymachines mdns_minimal [NOTFOUND=return] resolve files\n",
-     "hosts: mymachines mdns_minimal [NOTFOUND=return] resolve files\n"),
-])
-def test_cups_mdns_in_nsswitch(tmp_path, fake_bin, before, after):
-    text = "passwd: files systemd\n" + before + "networks: files\n"
-    script, etc = cups(tmp_path, fake_bin, text)
-    call(script, "post_upgrade", fake_bin)
-    call(script, "post_upgrade", fake_bin)
-    assert (etc / "nsswitch.conf").read_text() == "passwd: files systemd\n" + after + \
-        "networks: files\n"
-
-
-def test_cups_mdns_after_files_at_the_end_of_the_line(tmp_path, fake_bin):
-    script, etc = cups(tmp_path, fake_bin, "hosts:\tfiles\n")
-    call(script, "post_upgrade", fake_bin)
-    assert (etc / "nsswitch.conf").read_text().split() == [
-        "hosts:", "files", "mdns_minimal", "[NOTFOUND=return]"]
-
-
-def test_cups_without_nsswitch(tmp_path, fake_bin):
-    script, etc = cups(tmp_path, fake_bin)
-    call(script, "post_install", fake_bin)
-    assert not (etc / "nsswitch.conf").exists()
-
-
-def test_cups_keeps_the_saved_configuration(tmp_path, fake_bin):
-    script, etc = cups(tmp_path, fake_bin, ARCH_HOSTS)
-    c = etc / "cups"
-    # printers.conf: new file empty -> the saved one comes back
-    (c / "printers.conf").write_text("")
-    (c / "printers.conf.pacsave").write_text("<Printer PDF>\n")
-    # cupsd.conf: new file is the default -> the saved one comes back
+def test_cups_drops_the_default_pacnew_files(tmp_path, fake_bin):
+    script, c = cups(tmp_path, fake_bin)
+    (c / "printers.conf").write_text("<Printer Laser>\n")
+    (c / "printers.conf.pacnew").write_text("")  # empty default: goes
+    (c / "cupsd.conf").write_text("mine\n")
     (c / "cupsd.conf.default").write_text("default\n")
-    (c / "cupsd.conf").write_text("default\n")
-    (c / "cupsd.conf.pacsave").write_text("mine\n")
-    # classes.conf: changed since -> stays, the .pacsave too
-    (c / "classes.conf").write_text("new class\n")
-    (c / "classes.conf.pacsave").write_text("old class\n")
-    # snmp.conf: empty .pacsave -> nothing
-    (c / "snmp.conf").write_text("")
-    (c / "snmp.conf.pacsave").write_text("")
-    r = call(script, "post_install", fake_bin)
-    assert (c / "printers.conf").read_text() == "<Printer PDF>\n"
-    assert (c / "cupsd.conf").read_text() == "mine\n"
-    assert not (c / "printers.conf.pacsave").exists() and not (c / "cupsd.conf.pacsave").exists()
-    assert (c / "classes.conf").read_text() == "new class\n"
-    assert (c / "classes.conf.pacsave").exists() and (c / "snmp.conf.pacsave").exists()
-    assert fake_bin.calls("chown") == [["root:cups", str(c / "printers.conf")],
-                                       ["root:cups", str(c / "cupsd.conf")]]
-    assert r.stdout.count("kept the configuration of cups") == 2
-    assert fake_bin.calls("systemctl") == []  # not booted
+    (c / "cupsd.conf.pacnew").write_text("default\n")  # same as .default: goes
+    (c / "snmp.conf.default").write_text("default\n")
+    (c / "snmp.conf.pacnew").write_text("changed default\n")  # content of its own: stays
+    (c / "classes.conf.pacnew").symlink_to(tmp_path / "elsewhere")  # never through a link
+    call(script, "post_upgrade", fake_bin)
+    assert sorted(p.name for p in c.iterdir()) == [
+        "classes.conf.pacnew", "cupsd.conf", "cupsd.conf.default", "printers.conf",
+        "snmp.conf.default", "snmp.conf.pacnew"]
+    assert (c / "printers.conf").read_text() == "<Printer Laser>\n"
 
 
-def test_cups_old_pacsave_stays(tmp_path, fake_bin):
-    script, etc = cups(tmp_path, fake_bin, ARCH_HOSTS, booted=True)
-    c = etc / "cups"
-    (c / "printers.conf.pacsave").write_text("<Printer old>\n")
-    # find -cmin -30 finds nothing: the .pacsave is older than this transaction
+def test_cups_old_pacnew_stays(tmp_path, fake_bin):
+    script, c = cups(tmp_path, fake_bin)
+    (c / "printers.conf.pacnew").write_text("")
+    # find -cmin -30 finds nothing: the .pacnew is older than this transaction
     fake_bin.stub("find")
-    call(script, "post_install", fake_bin)
-    assert not (c / "printers.conf").exists()
-    assert fake_bin.calls("systemctl") == [["try-restart", "cups.service"]]
+    call(script, "post_upgrade", fake_bin)
+    assert (c / "printers.conf.pacnew").exists()
+
+
+def test_cups_without_pacnew(tmp_path, fake_bin):
+    script, c = cups(tmp_path, fake_bin)
+    call(script, "post_upgrade", fake_bin)
+    assert list(c.iterdir()) == []
 
 
 # --- plinius-dnsfilter: /etc/resolv.conf ---

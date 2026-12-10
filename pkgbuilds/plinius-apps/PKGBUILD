@@ -2,7 +2,7 @@
 
 pkgname=plinius-apps
 pkgver=0.11
-pkgrel=23
+pkgrel=24
 pkgdesc="Plinius app selection: adaptive GNOME/Phosh apps for phone use"
 arch=(any)
 license=(MIT)
@@ -40,7 +40,7 @@ source=(90-plinius-apps.gschema.override
 	LICENSE)
 sha256sums=('f99ff1e0d2a1f07bb3a33a5d843a061cd2ffcdad9223f2e49a87f7ef635d44d7'
 	'6152a8817d4d87ea967d54d2a2ed296057ec440b415fa1342d4da0d21a29aeb8'
-	'e2e786b427b84cc8c219a76c54d7163c204437db12eb8f616cef1fc0caad3bf3'
+	'54d070e196ad83fdd6355305ad86efe8da8ed59aac6a19e8c885ba81877d57f3'
 	'f36c298ba7364a4e2a3b2ac6084168d845c6f206d30bb3f6c0a85415a95a1396'
 	'39b74c546b81e18590d8397a4393a70440af2f793237a55a566541e75f22c1a1'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

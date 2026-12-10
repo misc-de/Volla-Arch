@@ -284,9 +284,8 @@ check_host
 # plinius-datausage: mobile data per SIM card and billing period, data warning and data limit.
 # plinius-kmsg: the kernel log into the journal without the vendor drivers' status lines
 #   (journald itself does not read it, ReadKMsg=no in device-volla-ansuz).
-# cups-plinius: printing (Settings > Printers), Arch's cups with the fix for printers found on the
-#   network (2.4.20 broke their temporary queues); avahi (its dependency) finds network printers,
-#   nss-mdns (also a dependency) resolves their .local names, cups-pk-helper comes with Settings.
+# cups: printing (Settings > Printers); avahi (its dependency) finds network printers, nss-mdns
+#   (from device-volla-ansuz) resolves their .local names, cups-pk-helper comes with Settings.
 #   Both services are enabled below.
 # plinius-pdf-printer: "Print to PDF" (cups-pdf), never the default next to a real printer.
 # plinius-remote: the phone as Bluetooth touchpad and keyboard for another computer
@@ -404,7 +403,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge snapshot-plinius gnome-clocks-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring-plinius rtkit gnome-control-center-plinius
 	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius xdg-desktop-portal-plinius
-	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg cups-plinius
+	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg cups
 	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps plinius-charge
 	ofono-binder-plugin-ext-mtk plinius-pinguard plinius-software schwupp plinius-send-to-tv xdg-desktop-portal-wlr-plinius
 	networkmanager-openvpn plinius-usb umtp-responder furios-gps-contribute
