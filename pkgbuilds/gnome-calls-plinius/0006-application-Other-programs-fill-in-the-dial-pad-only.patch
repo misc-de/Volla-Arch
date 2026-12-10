@@ -1,0 +1,513 @@
+From db29e9bf940daf97b99573b14df81af535e03191 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 12:30:00 +0100
+Subject: [PATCH] application: Other programs fill in the dial pad, only the
+ assistant dials
+
+A tel: or sip: URI, app.dial and app.dial-<protocol> activated over
+D-Bus (org.gtk.Actions, org.freedesktop.Application) and --dial dialed
+at once, USSD codes were sent at once: every program on the session bus
+could call a premium number through Calls. Now the number waits in the
+dial pad with the window shown, and a tap on Call dials it; an
+emergency number too, so it stays one tap away. The call buttons of
+contacts and the history inside Calls still dial.
+
+Requests from outside are those between before_emit and after_emit,
+which GApplication calls around every action, URI and command line that
+comes over D-Bus; the command line of the first instance is always one.
+
+org.plinius.Calls1.Dial (number) on the application's object path dials
+at once as before, a USSD code is sent: for the voice assistant only,
+after the user said yes. The bus gives the AppArmor label it took when
+the caller connected (GetConnectionCredentials); a caller with another
+profile than plinius.ai gets org.plinius.Calls1.Error.NotAllowed.
+---
+ src/calls-application.c  | 234 ++++++++++++++++++++++++++++++++++-----
+ src/calls-application.h  |   1 +
+ src/calls-main-window.c  |  12 ++
+ src/calls-main-window.h  |   2 +
+ src/calls-manager.c      |   8 +-
+ src/calls-new-call-box.c |  13 +++
+ src/calls-new-call-box.h |   2 +
+ 7 files changed, 246 insertions(+), 26 deletions(-)
+
+diff --git a/src/calls-application.c b/src/calls-application.c
+index 87d4171..2aef1e3 100644
+--- a/src/calls-application.c
++++ b/src/calls-application.c
+@@ -70,6 +70,8 @@ struct _CallsApplication {
+   CallsSettings      *settings;
+ 
+   char               *uri;
++  guint               dial_object_id;
++  guint               from_outside;
+   guint               id_sigterm;
+   guint               id_sigint;
+   gboolean            shutdown;
+@@ -86,6 +88,9 @@ enum {
+ static guint signals[N_SIGNALS];
+ 
+ static void start_proper (CallsApplication *self);
++static gboolean open_target (CallsApplication *self,
++                             const char       *target,
++                             gboolean          at_once);
+ 
+ 
+ static void
+@@ -134,6 +139,144 @@ cmd_verbose_cb (const char *option_name,
+   return TRUE;
+ }
+ 
++/*
++ * What other programs ask for (a tel: or sip: URI, app.dial and
++ * app.dial-<protocol> over D-Bus, --dial) is not dialed by itself: every
++ * program on the session bus could call a premium number so. The number
++ * waits in the dial pad for a tap on Call, an emergency number too.
++ *
++ * org.plinius.Calls1.Dial (number) dials at once, as a tel: URI did: for the
++ * voice assistant only (AppArmor profile plinius.ai), after the user said
++ * yes. Everyone else gets org.plinius.Calls1.Error.NotAllowed.
++ */
++#define DIAL_PROFILE "plinius.ai"
++
++static const char dial_interface_xml[] =
++  "<node>"
++  "  <interface name='org.plinius.Calls1'>"
++  "    <method name='Dial'>"
++  "      <arg type='s' name='number' direction='in'/>"
++  "    </method>"
++  "  </interface>"
++  "</node>";
++
++/* The AppArmor profile of a bus peer from its credentials: the label
++   without its mode ("plinius.ai" of "plinius.ai (enforce)"), NULL without one */
++static char *
++peer_profile (GVariant *credentials)
++{
++  g_autoptr (GVariant) label = NULL;
++  const char *text, *mode;
++
++  label = g_variant_lookup_value (credentials, "LinuxSecurityLabel", G_VARIANT_TYPE_BYTESTRING);
++  if (!label)
++    return NULL;
++
++  text = g_variant_get_bytestring (label);
++  mode = g_strrstr (text, " (");
++  if (mode && g_str_has_suffix (mode, ")"))
++    return g_strndup (text, mode - text);
++
++  return g_strdup (text);
++}
++
++static void
++dial_checked_cb (GObject      *object,
++                 GAsyncResult *result,
++                 gpointer      user_data)
++{
++  GDBusMethodInvocation *invocation = user_data;
++  CallsApplication *self = g_dbus_method_invocation_get_user_data (invocation);
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GVariant) credentials = NULL;
++  g_autofree char *profile = NULL;
++  const char *number;
++
++  reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (object), result, NULL);
++  if (reply) {
++    credentials = g_variant_get_child_value (reply, 0);
++    profile = peer_profile (credentials);
++  }
++
++  if (g_strcmp0 (profile, DIAL_PROFILE) != 0) {
++    g_warning ("Dial refused to a program with the profile %s", profile ?: "(none)");
++    g_dbus_method_invocation_return_dbus_error (invocation, "org.plinius.Calls1.Error.NotAllowed",
++                                                "Only the voice assistant may dial without a tap");
++    return;
++  }
++
++  g_variant_get (g_dbus_method_invocation_get_parameters (invocation), "(&s)", &number);
++  start_proper (self);
++  gtk_window_present (GTK_WINDOW (self->main_window));
++
++  if (open_target (self, number, TRUE))
++    g_dbus_method_invocation_return_value (invocation, NULL);
++  else
++    g_dbus_method_invocation_return_dbus_error (invocation, "org.freedesktop.DBus.Error.InvalidArgs",
++                                                "Not a number to dial");
++}
++
++static void
++dial_method_call (GDBusConnection       *connection,
++                  const char            *sender,
++                  const char            *object_path,
++                  const char            *interface_name,
++                  const char            *method_name,
++                  GVariant              *parameters,
++                  GDBusMethodInvocation *invocation,
++                  gpointer               user_data)
++{
++  /* Who asks: the label the bus took from the sender when it connected */
++  g_dbus_connection_call (connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
++                          "org.freedesktop.DBus", "GetConnectionCredentials",
++                          g_variant_new ("(s)", sender), G_VARIANT_TYPE ("(a{sv})"),
++                          G_DBUS_CALL_FLAGS_NONE, -1, NULL, dial_checked_cb, invocation);
++}
++
++static const GDBusInterfaceVTable dial_vtable = { dial_method_call };
++
++static gboolean
++dial_interface_register (CallsApplication *self,
++                         GDBusConnection  *connection,
++                         const char       *object_path,
++                         GError          **error)
++{
++  g_autoptr (GDBusNodeInfo) node = g_dbus_node_info_new_for_xml (dial_interface_xml, error);
++
++  if (node)
++    self->dial_object_id = g_dbus_connection_register_object (connection, object_path,
++                                                              node->interfaces[0], &dial_vtable,
++                                                              self, NULL, error);
++
++  return self->dial_object_id != 0;
++}
++
++/* Actions activated over D-Bus (org.gtk.Actions, org.freedesktop.Application)
++   and URIs opened come between these two: they come from another program */
++static void
++calls_application_before_emit (GApplication *application,
++                               GVariant     *platform_data)
++{
++  CALLS_APPLICATION (application)->from_outside++;
++  G_APPLICATION_CLASS (calls_application_parent_class)->before_emit (application, platform_data);
++}
++
++static void
++calls_application_after_emit (GApplication *application,
++                              GVariant     *platform_data)
++{
++  G_APPLICATION_CLASS (calls_application_parent_class)->after_emit (application, platform_data);
++  CALLS_APPLICATION (application)->from_outside--;
++}
++
++gboolean
++calls_application_is_from_outside (CallsApplication *self)
++{
++  g_return_val_if_fail (CALLS_IS_APPLICATION (self), FALSE);
++
++  return self->from_outside > 0;
++}
++
+ static gboolean
+ calls_application_dbus_register (GApplication    *application,
+                                  GDBusConnection *connection,
+@@ -148,7 +291,10 @@ calls_application_dbus_register (GApplication    *application,
+                                                                        error);
+ 
+   self->dbus_manager = calls_dbus_manager_new ();
+-  return calls_dbus_manager_register (self->dbus_manager, connection, object_path, error);
++  if (!calls_dbus_manager_register (self->dbus_manager, connection, object_path, error))
++    return FALSE;
++
++  return dial_interface_register (self, connection, object_path, error);
+ }
+ 
+ 
+@@ -159,6 +305,10 @@ calls_application_dbus_unregister (GApplication    *application,
+ {
+   CallsApplication *self = CALLS_APPLICATION (application);
+ 
++  if (self->dial_object_id)
++    g_dbus_connection_unregister_object (connection, self->dial_object_id);
++  self->dial_object_id = 0;
++
+   g_clear_object (&self->dbus_manager);
+ 
+   G_APPLICATION_CLASS (calls_application_parent_class)->dbus_unregister (application,
+@@ -296,9 +446,26 @@ extract_dial_string (const char *number)
+ }
+ 
+ 
++/* at_once: dial now; else the target waits in the dial pad for a tap on Call */
+ static void
++dial_target (CallsApplication *self,
++             const char       *target,
++             gboolean          at_once)
++{
++  if (at_once) {
++    calls_main_window_dial (self->main_window, target);
++    return;
++  }
++
++  calls_main_window_show_target (self->main_window, target);
++  gtk_window_present (GTK_WINDOW (self->main_window));
++}
++
++
++static gboolean
+ call_number (CallsApplication *self,
+-             const char       *number)
++             const char       *number,
++             gboolean          at_once)
+ {
+   g_autofree char *dial_string = NULL;
+   gboolean number_ok;
+@@ -307,12 +474,12 @@ call_number (CallsApplication *self,
+   if (!number_ok) {
+     g_warning ("Dial number `%s' is not a valid dial string",
+                number);
+-    return;
++    return FALSE;
+   }
+ 
+   dial_string = extract_dial_string (number);
+   if (!dial_string) {
+-    return;
++    return FALSE;
+   }
+ 
+   g_debug ("Dialing dial string `%s' extracted from number `%s'",
+@@ -320,15 +487,15 @@ call_number (CallsApplication *self,
+ 
+   start_proper (self);
+ 
+-  calls_main_window_dial (self->main_window,
+-                          dial_string);
+-
++  dial_target (self, dial_string, at_once);
++  return TRUE;
+ }
+ 
+ 
+ static void
+ open_sip_uri (CallsApplication *self,
+-              const char       *uri)
++              const char       *uri,
++              gboolean          at_once)
+ {
+   g_auto (GStrv) tokens = NULL;
+   g_assert (uri);
+@@ -339,17 +506,18 @@ open_sip_uri (CallsApplication *self,
+     /* Remove "///" from "sip:///user@host" */
+     g_autofree char *dial_string = g_strconcat (tokens[0], tokens[1], NULL);
+ 
+-    calls_main_window_dial (self->main_window, dial_string);
++    dial_target (self, dial_string, at_once);
+   } else {
+     /* Dial the uri as it is */
+-    calls_main_window_dial (self->main_window, uri);
++    dial_target (self, uri, at_once);
+   }
+ }
+ 
+ 
+-static void
++static gboolean
+ open_tel_uri (CallsApplication *self,
+-              const char       *uri)
++              const char       *uri,
++              gboolean          at_once)
+ {
+   const char *number = NULL;
+   g_autofree char* uri_str = g_uri_unescape_string (uri, NULL);
+@@ -365,10 +533,28 @@ open_tel_uri (CallsApplication *self,
+                                        msg,
+                                        GTK_MESSAGE_WARNING);
+     g_warning ("Ignoring invalid tel URI `%s'", uri);
+-    return;
++    return FALSE;
+   }
+ 
+-  call_number (self, number);
++  return call_number (self, number, at_once);
++}
++
++
++static gboolean
++open_target (CallsApplication *self,
++             const char       *target,
++             gboolean          at_once)
++{
++  if (g_str_has_prefix (target, "sip:") ||
++      g_str_has_prefix (target, "sips:")) {
++    open_sip_uri (self, target, at_once);
++    return TRUE;
++  }
++
++  if (g_str_has_prefix (target, "tel:"))
++    return open_tel_uri (self, target, at_once);
++
++  return call_number (self, target, at_once);
+ }
+ 
+ 
+@@ -383,13 +569,8 @@ dial_action (GSimpleAction *action,
+   number = g_variant_get_string (parameter, NULL);
+   g_return_if_fail (number != NULL);
+ 
+-  if (g_str_has_prefix (number, "sip:") ||
+-      g_str_has_prefix (number, "sips:"))
+-    open_sip_uri (self, number);
+-  else if (g_str_has_prefix (number, "tel:"))
+-    open_tel_uri (self, number);
+-  else
+-    call_number (self, number);
++  /* A contact's call button dials, a request from outside goes into the dial pad */
++  open_target (self, number, self->from_outside == 0);
+ }
+ 
+ 
+@@ -544,9 +725,10 @@ calls_application_command_line (GApplication            *application,
+                                     plugins);
+   }
+ 
++  /* Not through app.dial: the command line comes from outside also when
++     it started this instance, without D-Bus in between */
+   if (g_variant_dict_lookup (options, "dial", "&s", &arg))
+-    g_action_group_activate_action (G_ACTION_GROUP (application),
+-                                    "dial", g_variant_new_string (arg));
++    open_target (self, arg, FALSE);
+   arguments = g_application_command_line_get_arguments (command_line, &argc);
+ 
+   /* Keep only the first URI, if there are many */
+@@ -701,11 +883,11 @@ activate (GApplication *application)
+ 
+   if (self->uri) {
+     if (g_str_has_prefix (self->uri, "tel:"))
+-      open_tel_uri (self, self->uri);
++      open_tel_uri (self, self->uri, FALSE);
+ 
+     else if (g_str_has_prefix (self->uri, "sip:") ||
+              g_str_has_prefix (self->uri, "sips:"))
+-      open_sip_uri (self, self->uri);
++      open_sip_uri (self, self->uri, FALSE);
+   }
+ 
+   g_clear_pointer (&self->uri, g_free);
+@@ -801,6 +983,8 @@ calls_application_class_init (CallsApplicationClass *klass)
+   application_class->open = app_open;
+   application_class->dbus_register = calls_application_dbus_register;
+   application_class->dbus_unregister = calls_application_dbus_unregister;
++  application_class->before_emit = calls_application_before_emit;
++  application_class->after_emit = calls_application_after_emit;
+ 
+   g_type_ensure (CALLS_TYPE_HISTORY_BOX);
+   g_type_ensure (CALLS_TYPE_NEW_CALL_BOX);
+diff --git a/src/calls-application.h b/src/calls-application.h
+index 755ab8c..78bacee 100644
+--- a/src/calls-application.h
++++ b/src/calls-application.h
+@@ -35,5 +35,6 @@ G_BEGIN_DECLS
+ G_DECLARE_FINAL_TYPE (CallsApplication, calls_application, CALLS, APPLICATION, AdwApplication)
+ 
+ CallsApplication   *calls_application_new                               (void);
++gboolean            calls_application_is_from_outside                   (CallsApplication *self);
+ 
+ G_END_DECLS
+diff --git a/src/calls-main-window.c b/src/calls-main-window.c
+index 9fc1d6a..7b26f43 100644
+--- a/src/calls-main-window.c
++++ b/src/calls-main-window.c
+@@ -488,6 +488,18 @@ calls_main_window_new (GtkApplication *application,
+ }
+ 
+ 
++/* The dial pad with the target in it, for a tap on Call */
++void
++calls_main_window_show_target (CallsMainWindow *self,
++                               const char      *target)
++{
++  g_return_if_fail (CALLS_IS_MAIN_WINDOW (self));
++
++  calls_new_call_box_set_target (self->new_call, target);
++  adw_view_stack_set_visible_child_name (self->main_stack, "dial-pad");
++}
++
++
+ void
+ calls_main_window_dial (CallsMainWindow *self,
+                         const gchar     *target)
+diff --git a/src/calls-main-window.h b/src/calls-main-window.h
+index 4e47c85..8d36f0b 100644
+--- a/src/calls-main-window.h
++++ b/src/calls-main-window.h
+@@ -35,6 +35,8 @@ G_DECLARE_FINAL_TYPE (CallsMainWindow, calls_main_window, CALLS, MAIN_WINDOW, Ad
+ 
+ CallsMainWindow *calls_main_window_new                      (GtkApplication *application,
+                                                              GListModel     *record_store);
++void             calls_main_window_show_target              (CallsMainWindow *self,
++                                                             const char      *target);
+ void             calls_main_window_dial                     (CallsMainWindow *self,
+                                                              const gchar     *target);
+ void             calls_main_window_show_accounts_overview   (CallsMainWindow *self);
+diff --git a/src/calls-manager.c b/src/calls-manager.c
+index a1e96bd..417b955 100644
+--- a/src/calls-manager.c
++++ b/src/calls-manager.c
+@@ -28,6 +28,7 @@
+ #include "calls-config.h"
+ 
+ #include "calls-account.h"
++#include "calls-application.h"
+ #include "calls-manager.h"
+ #include "calls-message-source.h"
+ #include "calls-plugin-manager.h"
+@@ -177,6 +178,12 @@ on_dial_protocol_activated (GSimpleAction *action,
+ 
+   g_variant_get (parameter, "(ss)", &target, &origin_id);
+   origin = calls_manager_get_origin_by_id (self, origin_id);
++  application = g_application_get_default ();
++
++  /* Asked for by another program: app.dial below puts it into the dial pad */
++  if (CALLS_IS_APPLICATION (application) &&
++      calls_application_is_from_outside (CALLS_APPLICATION (application)))
++    origin = NULL;
+ 
+   if (origin) {
+     calls_origin_dial (origin, target);
+@@ -188,7 +195,6 @@ on_dial_protocol_activated (GSimpleAction *action,
+              origin_id, target);
+ 
+   /* fall back to the default action if we could not determine origin to place call from */
+-  application = g_application_get_default ();
+   if (!application) {
+     g_warning ("Could not get default application, cannot activate action '%s'",
+                g_action_get_name (G_ACTION (action)));
+diff --git a/src/calls-new-call-box.c b/src/calls-new-call-box.c
+index f164a82..1af92d1 100644
+--- a/src/calls-new-call-box.c
++++ b/src/calls-new-call-box.c
+@@ -617,6 +617,19 @@ calls_new_call_box_dial (CallsNewCallBox *self,
+   calls_origin_dial (origin, target);
+ }
+ 
++/* The target waits for a tap on Call: in the dial pad and in the VoIP
++   address, whichever the selected origin shows */
++void
++calls_new_call_box_set_target (CallsNewCallBox *self,
++                               const char      *target)
++{
++  g_return_if_fail (CALLS_IS_NEW_CALL_BOX (self));
++  g_return_if_fail (target != NULL);
++
++  cui_dialpad_set_number (self->dialpad, target);
++  gtk_editable_set_text (GTK_EDITABLE (self->address_entry), target);
++}
++
+ void
+ calls_new_call_box_send_ussd_async (CallsNewCallBox    *self,
+                                     const char         *target,
+diff --git a/src/calls-new-call-box.h b/src/calls-new-call-box.h
+index 13734bb..db173a4 100644
+--- a/src/calls-new-call-box.h
++++ b/src/calls-new-call-box.h
+@@ -36,6 +36,8 @@ G_DECLARE_FINAL_TYPE (CallsNewCallBox, calls_new_call_box, CALLS, NEW_CALL_BOX,
+ CallsNewCallBox *calls_new_call_box_new  (void);
+ void             calls_new_call_box_dial (CallsNewCallBox *self,
+                                           const gchar     *target);
++void             calls_new_call_box_set_target (CallsNewCallBox *self,
++                                                const char      *target);
+ void             calls_new_call_box_send_ussd_async  (CallsNewCallBox    *self,
+                                                       const char         *target,
+                                                       GCancellable       *cancellable,
+-- 
+2.56.1
+

@@ -1,0 +1,220 @@
+From e0859f44d1021b4d5101a8bf9068691ad0d51fe0 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 12:00:00 +0100
+Subject: [PATCH] application: Send an SMS the voice assistant asks for
+
+org.plinius.Chatty1.SendSms (number, text) on the application's object
+path sends an SMS as if typed into the chat with that number: it goes
+into the history and shows how it went there. The voice assistant sends
+with it once the user confirmed what it read out.
+
+Only a caller running under the AppArmor profile plinius.ai may: the
+bus gives the label it took when the caller connected
+(GetConnectionCredentials). Everyone else gets
+org.plinius.Chatty1.Error.NotAllowed and nothing is sent. An exported
+action, as before, let every program on the session bus send through
+Chatty.
+---
+ src/chatty-application.c | 158 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 158 insertions(+)
+
+diff --git a/src/chatty-application.c b/src/chatty-application.c
+index 9eba8df8..990aef1a 100644
+--- a/src/chatty-application.c
++++ b/src/chatty-application.c
+@@ -35,6 +35,8 @@
+ 
+ #include "chatty-window.h"
+ #include "chatty-manager.h"
++#include "chatty-mm-account.h"
++#include "chatty-message.h"
+ #include "chatty-purple.h"
+ #include "chatty-application.h"
+ #include "chatty-settings.h"
+@@ -60,6 +62,7 @@ struct _ChattyApplication
+ 
+   char *uri;
+   guint open_uri_id;
++  guint sms_object_id;
+ };
+ 
+ G_DEFINE_TYPE (ChattyApplication, chatty_application, ADW_TYPE_APPLICATION)
+@@ -263,6 +266,118 @@ chatty_application_open_chat (GSimpleAction *action,
+   chatty_window_open_chat (CHATTY_WINDOW (self->main_window), chat);
+ }
+ 
++/*
++ * org.plinius.Chatty1.SendSms (number, text) sends an SMS as if typed into
++ * the chat with that number: it goes into the history and shows how it went
++ * there. Only the voice assistant may (AppArmor profile plinius.ai), once
++ * the user confirmed what it read out; a GAction would let every program on
++ * the session bus send through Chatty.
++ */
++#define SMS_SENDER_PROFILE "plinius.ai"
++
++static const char sms_interface_xml[] =
++  "<node>"
++  "  <interface name='org.plinius.Chatty1'>"
++  "    <method name='SendSms'>"
++  "      <arg type='s' name='number' direction='in'/>"
++  "      <arg type='s' name='text' direction='in'/>"
++  "    </method>"
++  "  </interface>"
++  "</node>";
++
++/* The AppArmor profile of a bus peer from its credentials: the label
++   without its mode ("plinius.ai" of "plinius.ai (enforce)"), NULL without one */
++static char *
++peer_profile (GVariant *credentials)
++{
++  g_autoptr(GVariant) label = NULL;
++  const char *text, *mode;
++
++  label = g_variant_lookup_value (credentials, "LinuxSecurityLabel", G_VARIANT_TYPE_BYTESTRING);
++  if (!label)
++    return NULL;
++
++  text = g_variant_get_bytestring (label);
++  mode = g_strrstr (text, " (");
++  if (mode && g_str_has_suffix (mode, ")"))
++    return g_strndup (text, mode - text);
++
++  return g_strdup (text);
++}
++
++static void
++send_sms_checked_cb (GObject      *object,
++                     GAsyncResult *result,
++                     gpointer      user_data)
++{
++  GDBusMethodInvocation *invocation = user_data;
++  ChattyApplication *self = g_dbus_method_invocation_get_user_data (invocation);
++  g_autoptr(GVariant) reply = NULL;
++  g_autoptr(GVariant) credentials = NULL;
++  g_autoptr(ChattySmsUri) uri = NULL;
++  g_autoptr(ChattyMessage) message = NULL;
++  g_autofree char *profile = NULL;
++  g_autofree char *uri_str = NULL;
++  const char *number, *text;
++  ChattyAccount *account;
++  ChattyChat *chat;
++
++  reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (object), result, NULL);
++  if (reply) {
++    credentials = g_variant_get_child_value (reply, 0);
++    profile = peer_profile (credentials);
++  }
++
++  if (g_strcmp0 (profile, SMS_SENDER_PROFILE) != 0) {
++    g_warning ("SendSms refused to a program with the profile %s", profile ? profile : "(none)");
++    g_dbus_method_invocation_return_dbus_error (invocation, "org.plinius.Chatty1.Error.NotAllowed",
++                                                "Only the voice assistant may send an SMS through Chatty");
++    return;
++  }
++
++  g_variant_get (g_dbus_method_invocation_get_parameters (invocation), "(&s&s)", &number, &text);
++  account = chatty_manager_get_mm_account (self->manager);
++
++  if (!account || chatty_account_get_status (account) != CHATTY_CONNECTED) {
++    g_dbus_method_invocation_return_dbus_error (invocation, "org.plinius.Chatty1.Error.NoModem",
++                                                "No modem to send with");
++    return;
++  }
++
++  uri_str = g_strconcat ("sms:", number, NULL);
++  uri = chatty_sms_uri_new (uri_str);
++  if (!*text || !chatty_sms_uri_is_valid (uri) || chatty_sms_uri_get_numbers (uri)->len != 1) {
++    g_dbus_method_invocation_return_dbus_error (invocation, "org.freedesktop.DBus.Error.InvalidArgs",
++                                                "An empty text or not one valid number");
++    return;
++  }
++
++  chat = chatty_mm_account_start_chat_with_uri (CHATTY_MM_ACCOUNT (account), uri);
++  message = chatty_message_new (NULL, text, NULL, time (NULL), CHATTY_MESSAGE_TEXT,
++                                CHATTY_DIRECTION_OUT, 0);
++  chatty_chat_send_message_async (chat, message, NULL, NULL);
++  g_dbus_method_invocation_return_value (invocation, NULL);
++}
++
++static void
++send_sms_method_call (GDBusConnection       *connection,
++                      const char            *sender,
++                      const char            *object_path,
++                      const char            *interface_name,
++                      const char            *method_name,
++                      GVariant              *parameters,
++                      GDBusMethodInvocation *invocation,
++                      gpointer               user_data)
++{
++  /* Who asks: the label the bus took from the sender when it connected */
++  g_dbus_connection_call (connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
++                          "org.freedesktop.DBus", "GetConnectionCredentials",
++                          g_variant_new ("(s)", sender), G_VARIANT_TYPE ("(a{sv})"),
++                          G_DBUS_CALL_FLAGS_NONE, -1, NULL, send_sms_checked_cb, invocation);
++}
++
++static const GDBusInterfaceVTable send_sms_vtable = { send_sms_method_call };
++
+ static void
+ main_window_focus_changed_cb (ChattyApplication *self)
+ {
+@@ -461,6 +576,47 @@ chatty_application_shutdown (GApplication *application)
+   G_APPLICATION_CLASS (chatty_application_parent_class)->shutdown (application);
+ }
+ 
++static gboolean
++chatty_application_dbus_register (GApplication     *application,
++                                  GDBusConnection  *connection,
++                                  const char       *object_path,
++                                  GError          **error)
++{
++  ChattyApplication *self = (ChattyApplication *)application;
++  g_autoptr(GDBusNodeInfo) node = NULL;
++
++  if (!G_APPLICATION_CLASS (chatty_application_parent_class)->dbus_register (application,
++                                                                              connection,
++                                                                              object_path,
++                                                                              error))
++    return FALSE;
++
++  node = g_dbus_node_info_new_for_xml (sms_interface_xml, error);
++  if (node)
++    self->sms_object_id = g_dbus_connection_register_object (connection, object_path,
++                                                             node->interfaces[0],
++                                                             &send_sms_vtable,
++                                                             self, NULL, error);
++
++  return self->sms_object_id != 0;
++}
++
++static void
++chatty_application_dbus_unregister (GApplication    *application,
++                                    GDBusConnection *connection,
++                                    const char      *object_path)
++{
++  ChattyApplication *self = (ChattyApplication *)application;
++
++  if (self->sms_object_id)
++    g_dbus_connection_unregister_object (connection, self->sms_object_id);
++  self->sms_object_id = 0;
++
++  G_APPLICATION_CLASS (chatty_application_parent_class)->dbus_unregister (application,
++                                                                          connection,
++                                                                          object_path);
++}
++
+ static void
+ chatty_application_class_init (ChattyApplicationClass *klass)
+ {
+@@ -474,6 +630,8 @@ chatty_application_class_init (ChattyApplicationClass *klass)
+   application_class->startup = chatty_application_startup;
+   application_class->activate = chatty_application_activate;
+   application_class->shutdown = chatty_application_shutdown;
++  application_class->dbus_register = chatty_application_dbus_register;
++  application_class->dbus_unregister = chatty_application_dbus_unregister;
+ }
+ 
+ 
+-- 
+2.56.1
+

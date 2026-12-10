@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Voice assistant on the assistant button (prototype 2, plinius-ai-assistant.service, off by default).
 
 The language model answers on a Unix socket in the user's runtime directory, $XDG_RUNTIME_DIR/plinius-ai-llm/llm.sock
@@ -22,7 +22,9 @@ Which data it may use is set in GNOME Settings > Assistant > Access to Your Data
 calls, messages, email, calendar, notifications, music (Emilia) and files and photos. A request into an area switched off there
 reads nothing of it and says so; "Gibt's was Neues?" names only what is open.
 Mail and SMS are written by the model, read out and sent after "ja": mail through the online account's server
-(GNOME Online Accounts: SMTP, then a copy into the IMAP Sent folder), SMS through Chatty (chatty-plinius 0003).
+(GNOME Online Accounts: SMTP, then a copy into the IMAP Sent folder), SMS through Chatty (chatty-plinius 0003,
+org.plinius.Chatty1). Calls are dialled through Calls (gnome-calls-plinius 0006, org.plinius.Calls1): both act only
+for this program's AppArmor profile, plinius.ai. Python runs isolated (-I): no PYTHONPATH or user site.
 Personal data never reaches the log: what was heard and said is logged only for requests to the phone itself
 (time, date, battery, timer, alarm, settings) on the unlocked phone; for every other round only the category and
 timings. The log is the file alone, never the journal.
@@ -2527,10 +2529,23 @@ def confirm_number(number, who, kind, f, lang):
           en=f"Call {who}{where}?", fr=f"J'appelle {who}{where} ?",
                                     es=(f"¿Llamo a {who}{where}?", f"¿Llamo a {who}{where}?"))
     def go():
-        if not DRY:
-            Gio.AppInfo.launch_default_for_uri("tel:" + number, None)
-        return None
+        return None if DRY else dial(number, f, lang)
     return Confirm(q, go)
+
+
+CALLS_DIAL = ("org.gnome.Calls", "/org/gnome/Calls", "org.plinius.Calls1")
+
+
+def dial(number, f, lang):
+    """Calls dials at once (gnome-calls-plinius 0006, org.plinius.Calls1.Dial, for this program's AppArmor profile
+    only; a tel: URI only fills in its dial pad); started on the bus if it does not run. None once it dials."""
+    try:
+        call(SESSION, *CALLS_DIAL, "Dial", GLib.Variant("(s)", (number,)), timeout=15000)
+    except GLib.Error as e:
+        log({"error": "dial: " + (Gio.DBusError.get_remote_error(e) or "failed")})
+        return P(lang, f, de="Der Anruf ging nicht raus.", en="The call didn't go through.",
+                 fr="L'appel n'est pas parti.", es="La llamada no ha salido.")
+    return None
 
 
 def follow_numbers(ctx, text, f, lang, rnd):
@@ -2624,9 +2639,8 @@ def emergency_confirm(number, f, lang):
         try:
             call(SESSION, *EMERGENCY_CALLS, "CallEmergencyContact", GLib.Variant("(s)", (number,)), timeout=15000)
         except GLib.Error:
-            try:  # Calls does not take it as an emergency number: an ordinary call still reaches it
-                Gio.AppInfo.launch_default_for_uri("tel:" + number, None)
-            except GLib.Error:
+            # Calls does not take it as an emergency number: an ordinary call still reaches it
+            if dial(number, f, lang) is not None:
                 return P(lang, f, de=(f"Der Notruf ging nicht raus. Bitte wählen Sie selbst die {sp}.",
                                       f"Der Notruf ging nicht raus. Wähl bitte selbst die {sp}."),
                          en=f"The emergency call failed. Please dial {sp} yourself.",
@@ -2717,7 +2731,7 @@ WHAT_SENT = {"email": {"de": "Mail", "en": "Email", "fr": "Mail",
 
 
 class NotSent(Exception):
-    """A mail or SMS that did not go out; args[0] says why: account, login, refused, network or chatty."""
+    """A mail or SMS that did not go out; args[0] says why: account, login, refused, network, chatty, modem or sms."""
 
 
 def mail_account(need="Smtp"):
@@ -2969,16 +2983,24 @@ def send_mail(to_name, to_addr, subject, body):
         log({"error": "sent folder: " + type(e).__name__})
 
 
+# Chatty's answers that are its own: no modem to send with; not this program (its AppArmor profile is not
+# plinius.ai) or not one number, which end as an SMS not sent
+CHATTY_ERRORS = {"org.plinius.Chatty1.Error.NoModem": "modem", "org.plinius.Chatty1.Error.NotAllowed": "sms",
+                 "org.freedesktop.DBus.Error.InvalidArgs": "sms"}
+
+
 def send_sms(number, text):
-    """Chatty (chatty-plinius 0003, app.send-sms) sends it as one typed there, so it is in its history."""
+    """Chatty (chatty-plinius 0003, org.plinius.Chatty1.SendSms, for this program's AppArmor profile only) sends it as
+    one typed there, so it is in its history. Only a Chatty that runs: just started, it has no modem yet."""
     if not call(SESSION, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
                 GLib.Variant("(s)", (CHATTY[0],)))[0]:
         raise NotSent("chatty")
     try:
-        call(SESSION, *CHATTY, "org.freedesktop.Application", "ActivateAction",
-             GLib.Variant("(sava{sv})", ("send-sms", [GLib.Variant("(ss)", (number, text))], {})))
+        call(SESSION, *CHATTY, "org.plinius.Chatty1", "SendSms", GLib.Variant("(ss)", (number, text)))
     except GLib.Error as e:
-        raise NotSent("chatty") from e
+        why = Gio.DBusError.get_remote_error(e)
+        log({"error": "sms: " + (why or "failed")})
+        raise NotSent(CHATTY_ERRORS.get(why, "chatty")) from e
 
 
 def not_sent(why, cat, f, lang):
@@ -3002,6 +3024,10 @@ def not_sent(why, cat, f, lang):
                     en="The Chats app isn't running. The text was not sent.",
                     fr="L'application Chats ne tourne pas. Le SMS n'est pas parti.",
                     es="La aplicación Chats no está abierta. El SMS no se ha enviado."),
+        "modem": P(lang, f, de="Ohne Mobilfunk geht keine SMS raus. Die SMS ist nicht gesendet.",
+                   en="There's no mobile network to send with. The text was not sent.",
+                   fr="Pas de réseau mobile pour l'envoyer. Le SMS n'est pas parti.",
+                   es="No hay red móvil para enviarlo. El SMS no se ha enviado."),
     }.get(why) or P(lang, f, de=f"Die {w['de']} ist nicht gesendet.", en=f"The {w['en'].lower()} was not sent.",
                     fr=f"Le {w['fr']} n'est pas parti.",
                     es=f"El {w['es'].lower() if w['es'] != 'SMS' else 'SMS'} no se ha enviado.")

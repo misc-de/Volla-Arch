@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=23
+pkgrel=24
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -26,7 +26,9 @@ license=(MIT)
 # audio-hal-bridge's hal_headset_input), the conversation stays in hands-free (pw-record holds the link),
 # two notes (pw-play) say when to speak; the headset's long press starts it (pipewire-audio-plinius 0004).
 # Mail through the GNOME Online Accounts account (SMTP, a copy to the IMAP Sent folder), SMS through
-# chatty-plinius (send-sms), emergency calls through GNOME Calls' EmergencyCalls after a yes.
+# chatty-plinius (org.plinius.Chatty1.SendSms), calls through gnome-calls-plinius (org.plinius.Calls1.Dial), emergency
+# calls through GNOME Calls' EmergencyCalls after a yes. Both take these requests only from the AppArmor profile
+# plinius.ai (plinius-apparmor); Python runs with -I, so PYTHONPATH and the user's site-packages are not read.
 depends=(python python-gobject glib2 gtk4 libadwaita llama.cpp 'plinius-assist>=0.3-4' 'plinius-dictate>=0.5' 'plinius-dictate-models>=1-3' plinius-dictate-canary plinius-speech
 	evolution-data-server libical libsecret pipewire wireplumber networkmanager systemd)
 # The wake word (plinius-wakeword) is gone: an update removes it with its service and settings
@@ -38,9 +40,9 @@ optdepends=('emilia>=0.8.68: music, radio, podcasts, YouTube and voice memos (MC
 	'feedbackd: a click when the assistant listens'
 	'phosh-plinius>=0.59.0-56: light at the notch while it listens and thinks'
 	'pipewire-audio-plinius>=1:1.6.12-5: a long press on a Bluetooth headset starts it'
-	'chatty-plinius>=0.8.9-13: sending SMS and reading new ones aloud'
+	'chatty-plinius>=0.8.9-15: sending SMS and reading new ones aloud'
 	'gnome-clocks-plinius: alarms set by voice, ringing from suspend too'
-	'gnome-calls: calls, answering and emergency calls'
+	'gnome-calls-plinius>=51.1-14: calls, answering and emergency calls'
 	'gnome-online-accounts: reading and sending mail'
 	'plinius-datausage: mobile data used'
 	'plinius-energy: battery use per app'
@@ -58,7 +60,7 @@ source=(plinius-ai-assistant.py
 	org.plinius.Assistant-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}")
-sha256sums=('5afd4bb22b47c345a2dbc20865fa8c7cca7124179636a67c76f16f7dc4060878'
+sha256sums=('cf3e05e3e7bd6c6a9890fa04f878687adf32e7b4601b568b337a0e95bb506085'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'a4aa03e96729144f313c43a497898f1ab95bd6e150f1c3528eb3b8dc0ef86e10'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'

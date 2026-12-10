@@ -177,10 +177,10 @@ def contacts(prepared, tmp_path_factory):
 LOCATION, SIM, UNKNOWN = "1", "2", "0"
 
 
-def test_pkgbuild_applies_the_patch_last():
+def test_pkgbuild_applies_the_patch_after_0004():
     pkgbuild = (CALLS / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d calls -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied == ["0001", "0002", "0003", "0004", "0005"]
+    assert applied[:5] == ["0001", "0002", "0003", "0004", "0005"]
     assert PATCH.name in pkgbuild
 
 

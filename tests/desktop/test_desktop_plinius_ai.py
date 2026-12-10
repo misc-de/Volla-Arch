@@ -391,6 +391,10 @@ def test_units_match_the_package(ai):
     assistant = unit("plinius-ai-assistant.service")
     assert assistant["Service"]["ExecStart"] == "/usr/lib/plinius-ai/plinius-ai-assistant"
     assert '"$pkgdir/usr/lib/plinius-ai/plinius-ai-assistant"' in pkgbuild
+    # Python isolated: PYTHONPATH (systemctl --user set-environment) and the user's site-packages would bring
+    # code of another program into the one Chatty and Calls act for
+    assert SCRIPT.read_text().splitlines()[0] == "#!/usr/bin/python3 -I"
+    assert "Environment=PYTHON" not in (DIR / "plinius-ai-assistant.service").read_text()
     assert "usr/lib/systemd/user" in pkgbuild
     assert "usr/lib/systemd/system/user@.service.d" in pkgbuild
     # enabled by the user only: no install script that enables it, the image does not name it
@@ -2641,11 +2645,37 @@ def test_an_answer_that_fits_several_asks_again(ai, answer, question):
                                             ("Handy privat", "+49 170 1111111"), ("the last one", "0800 5555555")])
 def test_the_chosen_number_is_dialled_after_yes(ai, monkeypatch, answer, number):
     dialled = []
-    monkeypatch.setattr(ai.Gio.AppInfo, "launch_default_for_uri", lambda uri, ctx: dialled.append(uri), raising=False)
+    monkeypatch.setattr(ai, "call", lambda bus, *a, **k: dialled.append((a, k)))
     ai.call_confirm(EVA, "any", False, "de", Rnd())
     q, _rnd = ask(ai, answer)
-    q.action()
-    assert dialled == ["tel:" + number]
+    assert q.action() is None
+    # Calls dials at once for the assistant only; a tel: URI would only fill in its dial pad
+    (args, kw), = dialled
+    assert args[:4] == ("org.gnome.Calls", "/org/gnome/Calls", "org.plinius.Calls1", "Dial")
+    assert args[4].unpack() == (number,) and kw == {"timeout": 15000}
+
+
+@pytest.mark.parametrize("error", ["org.plinius.Calls1.Error.NotAllowed", "org.freedesktop.DBus.Error.InvalidArgs",
+                                   "org.freedesktop.DBus.Error.ServiceUnknown", None])
+def test_a_call_calls_does_not_place_is_said(ai, monkeypatch, error):
+    logged = []
+    monkeypatch.setattr(ai, "log", logged.append)
+
+    def refuse(bus, *a, **k):
+        raise ai.Gio.DBusError.new_for_dbus_error(error, "no") if error else GLib.Error("timeout")
+    monkeypatch.setattr(ai, "call", refuse)
+    assert ai.confirm_number("0170 1", "Tom", "any", False, "de").action() == "Der Anruf ging nicht raus."
+    assert ai.confirm_number("0170 1", "Tom", "any", True, "en").action() == "The call didn't go through."
+    assert ai.confirm_number("0170 1", "Tom", "any", False, "fr").action() == "L'appel n'est pas parti."
+    assert ai.confirm_number("0170 1", "Tom", "any", False, "es").action() == "La llamada no ha salido."
+    # The log names the error, never the number
+    assert logged[0] == {"error": "dial: " + (error or "failed")}
+
+
+def test_dry_runs_dial_no_call(ai, monkeypatch):
+    monkeypatch.setattr(ai, "DRY", True)
+    monkeypatch.setattr(ai, "call", lambda *a, **k: pytest.fail("dialled in a dry run"))
+    assert ai.confirm_number("0170 1", "Tom", "any", False, "de").action() is None
 
 
 def test_numbers_answers_out_of_range_or_none(ai):
@@ -2955,24 +2985,48 @@ def test_sms_goes_to_the_mobile_number_through_chatty(ai, anna, mail, monkeypatc
     q = ai.do_send("message", "Schreib Anna, dass ich später komme", False, "fr", Rnd())
     assert q.question == "SMS à Anna Weber : « Komme später. » Je l'envoie ?"
     assert q.action() == "Le SMS est parti."
-    assert bus.calls[-1] == ("sm.puri.Chatty", "/sm/puri/Chatty", "ActivateAction",
-                             ("send-sms", [("+49 170 222", "Komme später.")], {}))
+    assert bus.calls[-1] == ("sm.puri.Chatty", "/sm/puri/Chatty", "SendSms", ("+49 170 222", "Komme später."))
 
 
 def test_sms_to_spoken_digits(ai, mail, monkeypatch):
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "0 1 7 0 1 2 3 | Bin da")
     q = ai.do_send("message", "SMS an 0170123: bin da", True, "en", Rnd())
     assert q.question == "Text to 0 1 7 0 1 2 3: “Bin da” Send it?" and q.action() == "Your text is on its way."
-    assert mail[0].calls[-1][3] == ("send-sms", [("0170123", "Bin da")], {})
+    assert mail[0].calls[-1][2:] == ("SendSms", ("0170123", "Bin da"))
 
 
-@pytest.mark.parametrize("chatty, fail", [(False, ()), (True, ("ActivateAction",))])
+@pytest.mark.parametrize("chatty, fail", [(False, ()), (True, ("SendSms",))])
 def test_sms_without_chatty_says_so(ai, anna, mail, monkeypatch, chatty, fail):
     bus, _ = mail
     bus.chatty, bus.fail = chatty, fail
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna | Hallo")
     assert ai.do_send("message", "SMS an Anna: Hallo", False, "de", Rnd()).action() == \
         "Die Nachrichten-App läuft nicht. Die SMS ist nicht gesendet."
+
+
+@pytest.mark.parametrize("error, lang, said", [
+    ("org.plinius.Chatty1.Error.NoModem", "de", "Ohne Mobilfunk geht keine SMS raus. Die SMS ist nicht gesendet."),
+    ("org.plinius.Chatty1.Error.NoModem", "en", "There's no mobile network to send with. The text was not sent."),
+    ("org.plinius.Chatty1.Error.NoModem", "fr", "Pas de réseau mobile pour l'envoyer. Le SMS n'est pas parti."),
+    ("org.plinius.Chatty1.Error.NoModem", "es", "No hay red móvil para enviarlo. El SMS no se ha enviado."),
+    # Chatty does not take it from this program (not under its AppArmor profile) or not as one number
+    ("org.plinius.Chatty1.Error.NotAllowed", "de", "Die SMS ist nicht gesendet."),
+    ("org.freedesktop.DBus.Error.InvalidArgs", "en", "The text was not sent."),
+    # An older Chatty without the interface: as good as none running
+    ("org.freedesktop.DBus.Error.UnknownMethod", "de", "Die Nachrichten-App läuft nicht. Die SMS ist nicht gesendet."),
+])
+def test_sms_chatty_refuses_says_why(ai, anna, mail, monkeypatch, error, lang, said):
+    bus, logged = mail
+    real = bus.__call__
+
+    def refuse(*a, **k):
+        if a[4] == "SendSms":
+            raise ai.Gio.DBusError.new_for_dbus_error(error, "no")
+        return real(*a, **k)
+    monkeypatch.setattr(ai, "call", refuse)
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "Anna | Hallo")
+    assert ai.do_send("message", "SMS an Anna: Hallo", False, lang, Rnd()).action() == said
+    assert {"error": "sms: " + error} in logged
 
 
 def test_sms_with_several_mobiles_asks_which(ai, monkeypatch):
@@ -3184,15 +3238,18 @@ class Calls:
     """Calls' org.gnome.Calls.EmergencyCalls on the bus."""
 
     def __init__(self, contacts=(("112", "Polizei, Rettungsdienst, Feuerwehr"),), fail=()):
-        self.contacts, self.fail, self.dialled, self.asked = list(contacts), fail, [], 0
+        self.contacts, self.fail, self.dialled, self.asked, self.dial_calls = list(contacts), fail, [], 0, 0
 
     def __call__(self, bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
-        assert (name, path, iface) == ("org.gnome.Calls", "/org/gnome/Calls", "org.gnome.Calls.EmergencyCalls")
+        assert (name, path) == ("org.gnome.Calls", "/org/gnome/Calls")
+        assert (iface, method) in {("org.gnome.Calls.EmergencyCalls", "GetEmergencyContacts"),
+                                   ("org.gnome.Calls.EmergencyCalls", "CallEmergencyContact"), ("org.plinius.Calls1", "Dial")}
         if method in self.fail:
             raise GLib.Error(method)
         if method == "GetEmergencyContacts":
             self.asked += 1
             return ([(n, name_, 1, {}) for n, name_ in self.contacts],)
+        self.dial_calls += method == "Dial"
         self.dialled.append(args.unpack()[0])
         return ()
 
@@ -3262,14 +3319,12 @@ def test_the_emergency_call_is_dialled_after_yes(ai, calls, monkeypatch):
 
 
 def test_an_emergency_call_calls_refuses_goes_out_as_a_call(ai, calls, monkeypatch):
-    launched = []
-    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(launch_default_for_uri=lambda uri, ctx: launched.append(uri)))
+    monkeypatch.setattr(ai, "log", lambda entry: None)
     calls.fail = ("CallEmergencyContact",)
-    assert ai.emergency_confirm("110", False, "de").action() is None and launched == ["tel:110"]
-
-    def broken(uri, ctx):
-        raise GLib.Error("no handler")
-    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(launch_default_for_uri=broken))
+    # Dialled at once through org.plinius.Calls1, not left in the dial pad as a tel: URI would be
+    assert ai.emergency_confirm("110", False, "de").action() is None and calls.dialled == ["110"]
+    assert calls.dial_calls == 1
+    calls.fail = ("CallEmergencyContact", "Dial")
     assert ai.emergency_confirm("110", False, "de").action() == \
         "Der Notruf ging nicht raus. Wähl bitte selbst die 1 1 0."
 

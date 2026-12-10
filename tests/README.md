@@ -22,7 +22,7 @@ behind blanket `pragma: no cover`.
 |---|---|
 | `lint/` | every PKGBUILD against its files (sources, checksums, forgotten files); syntax of all scripts and configuration (Python, shell, Lua, JSON, XML, po, desktop, udev, systemd, D-Bus, pacman hooks, AppArmor) |
 | `patches/` | every package's `prepare()` from the source cache `build/cache/sources`, without network: all patches apply to the pinned commit, none only with fuzz (slow, about 20 s; skipped for sources missing in the cache) |
-| `telephony/` | ofono2mm as built (commit + patches): polkit actions per call, who may make an emergency call, no method or writable property outside the table; PipeWire's hands-free gateway as built: which of ofono2mm's modems it takes (a fake ModemManager on a private bus), a headset's voice assistant key (AT+BVRA) with and without modem and network |
+| `telephony/` | ofono2mm as built (commit + patches): polkit actions per call, who may make an emergency call, no method or writable property outside the table; PipeWire's hands-free gateway as built: which of ofono2mm's modems it takes (a fake ModemManager on a private bus), a headset's voice assistant key (AT+BVRA) with and without modem and network; Chatty and GNOME Calls as built, on a private bus: only the voice assistant's AppArmor label may send an SMS or dial at once, other programs' tel: URIs, app.dial and --dial only fill in the dial pad |
 | `boot/` | boot images, initramfs hook, encryption, Halium ramdisk |
 | `release/` | kernel install, boot check, rollback, the tools for releases (`tools/`) |
 | `apps/` | Python programs with network or package access (Software, CVE list, Widevine, accounts) |

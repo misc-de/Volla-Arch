@@ -2,8 +2,8 @@
 
 pkgname=gnome-calls-plinius
 pkgver=51.1
-pkgrel=13
-pkgdesc="GNOME Calls that doesn't lose an emergency call and dials through the SIM slot with a SIM, the last one used"
+pkgrel=14
+pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM and dials for no other program"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview and tests
 url="https://gitlab.gnome.org/GNOME/calls"
 license=(GPL-3.0-or-later)
@@ -26,6 +26,7 @@ source=(
 	0003-new-call-box-Remember-the-origin-dialed-from.patch
 	0004-new-call-box-The-dial-pad-grows-with-the-page-in-its.patch
 	0005-emergency-calls-List-the-numbers-of-the-country-not-.patch
+	0006-application-Other-programs-fill-in-the-dial-pad-only.patch
 )
 sha256sums=('SKIP'
             'SKIP'
@@ -33,7 +34,8 @@ sha256sums=('SKIP'
             'dd741e28cca3d0cfe33a4c12965f6c06be8bdd4372d6650434061212b5acc762'
             'b73fdc69abb0a84d7d720344f4edf4d5a9e44fb74b172965e4b639b02dd7a2b9'
             'f60a79bf19e1ab7d9cabd9ed4af0de9cf802c9af254f08d929fcb1552f1220eb'
-            '43d6536bf34dc24818ed34a3aea211e5bbf9085352892f8b27a3cea51e598b8a')
+            '43d6536bf34dc24818ed34a3aea211e5bbf9085352892f8b27a3cea51e598b8a'
+            'dc75f7923f61f8324560268e627c38d46b1e8600720eded1b10836b6eb39644d')
 
 prepare() {
 	# With another call up an emergency call was dropped without a word, success was reported
@@ -50,6 +52,10 @@ prepare() {
 	# The lock screen's emergency contacts listed 112, 110 and 911 in Germany: the numbers of the
 	# country (network, else SIM) only, the modem's list only when neither country is known
 	patch -d calls -Np1 -i "$srcdir/0005-emergency-calls-List-the-numbers-of-the-country-not-.patch"
+	# Any program on the session bus could make Calls dial (tel: URI, app.dial, --dial): what other
+	# programs ask for now waits in the dial pad for a tap on Call. org.plinius.Calls1.Dial dials
+	# at once, for the voice assistant (AppArmor profile plinius.ai) only
+	patch -d calls -Np1 -i "$srcdir/0006-application-Other-programs-fill-in-the-dial-pad-only.patch"
 }
 
 build() {
