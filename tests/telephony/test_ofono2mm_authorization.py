@@ -445,3 +445,15 @@ def test_main_asks_for_consent_after_polkit(tree):
     # The credentials of a sender are forgotten once it leaves the bus
     assert "self._sender_credentials.pop(msg.body[0], None)" in src
 
+
+
+def test_needs_the_appaccess_that_asks():
+    # Ask came with plinius-appaccess 0.2-14: an older one refuses every app that is not trusted
+    from conftest import PKG
+    depends = (PKG / "ofono2mm/PKGBUILD").read_text()
+    assert '"plinius-appaccess>=0.2-14"' in depends
+    import re
+    appaccess = (PKG / "plinius-appaccess/PKGBUILD").read_text()
+    ver = re.search(r"^pkgver=(\S+)", appaccess, re.M)[1]
+    rel = int(re.search(r"^pkgrel=(\d+)", appaccess, re.M)[1])
+    assert ver != "0.2" or rel >= 14
