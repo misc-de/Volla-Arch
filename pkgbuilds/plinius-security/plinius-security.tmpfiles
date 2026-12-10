@@ -1,0 +1,5 @@
+# Large pages in tmpfs: never, not even for a mount that asks for them (huge=). The phone uses
+# none, and without them the overflows of a large page's reference count (CVE-2026-143557,
+# -143558, -143559) cannot happen: a program without root could otherwise mount such a tmpfs in
+# its own user namespace. "-": a system without the file (or a build root) is left alone.
+w- /sys/kernel/mm/transparent_hugepage/shmem_enabled - - - - deny

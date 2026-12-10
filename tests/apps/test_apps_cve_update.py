@@ -384,6 +384,46 @@ def test_version_numbers_and_fixed_by_version(mod):
     assert mod.fixed_by_version("6.1.192", None) is False
 
 
+def test_plinius_release(mod):
+    assert mod.plinius_release("6.1.194-plinius2") == ((6, 1, 194), 2)
+    assert mod.plinius_release("6.1.194-plinius112") == ((6, 1, 194), 112)
+    # Not one of ours, or not a whole release
+    assert mod.plinius_release("6.1.145-android14-11") is None
+    assert mod.plinius_release("6.1.194") is None
+    assert mod.plinius_release("6.1-plinius2") is None
+    assert mod.plinius_release("6.1.194-plinius2-extra") is None
+    assert mod.plinius_release(None) is None
+
+
+@pytest.mark.parametrize("release, fixed_release, fixed", [
+    ("6.1.194-plinius2", "6.1.194-plinius2", True),
+    ("6.1.194-plinius3", "6.1.194-plinius2", True),
+    ("6.1.195-plinius1", "6.1.194-plinius2", True),     # a later version of ours keeps it
+    ("6.1.194-plinius1", "6.1.194-plinius2", False),
+    ("6.1.193-plinius111", "6.1.194-plinius2", False),
+    ("6.6.10-plinius9", "6.1.194-plinius2", False),     # another branch
+    ("6.1.200-android14", "6.1.194-plinius2", False),   # not our kernel
+    ("6.1.194-plinius2", "6.1.194", False),             # no release of ours named
+    ("6.1.194-plinius2", None, False),
+    (None, "6.1.194-plinius2", False),
+])
+def test_fixed_in_release(mod, release, fixed_release, fixed):
+    assert mod.fixed_in_release(release, fixed_release) is fixed
+
+
+def test_kernel_issues_fixed_release(mod):
+    data = kernel_list([{"cve": "CVE-1", "score": 8.0}, {"cve": "CVE-2", "score": 8.0}])
+    assessments = {"CVE-1": {"status": "affected", "fixed_release": "6.1.194-plinius2"},
+                   "CVE-2": {"status": "mitigated"}}
+    listed, summary = mod.kernel_issues(data, "6.1.194", assessments, set(), "6.1.194-plinius2")
+    assert [i["cve"] for i in listed] == ["CVE-2"] and summary["assessed_harmless"] == 1
+    # The revision before the fix, and a caller that names no release, still list it
+    listed, _ = mod.kernel_issues(data, "6.1.194", assessments, set(), "6.1.194-plinius1")
+    assert [i["cve"] for i in listed] == ["CVE-1", "CVE-2"]
+    listed, _ = mod.kernel_issues(data, "6.1.194", assessments, set())
+    assert [i["cve"] for i in listed] == ["CVE-1", "CVE-2"]
+
+
 def kernel_list(issues, release="6.1.192-plinius4", generated=1000, **extra):
     return {"version": 1, "release": release, "generated": generated, "issues": issues, **extra}
 
@@ -484,26 +524,36 @@ def test_main_full_run(mod, env, signed, run):
     net.answers[TRACKER_URL] = json.dumps(TRACKER).encode()
     serve_central(net, signed, json.dumps({
         "updated": 500,
-        "assessments": {"CVE-B": {"status": "not_affected", "date": "2026-11-10"}},
+        "assessments": {"CVE-B": {"status": "not_affected", "date": "2026-11-10"},
+                        "CVE-K7": {"status": "affected", "fixed_release": "6.1.190-plinius9"},
+                        "CVE-K8": {"status": "affected", "fixed_release": "6.1.192-plinius5"}},
         "extra": [
             {"cve": "CVE-K1", "package": "kernel", "status": "affected", "fixed": "6.1.190"},
             {"cve": "CVE-K2", "package": "kernel", "status": "mitigated", "fixed": "6.1.199",
              "severity": "High"},
-            {"cve": "CVE-K3", "package": "kernel", "status": "fixed"}]}).encode())
+            {"cve": "CVE-K3", "package": "kernel", "status": "fixed"},
+            {"cve": "CVE-K5", "package": "kernel", "status": "affected",
+             "fixed_release": "6.1.192-plinius4"},
+            {"cve": "CVE-K6", "package": "kernel", "status": "affected",
+             "fixed_release": "6.1.192-plinius5"}]}).encode())
     net.answers[kernel_url(RELEASE)] = json.dumps(kernel_list([
-        {"cve": "CVE-K2", "score": 9.9}, {"cve": "CVE-K4", "score": 7.0}])).encode()
+        {"cve": "CVE-K2", "score": 9.9}, {"cve": "CVE-K4", "score": 7.0},
+        {"cve": "CVE-K7", "score": 8.0}, {"cve": "CVE-K8", "score": 8.0}])).encode()
     (tmp / "packaged.json").write_text(json.dumps(
         {"assessments": {"CVE-B": {"status": "affected", "date": "2026-11-01"}}}))
     result = run()
     assert result["error"] is None and result["kernel"]["cves_error"] is None
     assert result["assessments_updated"] == 500
     cves = {i["cve"] for i in result["issues"]}
-    # CVE-K1 is fixed by the running version, CVE-K3 assessed fixed, CVE-B by the newer central
-    assert cves == {"CVE-A", "CVE-G1", "CVE-G2", "CVE-K2"}
+    # CVE-K1 is fixed by the running version, CVE-K3 assessed fixed, CVE-K5 by the running
+    # release of plinius-kernel, CVE-B by the newer central; CVE-K6 needs a later revision
+    assert cves == {"CVE-A", "CVE-G1", "CVE-G2", "CVE-K2", "CVE-K6"}
     k2 = next(i for i in result["issues"] if i["cve"] == "CVE-K2")
     assert k2["installed"] == "6.1.192" and k2["assessment"]["status"] == "mitigated"
-    # CVE-K2 is in "issues" through its extra entry, not twice
-    assert [i["cve"] for i in result["kernel"]["cves"]["issues"]] == ["CVE-K4"]
+    # CVE-K2 is in "issues" through its extra entry, not twice; CVE-K7 is fixed in an earlier
+    # release of ours, CVE-K8 only in a later one
+    assert [i["cve"] for i in result["kernel"]["cves"]["issues"]] == ["CVE-K4", "CVE-K8"]
+    assert result["kernel"]["cves"]["assessed_harmless"] == 1
     assert not (tmp / "state" / "kernel-unlisted").exists()
 
 
@@ -778,3 +828,18 @@ def test_newer_central_list_replaces_the_kept_one(mod, env, signed):
     mod.download_central()
     assert (tmp / "state" / "assessments.json").read_bytes() == newer
     assert mod.load_central()["assessments"]["CVE-1"]["status"] == "fixed"
+
+
+# --- Large pages in tmpfs ---------------------------------------------------------------------
+
+def test_tmpfs_gets_no_large_pages():
+    """CVE-2026-143557/-143558/-143559 need large pages in tmpfs: plinius-security denies them
+    for every mount, also one asking for huge= in a user namespace of its own."""
+    pkg = PKG / "plinius-security"
+    lines = [line.split() for line in (pkg / "plinius-security.tmpfiles").read_text().splitlines()
+             if line.strip() and not line.startswith("#")]
+    assert lines == [["w-", "/sys/kernel/mm/transparent_hugepage/shmem_enabled",
+                      "-", "-", "-", "-", "deny"]]
+    pkgbuild = (pkg / "PKGBUILD").read_text()
+    assert ('install -Dm644 plinius-security.tmpfiles '
+            '"$pkgdir/usr/lib/tmpfiles.d/plinius-security.conf"') in pkgbuild

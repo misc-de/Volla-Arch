@@ -824,7 +824,8 @@
     "CVE-2025-68304": {
       "status": "affected",
       "note": "A race in the Bluetooth receive path: data arriving on a connection while it is being torn down can use the freed connection. The fix (a rework of the receive path in five files) is not in this kernel. On the phone the teardown that can race with it only happens when Bluetooth is switched off or a device is disconnected or unpaired in the settings: plinius-kernel's plinius-btsuspend keeps the links at suspend. So an attacker has to be connected already and send data at the very moment the user drops the connection; no exploit is known. Fixed in plinius-kernel 6.1.193-107 (the fix backported).",
-      "date": "2026-12-01",
+      "fixed_release": "6.1.193-plinius107",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/ec74cdf77310c43b01b83ee898a9bd4b4b0b8e93",
         "https://git.kernel.org/stable/c/79a2d4678ba90bdba577dc3af88cc900d6dcd5ee",
@@ -834,7 +835,8 @@
     "CVE-2025-39965": {
       "status": "affected",
       "note": "Allocating an IPsec SPI could hand out 0, and such a state is later used after it was freed. Any program on the phone can reach it: it can create its own user namespace and in it IPsec states (measured 2026-11-18 as the normal user), so this is a possible way to root for a malicious app. Fixed in plinius-kernel 6.1.192-20.",
-      "date": "2026-11-18",
+      "fixed_release": "6.1.192-plinius20",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/0baf92d0b1590b903c1f4ead75e61715e50e8146",
         "https://git.kernel.org/stable/c/cd8ae32e4e4652db55bce6b9c79267d8946765a9",
@@ -844,7 +846,8 @@
     "CVE-2026-53132": {
       "status": "affected",
       "note": "A vsock connection can be fed empty messages that are queued without limit, and the vsock loopback transport is built in, so any program on the phone can make the kernel use up memory until the system stalls. No access to data or control of the phone. Fixed in plinius-kernel 6.1.192-20.",
-      "date": "2026-11-18",
+      "fixed_release": "6.1.192-plinius20",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/1eca304f97a34ed5e921e1f0e06c8b241f25bf12",
         "https://git.kernel.org/stable/c/059b7dbd20a6f0c539a45ddff1573cb8946685b5",
@@ -1223,7 +1226,8 @@
     "CVE-2026-99676": {
       "status": "affected",
       "note": "On arm64, refcount_inc_not_zero() gives no acquire ordering, so the lockless TCP/IPv6 established lookup can read a socket that is being freed and reused. No 6.1 fix exists upstream; it needs refcount_inc_not_zero_acquire(), which 6.1 does not have. The race is in the network receive path; it is hard to hit, but packets from the network can reach it. Fixed in plinius-kernel 6.1.193-109 (the fix backported, with the refcount helpers it needs).",
-      "date": "2026-12-03",
+      "fixed_release": "6.1.193-plinius109",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/52f5a5ab318f5b120eb686069fbd0108016c02b2",
         "https://git.kernel.org/stable/c/5b5d8f351dd96f56a58bb516a80e2d4d742fe4e2",
@@ -1233,7 +1237,8 @@
     "CVE-2026-64109": {
       "status": "affected",
       "note": "unix_stream_data_wait() reads tail->len without a lock that keeps the skb from being freed (present in the source of plinius-kernel 6.1.193-108). Any local program can reach it with splice() on a Unix stream socket racing a recv(). No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.193-109 with a fix for 6.1: the upstream fix drops the length check, which 6.1 still needs, so the tail and its length are read under the receive queue lock instead.",
-      "date": "2026-12-03",
+      "fixed_release": "6.1.193-plinius109",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/5f162f95a95834f06a8ec6140889272ad12e842f",
         "https://git.kernel.org/stable/c/be309f8eae8b474a4a617eaae01324da996fc719",
@@ -1243,7 +1248,8 @@
     "CVE-2026-139098": {
       "status": "affected",
       "note": "tcp_abort() does not check TCP_CLOSE again after taking the BH lock (present in the source of plinius-kernel 6.1.193-108), so it can destroy a socket twice. It needs SOCK_DESTROY, which needs CAP_NET_ADMIN in the socket's network namespace; a program without root gets that inside its own user and network namespace (unprivileged user namespaces are on). No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.193-109 (the fix backported).",
-      "date": "2026-12-03",
+      "fixed_release": "6.1.193-plinius109",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/92f78b000427f5705171497135fe4f0d202c0a88",
         "https://git.kernel.org/stable/c/dbd62ad55a4c898f5a4c9edb20c0c062afb799df",
@@ -1253,7 +1259,8 @@
     "CVE-2026-98980": {
       "status": "affected",
       "note": "A lookup that is not RCU-based can show the file under a mount point while the mount point is unlinked. This is a narrow race; programs without root can use it inside their own user and mount namespaces. It reveals files, it does not corrupt memory. No 6.1 fix exists yet. Fixed in plinius-kernel 6.1.193-111 (the fix backported).",
-      "date": "2026-12-04",
+      "fixed_release": "6.1.193-plinius111",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/b43ff2deef48260bfbdc0dcb520f7929bd3e4007",
         "https://git.kernel.org/stable/c/8189ab688f5a2c745dc90b63374da02f213d6994",
@@ -1273,7 +1280,8 @@
     "CVE-2026-99932": {
       "status": "affected",
       "note": "The UFS core can complete a command twice if it times out at the moment the controller finishes it. The phone stores its data on UFS. No program can trigger this; it needs a hardware timeout at the wrong moment. Fixed in plinius-kernel 6.1.193-111 (the fix backported).",
-      "date": "2026-12-04",
+      "fixed_release": "6.1.193-plinius111",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/2edb62384a06a9efcafc2c47135d4cdb948b2085",
         "https://git.kernel.org/stable/c/7cfdfdd6557906fd09cf0a9a564a07012e7fb0c1",
@@ -1302,7 +1310,8 @@
     "CVE-2026-139082": {
       "status": "affected",
       "note": "Since 6.1.194, accepting a deferred Bluetooth LE connection walks the connection's channel list without the lock that guards it. A program with a Bluetooth socket and a nearby device connecting at the same moment can corrupt that list. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
-      "date": "2026-12-08",
+      "fixed_release": "6.1.194-plinius2",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/32d86e048d8e",
         "https://git.kernel.org/stable/c/878dd63b2828",
@@ -1312,7 +1321,8 @@
     "CVE-2026-139085": {
       "status": "affected",
       "note": "Shutting down a Bluetooth L2CAP socket while it is still connecting can close its channel without the connection lock (6.1.194). Any program can open such a socket and race the two calls. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
-      "date": "2026-12-08",
+      "fixed_release": "6.1.194-plinius2",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/6dbe2ac00eb3",
         "https://git.kernel.org/stable/c/79ff49a72c06",
@@ -1322,7 +1332,8 @@
     "CVE-2026-90256": {
       "status": "affected",
       "note": "When a Bluetooth link times out, the kernel reads its L2CAP connection without a lock while the connection may be freed at the same time (6.1.194). A nearby device that connects and drops the link can reach it, though the timing is hard to hit. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 with a fix for 6.1: a lock of its own instead of the new field upstream adds to the connection.",
-      "date": "2026-12-08",
+      "fixed_release": "6.1.194-plinius2",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/0fa448369c87",
         "https://git.kernel.org/stable/c/2b66c83ff175",
@@ -1331,8 +1342,9 @@
     },
     "CVE-2026-143777": {
       "status": "mitigated",
-      "note": "Bluetooth pairing stores a new link key without a lock, so removing a paired device at the same moment can free the key in use. It needs a nearby device pairing exactly while a device is removed on the phone.",
-      "date": "2026-12-08",
+      "note": "Bluetooth pairing stores a new link key without a lock, so removing a paired device at the same moment can free the key in use. It needs a nearby device pairing exactly while a device is removed on the phone. Fixed in plinius-kernel 6.1.194-3 with a fix for 6.1: one lock of its own for the link keys instead of the new field upstream adds to the controller.",
+      "fixed_release": "6.1.194-plinius3",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/8cc94f3e103b",
         "https://git.kernel.org/stable/c/bd5b45b9b8f0",
@@ -1341,8 +1353,9 @@
     },
     "CVE-2026-142910": {
       "status": "mitigated",
-      "note": "Seeking in an audio stream can sync its buffer while another thread frees it. The phone's sound drivers use buffers that need no sync, so the race only reads a freed flag; using it further would also need that memory to be reused in time.",
-      "date": "2026-12-08",
+      "note": "Seeking in an audio stream can sync its buffer while another thread frees it. The phone's sound drivers use buffers that need no sync, so the race only reads a freed flag; using it further would also need that memory to be reused in time. Fixed in plinius-kernel 6.1.194-3 (the fix backported).",
+      "fixed_release": "6.1.194-plinius3",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/2e9df5034277",
         "https://git.kernel.org/stable/c/8b28ac0d33f6",
@@ -1351,8 +1364,9 @@
     },
     "CVE-2026-142913": {
       "status": "mitigated",
-      "note": "Asking an audio stream for its delay can sync its buffer while another thread frees it. The phone's sound drivers use buffers that need no sync, so the race only reads a freed flag; using it further would also need that memory to be reused in time.",
-      "date": "2026-12-08",
+      "note": "Asking an audio stream for its delay can sync its buffer while another thread frees it. The phone's sound drivers use buffers that need no sync, so the race only reads a freed flag; using it further would also need that memory to be reused in time. Fixed in plinius-kernel 6.1.194-3 (the fix backported).",
+      "fixed_release": "6.1.194-plinius3",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/50f413b83b31",
         "https://git.kernel.org/stable/c/d34c692c6449",
@@ -1361,8 +1375,9 @@
     },
     "CVE-2026-143136": {
       "status": "mitigated",
-      "note": "Packet merging (GRO) can keep reading the start of a received packet after that memory was given back. Here only reads of a few header bytes are possible: the write case needs VXLAN or ESP offload, which the kernel does not build, and the packets must arrive entirely in page fragments.",
-      "date": "2026-12-08",
+      "note": "Packet merging (GRO) can keep reading the start of a received packet after that memory was given back. Here only reads of a few header bytes are possible: the write case needs VXLAN or ESP offload, which the kernel does not build, and the packets must arrive entirely in page fragments. Fixed in plinius-kernel 6.1.194-3 (the fix ported to 6.1).",
+      "fixed_release": "6.1.194-plinius3",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/98d949a15ff9",
         "https://git.kernel.org/stable/c/b7cbb656d61e",
@@ -1372,7 +1387,8 @@
     "CVE-2026-143150": {
       "status": "affected",
       "note": "Accepting a TCP Fast Open connection can free a connection request that is still in use. The phone offers no Fast Open server, but a program without root can turn one on inside its own user and network namespace and race it there. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 with a fix for 6.1: every accept takes the Fast Open lock.",
-      "date": "2026-12-08",
+      "fixed_release": "6.1.194-plinius2",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/62754aad50d0",
         "https://git.kernel.org/stable/c/8a8043bb3b70",
@@ -1392,7 +1408,8 @@
     "CVE-2026-143210": {
       "status": "affected",
       "note": "Failed zerocopy TCP sends leave their memory accounting behind, and repeating them can wrap a counter and free the socket while it is still in use. Any program can use zerocopy sends. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
-      "date": "2026-12-08",
+      "fixed_release": "6.1.194-plinius2",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/8b67debdfbf6",
         "https://git.kernel.org/stable/c/b6472e8db250",
@@ -1402,7 +1419,8 @@
     "CVE-2026-143234": {
       "status": "affected",
       "note": "Freeing a packet whose data was handed on can put a cloned packet's memory back into the wrong cache. Such packets come from IPv4 reassembly, which a program without root can drive inside its own user and network namespace. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
-      "date": "2026-12-08",
+      "fixed_release": "6.1.194-plinius2",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/48b5f549f30d",
         "https://git.kernel.org/stable/c/80abb36be1ad",
@@ -1411,8 +1429,8 @@
     },
     "CVE-2026-143557": {
       "status": "mitigated",
-      "note": "Pinning pages does not stop before a large file page's reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold.",
-      "date": "2026-12-08",
+      "note": "Pinning pages does not stop before a large file page's reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold. From plinius-security 0.1-30 on, tmpfs gets no large pages at all, even when a mount asks for them.",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/2d9bcd380585",
         "https://git.kernel.org/stable/c/322a32c7077e",
@@ -1421,8 +1439,8 @@
     },
     "CVE-2026-143558": {
       "status": "mitigated",
-      "note": "Splicing a large file page into pipes does not stop before its reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold.",
-      "date": "2026-12-08",
+      "note": "Splicing a large file page into pipes does not stop before its reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold. From plinius-security 0.1-30 on, tmpfs gets no large pages at all, even when a mount asks for them.",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/1c10155fa2da",
         "https://git.kernel.org/stable/c/4a5ea8b18be1",
@@ -1431,8 +1449,8 @@
     },
     "CVE-2026-143559": {
       "status": "mitigated",
-      "note": "Mapping a large file page many times does not stop before its reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold.",
-      "date": "2026-12-08",
+      "note": "Mapping a large file page many times does not stop before its reference count overflows. On the phone only tmpfs mounted with huge pages has such pages, and an overflow needs billions of references, more than the phone's memory can hold. From plinius-security 0.1-30 on, tmpfs gets no large pages at all, even when a mount asks for them.",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/26b8f029ce52",
         "https://git.kernel.org/stable/c/33bd8d2b188e",
@@ -1442,7 +1460,8 @@
     "CVE-2026-143604": {
       "status": "affected",
       "note": "A FUSE file system can make a directory listing use an inode that was just freed. Any program can run a FUSE file system and time the race. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.194-2 (the fix backported).",
-      "date": "2026-12-08",
+      "fixed_release": "6.1.194-plinius2",
+      "date": "2026-12-10",
       "sources": [
         "https://git.kernel.org/stable/c/460f141e39db",
         "https://git.kernel.org/stable/c/7c3ceff79a9f",

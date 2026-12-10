@@ -2,7 +2,7 @@
 
 pkgname=plinius-security
 pkgver=0.1
-pkgrel=29
+pkgrel=30
 pkgdesc="Data for the Device Security page: password ratings, known vulnerabilities of the installed packages and the kernel; post-quantum key exchange first in GnuTLS"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -25,20 +25,22 @@ source=(pwrate.h
 	plinius-cve.hook
 	assessments.json
 	plinius-security.sysusers
+	plinius-security.tmpfiles
 	plinius-gnutls-pq
 	plinius-gnutls-pq.hook
 	LICENSE)
 sha256sums=('7ab2f668824978e0cd66daab7e91b566be8d0d4370902ed9325c3849b519e189'
 	'899daeb730c4e1743e01b5f7f232838037873c8c41801a30929a4885fe27a47d'
 	'd9c9f15f389ca092dc0cfe49cf5ce08898dca7a430eab2aefe34a32c1e6e5f60'
-	'972e43cee8ab6569746024757df9d8b179594249c719c59427d6f0d612be82cb'
+	'5da7a4f029fa69adb8633bb21963115932c7245a0b3edb791a85d110006d1eab'
 	'05d07034eacbf3a87993d0ad34610f69183920dc401f75417b4cb8ec645de2a6'
 	'8c6e0ea542407cbd9e3ab69d16d7cf74eb5789e9045b206bdf2a6f6454e987c6'
 	'724d713dcbb66fc0f40b65bb70968d10bd573d7784e79ca36138e1262b51c473'
 	'356b96dab912feb6dc27f1fe40771774c9c2455b8b7df26174171b2265c09fd6'
 	'b7fc619d41302b39eac6e90821766f3a59291b6bda514bca1061cc76bc8864a6'
-	'cdf1f2f08b434daf13af2f6e223bba9063e6e23c95474adb3d3c074fa7cdbf14'
+	'20388cab7eccfeac33a39102075318983da230ebcbf11c1ab023adf746fe0406'
 	'ed59809ff3f5cd902f21394a95cd3b750c25b530c33061dbb49eb78f406b7cbd'
+	'308e1b8c0cf84b8f2473639519be6941b8bd9005f4701dbb1aaded667040c356'
 	'e6d1f04267c1033eebc6316aaf9b48f1cd6d582aae02dd5df4aff5e3a9b5e7ca'
 	'ab79dafd62651a4815455021a47088fc2b1b629683599a2dc09c904c45ae72ed'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
@@ -73,5 +75,6 @@ package() {
 	install -Dm644 assessments.json -t "$pkgdir/usr/share/plinius-security"
 	# User of plinius-cve-update; its state directory stays readable for GNOME Settings
 	install -Dm644 plinius-security.sysusers "$pkgdir/usr/lib/sysusers.d/plinius-security.conf"
+	install -Dm644 plinius-security.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/plinius-security.conf"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }
