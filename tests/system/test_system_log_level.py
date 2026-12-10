@@ -115,8 +115,13 @@ def test_the_android_container_keeps_the_default(installed):
     assert not list(installed.glob(f"usr/lib/systemd/*/lxc-android-config.service.d/{DROPIN.name}"))
 
 
-def test_ofono_stderr_is_stored(installed):
-    # ofono.service comes from ofono-sailfish; its drop-in of ours carries the level, so what
-    # ofonod writes before an abort (GLib, libdbus) is kept
+def test_ofono_stderr_is_stored_its_trace_is_not(installed):
+    # ofono.service comes from ofono-sailfish with StandardError=null; our drop-in sends stderr to
+    # the journal at a level it keeps, so what ofonod writes before an abort (GLib, libdbus) stays.
+    # stdout is ofonod's radio trace with hex dumps: at notice it would flood the journal (0.5-110
+    # stored about 2400 lines in the first five minutes), so it goes nowhere, as before
     conf = installed / "usr/lib/systemd/system/ofono.service.d/plinius.conf"
-    assert settings(conf)["Service"]["SyslogLevel"] == "notice"
+    service = settings(conf)["Service"]
+    assert service["StandardError"] == "journal"
+    assert service["StandardOutput"] == "null"
+    assert service["SyslogLevel"] == "notice"
