@@ -1,5 +1,8 @@
+plinius.ai
 plinius.avahi-daemon
 plinius.bluetoothd
+plinius.calls
+plinius.chatty
 plinius.cupsd
 plinius.dnsfilter
 plinius.geoclue
@@ -10,4 +13,5 @@ plinius.nfcd
 plinius.obexd
 plinius.ofono2mm
 plinius.ofonod
+plinius.ssh
 plinius.wpa_supplicant

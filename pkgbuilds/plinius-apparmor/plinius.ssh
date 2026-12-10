@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# AppArmor profile of the phone (plinius-apparmor), entered by sshd through AppArmorProfile= in
+# its systemd drop-in. Every SSH session inherits it: sshd-session, PAM, the shell and whatever
+# runs in it, as root or as the user.
+abi <abi/4.0>,
+include <tunables/global>
+
+# A label, not a confinement (docs/PLAN-SANDBOX.md B5). Logging in over SSH takes a key of the
+# owner (plinius-ssh), and ofono2mm lets a session send SMS and place calls without a question
+# on the phone: PhoneBridge's agent runs in one (ssh starts `python3 -c` and sends the agent on
+# stdin, so there is no program of its own to attach a profile to), mmcli over SSH too. An app on
+# the phone cannot get this label: it does not run under sshd, and the kernel (plinius-kernel
+# 0013) keeps a user's unconfined process from changing its profile.
+#
+# Everything is allowed except changing the profile: a session may only drop the label
+# (unconfined) or enter a container's (lxc-attach into Waydroid as root). Programs with a profile
+# of their own get it when the session starts them (pix); the rest keep this label.
+# Complain mode first: a rule class missing here must not lock anyone out of SSH.
+profile plinius.ssh flags=(complain, attach_disconnected) {
+  /{,**} rwlkm,
+  /** pix,
+  capability,
+  network,
+  signal,
+  ptrace,
+  unix,
+  dbus,
+  mount, remount, umount, pivot_root,
+  mqueue,
+  userns,
+  io_uring,
+  change_profile -> unconfined,
+  change_profile -> plinius.waydroid,
+}

@@ -1,27 +1,27 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 # AppArmor profiles of the phone, loaded by a service of their own (plinius-apparmor-load), not
-# by Arch's apparmor.service with its ~150 untried profiles. Each service enters its profile
-# through AppArmorProfile= in a drop-in; "-" before the name: a missing profile never keeps a
-# service from starting. Profiles start in complain mode and go to enforce one by one, once
-# the logged accesses are in their rules (tools/aa-denials.sh).
+# by Arch's apparmor.service with its ~150 untried profiles. Each system service enters its
+# profile through AppArmorProfile= in a drop-in; "-" before the name: a missing profile never
+# keeps a service from starting. Programs of the user (user units, apps) get theirs by attachment
+# to their path: a user's unconfined process may not choose a profile (plinius-kernel 0013).
+# Profiles start in complain mode and go to enforce one by one, once the logged accesses are in
+# their rules (tools/aa-denials.sh). ssh, chatty, calls and ai are labels rather than
+# confinements: services trust them (docs/PLAN-SANDBOX.md).
 pkgname=plinius-apparmor
 pkgver=0.1
-pkgrel=10
-pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius"
+pkgrel=11
+pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius, and the labels of SSH, Messages, Phone and the assistant"
 arch=(any)
 license=(MIT)
 depends=(apparmor systemd)
 install=plinius-apparmor.install
-_profiles=(avahi-daemon bluetoothd cupsd dnsfilter geoclue gnss-nmea-bridge mmsd netlogd nfcd obexd ofono2mm
-	ofonod wpa_supplicant)
+_profiles=(ai avahi-daemon bluetoothd calls chatty cupsd dnsfilter geoclue gnss-nmea-bridge mmsd netlogd nfcd
+	obexd ofono2mm ofonod ssh wpa_supplicant)
 # systemd unit -> profile
 _units=(avahi-daemon:avahi-daemon bluetooth:bluetoothd cups:cupsd plinius-dnsfilter:dnsfilter
 	geoclue:geoclue gnss-nmea-bridge:gnss-nmea-bridge plinius-netlogd:netlogd nfcd:nfcd
-	ModemManager:ofono2mm ofono:ofonod wpa_supplicant:wpa_supplicant)
-# systemd user unit -> profile: services of the session that take data from outside (an MMS by
-# SMS, a paired Bluetooth device); a user unit can enter a profile too (AppArmorProfile=)
-_user_units=(mmsd:mmsd obex:obexd)
+	ModemManager:ofono2mm ofono:ofonod sshd:ssh wpa_supplicant:wpa_supplicant)
 source=(plinius-apparmor-load
 	plinius-apparmor.service
 	60-plinius-apparmor-audit.conf
@@ -31,20 +31,24 @@ source=(plinius-apparmor-load
 sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
 	'bcf7b16a1d3df228bad36fc376da30922f26a17132bd2acc0e48751f291b8114'
 	'b9cc4f8cd1300c2801a8f2228973347500413db2eaa8f92744612b6cfdb20bb9'
-	'a3eb1c94c7b027e32ef8a8d7c053d4b174f1ccc09a0422629d1fd53e4e1f1135'
+	'9059f1613341ae2f1817c97a201b88155a67393c13dbccea7dba91554c7ff9e2'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
+	'11c5bbdedfa2468719b143e7af2bc1b6f1cfd5d43090ea9c2a1b71a608ebe859'
 	'192c405e21faf5ba2b3abdfd33a5a16d7c6229e31cf5e1e44256b11acc8bc4ba'
 	'01520b15af1bbdad7bcc1f0c05b53bf6e9b1856ae29cbc72acbbc8e3504233ae'
+	'7cd07f6841234a0354010a172592907cb705c32faaf5d748ea8e841d55bcacbb'
+	'b4e5c5c45c1946af5379699d64857aa367d26a8ac0edc49dbee08b3b75eeb536'
 	'7fcbc98346dea478b523ac73ec42aa000eb34498eeac650b08804c72910d37db'
 	'4518b1f3d021a3af90c6fd8d309b4c7e4eb79d527bf8fe06fc4c48a5674ec8ac'
 	'4acb6873ad0d167044fea5a388b8a9c80ef9730ab73c0f6cf551189c42e980b3'
 	'2b71f460f260a6ef7a4d5474fba65f4a31648c4c072ea1fe0dd68c01c39e1828'
-	'99ce9484d460b7dbf7dfc853dfe818e374a1889d00f9b5cab0ac1dd0bb5d0e43'
+	'0330814dd9171d967dec01d389933664fcf7d6ab70d09d05943f53a852bae689'
 	'057a065b6615a4cee8c70e2894e0f08b4e03743f43d09ad82e3e6741da082ce1'
 	'f74ba9adb65476637468bb38e67f441ead7eef73774d19d45be32d1b0a3f7246'
-	'e04bde4a7c81007c3b92f54e57f79bebda72fcc227025b75161c094f84c952c6'
+	'b366607fc99a10e509a7e0b0a085bdee27cb0612106fae1c53e02c4ab98e8fc0'
 	'fa8345aebc4705c4200f18f1c06afe3e3472e0962c3669902c3f6a4c23e2cd87'
 	'44ab36010362450096f1ac29b40f6cb3fb1bb22bb5d2d4b0a1dacb28ab0c5712'
+	'59c15fde350e8824434c49178baf225d1fed50758119530c81300f8b18080498'
 	'5e916ac255c44a4fd250fba7612bf28f8abe9e2c04d1a86e04267cee69013fa5')
 
 
@@ -72,12 +76,6 @@ package() {
 		printf '%s\n' "# plinius-apparmor: the service runs in its AppArmor profile (\"-\": none loaded, none used)" \
 			'[Service]' "AppArmorProfile=-plinius.${u#*:}" \
 			> "$pkgdir/usr/lib/systemd/system/${u%%:*}.service.d/80-plinius-apparmor.conf"
-	done
-	for u in "${_user_units[@]}"; do
-		install -d "$pkgdir/usr/lib/systemd/user/${u%%:*}.service.d"
-		printf '%s\n' "# plinius-apparmor: the service runs in its AppArmor profile (\"-\": none loaded, none used)" \
-			'[Service]' "AppArmorProfile=-plinius.${u#*:}" \
-			> "$pkgdir/usr/lib/systemd/user/${u%%:*}.service.d/80-plinius-apparmor.conf"
 	done
 	install -d -m755 "$pkgdir/etc/plinius-apparmor"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"

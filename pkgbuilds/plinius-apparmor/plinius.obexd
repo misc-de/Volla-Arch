@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: MIT
-# AppArmor profile of the phone (plinius-apparmor), entered through AppArmorProfile= in the
-# service's systemd drop-in (here a user unit). Starting profile in complain mode: it logs what the
-# service does beyond these rules; the rules are completed from those messages (tools/aa-denials.sh)
-# before the profile goes to enforce. attach_disconnected: as for the system services.
+# AppArmor profile of the phone (plinius-apparmor), attached to the program's path (obex.service,
+# a user unit): a user's service manager may no longer put a service into a profile with
+# AppArmorProfile= (plinius-kernel 0013). Starting profile in complain mode: it logs what the
+# service does beyond these rules; the rules are completed from those messages
+# (tools/aa-denials.sh) before the profile goes to enforce. attach_disconnected: as for the
+# system services.
 abi <abi/4.0>,
 include <tunables/global>
 
 # obexd (bluez-obex-plinius): OBEX over Bluetooth for paired devices, the phone book (PBAP) from
 # evolution-data-server and file transfers. Data from other devices: added 12.11.2026.
-profile plinius.obexd flags=(complain, attach_disconnected) {
+profile plinius.obexd /usr/lib/bluetooth/obexd flags=(complain, attach_disconnected) {
   include <abstractions/base>
   include <abstractions/nameservice-strict>
   include <abstractions/dbus-strict>

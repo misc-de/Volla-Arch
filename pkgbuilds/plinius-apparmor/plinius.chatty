@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# AppArmor profile of the phone (plinius-apparmor), attached to the program's path: Chatty gets it
+# whoever starts it (Phosh, D-Bus activation, a shell).
+abi <abi/4.0>,
+include <tunables/global>
+
+# Chatty (Messages): sends SMS and MMS without a question on the phone (ofono2mm trusts the label,
+# docs/PLAN-SANDBOX.md B4). The label is what matters here, so everything is allowed except what
+# would let another program run its code under it:
+# - no executable mappings from places a program of the user can write to (LD_PRELOAD, plugins
+#   or modules dropped into the home directory, /tmp, /dev/shm, the runtime directory);
+# - programs Chatty starts (a browser for a link) get their own profile or none (pux), never this
+#   label; no change of profile.
+# Purple's plugins load from /usr/lib/purple-2, which stays allowed.
+profile plinius.chatty /usr/bin/chatty flags=(attach_disconnected) {
+  /{,**} rwlkm,
+  /** pux,
+  deny @{HOME}/** m,
+  deny /tmp/** m,
+  deny /var/tmp/** m,
+  deny /dev/shm/** m,
+  deny @{run}/user/** m,
+  capability,
+  network,
+  signal,
+  ptrace,
+  unix,
+  dbus,
+  mount, remount, umount, pivot_root,
+  mqueue,
+  userns,
+  io_uring,
+}

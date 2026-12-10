@@ -1,8 +1,16 @@
 # pacman install script of plinius-apparmor: loads the profiles at once. A service enters its
-# profile at its next start (systemd's AppArmorProfile=), so nothing running changes now.
+# profile at its next start (systemd's AppArmorProfile=), a program with an attached profile at
+# its next start, so nothing running changes now.
+#
+# Loaded through plinius-apparmor.service, i.e. by systemd: pacman may run in an SSH session,
+# which has a profile of its own (plinius.ssh), and a confined process may not load policy. Only
+# where systemd is not running (the image build's chroot) the loader runs directly.
 
 post_install() {
 	systemctl daemon-reload 2>/dev/null || true
+	if [ -d /run/systemd/system ] && systemctl restart plinius-apparmor.service 2>/dev/null; then
+		return 0
+	fi
 	/usr/lib/plinius-apparmor/plinius-apparmor-load || true
 }
 

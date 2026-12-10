@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+# AppArmor profile of the phone (plinius-apparmor), attached to the program's path: the voice
+# assistant (plinius-ai-assistant.service, a user unit) gets it when the user's service manager
+# starts it.
+abi <abi/4.0>,
+include <tunables/global>
+
+# The voice assistant: asks Messages to send an SMS (org.plinius.Chatty1.SendSms) and Phone to
+# dial (org.plinius.Calls1.Dial) once the person confirmed by voice. Both accept these requests
+# only from this label (docs/PLAN-SANDBOX.md B4), so everything is allowed except what would let
+# another program run its code under it:
+# - no executable mappings from places a program of the user can write to (a native module
+#   dropped into the home directory, /tmp, /dev/shm, the runtime directory). Python itself runs
+#   with -I, so PYTHONPATH and the user's site-packages are ignored;
+# - programs it starts get their own profile or none (pux), never this label; no change of
+#   profile.
+profile plinius.ai /usr/lib/plinius-ai/plinius-ai-assistant flags=(attach_disconnected) {
+  /{,**} rwlkm,
+  /** pux,
+  deny @{HOME}/** m,
+  deny /tmp/** m,
+  deny /var/tmp/** m,
+  deny /dev/shm/** m,
+  deny @{run}/user/** m,
+  capability,
+  network,
+  signal,
+  ptrace,
+  unix,
+  dbus,
+  mount, remount, umount, pivot_root,
+  mqueue,
+  userns,
+  io_uring,
+}

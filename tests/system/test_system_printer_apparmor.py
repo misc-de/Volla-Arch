@@ -174,14 +174,46 @@ def test_apparmor_pre_remove_unloads_every_profile(tmp_path, fake_bin):
     script = scriptlet("plinius-apparmor", tmp_path, {
         "/usr/share/plinius-apparmor/profiles": profiles,
         "/usr/lib/plinius-apparmor/plinius-apparmor-load": fake_bin.stub("load"),
+        "/run/systemd/system": tmp_path / "no-systemd",
     })
     env = fake_bin.env(isolated=True)
     assert call_scriptlet(script, "pre_remove", env).returncode == 0
     assert fake_bin.calls("apparmor_parser") == [["--remove", str(profiles / "plinius.x")],
                                                  ["--remove", str(profiles / "plinius.y")]]
+
+
+def install_script(tmp_path, fake_bin, *, systemd):
+    run_dir = tmp_path / "run-systemd"
+    if systemd:
+        run_dir.mkdir()
+    return scriptlet("plinius-apparmor", tmp_path, {
+        "/usr/lib/plinius-apparmor/plinius-apparmor-load": fake_bin.stub("load", "exit 1"),
+        "/run/systemd/system": run_dir,
+    })
+
+
+def test_apparmor_upgrade_loads_through_systemd(tmp_path, fake_bin):
+    # pacman may run in an SSH session (profile plinius.ssh), which may not load policy itself
     fake_bin.stub("systemctl")
-    fake_bin.stub("load", "exit 1")
-    assert call_scriptlet(script, "post_upgrade", env).returncode == 0
+    script = install_script(tmp_path, fake_bin, systemd=True)
+    assert call_scriptlet(script, "post_upgrade", fake_bin.env(isolated=True)).returncode == 0
+    assert fake_bin.calls("systemctl") == [["daemon-reload"], ["restart", "plinius-apparmor.service"]]
+    assert fake_bin.calls("load") == []
+
+
+def test_apparmor_install_loads_directly_when_systemd_fails(tmp_path, fake_bin):
+    fake_bin.stub("systemctl", '[ "$1" = restart ] && exit 1; exit 0')
+    script = install_script(tmp_path, fake_bin, systemd=True)
+    assert call_scriptlet(script, "post_install", fake_bin.env(isolated=True)).returncode == 0
+    assert fake_bin.calls("load") == [[]]
+
+
+def test_apparmor_install_without_systemd_loads_directly(tmp_path, fake_bin):
+    # The image build's chroot: no service manager, a failing loader does not fail the install
+    fake_bin.stub("systemctl", "exit 1")
+    script = install_script(tmp_path, fake_bin, systemd=False)
+    assert call_scriptlet(script, "post_install", fake_bin.env(isolated=True)).returncode == 0
+    assert fake_bin.calls("systemctl") == [["daemon-reload"]]
     assert fake_bin.calls("load") == [[]]
 
 
@@ -211,10 +243,66 @@ def test_profile_file_declares_its_own_name(name):
 
 
 def test_every_dropin_points_at_a_packaged_profile():
-    profiles, units, user_units = pkgbuild_arrays("_profiles", "_units", "_user_units")
-    for entry in units + user_units:
+    profiles, units = pkgbuild_arrays("_profiles", "_units")
+    for entry in units:
         unit, profile = entry.split(":")
         assert profile in profiles, entry
+
+
+def profile_head(name):
+    m = re.search(r"^profile\s+(\S+)(?:\s+(/\S+))?\s+flags=\(([^)]*)\)\s*\{$",
+                  (AA / name).read_text(), re.M)
+    assert m, name
+    return m.group(2), [f.strip() for f in m.group(3).split(",")]
+
+
+def rules(name):
+    body = (AA / name).read_text().split("{", 1)[1].rsplit("}", 1)[0]
+    return [l.strip() for l in body.splitlines() if l.strip() and not l.strip().startswith("#")]
+
+
+@pytest.mark.parametrize("name,path", [
+    ("plinius.mmsd", "/usr/lib/mmsd/main.py"),        # /usr/bin/mmsd links to it
+    ("plinius.obexd", "/usr/lib/bluetooth/obexd"),
+    ("plinius.chatty", "/usr/bin/chatty"),
+    ("plinius.calls", "/usr/bin/gnome-calls"),
+    ("plinius.ai", "/usr/lib/plinius-ai/plinius-ai-assistant"),
+])
+def test_programs_of_the_user_attach_by_path(name, path):
+    # A user's service manager or Phosh may not put a process into a profile (plinius-kernel
+    # 0013): these profiles must find their program by its path
+    assert profile_head(name)[0] == path
+
+
+@pytest.mark.parametrize("name", ["plinius.chatty", "plinius.calls", "plinius.ai"])
+def test_trusted_app_labels_keep_foreign_code_out(name):
+    attach, flags = profile_head(name)
+    r = rules(name)
+    # Enforced from the start: the deny rules are the point, everything else is allowed
+    assert "complain" not in flags
+    for place in ("@{HOME}/**", "/tmp/**", "/var/tmp/**", "/dev/shm/**", "@{run}/user/**"):
+        assert f"deny {place} m," in r
+    # Programs they start never carry the label; the label never changes
+    assert "/** pux," in r
+    assert not [l for l in r if l.startswith("change_profile")]
+    assert not [l for l in r if re.search(r"\b(ix|pix|Ix|PIx)\b", l)]
+
+
+def test_ssh_sessions_keep_their_label_and_may_only_drop_it():
+    attach, flags = profile_head("plinius.ssh")
+    r = rules("plinius.ssh")
+    assert attach is None and "complain" in flags
+    assert "/** pix," in r
+    assert [l for l in r if l.startswith("change_profile")] == [
+        "change_profile -> unconfined,", "change_profile -> plinius.waydroid,"]
+
+
+def test_package_puts_sshd_and_no_user_unit_into_a_profile(tmp_path):
+    subprocess.run(["bash", "-c", f'set -e; cd "{AA}"; source PKGBUILD; pkgdir="{tmp_path}"; package'],
+                   check=True, capture_output=True, env={"PATH": "/usr/bin:/bin"})
+    dropin = tmp_path / "usr/lib/systemd/system/sshd.service.d/80-plinius-apparmor.conf"
+    assert "AppArmorProfile=-plinius.ssh" in dropin.read_text().splitlines()
+    assert not (tmp_path / "usr/lib/systemd/user").exists()
 
 
 def test_package_takes_the_messages_whole_through_the_audit_socket(tmp_path):
