@@ -270,7 +270,7 @@ struct fake_camera {
 	char id[8];
 	uint8_t lens_facing;
 	int32_t orientation;
-	bool plain, no_mfb, zero_step, small_range, all_sizes, no_manual;
+	bool plain, no_mfb, zero_step, small_range, all_sizes, no_manual, fixed_focus, no_regions;
 	/* live objects, to fire their callbacks */
 	ACameraDevice *device;
 	AImageReader *preview, *still;
@@ -312,6 +312,8 @@ static void parse_cameras(const char *spec)
 		fc->small_range = strchr(opt, 's');
 		fc->all_sizes = strchr(opt, 'a');
 		fc->no_manual = strchr(opt, 'm');
+		fc->fixed_focus = strchr(opt, 'f');
+		fc->no_regions = strchr(opt, 'r');
 	}
 }
 
@@ -328,6 +330,10 @@ static const char *tag_name(uint32_t tag)
 	switch (tag) {
 	case TAG_CONTROL_AE_EXPOSURE_COMPENSATION: return "AE_EXPOSURE_COMPENSATION";
 	case TAG_CONTROL_AE_MODE: return "AE_MODE";
+	case TAG_CONTROL_AE_REGIONS: return "AE_REGIONS";
+	case TAG_CONTROL_AF_MODE: return "AF_MODE";
+	case TAG_CONTROL_AF_REGIONS: return "AF_REGIONS";
+	case TAG_CONTROL_AF_TRIGGER: return "AF_TRIGGER";
 	case TAG_JPEG_GPS_COORDINATES: return "GPS_COORDINATES";
 	case TAG_JPEG_GPS_TIMESTAMP: return "GPS_TIMESTAMP";
 	case TAG_SENSOR_EXPOSURE_TIME: return "EXPOSURE_TIME";
@@ -426,6 +432,10 @@ static int f_get_const_entry(const ACameraMetadata *m, uint32_t tag, ACameraMeta
 	static const uint8_t capabilities[] = {0, 1, 5}, no_manual[] = {0, 5};
 	static const int32_t iso_range[] = {100, 6400};
 	static const int64_t exposure_range[] = {100000, 400000000};
+	/* Autofocus as the 64MP camera offers it (off, auto, continuous video and picture, and 40
+	 * beyond the mask), the fixed-focus cameras only off; a 4:3 array with a margin */
+	static const uint8_t af_modes[] = {0, 1, 3, 4, 40}, fixed_focus[] = {0};
+	static const int32_t array[] = {8, 8, 4000, 3000}, regions[] = {1, 0, 1};
 	const struct fake_camera *fc = m->fc;
 	memset(e, 0, sizeof(*e));
 	e->tag = tag;
@@ -465,6 +475,17 @@ static int f_get_const_entry(const ACameraMetadata *m, uint32_t tag, ACameraMeta
 	case TAG_CONTROL_AE_COMPENSATION_STEP:
 		e->count = 1;
 		e->data.r = fc->zero_step ? &zero : fc->small_range ? &odd : &step;
+		return 0;
+	case TAG_CONTROL_AF_AVAILABLE_MODES:
+		e->count = fc->fixed_focus ? 1 : SPA_N_ELEMENTS(af_modes);
+		e->data.u8 = fc->fixed_focus ? fixed_focus : af_modes;
+		return 0;
+	case TAG_SENSOR_INFO_ACTIVE_ARRAY_SIZE: e->count = 4; e->data.i32 = array; return 0;
+	case TAG_CONTROL_MAX_REGIONS:
+		if (fc->no_regions)
+			return -1;
+		e->count = 3;
+		e->data.i32 = regions;
 		return 0;
 	case TAG_SCALER_AVAILABLE_STREAM_CONFIGURATIONS:
 		e->count = fc->all_sizes ? 16 : SPA_N_ELEMENTS(configs);
@@ -601,7 +622,11 @@ static int f_add_target(ACaptureRequest *r, const ACameraOutputTarget *t)
 
 static int f_set_i32(ACaptureRequest *r, uint32_t tag, uint32_t count, const int32_t *v)
 {
-	say("ndk set %s %s %s=%d", r->fc->id, template_name(r->template_id), tag_name(tag), count ? v[0] : -1);
+	/* one value as it is, more (a region) joined by commas, none (the entry removed) as -1 */
+	char values[128] = "-1";
+	for (uint32_t i = 0, n = 0; i < count && n < sizeof(values); i++)
+		n += snprintf(values + n, sizeof(values) - n, "%s%d", i ? "," : "", v[i]);
+	say("ndk set %s %s %s=%s", r->fc->id, template_name(r->template_id), tag_name(tag), values);
 	return 0;
 }
 
@@ -661,6 +686,11 @@ static int f_capture(ACameraCaptureSession *s, ACameraCaptureSession_captureCall
 	if (fails("ACameraCaptureSession_capture")) {
 		say("ndk ACameraCaptureSession_capture %s failed", s->fc->id);
 		return FAIL_CODE;
+	}
+	if (requests[0]->template_id == TEMPLATE_PREVIEW) {
+		/* a single preview request (the autofocus trigger): no still comes of it */
+		say("ndk ACameraCaptureSession_capture %s preview n=%d", s->fc->id, n);
+		return 0;
 	}
 	pthread_mutex_lock(&ndk_lock);
 	s->fc->capture_callbacks = *cb;

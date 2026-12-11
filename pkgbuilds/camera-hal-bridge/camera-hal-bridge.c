@@ -36,6 +36,13 @@
 // the app got with the user's consent; the HAL writes it into the photo's EXIF. Without one the
 // photo has none.
 //
+// Focus on a point: FocusAt takes a point of a streaming node's frame (as it goes out, upright for
+// portrait), where the user tapped the preview. The bridge turns it back onto the sensor, puts a
+// region for autofocus and one for auto exposure around it (on the part of the sensor the preview
+// shows) and starts one autofocus scan there. The point holds for FOCUS_HOLD_S, photos taken
+// meanwhile included; then the camera focuses continuously over the whole picture again. A camera
+// without autofocus (all but the 64MP one) only meters there.
+//
 // Uses per app: each time a camera starts streaming, the apps it streams to are told to
 // plinius-appaccess (CountUse on the system bus), which counts them for the app's page in GNOME
 // Settings. The app is the portal's app id of the consuming client (pipewire.access.portal.app_id,
@@ -112,6 +119,10 @@ static const struct size {
 #define OPEN_RETRIES_FAST 12 /* three seconds of tries before counting as really busy */
 #define OPEN_RETRY_FAST_MS 250
 #define OPEN_RETRY_SLOW_MS 1000
+#define FOCUS_HOLD_S 8	   /* how long a tapped point holds before focus is continuous again */
+#define AF_REGION_SIZE 0.15 /* the side of the autofocus region, of the preview's shorter side */
+#define AE_REGION_SIZE 0.3  /* the same for the exposure, which wants more than a spot */
+#define REGION_WEIGHT 1000  /* the highest Camera2 takes */
 
 /* The CSI port of the front sensor (sensor1) on the Volla Phone Plinius: runtime "active" while
  * it streams, whoever opened it (measured: the back cameras use ports 0 and 3, nothing is active
@@ -177,6 +188,15 @@ struct camera {
 	int32_t preview_iso;
 	int ae_min, ae_max; /* exposure compensation range, in steps */
 	double ae_step; /* EV per step, 0: no compensation */
+	uint32_t af_modes; /* bit per available CONTROL_AF_MODE_* */
+	int max_ae_regions, max_af_regions; /* 0 where the camera takes none, or the array is unknown */
+	int32_t array_width, array_height; /* the sensor's active pixel array, regions are in it */
+	bool focus_requested; /* FocusAt asked for focus_x, focus_y (the node's frame, 0..1) */
+	double focus_x, focus_y;
+	/* The camera thread's own: the tapped point's regions while it holds, and until when */
+	bool focus_held;
+	int32_t af_region[5], ae_region[5]; /* left, top, right, bottom, weight */
+	struct timespec focus_until; /* CLOCK_REALTIME, as the condition waits */
 	bool settings_dirty; /* a setting changed while open */
 	bool device_lost; /* the device went away or the service died */
 	bool session_closed;
@@ -461,7 +481,44 @@ static void on_session_state(void *context, ACameraCaptureSession *session) {}
 
 static void wake_orientation_thread(struct bridge *b);
 
-/* Puts the settings of the bus into a request. A scene the camera does not offer is auto. */
+/* A point of the node's frame (x from the left, y from the top, 0..1) on the sensor's frame: the
+ * node's frame is the sensor's turned clockwise by degrees, so this turns it back */
+static void frame_to_sensor(int degrees, double x, double y, double *sx, double *sy)
+{
+	switch (degrees) {
+	case 90: *sx = y; *sy = 1 - x; break;
+	case 180: *sx = 1 - x; *sy = 1 - y; break;
+	case 270: *sx = 1 - y; *sy = x; break;
+	default: *sx = x; *sy = y; break;
+	}
+}
+
+/* A square region around a point of the sensor's frame (sx, sy), its side size × the preview's
+ * shorter side, in the active array's pixels as Camera2 wants them. The preview shows the middle of
+ * the array in its own aspect ratio (the crop region is the whole array: no zoom), so the point
+ * lies in that part; the square stays inside the array. */
+static void focus_region(const struct camera *c, int width, int height, double sx, double sy, double size,
+			 int32_t region[5])
+{
+	double aw = c->array_width, ah = c->array_height, used_w = aw, used_h = ah;
+	if (aw * height > ah * width)
+		used_w = ah * width / height;
+	else
+		used_h = aw * height / width;
+	double side = size * (used_w < used_h ? used_w : used_h);
+	double left = (aw - used_w) / 2 + sx * used_w - side / 2;
+	double top = (ah - used_h) / 2 + sy * used_h - side / 2;
+	left = left < 0 ? 0 : left > aw - side ? aw - side : left;
+	top = top < 0 ? 0 : top > ah - side ? ah - side : top;
+	region[0] = (int32_t)lround(left);
+	region[1] = (int32_t)lround(top);
+	region[2] = (int32_t)lround(left + side);
+	region[3] = (int32_t)lround(top + side);
+	region[4] = REGION_WEIGHT;
+}
+
+/* Puts the settings of the bus into a request. A scene the camera does not offer is auto. Runs in
+ * the camera thread only, which alone keeps the tapped point (focus_held and its regions). */
 static void apply_settings(struct camera *c, ACaptureRequest *request)
 {
 	struct bridge *b = c->bridge;
@@ -486,6 +543,20 @@ static void apply_settings(struct camera *c, ACaptureRequest *request)
 		steps = steps < c->ae_min ? c->ae_min : steps > c->ae_max ? c->ae_max : steps;
 	}
 	ACaptureRequest_setEntry_i32(request, TAG_CONTROL_AE_EXPOSURE_COMPENSATION, 1, &steps);
+	/* Focus stays where the tap's scan put it while the point holds, else it follows the scene;
+	 * a camera that offers neither mode keeps its template's */
+	bool held = c->focus_held && (c->af_modes & (1u << CONTROL_AF_MODE_AUTO));
+	if (held || (c->af_modes & (1u << CONTROL_AF_MODE_CONTINUOUS_PICTURE))) {
+		uint8_t af = held ? CONTROL_AF_MODE_AUTO : CONTROL_AF_MODE_CONTINUOUS_PICTURE;
+		ACaptureRequest_setEntry_u8(request, TAG_CONTROL_AF_MODE, 1, &af);
+	}
+	/* The tapped point's regions while it holds; without them the whole picture counts */
+	if (c->max_af_regions > 0)
+		ACaptureRequest_setEntry_i32(request, TAG_CONTROL_AF_REGIONS, c->focus_held ? 5 : 0,
+					     c->focus_held ? c->af_region : NULL);
+	if (c->max_ae_regions > 0)
+		ACaptureRequest_setEntry_i32(request, TAG_CONTROL_AE_REGIONS, c->focus_held ? 5 : 0,
+					     c->focus_held ? c->ae_region : NULL);
 }
 
 /* The JPEG rotation the HAL wants: the sensor's mounting plus how the phone is held, seen from the
@@ -787,6 +858,40 @@ static int take_picture(struct camera *c, struct session *s)
 	return result;
 }
 
+/* Focuses and meters on the point FocusAt asked for, called and returning with c->lock held: the
+ * preview gets the point's regions, and one request of it starts an autofocus scan there. The
+ * point holds for FOCUS_HOLD_S from now, a new tap starts it over. */
+static void focus_at(struct camera *c, struct session *s)
+{
+	double sx, sy;
+	frame_to_sensor(c->orientation, c->focus_x, c->focus_y, &sx, &sy);
+	focus_region(c, c->sensor_width, c->sensor_height, sx, sy, AF_REGION_SIZE, c->af_region);
+	focus_region(c, c->sensor_width, c->sensor_height, sx, sy, AE_REGION_SIZE, c->ae_region);
+	c->focus_held = true;
+	clock_gettime(CLOCK_REALTIME, &c->focus_until);
+	c->focus_until.tv_sec += FOCUS_HOLD_S;
+	pthread_mutex_unlock(&c->lock);
+
+	apply_settings(c, s->preview_request);
+	ACameraCaptureSession_setRepeatingRequest(s->capture_session, &c->preview_callbacks, 1, &s->preview_request,
+						  NULL);
+	bool scan = c->af_modes & (1u << CONTROL_AF_MODE_AUTO);
+	if (scan) {
+		/* The NDK copies a request when it is queued: the trigger goes out once, the
+		 * repeating preview keeps none */
+		uint8_t trigger = CONTROL_AF_TRIGGER_START;
+		ACaptureRequest_setEntry_u8(s->preview_request, TAG_CONTROL_AF_TRIGGER, 1, &trigger);
+		int res = ACameraCaptureSession_capture(s->capture_session, &c->preview_callbacks, 1,
+							&s->preview_request, NULL);
+		trigger = CONTROL_AF_TRIGGER_IDLE;
+		ACaptureRequest_setEntry_u8(s->preview_request, TAG_CONTROL_AF_TRIGGER, 1, &trigger);
+		if (res != 0)
+			pw_log_warn("%s: cannot start the autofocus: %d", c->name, res);
+	}
+	pw_log_info("%s: %s at %.2f,%.2f of the sensor", c->name, scan ? "focus" : "metering", sx, sy);
+	pthread_mutex_lock(&c->lock);
+}
+
 /* Hands a finished capture to the bus thread, with c->lock held */
 static void finish_capture(struct camera *c, int result)
 {
@@ -911,6 +1016,7 @@ static void *camera_thread(void *data)
 		c->settings_dirty = false;
 		c->preview_exposure = 0; /* until this session's preview says */
 		c->preview_iso = 0;
+		c->focus_held = false; /* a new session focuses anew, a tap asked for meanwhile included */
 		pthread_mutex_unlock(&c->lock);
 		struct session s = {0};
 		bool open = open_session(c, &s);
@@ -927,6 +1033,11 @@ static void *camera_thread(void *data)
 				finish_capture(c, take_picture(c, &s));
 				continue;
 			}
+			if (c->focus_requested) {
+				c->focus_requested = false;
+				focus_at(c, &s);
+				continue;
+			}
 			if (c->settings_dirty) {
 				c->settings_dirty = false;
 				pthread_mutex_unlock(&c->lock);
@@ -934,6 +1045,14 @@ static void *camera_thread(void *data)
 				ACameraCaptureSession_setRepeatingRequest(s.capture_session, &c->preview_callbacks, 1,
 									  &s.preview_request, NULL);
 				pthread_mutex_lock(&c->lock);
+				continue;
+			}
+			if (c->focus_held) {
+				/* Until the tapped point has held long enough, then the whole picture again */
+				if (pthread_cond_timedwait(&c->cond, &c->lock, &c->focus_until) == ETIMEDOUT) {
+					c->focus_held = false;
+					c->settings_dirty = true;
+				}
 				continue;
 			}
 			pthread_cond_wait(&c->cond, &c->lock);
@@ -1403,6 +1522,21 @@ static void read_characteristics(struct camera *c, const ACameraMetadata *meta)
 	if (ACameraMetadata_getConstEntry(meta, TAG_CONTROL_AE_COMPENSATION_STEP, &e) == 0 && e.count == 1 &&
 	    e.data.r[0].denominator != 0)
 		c->ae_step = (double)e.data.r[0].numerator / e.data.r[0].denominator;
+	if (ACameraMetadata_getConstEntry(meta, TAG_CONTROL_AF_AVAILABLE_MODES, &e) == 0)
+		for (uint32_t i = 0; i < e.count; i++)
+			if (e.data.u8[i] < 32)
+				c->af_modes |= 1u << e.data.u8[i];
+	if (ACameraMetadata_getConstEntry(meta, TAG_SENSOR_INFO_ACTIVE_ARRAY_SIZE, &e) == 0 && e.count == 4 &&
+	    e.data.i32[2] > 0 && e.data.i32[3] > 0) {
+		c->array_width = e.data.i32[2];
+		c->array_height = e.data.i32[3];
+	}
+	/* Regions need the array they are in: without it the camera takes none from us */
+	if (c->array_width > 0 && ACameraMetadata_getConstEntry(meta, TAG_CONTROL_MAX_REGIONS, &e) == 0 &&
+	    e.count == 3) {
+		c->max_ae_regions = e.data.i32[0];
+		c->max_af_regions = e.data.i32[2];
+	}
 	/* The largest JPEG on offer, for cameras without an entry in camera_models, and the stream
 	 * sizes the HAL gives as YUV */
 	bool yuv[MAX_SIZES] = {false};
@@ -1790,6 +1924,36 @@ static int read_options(sd_bus_message *m, struct location *l, sd_bus_error *err
 	return 0;
 }
 
+/* The camera of node, if it streams and the caller of m gets its stream; else NULL with the
+ * answer's error in *res. what (picture, focus) names the refusal in the log. */
+static struct camera *callers_camera(struct bridge *b, sd_bus_message *m, const char *node, const char *what,
+				     sd_bus_error *error, int *res)
+{
+	struct camera *c = NULL;
+	for (int i = 0; i < b->n_cameras && !c; i++)
+		if (strcmp(b->cameras[i].name, node) == 0)
+			c = &b->cameras[i];
+	if (!c) {
+		*res = sd_bus_error_setf(error, SD_BUS_ERROR_INVALID_ARGS, "no camera node %s", node);
+		return NULL;
+	}
+	pthread_mutex_lock(&c->lock);
+	bool active = c->active;
+	pthread_mutex_unlock(&c->lock);
+	if (!active) {
+		*res = sd_bus_error_setf(error, SD_BUS_ERROR_NOT_SUPPORTED, "%s is not streaming", node);
+		return NULL;
+	}
+	/* Not with c->lock held: the PipeWire thread takes it with the thread loop's lock */
+	uint32_t pid = sender_pid(m);
+	if (!pid || !gets_stream(c, pid)) {
+		pw_log_warn("%s: %s refused to process %u, which does not get the stream", node, what, pid);
+		*res = sd_bus_error_setf(error, SD_BUS_ERROR_ACCESS_DENIED, "%s: only for who gets its stream", node);
+		return NULL;
+	}
+	return c;
+}
+
 /* TakePicture(s node, s path) and TakePictureWithOptions(s node, s path, a{sv} options): a still
  * from the streaming camera node (hal_camera_<id>) as a JPEG at path, a new file in the pictures
  * folder (picture_target). Answered once the file is written, by answer_captures in this thread. */
@@ -1806,23 +1970,9 @@ static int take_picture_call(sd_bus_message *m, void *userdata, sd_bus_error *er
 		return res;
 	if (path[0] != '/')
 		return sd_bus_error_setf(error, SD_BUS_ERROR_INVALID_ARGS, "not an absolute path: %s", path);
-	struct camera *c = NULL;
-	for (int i = 0; i < b->n_cameras && !c; i++)
-		if (strcmp(b->cameras[i].name, node) == 0)
-			c = &b->cameras[i];
+	struct camera *c = callers_camera(b, m, node, "picture", error, &res);
 	if (!c)
-		return sd_bus_error_setf(error, SD_BUS_ERROR_INVALID_ARGS, "no camera node %s", node);
-	pthread_mutex_lock(&c->lock);
-	bool active = c->active;
-	pthread_mutex_unlock(&c->lock);
-	if (!active)
-		return sd_bus_error_setf(error, SD_BUS_ERROR_NOT_SUPPORTED, "%s is not streaming", node);
-	/* Not with c->lock held: the PipeWire thread takes it with the thread loop's lock */
-	uint32_t pid = sender_pid(m);
-	if (!pid || !gets_stream(c, pid)) {
-		pw_log_warn("%s: picture refused to process %u, which does not get the stream", node, pid);
-		return sd_bus_error_setf(error, SD_BUS_ERROR_ACCESS_DENIED, "%s: only for who gets its stream", node);
-	}
+		return res;
 	/* Only to whom it may see the stream: whether a folder is there is no business of others */
 	int dir;
 	size_t name;
@@ -1857,6 +2007,35 @@ static int take_picture_call(sd_bus_message *m, void *userdata, sd_bus_error *er
 	pthread_cond_signal(&c->cond);
 	pthread_mutex_unlock(&c->lock);
 	return 1; /* answered later */
+}
+
+/* FocusAt(s node, d x, d y): focuses and meters the streaming camera node on a point of its frame,
+ * x from the left and y from the top, 0 to 1, as the node's frames go out (before any turn the
+ * consumer makes); see focus_at. Answered at once, the scan runs on in the camera thread. Only for
+ * who gets the stream, as photos. */
+static int focus_at_call(sd_bus_message *m, void *userdata, sd_bus_error *error)
+{
+	struct bridge *b = userdata;
+	const char *node;
+	double x, y;
+	int res = sd_bus_message_read(m, "sdd", &node, &x, &y);
+	if (res < 0)
+		return res;
+	if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1))
+		return sd_bus_error_setf(error, SD_BUS_ERROR_INVALID_ARGS, "no point of the frame: %g, %g", x, y);
+	struct camera *c = callers_camera(b, m, node, "focus", error, &res);
+	if (!c)
+		return res;
+	if (c->max_af_regions <= 0 && c->max_ae_regions <= 0)
+		return sd_bus_error_setf(error, SD_BUS_ERROR_NOT_SUPPORTED, "%s cannot focus or meter on a point",
+					 node);
+	pthread_mutex_lock(&c->lock);
+	c->focus_x = x;
+	c->focus_y = y;
+	c->focus_requested = true;
+	pthread_cond_signal(&c->cond);
+	pthread_mutex_unlock(&c->lock);
+	return sd_bus_reply_method_return(m, "");
 }
 
 /* Answers the TakePicture calls whose camera thread is done */
@@ -1909,6 +2088,10 @@ static const sd_bus_vtable bridge_vtable[] = {
 	 * location-time: x), for its EXIF */
 	SD_BUS_METHOD_WITH_ARGS("TakePictureWithOptions", SD_BUS_ARGS("s", node, "s", path, "a{sv}", options),
 				SD_BUS_NO_RESULT, take_picture_call, SD_BUS_VTABLE_UNPRIVILEGED),
+	/* Focus and exposure on a point of the streaming node's frame (0..1 from the top left), for a
+	 * few seconds and the photos taken meanwhile */
+	SD_BUS_METHOD_WITH_ARGS("FocusAt", SD_BUS_ARGS("s", node, "d", x, "d", y), SD_BUS_NO_RESULT, focus_at_call,
+				SD_BUS_VTABLE_UNPRIVILEGED),
 	SD_BUS_VTABLE_END,
 };
 

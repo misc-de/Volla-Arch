@@ -44,6 +44,7 @@ TIMINGS = [
     ("#define OPEN_RETRY_FAST_MS 250", "#define OPEN_RETRY_FAST_MS 100"),
     ("#define OPEN_RETRY_SLOW_MS 1000", "#define OPEN_RETRY_SLOW_MS 20"),
     ("#define FRONT_POLL_MS 500", "#define FRONT_POLL_MS 20"),
+    ("#define FOCUS_HOLD_S 8\t", "#define FOCUS_HOLD_S 3\t"),
 ]
 
 # The phone's cameras by HAL id (0-3 have a model entry), and some without an entry
@@ -583,6 +584,10 @@ def test_streaming_opens_the_camera_and_pausing_closes_it(start):
         "ndk set 0 preview AE_MODE=1",
         "ndk set 0 preview FLASH_MODE=0",
         "ndk set 0 preview AE_EXPOSURE_COMPENSATION=0",
+        # focus follows the scene, over the whole picture (no tapped point: the regions removed)
+        "ndk set 0 preview AF_MODE=4",
+        "ndk set 0 preview AF_REGIONS=-1",
+        "ndk set 0 preview AE_REGIONS=-1",
         "ndk ACameraDevice_createCaptureSession 0 outputs=2",
         "ndk ACameraCaptureSession_setRepeatingRequest 0 preview n=1",
     ]
@@ -903,7 +908,8 @@ def test_take_picture(start, bus, tmp_path):
     # sensor's 90) and MediaTek's noise reduction (off: 0) in the still request
     assert settings_of(b, "0", "still", since) == {
         "CONTROL_MODE": 1, "SCENE_MODE": 0, "AWB_MODE": 1, "AE_MODE": 1, "FLASH_MODE": 0,
-        "AE_EXPOSURE_COMPENSATION": 0, "JPEG_QUALITY": 95, "JPEG_ORIENTATION": 90, "MTK_MFB_MODE": 0,
+        "AE_EXPOSURE_COMPENSATION": 0, "AF_MODE": 4, "AF_REGIONS": -1, "AE_REGIONS": -1,
+        "JPEG_QUALITY": 95, "JPEG_ORIENTATION": 90, "MTK_MFB_MODE": 0,
         # no place given: none in the photo (-1: the entry removed)
         "GPS_COORDINATES": -1, "GPS_TIMESTAMP": -1}
     assert b.lines("ndk ACameraCaptureSession_capture", since) == ["ndk ACameraCaptureSession_capture 0 still n=1"]
@@ -1416,6 +1422,168 @@ def test_a_photo_that_fails(start, bus, tmp_path, how, error, message):
 
 
 # ----- Active: the front camera in use -----
+
+# ----- focus on a tapped point -----
+
+def focus_at(bus, x, y, node="hal_camera_0"):
+    # "--": a negative number is no option of gdbus
+    return gdbus(bus, f"{BRIDGE}.FocusAt", "--", f"'{node}'", str(x), str(y))
+
+
+def focus_lines(b, cam, since):
+    """What the bridge did about focus since the mark: the entries it set and the single preview
+    request that carries the trigger"""
+    return [l for l in b.lines("ndk ", since)
+            if f"ndk ACameraCaptureSession_capture {cam} preview" in l or
+            any(f" {cam} preview {k}=" in l for k in ("AF_MODE", "AF_TRIGGER"))]
+
+
+def test_a_tap_focuses_and_meters_there_for_a_while(start, bus, tmp_path):
+    b = start()
+    open_camera(b, "0")
+    viewer(b)
+    since = b.mark()
+    assert focus_at(bus, 0.5, 0.5) == (True, "()")
+    b.wait("ndk set 0 preview AF_TRIGGER=0", since=since)
+    # The 64MP camera's preview (1280x720) shows the middle 4000x2250 of its 4000x3000 array: the
+    # middle of the picture is the middle of the array. Autofocus on a square of 0.15 x 2250, the
+    # exposure on one of 0.3 x 2250, each as left, top, right, bottom and the highest weight.
+    applied = settings_of(b, "0", "preview", since)
+    assert applied["AF_MODE"] == 1   # auto: the lens stays where the scan puts it
+    assert applied["AF_REGIONS"] == "1831,1331,2169,1669,1000"
+    assert applied["AE_REGIONS"] == "1663,1163,2338,1838,1000"
+    # The regions go into the repeating preview first, then one request of it starts the scan,
+    # and the repeating one keeps no trigger
+    assert focus_lines(b, "0", since) == [
+        "ndk set 0 preview AF_MODE=1", "ndk set 0 preview AF_TRIGGER=1",
+        "ndk ACameraCaptureSession_capture 0 preview n=1", "ndk set 0 preview AF_TRIGGER=0"]
+    assert b.lines("ndk ACameraCaptureSession_setRepeatingRequest 0 preview", since)
+    b.wait("hal_camera_0: focus at 0.50,0.50 of the sensor", err=True)
+    # A photo meanwhile keeps the point and the lens, without a scan of its own
+    answer, shot = take(b, bus, tmp_path / "photo.jpg")
+    still = settings_of(b, "0", "still", shot)
+    assert still["AF_MODE"] == 1 and still["AF_REGIONS"] == "1831,1331,2169,1669,1000"
+    assert "AF_TRIGGER" not in still
+    b.cmd("still 0")
+    assert answer() == (True, "()")
+    # Then the whole picture again: continuous focus, the regions removed
+    held = b.mark()
+    b.wait("ndk set 0 preview AF_MODE=4", since=held)
+    b.wait("ndk ACameraCaptureSession_setRepeatingRequest 0 preview", since=held)
+    applied = settings_of(b, "0", "preview", held)
+    assert applied["AF_REGIONS"] == -1 and applied["AE_REGIONS"] == -1
+    assert b.quit() == 0
+
+
+def test_a_new_tap_starts_the_hold_over_and_a_new_session_forgets_it(start, bus):
+    b = start()
+    open_camera(b, "0")
+    viewer(b)
+    since = b.mark()
+    assert focus_at(bus, 0.5, 0.5)[0]
+    b.wait("ndk set 0 preview AF_TRIGGER=0", since=since)
+    time.sleep(2)
+    since = b.mark()
+    assert focus_at(bus, 0, 0)[0]
+    b.wait("ndk set 0 preview AF_TRIGGER=0", since=since)
+    # Three seconds from the first tap the second one still holds
+    time.sleep(1.5)
+    assert "ndk set 0 preview AF_MODE=4" not in b.lines("ndk set 0 preview AF_MODE", since)
+    b.wait("ndk set 0 preview AF_MODE=4", since=since)
+    # A point held when the camera closes is gone when it opens again
+    assert focus_at(bus, 0.5, 0.5)[0]
+    b.wait("hal_camera_0: focus at 0.50,0.50", count=2, err=True)
+    stop_camera(b)
+    applied = settings_of(b, "0", "preview", open_camera(b))
+    assert applied["AF_MODE"] == 4 and applied["AF_REGIONS"] == -1
+    assert b.quit() == 0
+
+
+@pytest.mark.parametrize("cameras,cam,x,y,af,ae", [
+    # Mounted at 90 like the 64MP camera: the top left of the upright picture is the sensor's
+    # bottom left; the squares stay inside the array
+    ("0:b:90", "0", 0, 0, "0,2456,338,2794,1000", "0,2288,675,2963,1000"),
+    # At 270 like the front camera: its top right
+    ("0:b:90,1:f:270", "1", 0, 0, "3663,206,4000,544,1000", "3325,38,4000,713,1000"),
+    # Not turned, and upside down
+    ("0:b:0", "0", 0.25, 0.75, "831,1894,1169,2231,1000", None),
+    ("0:b:180", "0", 0.25, 0.75, "2831,769,3169,1106,1000", None),
+])
+def test_the_tapped_point_on_the_sensor(start, bus, cameras, cam, x, y, af, ae):
+    b = start(cameras=cameras)
+    open_camera(b, cam)
+    viewer(b, cam)
+    since = b.mark()
+    assert focus_at(bus, x, y, f"hal_camera_{cam}")[0]
+    b.wait(f"ndk set {cam} preview AF_TRIGGER=0", since=since)
+    applied = settings_of(b, cam, "preview", since)
+    assert applied["AF_REGIONS"] == af
+    if ae:
+        assert applied["AE_REGIONS"] == ae
+    assert b.quit() == 0
+
+
+def test_a_camera_without_autofocus_only_meters(start, bus):
+    b = start(cameras="0:b:90,1:f:270:f")
+    since = open_camera(b, "1")
+    # Fixed focus: no autofocus mode to set, neither continuous nor for a point
+    assert "AF_MODE" not in settings_of(b, "1", "preview", since)
+    viewer(b, "1")
+    since = b.mark()
+    assert focus_at(bus, 0, 0, "hal_camera_1")[0]
+    b.wait("hal_camera_1: metering at 1.00,0.00 of the sensor", err=True)
+    b.wait("ndk ACameraCaptureSession_setRepeatingRequest 1 preview", since=since)
+    applied = settings_of(b, "1", "preview", since)
+    assert applied["AE_REGIONS"] == "3325,38,4000,713,1000"
+    assert "AF_MODE" not in applied and "AF_TRIGGER" not in applied
+    assert not b.lines("ndk ACameraCaptureSession_capture", since)
+    assert b.quit() == 0
+
+
+def test_an_autofocus_that_does_not_start(start, bus):
+    b = start()
+    open_camera(b, "0")
+    viewer(b)
+    b.cmd("fail ACameraCaptureSession_capture")
+    assert focus_at(bus, 0.5, 0.5) == (True, "()")
+    b.wait("hal_camera_0: cannot start the autofocus", err=True)
+    # The point holds all the same, and the repeating preview has no trigger
+    b.wait("hal_camera_0: focus at 0.50,0.50", err=True)
+    assert b.lines("ndk set 0 preview AF_TRIGGER")[-1] == "ndk set 0 preview AF_TRIGGER=0"
+    assert b.quit() == 0
+
+
+def test_focus_refused(start, bus, proc):
+    b = start(cameras="0:b:90,1:b:0:p,2:b:0:r")
+    b.wait("pw registry_add_listener")
+    for x, y in ((1.5, 0.5), (0.5, -0.1), ("nan", 0.5)):
+        ok, out = focus_at(bus, x, y)
+        assert not ok and "org.freedesktop.DBus.Error.InvalidArgs: no point of the frame" in out, out
+    ok, out = focus_at(bus, 0.5, 0.5, "hal_camera_9")
+    assert not ok and "org.freedesktop.DBus.Error.InvalidArgs: no camera node hal_camera_9" in out
+    ok, out = focus_at(bus, 0.5, 0.5)
+    assert not ok and "org.freedesktop.DBus.Error.NotSupported: hal_camera_0 is not streaming" in out
+    # Only who gets the stream points the camera somewhere
+    open_camera(b, "0")
+    b.viewers.add("0")
+    since = b.mark(err=True)
+    ok, out = focus_at(bus, 0.5, 0.5)
+    assert not ok and DENIED in out, out
+    b.wait(f"hal_camera_0: focus refused to process {CALLER}, which does not get the stream", err=True,
+           since=since)
+    # Cameras that take no regions: none listed, or no array to put them in
+    for cam in ("1", "2"):
+        open_camera(b, cam)
+        viewer(b, cam)
+        ok, out = focus_at(bus, 0.5, 0.5, f"hal_camera_{cam}")
+        assert not ok and (f"org.freedesktop.DBus.Error.NotSupported: hal_camera_{cam} cannot focus or "
+                           "meter on a point") in out, out
+        # and their requests never get any
+        applied = settings_of(b, cam, "preview", 0)
+        assert "AF_REGIONS" not in applied and "AE_REGIONS" not in applied
+    assert not b.errors("focus at") and not b.errors("metering at")
+    assert b.quit() == 0
+
 
 def test_active_while_the_front_camera_streams(start, bus):
     b = start()
