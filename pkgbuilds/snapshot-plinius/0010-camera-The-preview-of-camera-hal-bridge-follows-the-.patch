@@ -1,0 +1,445 @@
+From 6c7e57a5f46e16c246a35422455b0a56a5a05d65 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 07:48:54 +0100
+Subject: [PATCH] camera: The preview of camera-hal-bridge follows the screen,
+ not the phone
+
+camera-hal-bridge tags its frames with how the phone is held
+(image-orientation), which photos and videos keep, and the preview turned
+by it as well. With the screen's rotation locked, a phone turned to
+landscape then showed the scene sideways in a small landscape box.
+
+The viewfinder gets a display-rotation property: the screen's clockwise
+rotation, -1 for the stream's own tag. A probe on the preview sink's pad
+puts the orientation for the screen into its tags (the other way round for
+the front camera, as the bridge tags it) and sends the last tags again
+when it changes; the recording branch keeps the stream's tags. For the
+bridge's cameras Snapshot takes the rotation of the primary monitor from
+org.gnome.Mutter.DisplayConfig (Phosh, Mutter) and follows MonitorsChanged.
+With the rotation unlocked the screen turns with the phone and nothing
+changes.
+---
+ aperture/src/viewfinder.rs | 122 ++++++++++++++++++++++++++++-
+ src/main.rs                |   1 +
+ src/screen_rotation.rs     | 155 +++++++++++++++++++++++++++++++++++++
+ src/widgets/camera.rs      |  37 +++++++++
+ 4 files changed, 314 insertions(+), 1 deletion(-)
+ create mode 100644 src/screen_rotation.rs
+
+diff --git a/aperture/src/viewfinder.rs b/aperture/src/viewfinder.rs
+index b05d251..cc6ecf2 100644
+--- a/aperture/src/viewfinder.rs
++++ b/aperture/src/viewfinder.rs
+@@ -1,7 +1,8 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ use std::path::Path;
+ use std::path::PathBuf;
+-use std::sync::LazyLock;
++use std::sync::atomic::{AtomicI32, Ordering};
++use std::sync::{Arc, LazyLock, Mutex};
+ 
+ use gst::prelude::*;
+ use gtk::prelude::*;
+@@ -55,6 +56,20 @@ mod imp {
+         enable_hw_encoding: Cell<bool>,
+         #[property(get, set = Self::set_video_size, explicit_notify)]
+         video_size: Cell<u32>,
++        /// How far the screen is turned clockwise from the natural orientation
++        /// (0, 90, 180, 270), for streams that tag how the phone is held
++        /// (`image-orientation`): the preview then turns the frames for the
++        /// screen, not for the phone, so a screen that stays upright while
++        /// the phone turns still shows the scene as through a window. -1
++        /// leaves the stream's own tag. Recordings keep the stream's tag.
++        #[property(get, set = Self::set_display_rotation, minimum = -1, maximum = 270, default = -1)]
++        display_rotation: Cell<i32>,
++        /// The orientation the preview shows, -1 for the stream's own; read
++        /// by the probe on the sink's pad in the streaming thread
++        pub preview_orientation: Arc<AtomicI32>,
++        /// The last tags the preview got, to send them again rewritten when
++        /// the orientation changes
++        pub preview_tags: Arc<Mutex<Option<gst::TagList>>>,
+ 
+         pub qrcode_branch: RefCell<Option<gst::Element>>,
+         pub devices: OnceCell<crate::DeviceProvider>,
+@@ -200,6 +215,37 @@ mod imp {
+ 
+         /// The shorter side of the camera's format, 0 for the best one; the
+         /// stream starts again with the new format
++        fn set_display_rotation(&self, value: i32) {
++            if value == self.display_rotation.replace(value) {
++                return;
++            }
++            self.update_preview_orientation();
++            self.obj().notify_display_rotation();
++        }
++
++        /// The preview's orientation for the screen's rotation; seen from the
++        /// front camera, which looks the opposite way, the same turn goes the
++        /// other direction (as camera-hal-bridge tags it)
++        pub(super) fn update_preview_orientation(&self) {
++            let rotation = self.display_rotation.get();
++            let orientation = if rotation < 0 {
++                -1
++            } else if self.is_front_camera.get() {
++                (360 - rotation) % 360
++            } else {
++                rotation
++            };
++            if orientation == self.preview_orientation.swap(orientation, Ordering::SeqCst) {
++                return;
++            }
++            // The tags go to the preview again, through the probe that turns them
++            let tags = self.preview_tags.lock().unwrap().clone();
++            if let (Some(tags), Some(sink)) = (tags, self.sink_paintable.get()) {
++                let pad = sink.static_pad("sink").unwrap();
++                pad.send_event(gst::event::Tag::new(tags));
++            }
++        }
++
+         fn set_video_size(&self, value: u32) {
+             let obj = self.obj();
+ 
+@@ -368,6 +414,34 @@ mod imp {
+                 .expect("Missing GStreamer Base Plug-ins");
+             camerabin.set_property("image-filter", &videoconvert_image);
+ 
++            // The preview turns its frames for the screen, see display-rotation
++            self.display_rotation.set(-1);
++            self.preview_orientation.store(-1, Ordering::SeqCst);
++            let orientation = self.preview_orientation.clone();
++            let last_tags = self.preview_tags.clone();
++            paintablesink.static_pad("sink").unwrap().add_probe(
++                gst::PadProbeType::EVENT_DOWNSTREAM,
++                move |_, info| {
++                    let Some(gst::PadProbeData::Event(event)) = &info.data else {
++                        return gst::PadProbeReturn::Ok;
++                    };
++                    let gst::EventView::Tag(tag) = event.view() else {
++                        return gst::PadProbeReturn::Ok;
++                    };
++                    let tags = tag.tag_owned();
++                    if tags.get::<gst::tags::ImageOrientation>().is_none() {
++                        return gst::PadProbeReturn::Ok;
++                    }
++                    last_tags.lock().unwrap().replace(tags.clone());
++                    let degrees = orientation.load(Ordering::SeqCst);
++                    if degrees >= 0 {
++                        info.data = Some(gst::PadProbeData::Event(gst::event::Tag::new(
++                            preview_tags(tags, degrees),
++                        )));
++                    }
++                    gst::PadProbeReturn::Ok
++                },
++            );
+             self.sink_paintable.set(paintablesink).unwrap();
+ 
+             self.picture
+@@ -1276,6 +1350,9 @@ impl Viewfinder {
+ 
+         let is_front_camera = !matches!(camera.location(), crate::CameraLocation::Back);
+         imp.is_front_camera.set(is_front_camera);
++        imp.preview_tags.lock().unwrap().take();
++        imp.preview_orientation.store(-1, Ordering::SeqCst);
++        imp.update_preview_orientation();
+ 
+         Ok(())
+     }
+@@ -1339,3 +1416,46 @@ fn create_qrcode_bin() -> Result<gst::Element, glib::BoolError> {
+ 
+     Ok(bin.upcast())
+ }
++
++/// `tags` with the image orientation turned `degrees` clockwise in place of
++/// the stream's
++fn preview_tags(mut tags: gst::TagList, degrees: i32) -> gst::TagList {
++    let orientation = format!("rotate-{degrees}");
++    tags.make_mut()
++        .add::<gst::tags::ImageOrientation>(&orientation.as_str(), gst::TagMergeMode::Replace);
++    tags
++}
++
++#[cfg(test)]
++mod preview_tests {
++    use super::*;
++
++    fn orientation(tags: &gst::TagList) -> String {
++        tags.get::<gst::tags::ImageOrientation>()
++            .unwrap()
++            .get()
++            .to_owned()
++    }
++
++    #[test]
++    fn the_preview_takes_the_screen_s_orientation_and_keeps_other_tags() {
++        gst::init().unwrap();
++        let mut tags = gst::TagList::new();
++        {
++            let tags = tags.get_mut().unwrap();
++            tags.add::<gst::tags::ImageOrientation>(&"rotate-90", gst::TagMergeMode::Replace);
++            tags.add::<gst::tags::DeviceModel>(&"phone", gst::TagMergeMode::Replace);
++        }
++        tags.get_mut().unwrap().set_scope(gst::TagScope::Stream);
++        let turned = preview_tags(tags.clone(), 0);
++        assert_eq!(orientation(&turned), "rotate-0");
++        assert_eq!(
++            turned.get::<gst::tags::DeviceModel>().unwrap().get(),
++            "phone"
++        );
++        assert_eq!(turned.scope(), gst::TagScope::Stream);
++        assert_eq!(orientation(&preview_tags(tags.clone(), 270)), "rotate-270");
++        // The stream's own tags stay as they were, for the recording
++        assert_eq!(orientation(&tags), "rotate-90");
++    }
++}
+diff --git a/src/main.rs b/src/main.rs
+index 9151336..c09a9e9 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -5,6 +5,7 @@ mod application;
+ mod camera_bridge;
+ mod enums;
+ mod location;
++mod screen_rotation;
+ mod torch;
+ mod utils;
+ mod widgets;
+diff --git a/src/screen_rotation.rs b/src/screen_rotation.rs
+new file mode 100644
+index 0000000..260bc05
+--- /dev/null
++++ b/src/screen_rotation.rs
+@@ -0,0 +1,155 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//! How far the screen is turned, for the preview of cameras that tag how the
++//! phone is held.
++//!
++//! camera-hal-bridge tags its frames with the phone's rotation, which is right
++//! for photos and videos; the preview has to follow the screen instead, which
++//! stays upright while the rotation is locked. The shell (Phosh, Mutter)
++//! tells the screen's rotation through `org.gnome.Mutter.DisplayConfig`.
++use std::rc::Rc;
++
++use gtk::{gio, glib};
++
++const DISPLAY_CONFIG: &str = "org.gnome.Mutter.DisplayConfig";
++const DISPLAY_CONFIG_PATH: &str = "/org/gnome/Mutter/DisplayConfig";
++const CALL_TIMEOUT_MS: i32 = 2000;
++
++/// The clockwise rotation in degrees of a monitor transform (wl_output's:
++/// 0–3 turned by quarters, 4–7 the same flipped)
++pub fn degrees(transform: u32) -> i32 {
++    (transform % 4) as i32 * 90
++}
++
++/// The rotation of the primary logical monitor in the answer of
++/// `GetCurrentState` (u, a(...), a(iiduba(ssss)a{sv}), a{sv})
++pub fn primary_rotation(state: &glib::Variant) -> Option<i32> {
++    let logical = state.try_child_value(2)?;
++    let mut first = None;
++    for monitor in logical.iter() {
++        let transform = monitor.try_child_value(3)?.get::<u32>()?;
++        let primary = monitor.try_child_value(4)?.get::<bool>()?;
++        if primary {
++            return Some(degrees(transform));
++        }
++        first.get_or_insert(degrees(transform));
++    }
++    first
++}
++
++/// Follows the screen's rotation while it lives
++#[derive(Debug)]
++pub struct ScreenRotation {
++    _changes: gio::SignalSubscription,
++}
++
++impl ScreenRotation {
++    /// Calls `changed` with the rotation now and after each change; without
++    /// a shell that tells it, never
++    pub fn watch(changed: impl Fn(i32) + 'static) -> Option<Self> {
++        let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok()?;
++        let changed = Rc::new(changed);
++        let query = {
++            let bus = bus.clone();
++            move || {
++                let changed = changed.clone();
++                bus.call(
++                    Some(DISPLAY_CONFIG),
++                    DISPLAY_CONFIG_PATH,
++                    DISPLAY_CONFIG,
++                    "GetCurrentState",
++                    None,
++                    None,
++                    gio::DBusCallFlags::NO_AUTO_START,
++                    CALL_TIMEOUT_MS,
++                    gio::Cancellable::NONE,
++                    move |res| match res {
++                        Ok(state) => {
++                            if let Some(rotation) = primary_rotation(&state) {
++                                changed(rotation);
++                            }
++                        }
++                        Err(err) => log::debug!("No screen rotation from the shell: {err}"),
++                    },
++                );
++            }
++        };
++        query();
++        let changes = bus.subscribe_to_signal(
++            Some(DISPLAY_CONFIG),
++            Some(DISPLAY_CONFIG),
++            Some("MonitorsChanged"),
++            Some(DISPLAY_CONFIG_PATH),
++            None,
++            gio::DBusSignalFlags::NONE,
++            move |_| query(),
++        );
++        Some(Self { _changes: changes })
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use gtk::prelude::*;
++
++    use super::*;
++
++    fn state(logical: &[(u32, bool)]) -> glib::Variant {
++        let monitors: Vec<glib::Variant> = logical
++            .iter()
++            .map(|&(transform, primary)| {
++                let props = glib::VariantDict::new(None);
++                let connectors: Vec<(String, String, String, String)> = vec![(
++                    "DSI-1".into(),
++                    "vendor".into(),
++                    "product".into(),
++                    "serial".into(),
++                )];
++                (
++                    0i32,
++                    0i32,
++                    2.265625f64,
++                    transform,
++                    primary,
++                    connectors,
++                    props,
++                )
++                    .to_variant()
++            })
++            .collect();
++        let physical = glib::Variant::array_from_iter_with_type(
++            glib::VariantTy::new("((ssss)a(siiddada{sv})a{sv})").unwrap(),
++            std::iter::empty::<glib::Variant>(),
++        );
++        glib::Variant::tuple_from_iter([
++            7u32.to_variant(),
++            physical,
++            glib::Variant::array_from_iter_with_type(
++                glib::VariantTy::new("(iiduba(ssss)a{sv})").unwrap(),
++                monitors,
++            ),
++            glib::VariantDict::new(None).end(),
++        ])
++    }
++
++    #[test]
++    fn transforms_turn_clockwise_by_quarters_flipped_or_not() {
++        assert_eq!(
++            (0..8).map(degrees).collect::<Vec<_>>(),
++            [0, 90, 180, 270, 0, 90, 180, 270]
++        );
++    }
++
++    #[test]
++    fn the_primary_monitor_counts() {
++        assert_eq!(
++            primary_rotation(&state(&[(0, false), (3, true)])),
++            Some(270)
++        );
++        assert_eq!(
++            primary_rotation(&state(&[(1, false), (2, false)])),
++            Some(90)
++        );
++        assert_eq!(primary_rotation(&state(&[])), None);
++        assert_eq!(primary_rotation(&7u32.to_variant()), None);
++    }
++}
+diff --git a/src/widgets/camera.rs b/src/widgets/camera.rs
+index e4b4836..326ceb0 100644
+--- a/src/widgets/camera.rs
++++ b/src/widgets/camera.rs
+@@ -13,6 +13,7 @@ use super::CameraControls;
+ use crate::camera_bridge::CameraBridge;
+ use crate::enums::ControlsLayout;
+ use crate::location::Location;
++use crate::screen_rotation::ScreenRotation;
+ use crate::torch::Torch;
+ use crate::{config, utils};
+ 
+@@ -64,6 +65,10 @@ mod imp {
+         pub bridge: OnceCell<CameraBridge>,
+         /// Where photos are taken, while `save-location` is on
+         pub location: OnceCell<std::rc::Rc<Location>>,
++        /// Follows the screen's rotation for the preview of the bridge's cameras
++        pub screen_rotation: OnceCell<ScreenRotation>,
++        /// The screen's clockwise rotation in degrees, -1 while unknown
++        pub screen_degrees: Cell<i32>,
+         /// Counts the photos of the bridge, so that the hint to hold still
+         /// shows only while one is being taken
+         pub bridge_pictures: Cell<u32>,
+@@ -693,6 +698,25 @@ impl Camera {
+         self.update_location();
+     }
+ 
++    /// The bridge tags its frames with how the phone is held, which photos and
++    /// videos keep; its preview follows the screen, which stays upright while
++    /// the rotation is locked. Other cameras keep their own tags.
++    fn update_display_rotation(&self) {
++        let imp = self.imp();
++        let is_bridge_camera = imp
++            .viewfinder
++            .camera()
++            .as_ref()
++            .and_then(CameraBridge::node)
++            .is_some();
++        let degrees = if is_bridge_camera {
++            imp.screen_degrees.get()
++        } else {
++            -1
++        };
++        imp.viewfinder.set_display_rotation(degrees);
++    }
++
+     /// Asks the location portal for the place while it is wanted: the setting
+     /// is on and a camera of camera-hal-bridge is being looked at. If the
+     /// user says no, the setting goes off again.
+@@ -795,6 +819,18 @@ impl Camera {
+         if let Some(location) = Location::new() {
+             imp.location.set(location).unwrap();
+         }
++        imp.screen_degrees.set(-1);
++        let watch = ScreenRotation::watch(glib::clone!(
++            #[weak(rename_to = obj)]
++            self,
++            move |degrees| {
++                obj.imp().screen_degrees.set(degrees);
++                obj.update_display_rotation();
++            }
++        ));
++        if let Some(watch) = watch {
++            imp.screen_rotation.set(watch).unwrap();
++        }
+ 
+         let settings = imp.settings();
+         let actions = gio::SimpleActionGroup::new();
+@@ -830,6 +866,7 @@ impl Camera {
+                 obj.send_bridge_settings();
+                 obj.update_video_resolution();
+                 obj.update_location();
++                obj.update_display_rotation();
+             }
+         ));
+         imp.viewfinder.connect_is_recording_notify(glib::clone!(
+-- 
+2.56.1
+

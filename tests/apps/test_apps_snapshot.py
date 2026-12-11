@@ -119,3 +119,38 @@ def test_every_new_string_is_translated(lang, tmp_path):
     head = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
     (tmp_path / "x.po").write_text(head + po + "\n")
     subprocess.run(["msgfmt", "-c", "-o", "/dev/null", tmp_path / "x.po"], check=True)
+
+
+ROTATION = DIR / "0010-camera-The-preview-of-camera-hal-bridge-follows-the-.patch"
+
+
+def test_the_preview_turns_for_the_screen_as_the_bridge_turns_for_the_phone():
+    # The bridge tags a frame with the phone's rotation, the other way round from the front
+    # camera; the preview puts the screen's rotation in its place by the same rule, so with the
+    # screen turning along (rotation unlocked) the preview stays as it was
+    bridge = BRIDGE.read_text()
+    assert "int degrees = c->facing == FACING_FRONT ? (360 - device) % 360 : device;" in bridge
+    assert re.search(r'map\[\] = \{\{"normal", 0\}, \{"left-up", 90\}, \{"bottom-up", 180\}, \{"right-up", 270\}\}',
+                     bridge)
+    viewfinder = "\n".join(files(ROTATION)["aperture/src/viewfinder.rs"])
+    assert re.search(r"else if self\.is_front_camera\.get\(\) \{\s*\(360 - rotation\) % 360\s*\} else \{\s*rotation",
+                     viewfinder)
+    # Only the preview sink's pad is probed: the recording branch of the tee keeps the phone's tag
+    assert 'paintablesink.static_pad("sink").unwrap().add_probe(' in viewfinder
+    assert viewfinder.count("add_probe(") == 1
+    assert "gst::tags::ImageOrientation" in viewfinder
+
+
+def test_the_screen_rotation_comes_from_the_shell_and_follows_its_changes():
+    added = files(ROTATION)
+    rotation = "\n".join(added["src/screen_rotation.rs"])
+    assert 'const DISPLAY_CONFIG: &str = "org.gnome.Mutter.DisplayConfig";' in rotation
+    assert '"GetCurrentState"' in rotation and 'Some("MonitorsChanged")' in rotation
+    # Phosh's transforms (rotation-manager.c: left-up 90, bottom-up 180, right-up 270) are
+    # clockwise quarters as the bridge's map above
+    assert "(transform % 4) as i32 * 90" in rotation
+    camera = "\n".join(added["src/widgets/camera.rs"])
+    # Only the bridge's cameras: others keep their own tags
+    assert re.search(r"let degrees = if is_bridge_camera \{\s*imp\.screen_degrees\.get\(\)\s*\} else \{\s*-1",
+                     camera)
+    assert "mod screen_rotation;" in "\n".join(added["src/main.rs"])
