@@ -3402,6 +3402,19 @@ def say_events(evs, lang, today):
     return s
 
 
+def say_times(evs, lang):
+    """When the events are, without their titles: "um 10 Uhr und um 17 Uhr", "ganztägig und um 9 Uhr"."""
+    parts = [{"de": "ganztägig", "en": "all day", "fr": "toute la journée", "es": "todo el día"}[lang] if e[1] else
+             at_clock(e[0].hour, e[0].minute, lang) for e in evs[:4]]
+    joiner = {"de": " und ", "en": " and ", "fr": " et ", "es": " y "}[lang]
+    s = ", ".join(parts[:-1]) + (joiner if len(parts) > 1 else "") + parts[-1]
+    more = len(evs) - len(parts)
+    if more > 0:
+        s += {"de": f", und {more} weitere", "en": f", and {more} more", "fr": f", et {more} autres",
+                                                                         "es": f", y {more} más"}[lang]
+    return s
+
+
 def vevent(title, start, minutes=60, allday=False):
     def z(d):
         return d.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -3530,6 +3543,8 @@ def do_calendar(text, f, lang, rnd):
     if action == "list" and parse_day(when, datetime.date.today()) is None and re.search(r"nächste[rn]? termin|next (meeting|appointment|event)|prochain rendez|"
                                                                                             r"(próxima|siguiente) cita", text, re.I):
         action = "next"
+    if action == "add" and YES_NO.search(text) and not ADD.search(text):
+        action = "list"  # measured: "habe ich am 4. Januar einen Termin." (no "?") came as "add"
     rnd.raw2 = action
     now = datetime.datetime.now().astimezone()
     today = now.date()
@@ -3539,6 +3554,7 @@ def do_calendar(text, f, lang, rnd):
         before = text[:m.start()] if m else text  # "Verschieb den Zahnarzt morgen | auf 16 Uhr"
         day = parse_day(before, today) if action == "move" else parse_day(when, today) or parse_day(text, today)
         clock = parse_clock(before) if m or action == "delete" else None
+        title = "-" if no_title(title) else title  # "Lösch den Termin um 14 Uhr": by its time alone
         # no day said: the one asked about last first ("Was ist am Freitag?" - "Lösch den Zahnarzt")
         e = find_event(title, day, clock, now) if day or not asked else \
             find_event(title, (asked, 1), clock, now) or find_event(title, None, clock, now)
@@ -3565,8 +3581,15 @@ def do_calendar(text, f, lang, rnd):
                  en=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
                  fr=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
                  es=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.")
+    count = bool(HOW_MANY.search(text))
     return calendar_list(parse_day(when, today) or parse_day(text, today) or (today, 1), f, lang, rnd,
-                         count=bool(HOW_MANY.search(text)))
+                         count=count, yes_no=not count and bool(YES_NO.search(text)))
+
+
+# "Habe ich am Freitag einen Termin?", "ob ich dort was vorhabe": answered "Ja, um 10 Uhr ..." or "Nein, ..."
+YES_NO = re.compile(r"^\W*(?:und|also|sag mal|and|so|et|y)?\W*(hab|habe|hast|hat|haben|gibt'?s|gibt|ist|sind|"
+                    r"do|does|have|has|got|is|are|any|ai-je|avez-vous|as-tu|est-ce|y a-t-il|j'ai|tengo|tienes|tiene|"
+                    r"hay)\b|\b(ob|whether|si)\s+(ich|i|je|j'|tengo|hay)\b", re.I)
 
 
 ALLDAY = re.compile(r"\b(ganzt[äa]gig\w*|den ganzen tag|all[- ]day|the whole day|toute la journ[ée]e|todo el d[ií]a)\b", re.I)
@@ -3596,7 +3619,8 @@ def asked_day():
 
 def add_event(draft, f, lang, rnd):
     """A new event: what is missing of title, day and time is asked for, one at a time (a draft the next words
-    answer), then "Zahnarzt am Freitag um 15 Uhr eintragen?"; "ja" adds it to the local calendar."""
+    answer); then it goes into the local calendar at once and is said back ("Zahnarzt am Freitag um 15 Uhr
+    eingetragen."), its day remembered: "Lösch den wieder" or "... den um 15 Uhr" take it back."""
     title, day, clock, allday = draft["title"], draft["day"], draft["clock"], draft["allday"]
     missing = "title" if not title else "day" if not day else "time" if not clock and not allday else None
     if missing:
@@ -3609,29 +3633,32 @@ def add_event(draft, f, lang, rnd):
     today = datetime.date.today()
     h, m = clock or (0, 0)
     start = datetime.datetime(day.year, day.month, day.day, h, m).astimezone()
-    ev = vevent(title, start, allday=allday)  # parsed now, so a broken entry never reaches the question
+    ev = vevent(title, start, allday=allday)
     target = REG.ref_source("system-calendar")
     if ev is None or target is None:
         raise RuntimeError("no event or no local calendar")
+    if not DRY:
+        try:
+            client_for(target, "cal").create_object_sync(ev, ECal.OperationFlags.NONE, None)
+        except GLib.Error:
+            return P(lang, f, de="Das lässt der Kalender nicht zu.", en="The calendar didn't allow that.",
+                     fr="Le calendrier ne l'a pas permis.", es="El calendario no lo ha permitido.")
+    first = datetime.datetime(day.year, day.month, day.day).astimezone()
+    evs = events(first, first + datetime.timedelta(days=1))
+    remember(rnd, "events", evs, lang, said=len(evs), day=(day, 1))
+    LAST.focus = next((k for k, e in enumerate(evs) if e.summary == title and e.allday == allday and
+                       (allday or (e.start.hour, e.start.minute) == (h, m))), None)  # "Lösch den wieder"
     dayw = say_day(day, lang, today)
     if allday:
-        q = P(lang, f, de=(f"Soll ich {title} {dayw} ganztägig eintragen?", f"{title} {dayw} ganztägig eintragen?"),
-              en=f"Add {title} {dayw}, all day?", fr=f"J'ajoute {title} {dayw}, toute la journée ?",
-              es=(f"¿Añado {title} {dayw}, todo el día?", f"¿Apunto {title} {dayw}, todo el día?"))
-    else:
-        q = P(lang, f, de=(f"Soll ich {title} {dayw} um {say_clock(h, m, 'de')} eintragen?",
-                           f"{title} {dayw} um {say_clock(h, m, 'de')} eintragen?"),
-              en=f"Add {title} {dayw} at {say_clock(h, m, 'en')}?",
-              fr=f"J'ajoute {title} {dayw} à {say_clock(h, m, 'fr')} ?",
-              es=(f"¿Añado {title} {dayw} {at_clock(h, m, 'es')}?", f"¿Apunto {title} {dayw} {at_clock(h, m, 'es')}?"))
-
-    def go():
-        if not DRY:
-            client_for(target, "cal").create_object_sync(ev, ECal.OperationFlags.NONE, None)
-        return None
-    return Confirm(q, go)
+        return P(lang, f, de=f"{title} {dayw} ganztägig eingetragen.", en=f"Added {title} {dayw}, all day.",
+                 fr=f"{title} noté {dayw}, toute la journée.", es=f"{title} apuntado {dayw}, todo el día.")
+    return P(lang, f, de=f"{title} {dayw} {at_clock(h, m, 'de')} eingetragen.",
+             en=f"Added {title} {dayw} {at_clock(h, m, 'en')}.", fr=f"{title} noté {dayw} {at_clock(h, m, 'fr')}.",
+             es=f"{title} apuntado {dayw} {at_clock(h, m, 'es')}.")
 
 
+EVENT_WORD = re.compile(r"\b(termin\w*|was vor\w*|vorhab\w*|frei|appointments?|events?|meetings?|plans?|free|"
+                        r"rendez-vous|rdv|libre|citas?|planes?)\b", re.I)
 BARE_CLOCK = re.compile(r"\s*(?:um\s+|at\s+|à\s+|a las?\s+)?(\d{1,2})(?:[:.h](\d\d))?\s*[.!?]?\s*$", re.I)
 
 
@@ -3643,6 +3670,9 @@ def follow_draft(ctx, text, f, lang, rnd):
     if NOBODY.search(text) or re.fullmatch(r"\W*(nein|nee|no|non)\W*", text, re.I):
         return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.", es="Cancelado.")
     today = datetime.date.today()
+    if YES_NO.search(text) and EVENT_WORD.search(text):  # "ob ich dort einen Termin habe": asked, not a title
+        day = parse_day(text, today) or ((d["day"], 1) if d["day"] else None)
+        return calendar_list(day, f, lang, rnd, yes_no=True) if day else None
     if not d["title"]:  # asked for: the words are the title
         if FOREIGN.search(text) or TILE.search(text) or QFORM.search(text) or len(text.split()) > 8:
             return None
@@ -3669,9 +3699,10 @@ def follow_draft(ctx, text, f, lang, rnd):
     return add_event(d, f, lang, rnd)
 
 
-def calendar_list(day, f, lang, rnd, count=False):
+def calendar_list(day, f, lang, rnd, count=False, yes_no=False):
     """The events of a span (first day, days); remembered for follow-up questions. count: the number first, as
-    asked ("Wie viele Termine habe ich morgen?")."""
+    asked ("Wie viele Termine habe ich morgen?"); yes_no: "Ja, um 10 Uhr und um 17 Uhr." or "Nein, ..." to
+    "Habe ich morgen einen Termin?", the titles on asking ("Welche sind das?")."""
     today = datetime.date.today()
     start = datetime.datetime(day[0].year, day[0].month, day[0].day).astimezone()
     evs = events(start, start + datetime.timedelta(days=day[1]))
@@ -3679,6 +3710,16 @@ def calendar_list(day, f, lang, rnd, count=False):
                                                              "fr": "sur cette période", "es": "en ese tiempo"}[lang]
     remember(rnd, "events", evs, lang, said=1 if day[1] > 1 else min(4, len(evs)), day=day,
              listen=FOLLOW_LISTEN if evs or day[1] == 1 else 0)  # an empty day can still get an event
+    if yes_no and not evs:
+        return P(lang, f, de=(f"Nein, {span} haben Sie keine Termine.", f"Nein, {span} hast du nichts vor."),
+                 en=f"No, nothing {span}.", fr=f"Non, rien {span}.",
+                 es=(f"No, {span} no tiene citas.", f"No, {span} no tienes nada."))
+    if yes_no and day[1] == 1:
+        times = say_times(evs, lang)
+        return P(lang, f, de=f"Ja, {times}.", en=f"Yes, {times}.", fr=f"Oui, {times}.", es=f"Sí, {times}.")
+    if yes_no:
+        lead = {"de": "Ja. ", "en": "Yes. ", "fr": "Oui. ", "es": "Sí. "}[lang]
+        return lead + calendar_list(day, f, lang, rnd)
     if not evs:
         return P(lang, f, de=(f"{span.capitalize()} haben Sie keine Termine.", f"{span.capitalize()} hast du nichts vor."),
                  en=f"Nothing {span}.", fr=f"Rien {span}.",
@@ -4218,6 +4259,8 @@ UNTIL = re.compile(r"\b(bis wann|wie lange|endet|ende|aufhör\w*|how long|until 
 ABOUT = re.compile(r"\b(worum|notiz|notizen|beschreibung|details?|einzelheiten|about|notes?|description|"
                    r"de quoi|détails?|de qué (va|trata)|notas?|descripción|detalles?)\b", re.I)
 WHEN = re.compile(r"\b(wann|uhrzeit|um wie viel|when|what time|quand|à quelle heure|cuándo|a qué hora)\b", re.I)
+WHICH = re.compile(r"\b(welche[rsn]?|was für|was (ist|sind) (das|die|es)|which|what are (they|those)|what is it|"
+                   r"lesquels|lesquelles|lequel|laquelle|quels?|quelles?|c'est quoi|cuál\w*|qué (citas|son|es))\b", re.I)
 CALLING = re.compile(r"\b(ruf\w*|anruf\w*|call|appel\w*|wähl\w*|llam\w*)\b", re.I)
 PRONOUN = re.compile(r"\b(der|die|das|den|dem|er|sie|es|ihn|dort|da|it|that|this|there|il|elle|ça|celui|celle|là|"
                      r"ese|esa|eso|ahí|allí|él|ella)\b", re.I)
@@ -4328,7 +4371,7 @@ def pick_events(ctx, text):
 
 
 FILLER = {"bitte", "mal", "doch", "noch", "einfach", "gleich", "please", "just", "plait", "favor", "termin", "termine",
-          "event", "meeting", "appointment", "rendez", "cita", "reunion"}  # folded
+          "event", "meeting", "appointment", "rendez", "cita", "reunion", "wieder", "again", "nouveau"}  # folded
 
 
 def names_other(text):
@@ -4383,6 +4426,14 @@ def follow_events(ctx, text, f, lang, rnd):
         if change and (not picked and names_other(before) or said and ctx.day and said[0] != ctx.day[0]):
             return None  # "Verschieb das Training", "Verschieb den Zahnarzt vom Mittwoch": not one listed
         short = len(text.split()) <= (8 if change else 6) and any(rx.search(text) for rx in (WHEN, WHERE, UNTIL, ABOUT, CHANGE))
+        which = WHICH.search(text) and len(text.split()) <= 6 and not parse_day(text, today) and \
+            not any(rx.search(text) for rx in (WHEN, WHERE, UNTIL, ABOUT))
+        if not change and (len(picked) > 1 or not picked and which):
+            evs = [ctx.items[k] for k in picked] or ctx.items[:max(ctx.said, 1)]  # "Welche sind das?": their titles
+            ctx.focus = None
+            rnd.listen = FOLLOW_LISTEN
+            s = say_dated(evs, lang, today) if dated else say_events(evs, lang, today)
+            return s[0].upper() + s[1:] + "."
         if not picked and short and ctx.focus is not None:
             picked = [ctx.focus]
         elif not picked and short and PRONOUN.search(text):

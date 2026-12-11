@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=25
+pkgrel=26
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -60,7 +60,7 @@ source=(plinius-ai-assistant.py
 	org.plinius.Assistant-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}")
-sha256sums=('82d81b32c91ec6eb3fdc7398f1578bce9d80df8bd628b1d8ca9971d710d89eba'
+sha256sums=('7f0248da5611c175d9f332c8f56e5783d87c789d88e88113e81865016a5b091b'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'a4aa03e96729144f313c43a497898f1ab95bd6e150f1c3528eb3b8dc0ef86e10'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'
