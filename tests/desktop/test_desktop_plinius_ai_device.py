@@ -1213,6 +1213,44 @@ def test_yes_then_another_event_then_one_deleted_by_its_time(ai, jan4, monkeypat
     assert q.question.startswith("Friseur ") and q.question.endswith("um 14 Uhr löschen?")
 
 
+def test_another_day_after_an_event_was_added_is_asked_anew(ai, jan4, monkeypatch):
+    """Measured: after "Zahnarzt" on the 4th, "habe ich am zweiten Januar einen Termin." read the second event of
+    the 4th ("zweiten" counted), also to "Ich rede vom zweiten Januar."."""
+    day, shown = jan4
+    shown += [ev(ai, day, 9, "Vorgespräch")]
+    answer(ai, monkeypatch, "list | am 4. Januar | -")
+    assert ai.do_calendar("habe ich am 4. Januar einen Termin.", False, "de", Rnd()) == "Ja, um 9 Uhr."
+    answer(ai, monkeypatch, "add | um 11 Uhr | Zahnarzt")
+    assert ai.do_calendar("Kannst du mir bitte um elf Uhr einen Termin eintragen, Zahnarzt?", False, "de",
+                          Rnd()).endswith("um 11 Uhr eingetragen.")
+    for text in ("habe ich am zweiten Januar einen Termin.", "Ich rede vom zweiten Januar.",
+                 "Was ist am Montag, 2. Januar?"):
+        assert follow(ai, text)[0] is None, text  # a new request, of the calendar
+    said = follow(ai, "Und am 2. Januar?")[0]  # "und" and a day: that day's events at once
+    assert said.startswith("Am ") and said.endswith(", 2. Januar hast du nichts vor.")  # not "2. januar"
+    answer(ai, monkeypatch, "list | am zweiten Januar | -")
+    said = ai.do_calendar("habe ich am zweiten Januar einen Termin.", False, "de", Rnd())
+    assert said.startswith("Nein, am ") and "2. Januar" in said and ai.context().day == (day - datetime.timedelta(2), 1)
+
+
+def test_the_same_day_asked_again_keeps_its_events(ai, jan4, monkeypatch):
+    day, shown = jan4
+    shown += [ev(ai, day, 10, "Zahnarzt"), ev(ai, day, 17, "Training")]
+    answer(ai, monkeypatch, "list | am 4. Januar | -")
+    ai.do_calendar("Habe ich am 4. Januar einen Termin?", False, "de", Rnd())
+    assert follow(ai, "Wo ist der Zahnarzt am 4. Januar?")[0] == "Bei Zahnarzt steht kein Ort."
+    said = follow(ai, "Wann ist der zweite am vierten Januar?")[0]
+    assert said == f"{ai.upper_first(ai.say_day(day, 'de', datetime.date.today()))} um 17 Uhr Training."
+    assert said[3:].split()[0][0].isupper()  # "Am Montag", not "Am montag"
+
+
+@pytest.mark.parametrize("text, n", [("am zweiten Januar", None), ("am dritten", None), ("Details zum zweiten", 1), ("January second", None),
+                                     ("le deuxième mai", None), ("der zweite", 1), ("Lösch den dritten", 2),
+                                     ("le deuxième", 1), ("der zweite am 4. Januar", 1), ("der letzte", 2)])
+def test_an_ordinal_of_a_date_counts_no_event(ai, text, n):
+    assert ai.ordinal(text, 3) == n
+
+
 def test_a_time_two_events_share_names_both(ai, jan4, monkeypatch):
     day, shown = jan4
     shown += [ev(ai, day, 10, "Zahnarzt"), ev(ai, day, 10, "Paket")]

@@ -662,6 +662,12 @@ def cancel_work():
                 pass
 
 
+def upper_first(s):
+    """The first letter up, the rest as it is ("am Montag, 4. Januar" -> "Am Montag, 4. Januar"; capitalize() would
+    lower the rest)."""
+    return s[:1].upper() + s[1:]
+
+
 def fold(s):
     return unicodedata.normalize("NFKD", s.lower()).encode("ascii", "ignore").decode()
 
@@ -1005,10 +1011,10 @@ def do_alarm(text, f, lang, rnd):
         if day and not days:
             ring = datetime.datetime(day[0].year, day[0].month, day[0].day, hour, minute).astimezone()
             if ring <= now:
-                return P(lang, f, de=f"{say_day(day[0], 'de', today).capitalize()} um {say_clock(hour, minute, 'de')} ist schon vorbei.",
+                return P(lang, f, de=f"{upper_first(say_day(day[0], 'de', today))} um {say_clock(hour, minute, 'de')} ist schon vorbei.",
                          en=f"{say_clock(hour, minute, 'en')} {say_day(day[0], 'en', today)} has passed already.",
                          fr=f"{say_clock(hour, minute, 'fr')} {say_day(day[0], 'fr', today)}, c'est déjà passé.",
-                         es=f"{say_day(day[0], 'es', today).capitalize()} {at_clock(hour, minute, 'es')} ya ha pasado.")
+                         es=f"{upper_first(say_day(day[0], 'es', today))} {at_clock(hour, minute, 'es')} ya ha pasado.")
         else:
             ring = next_ring(hour, minute, days, now)
     else:
@@ -1630,10 +1636,10 @@ def do_stats(text, f, lang, rnd):
                      fr="Le temps d'écran n'est pas enregistré.", es="El tiempo de pantalla no se está registrando.")
         when = say_day(day, lang, today) if day == today else {"de": "gestern", "en": "yesterday", "fr": "hier",
                                                                                                    "es": "ayer"}[lang]
-        return P(lang, f, de=f"{when.capitalize()} {say_duration(secs, lang)} am Telefon.",
-                 en=f"{when.capitalize()} {say_duration(secs, lang)} on the phone.",
-                 fr=f"{when.capitalize()}, {say_duration(secs, lang)} sur le téléphone.",
-                 es=f"{when.capitalize()}, {say_duration(secs, lang)} con el teléfono.")
+        return P(lang, f, de=f"{upper_first(when)} {say_duration(secs, lang)} am Telefon.",
+                 en=f"{upper_first(when)} {say_duration(secs, lang)} on the phone.",
+                 fr=f"{upper_first(when)}, {say_duration(secs, lang)} sur le téléphone.",
+                 es=f"{upper_first(when)}, {say_duration(secs, lang)} con el teléfono.")
     top = energy_by_app()
     if top is None:
         return P(lang, f, de="Den Akkuverbrauch der Apps kann ich nicht lesen.", en="I can't read the battery use of the apps.",
@@ -3577,10 +3583,10 @@ def do_calendar(text, f, lang, rnd):
                      fr="Rien dans les 30 prochains jours.", es="Nada en los próximos 30 días.")
         st = evs[0][0]
         remember(rnd, "events", evs, lang, said=1)
-        return P(lang, f, de=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
-                 en=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
-                 fr=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
-                 es=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.")
+        return P(lang, f, de=f"{upper_first(say_day(st.date(), lang, today))} {say_events(evs[:1], lang, today)}.",
+                 en=f"{upper_first(say_day(st.date(), lang, today))} {say_events(evs[:1], lang, today)}.",
+                 fr=f"{upper_first(say_day(st.date(), lang, today))} {say_events(evs[:1], lang, today)}.",
+                 es=f"{upper_first(say_day(st.date(), lang, today))} {say_events(evs[:1], lang, today)}.")
     count = bool(HOW_MANY.search(text))
     return calendar_list(parse_day(when, today) or parse_day(text, today) or (today, 1), f, lang, rnd,
                          count=count, yes_no=not count and bool(YES_NO.search(text)))
@@ -3721,9 +3727,9 @@ def calendar_list(day, f, lang, rnd, count=False, yes_no=False):
         lead = {"de": "Ja. ", "en": "Yes. ", "fr": "Oui. ", "es": "Sí. "}[lang]
         return lead + calendar_list(day, f, lang, rnd)
     if not evs:
-        return P(lang, f, de=(f"{span.capitalize()} haben Sie keine Termine.", f"{span.capitalize()} hast du nichts vor."),
+        return P(lang, f, de=(f"{upper_first(span)} haben Sie keine Termine.", f"{upper_first(span)} hast du nichts vor."),
                  en=f"Nothing {span}.", fr=f"Rien {span}.",
-                                        es=(f"{span.capitalize()} no tiene citas.", f"{span.capitalize()} no tienes nada."))
+                                        es=(f"{upper_first(span)} no tiene citas.", f"{upper_first(span)} no tienes nada."))
     if day[1] > 1:
         return P(lang, f, de=(f"Sie haben {len(evs)} Termine, der erste {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
                               f"{len(evs)} Termine, der erste {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}."),
@@ -3733,16 +3739,16 @@ def calendar_list(day, f, lang, rnd, count=False, yes_no=False):
                      f"{len(evs)} citas, la primera {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}."))
     n = len(evs)
     if count:
-        return P(lang, f, de=(f"{span.capitalize()} haben Sie {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}.",
-                              f"{span.capitalize()} hast du {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}."),
+        return P(lang, f, de=(f"{upper_first(span)} haben Sie {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}.",
+                              f"{upper_first(span)} hast du {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}."),
                  en=f"{n} event{'s' if n > 1 else ''} {span}: {say_events(evs, lang, today)}.",
                  fr=f"{n} rendez-vous {span} : {say_events(evs, lang, today)}.",
-                 es=(f"{span.capitalize()} tiene {n} cita{'s' if n > 1 else ''}: {say_events(evs, lang, today)}.",
-                     f"{span.capitalize()} tienes {n} cita{'s' if n > 1 else ''}: {say_events(evs, lang, today)}."))
-    return P(lang, f, de=(f"{span.capitalize()} haben Sie {len(evs)} Termin{'e' if len(evs) > 1 else ''}: {say_events(evs, lang, today)}.",
-                          f"{span.capitalize()}: {say_events(evs, lang, today)}."),
-             en=f"{span.capitalize()}: {say_events(evs, lang, today)}.", fr=f"{span.capitalize()} : {say_events(evs, lang, today)}.",
-                                                                         es=f"{span.capitalize()}: {say_events(evs, lang, today)}.")
+                 es=(f"{upper_first(span)} tiene {n} cita{'s' if n > 1 else ''}: {say_events(evs, lang, today)}.",
+                     f"{upper_first(span)} tienes {n} cita{'s' if n > 1 else ''}: {say_events(evs, lang, today)}."))
+    return P(lang, f, de=(f"{upper_first(span)} haben Sie {len(evs)} Termin{'e' if len(evs) > 1 else ''}: {say_events(evs, lang, today)}.",
+                          f"{upper_first(span)}: {say_events(evs, lang, today)}."),
+             en=f"{upper_first(span)}: {say_events(evs, lang, today)}.", fr=f"{upper_first(span)} : {say_events(evs, lang, today)}.",
+                                                                         es=f"{upper_first(span)}: {say_events(evs, lang, today)}.")
 
 
 # --- what is new: missed calls, unread messages, notifications, the rest of today --------------------------
@@ -4273,8 +4279,15 @@ STOPWORDS = {"termin", "termine", "heute", "morgen", "event", "meeting", "rendez
              "hoy", "manana", "reunion"}  # folded, as words_of gives them
 
 
+MONTH_ANY = "|".join(sorted({m.lower() for names in MONTHS.values() for m in names}, key=len, reverse=True))
+# a day of the month said with an ordinal ("am zweiten", "zweiten Januar", "January second"): not one of the events
+DATE_ORDINAL = re.compile(r"\b(?:am|on the)\s+\w+|\b\w+\s+(?:de\s+|of\s+)?(?:" + MONTH_ANY + r")\b|"
+                          r"\b(?:" + MONTH_ANY + r")\s+(?:the\s+)?\w+", re.I)
+
+
 def ordinal(text, n):
     """Index the text counts to ("der zweite" -> 1, "der letzte" -> n - 1), or None."""
+    text = DATE_ORDINAL.sub(" ", text)
     if LAST_ONE.search(text):
         return n - 1
     for i, rx in enumerate(ORDINALS):
@@ -4395,6 +4408,9 @@ def follow_events(ctx, text, f, lang, rnd):
             return calendar_list(day, f, lang, rnd)
     if not ctx.items or CALLING.search(text) or ADD.search(text) and not CHANGE.search(text):
         return None  # a new event goes to the calendar, on the day asked about
+    day = parse_day(text, today)
+    if day and not CHANGE.search(text) and not (ctx.day and 0 <= (day[0] - ctx.day[0]).days < ctx.day[1]):
+        return None  # "Habe ich am zweiten Januar einen Termin?" after the 4th: another day, asked anew
     n = len(ctx.items)
     dated = ctx.day is None or ctx.day[1] > 1
     if MORE.search(text):
@@ -4492,7 +4508,7 @@ def event_detail(e, text, f, lang, rnd):
         note = e.note if len(e.note) <= 200 else e.note[:200].rsplit(" ", 1)[0] + " …"
         return f"{s}: {note}"
     where = f", {e.location}" if e.location else ""
-    return f"{day.capitalize()} {say_events([e], lang, today)}{where}."
+    return f"{upper_first(day)} {say_events([e], lang, today)}{where}."
 
 
 # --- music: MPRIS for the transport, Emilia's MCP for anything by name --------------------------------------
