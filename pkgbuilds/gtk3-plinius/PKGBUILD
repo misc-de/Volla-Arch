@@ -3,7 +3,7 @@
 
 pkgname=gtk3-plinius
 pkgver=3.24.52
-pkgrel=8
+pkgrel=9
 epoch=1
 pkgdesc="GObject-based multi-platform GUI toolkit, with touch drags that follow the finger while the content moves"
 url="https://www.gtk.org/"

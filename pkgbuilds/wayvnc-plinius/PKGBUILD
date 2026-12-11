@@ -3,7 +3,7 @@
 
 pkgname=wayvnc-plinius
 pkgver=0.10.2
-pkgrel=5
+pkgrel=6
 pkgdesc='VNC server for wlroots-based Wayland compositors, with the PIN wait of plinius-pinguard'
 arch=(aarch64 x86_64)
 url=https://github.com/any1/wayvnc

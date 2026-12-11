@@ -2,7 +2,7 @@
 
 pkgname=plinius-progress
 pkgver=0.1
-pkgrel=18
+pkgrel=19
 pkgdesc="Full-screen progress and message view for the initramfs, in the look of unl0kr"
 arch=(aarch64 x86_64)
 url="https://gitlab.postmarketos.org/postmarketOS/buffybox"

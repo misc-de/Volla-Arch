@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261210.0947
+pkgver=20261211.0610
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -98,7 +98,7 @@ conflicts_aarch64=(
 	"libical>4.0.9-1"  # linked by phosh-plinius
 	"libinih>62-2"  # linked by buffybox
 	"libinput>1.32.0-2"  # linked by buffybox
-	"libjpeg-turbo>3.2.1-1"  # linked by salutations
+	"libjpeg-turbo>3.2.1-1"  # linked by camera-hal-bridge
 	"liblc3>1.1.3-2"  # linked by pipewire-audio-plinius
 	"libldac>2.0.2.6-1"  # linked by pipewire-audio-plinius
 	"libliftoff>0.5.0-1"  # linked by phoc-plinius
@@ -133,7 +133,7 @@ conflicts_aarch64=(
 	"libxfixes>6.0.2-1"  # linked by gtk3-plinius
 	"libxi>1.8.4-1"  # linked by gtk3-plinius
 	"libxinerama>1.1.6-1"  # linked by gtk3-plinius
-	"libxkbcommon>1.13.2-1"  # linked by buffybox
+	"libxkbcommon>1.13.3-1"  # linked by buffybox
 	"libxml2>2.15.4-1"  # linked by gnome-control-center-plinius
 	"libxrandr>1.5.5-1"  # linked by gtk3-plinius
 	"lilv>0.28.0-1"  # linked by pipewire-audio-plinius
@@ -169,7 +169,7 @@ conflicts_aarch64=(
 	"wayland>1.26.0-1"  # linked by gnome-control-center-plinius
 	"webkitgtk-6.0>2.54.4-1"  # linked by salutations
 	"webrtc-audio-processing-1>1.3-6"  # linked by audio-hal-bridge
-	"wireplumber>0.5.19-1"  # core list
+	"wireplumber>0.5.21-1"  # core list
 	"xcb-util-errors>1.0.1-2"  # linked by phoc-plinius
 	"xcb-util-renderutil>0.3.10-2"  # linked by phoc-plinius
 	"xcb-util-wm>0.4.2-2"  # linked by phoc-plinius
