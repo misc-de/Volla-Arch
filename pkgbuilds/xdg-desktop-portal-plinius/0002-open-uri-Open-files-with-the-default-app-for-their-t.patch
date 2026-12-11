@@ -1,0 +1,62 @@
+From 762e05af182aac86aa0604342ed5e41e077576e1 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 07:42:21 +0100
+Subject: [PATCH] open-uri: Open files with the default app for their type
+
+The app chooser came for every file until the same app had been chosen
+three times for the calling app and the type, also where the system or
+the user had set a default app for the type, e.g. the gallery for
+photos. The default app now opens files as it opens Internet URIs and
+directories. The chooser still comes when there is no default app, when
+the app asks for a choice and when the user set always-ask for the type.
+---
+ src/open-uri.c | 31 +++++++++----------------------
+ 1 file changed, 9 insertions(+), 22 deletions(-)
+
+diff --git a/src/open-uri.c b/src/open-uri.c
+index b54ba88..b88fff4 100644
+--- a/src/open-uri.c
++++ b/src/open-uri.c
+@@ -477,30 +477,17 @@ get_content_type_for_file (const char  *path,
+ }
+ 
+ static gboolean
+-should_use_default_app (const char *scheme,
++should_use_default_app (const char *scheme G_GNUC_UNUSED,
+                         const char *content_type)
+ {
+-  const char *skipped_schemes[] = {
+-    "http",
+-    "https",
+-    "ftp",
+-    "mailto",
+-    "webcal",
+-    "calendar",
+-    NULL
+-  };
+-
+-  /* We skip the app chooser for Internet URIs, to be open in the browser,
+-   * mail client, or calendar, as well as for directories to be opened in
+-   * the file manager */
+-  if (g_strv_contains (skipped_schemes, scheme) ||
+-      g_strcmp0 (content_type, "inode/directory") == 0)
+-    {
+-      g_debug ("Can skip app chooser for %s", content_type);
+-      return TRUE;
+-    }
+-
+-  return FALSE;
++  /* The default app for the type opens it, files included, as it does for
++   * Internet URIs and directories: the default is what the system or the
++   * user set in Settings, so a photo opens in the gallery, not in a chooser
++   * that only learns the choice after three times. The chooser still comes
++   * when there is no default, when the app asks for it ("ask") and when the
++   * user wants it for the type (always-ask in the permission store). */
++  g_debug ("Can skip app chooser for %s", content_type);
++  return TRUE;
+ }
+ 
+ static void
+-- 
+2.56.1
+

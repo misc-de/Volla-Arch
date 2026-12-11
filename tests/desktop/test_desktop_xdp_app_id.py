@@ -97,11 +97,12 @@ def test_pkgbuild_replaces_xdg_desktop_portal_and_applies_its_patches():
     pkgbuild = (DIR / "PKGBUILD").read_text()
     source = re.search(r"\nsource=\((.*?)\n\)", pkgbuild, re.S).group(1).split()
     sums = re.findall(r"'([0-9a-f]{128})'", re.search(r"\nb2sums=\((.*?)\)", pkgbuild, re.S).group(1))
-    assert len(source) == len(sums) == 5
+    assert len(source) == len(sums) == 6
     patches = sorted(p.name for p in DIR.glob("*.patch"))
     assert sorted(s for s in source if s.endswith(".patch")) == patches
     applied = re.findall(r"git apply -3 \.\./(\S+\.patch)", pkgbuild)
-    assert applied == ["allow-no-graphical-session-target.patch", PATCH.name]
+    assert applied == ["allow-no-graphical-session-target.patch", PATCH.name,
+                       "0002-open-uri-Open-files-with-the-default-app-for-their-t.patch"]
     import hashlib
     for name, digest in zip(source, sums):
         if name.endswith(".patch"):

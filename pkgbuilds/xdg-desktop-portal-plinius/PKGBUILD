@@ -4,8 +4,8 @@
 
 pkgname=xdg-desktop-portal-plinius
 pkgver=1.22.1
-pkgrel=1
-pkgdesc="Desktop integration portals for sandboxed apps, which also know the apps Phosh starts by D-Bus activation"
+pkgrel=2
+pkgdesc="Desktop integration portals for sandboxed apps, which also know the apps Phosh starts by D-Bus activation and open files with the default app for their type"
 url="https://flatpak.github.io/xdg-desktop-portal/"
 arch=(aarch64)
 license=(LGPL-2.1-or-later)
@@ -68,12 +68,14 @@ source=(
 	"git+https://gitlab.gnome.org/GNOME/libglnx.git#commit=ff64d52116ae74f0d25e24f089db28921ea171ff"
 	allow-no-graphical-session-target.patch
 	0001-app-info-host-Take-the-app-id-of-an-app-started-by-D-Bus-activation.patch
+	0002-open-uri-Open-files-with-the-default-app-for-their-t.patch
 )
 b2sums=('1eb3457bcf2d6db190bd2e9086cec6bbe7e383136f2f5d6fe9b2d637f81143f0361d67fae752f2a1a9a14049fc3ce29b948803513f3d98619a41182dab56bf3d'
         'd8637ce7c2887fbf34b1d0788d04c9afefbbaa03252360639ee097fc075356876e0800ba9c5eb26c85f9265dcf05d0281aaedce70a953a38530203b7bcc09a9c'
         '9d4bcd5c69a82fe19fef70d467d07e03daa97d640e1f1fd5bcaef28cb7f3d476b4bb0fdc4b4b7d584c4408082e110dc977cc40a046b1d1ce8e93c34eddd5795c'
         '02e34f42afde2aee3ce48b30636e9ec5a4697f268778dd8ada88761f1d0c724208c70215eb0f8914c313d7364eb2e88b0dbb402d592bc6ae5b37f950b1086610'
-        'd63cac486f97d373135f5d96ab3e8d9d005033d165dbdb69c28c8a8025ca4efdf85ba36aafc8725e2f6224263917e8caf273470311162d70c12a4d0dbfee1a3c')
+        'd63cac486f97d373135f5d96ab3e8d9d005033d165dbdb69c28c8a8025ca4efdf85ba36aafc8725e2f6224263917e8caf273470311162d70c12a4d0dbfee1a3c'
+        '5fa7610187cefbf3525dabfae21f64c21eaef33a66e2f93764b559913ad2234b47c7cf8f57e2a72e11881a06a8002e37256ab0491e55525aea518e6db12b9292')
 
 prepare() {
 	cd xdg-desktop-portal
@@ -84,6 +86,10 @@ prepare() {
 	# its app id is taken from there too, not "" (then every app without an id shared its camera
 	# and other permissions)
 	git apply -3 ../0001-app-info-host-Take-the-app-id-of-an-app-started-by-D-Bus-activation.patch
+	# A file opens with the default app for its type (a photo in the gallery) instead of the app
+	# chooser, which learnt a choice only after three times; it still comes without a default,
+	# when the app asks for it and with always-ask for the type
+	git apply -3 ../0002-open-uri-Open-files-with-the-default-app-for-their-t.patch
 }
 
 build() {
