@@ -8,13 +8,18 @@ account and nothing from the network reaches it, unlike a port on the loopback a
 Assistant button -> org.plinius.Dictate1 -> stage 1 (category, Gemma 4 E2B with a grammar) -> service rules ->
 stage 2 (details with a grammar per category) -> action -> reply from templates -> org.plinius.Speech1.
 Calls, mail, SMS, calendar entries (new, moved, deleted: of a series only the one) and switching Wi-Fi off ask
-back ("ja"/"nein") before they act. "Notruf", "Ruf die Polizei" or "Wähl 112" ask "Notruf 1 1 2 wählen?" and dial
+back ("ja"/"nein") before they act. Days are understood as dates too ("am 24. Dezember", "am vierundzwanzigsten",
+"in drei Tagen"); "Wie viele Termine …" is answered with the number. A new event without a day goes on the day
+the last calendar answer was about ("Was ist am Freitag?" - "Trag um 15 Uhr Zahnarzt ein"), as does a move "auf
+den Tag"; what is still missing of title, day and time (or "ganztägig") is asked for one at a time. "Notruf", "Ruf die Polizei" or "Wähl 112" ask "Notruf 1 1 2 wählen?" and dial
 it through Calls (org.gnome.Calls.EmergencyCalls) after "ja": also on the locked phone, whatever the settings
 allow there, the number by the country the phone is in.
 "Gibt's was Neues?" names the missed calls (Calls), the unread messages (Chatty), the other notifications
 (Phosh's list, phosh-plinius 0143) and what is left of today; "Ruf zurück" and "Lies sie vor" refer to it.
 Emilia (her MCP) plays by name, by genre ("Spiel Reggae": the library's tracks of it shuffled, else a saved
-station tagged with it), the newest or an earlier episode of a subscribed podcast ("die vorletzte Folge von …"),
+station tagged with it), the newest or an earlier episode of a subscribed podcast ("die vorletzte Folge von …";
+numbers said as words match a name spelled with digits, "CT Viertausendvier" is "c't 4004 – der c't-3003-Podcast";
+with no show named the newest episode of them all),
 the first YouTube hit for a song, tells what is new in the subscriptions (episodes not started, videos not
 played, from the last week) and records a voice memo: announced first, then recorded until the assistant
 button (any press set for the assistant, or a long press at "Nothing") ends and saves it.
@@ -308,9 +313,17 @@ def rules(text, intent):
         return "music"
     if intent == "timer" and not DURATION.search(text) and not re.search(r"halbe|viertel|half|quart", text, re.I):
         return "question"
+    if intent in ("contact", "other", "question") and EVENT_CHANGE.search(text) and not CONTACT_WORD.search(text):
+        return "calendar"  # "Lösch den Zahnarzt" is no contact: contacts are never deleted or moved here
     if intent in ACTIONS and QFORM.search(text):
         return "question"
     return intent
+
+
+EVENT_CHANGE = re.compile(r"\b(lösch\w*|verschieb\w*|verleg\w*|streich\w*|absag\w*|sag\w* .*\bab\b|delete|reschedule|"
+                          r"move|cancel|supprim\w*|annul\w*|déplac\w*|report(e|er|ez)|borr\w*|bórr\w*|elimin\w*|elimín\w*|"
+                          r"mueve|mover|muév\w*|cancela\w*)\b", re.I)
+CONTACT_WORD = re.compile(r"\b(kontakt\w*|nummer|adresse|contacts?|numbers?|address|numéro|contacto|número|dirección)\b", re.I)
 
 
 
@@ -466,7 +479,7 @@ ACCESS = set(AREAS)  # the areas of this request, from data-access at every pres
 ONLINE = set()  # the online sources of this request, from online-sources at every press
 INTENT_AREA = {"contact": "contacts", "call": "calls", "email": "email", "message": "messages", "calendar": "calendar",
                "files": "files"}
-CONTEXT_AREA = {"events": "calendar", "contacts": "contacts", "numbers": "contacts",
+CONTEXT_AREA = {"events": "calendar", "draft": "calendar", "contacts": "contacts", "numbers": "contacts",
                 "files": "files"}  # what a follow-up refers to
 AREA_NAMES = {"de": {"contacts": "Kontakte", "calls": "Anrufe", "messages": "Nachrichten", "email": "E-Mails",
                      "calendar": "den Kalender", "notifications": "Benachrichtigungen", "media": "Musik und Podcasts",
@@ -3131,6 +3144,128 @@ def num(w):
     return int(w) if w.isdigit() else NUM.get(w.lower())
 
 
+# German numbers as Parakeet writes them out ("viertausendvier", "vierundzwanzigsten"), folded
+DE_UNITS = {"null": 0, "ein": 1, "eins": 1, "eine": 1, "zwei": 2, "zwo": 2, "drei": 3, "vier": 4, "funf": 5, "sechs": 6,
+            "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwolf": 12, "dreizehn": 13, "vierzehn": 14,
+            "funfzehn": 15, "sechzehn": 16, "siebzehn": 17, "achtzehn": 18, "neunzehn": 19}
+DE_TENS = {"zwanzig": 20, "dreissig": 30, "vierzig": 40, "funfzig": 50, "sechzig": 60, "siebzig": 70, "achtzig": 80,
+           "neunzig": 90}
+DE_ORDINAL_STEM = {"er": 1, "ers": 1, "drit": 3, "sieb": 7, "ach": 8}  # "ersten", "dritten", "siebten", "achten"
+
+
+def de_number(w):
+    """A German cardinal written as one word, 0 to 999999 ("einundzwanzig", "viertausendvier"); None else."""
+    w = fold(w.replace("ß", "ss"))
+    if w in DE_UNITS:
+        return DE_UNITS[w]
+    if w in DE_TENS:
+        return DE_TENS[w]
+    for word, factor in (("tausend", 1000), ("hundert", 100)):
+        head, sep, rest = w.partition(word)
+        if sep:
+            h = 1 if head in ("", "ein") else de_number(head)
+            r = 0 if rest == "" else de_number(rest[3:] if rest.startswith("und") else rest)
+            if h is None or r is None or h >= factor or r >= factor or (factor == 1000 and h >= 1000):
+                return None
+            return h * factor + r
+    unit, sep, tens = w.partition("und")
+    if sep and unit in DE_UNITS and 1 <= DE_UNITS[unit] <= 9 and tens in DE_TENS:
+        return DE_UNITS[unit] + DE_TENS[tens]
+    return None
+
+
+def de_ordinal(w):
+    """A German ordinal word ("ersten", "vierundzwanzigste", "dritten") as its number; None else."""
+    w = fold(w.replace("ß", "ss"))
+    for suffix in ("sten", "ster", "stem", "stes", "ste", "ten", "ter", "tem", "tes", "te"):
+        if w.endswith(suffix) and len(w) > len(suffix):
+            stem = w[:-len(suffix)]
+            n = DE_ORDINAL_STEM.get(stem)
+            if n is None and stem not in DE_ORDINAL_STEM:
+                n = de_number(stem)
+            if n is not None:
+                return n
+    return None
+
+
+def spoken_digits(s):
+    """German numbers written out, one word or several ("vier tausend vier"), as digits: "CT 4004" from
+    "CT Viertausendvier"."""
+    tokens = re.split(r"(\W+)", s)  # words at the even places, what is between them at the odd ones
+    out, i = [], 0
+    while i < len(tokens):
+        hit = None
+        if i % 2 == 0:
+            for j in range(min(len(tokens) - 1, i + 8), i - 1, -2):  # the longest run of words that is one number
+                if any(sep.strip() not in ("", "-") for sep in tokens[i + 1:j:2]):
+                    continue
+                joined = "".join(tokens[i:j + 1:2])
+                n = None if not joined or joined.isdigit() else de_number(joined)
+                if n is not None:
+                    hit = j, n
+                    break
+        if hit:
+            out.append(str(hit[1]))
+            i = hit[0] + 1
+        else:
+            out.append(tokens[i])
+            i += 1
+    return "".join(out)
+
+
+COUNT_WORD = {"einer": 1, "einem": 1, "a": 1, "one": 1, "une": 1, "una": 1, "un": 1}
+MONTH_NUM = {fold(name): i + 1 for names in MONTHS.values() for i, name in enumerate(names)}
+MONTH_RX = "|".join(sorted(MONTH_NUM, key=len, reverse=True))
+DAY_RX = r"(\d{1,2})(?:\.|st|nd|rd|th|er|re|e|º)?|([a-z]+)"  # "24.", "24th", "1er", "vierundzwanzigsten"
+
+
+def date_in_year(day, month, year, today):
+    """The date, in the year said or the next time it comes; None when there is no such day."""
+    try:
+        d = datetime.date(year or today.year, month, day)
+    except ValueError:
+        return None
+    if year is None and d < today:
+        d = d.replace(year=today.year + 1)
+    return d
+
+
+def explicit_date(t, today):
+    """A date said with its day: "24.12.", "24. Dezember", "am vierundzwanzigsten Dezember", "December 24th",
+    "le 24 décembre", "el 24 de diciembre", or the day alone ("am 24.", "am dritten": this month or the next)."""
+    ft = fold(t.replace("ß", "ss"))
+    for m in re.finditer(r"\b(\d{1,2})\.\s?(\d{1,2})\.(\d{4}|\d{2}(?!\d))?|\b(\d{1,2})\.(\d{1,2})\b(?!\s*uhr)", ft):
+        day, month = (int(m.group(1)), int(m.group(2))) if m.group(1) else (int(m.group(4)), int(m.group(5)))
+        year = m.group(3) and int(m.group(3)) + (2000 if len(m.group(3)) == 2 else 0)
+        d = date_in_year(day, month, year, today) if 1 <= month <= 12 else None  # "um 10.30" is no date
+        if d:
+            return d
+    found = [(m.group(1), m.group(2), m.group(3), m.group(4)) for m in re.finditer(
+        r"\b(?:" + DAY_RX + r")\s+(?:de\s+|of\s+)?(" + MONTH_RX + r")\b(?:\s+(?:de\s+)?(\d{4}))?", ft)]
+    found += [(m.group(2), m.group(3), m.group(1), m.group(4)) for m in re.finditer(
+        r"\b(" + MONTH_RX + r")\s+(?:the\s+)?(?:" + DAY_RX + r")\b(?:,?\s+(\d{4}))?", ft)]
+    named = False
+    for digits, word, month, year in found:
+        day = int(digits) if digits else de_ordinal(word)
+        named = named or bool(day)
+        d = day and date_in_year(day, MONTH_NUM[month], int(year) if year else None, today)
+        if d:
+            return d
+    if named:
+        return None  # "am 30. Februar": no such day, and not the 30th of this month either
+    for m in re.finditer(r"\b(?:am|on the|le|el)\s+(?:(\d{1,2})(?:\.|st|nd|rd|th|er)(?!\d)|([a-z]+)\b)|"
+                         r"\b(?:le|el)\s+(\d{1,2})\b(?![.:h]\d)", ft):
+        day = int(m.group(1) or m.group(3)) if m.group(1) or m.group(3) else de_ordinal(m.group(2))
+        if not day or not 1 <= day <= 31:
+            continue
+        for k in range(3):  # this month, or the next one that has the day
+            first = (today.replace(day=1) + datetime.timedelta(days=32 * k)).replace(day=1)
+            d = date_in_year(day, first.month, first.year, today) if k or day >= today.day else None
+            if d is not None and d >= today:
+                return d
+    return None
+
+
 def parse_day(s, today):
     """(first day, days) for a spoken time span; None if no day words."""
     t = s.lower()
@@ -3148,12 +3283,15 @@ def parse_day(s, today):
         return today + datetime.timedelta(7 - today.weekday()), 7
     if re.search(r"diese woche|this week|cette semaine|esta semana", t):
         return today, 7 - today.weekday()
-    m = re.search(r"\b(\d{1,2})\.\s?(\d{1,2})\.?", t)
-    named = re.search(r"\b(\d{1,2}) de (" + "|".join(MONTHS["es"]) + r")\b", t)  # "el 5 de marzo"
-    if m or named:
-        month = int(m.group(2)) if m else MONTHS["es"].index(named.group(2)) + 1
-        d = datetime.date(today.year, month, int((m or named).group(1)))
-        return (d if d >= today else d.replace(year=today.year + 1)), 1
+    d = explicit_date(t, today)
+    if d is not None:
+        return d, 1
+    m = re.search(r"\b(?:in|dans|dentro de|en)\s+(\w+)\s+(tag|tagen|woche|wochen|days?|weeks?|jours?|semaines?|"
+                  r"d[ií]as?|semanas?)\b", t)
+    if m:  # "in drei Tagen", "in einer Woche", "dans 2 semaines", "dentro de tres días"
+        n = COUNT_WORD.get(m.group(1)) or num(m.group(1)) or de_number(m.group(1))
+        if n:
+            return today + datetime.timedelta(n * (7 if re.match(r"w|s", m.group(2)) else 1)), 1
     for i, rx in enumerate(WEEKDAYS):
         if re.search(rx, t):
             delta = (i - today.weekday()) % 7
@@ -3264,14 +3402,16 @@ def say_events(evs, lang, today):
     return s
 
 
-def vevent(title, start, minutes=60):
+def vevent(title, start, minutes=60, allday=False):
     def z(d):
         return d.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     esc = title.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+    span = ("DTSTART;VALUE=DATE:" + start.strftime("%Y%m%d") + "\r\nDTEND;VALUE=DATE:" +
+            (start + datetime.timedelta(days=1)).strftime("%Y%m%d")) if allday else \
+        "DTSTART:" + z(start) + "\r\nDTEND:" + z(start + datetime.timedelta(minutes=minutes))
     return ICalGLib.Component.new_from_string(
         "BEGIN:VEVENT\r\nUID:" + str(uuid.uuid4()) + "\r\nDTSTAMP:" + z(datetime.datetime.now().astimezone()) +
-        "\r\nDTSTART:" + z(start) + "\r\nDTEND:" + z(start + datetime.timedelta(minutes=minutes)) +
-        "\r\nSUMMARY:" + esc + "\r\nEND:VEVENT\r\n")
+        "\r\n" + span + "\r\nSUMMARY:" + esc + "\r\nEND:VEVENT\r\n")
 
 
 TARGET = re.compile(r"\b(auf|to|à|au|al|para)\s+(?P<to>.+)$", re.I)  # where a move goes: "auf Freitag", "to 3 pm", "al viernes"
@@ -3309,9 +3449,12 @@ def when_words(start, allday, lang, today, bare=False):
     return day if allday else day + " " + at_clock(start.hour, start.minute, lang)
 
 
-def moved_start(e, target, today):
-    """The new start of an event from what was said: a day keeps the time, a time keeps the day."""
+def moved_start(e, target, today, asked=None):
+    """The new start of an event from what was said: a day keeps the time, a time keeps the day; "auf den Tag"
+    is the day asked about last (asked)."""
     day, clock = parse_day(target, today), parse_clock(target)
+    if not day and asked and DAY_REF.search(target):
+        day = asked, 1
     if not day and not clock:
         return None
     d = day[0] if day else e.start.date()
@@ -3339,7 +3482,7 @@ def event_apply(e, new_start):
     e.client.modify_object_sync(comp, mod, ECal.OperationFlags.NONE, None)
 
 
-def change_event(e, action, target, f, lang):
+def change_event(e, action, target, f, lang, asked=None):
     """Ask before deleting or moving an event ("Zahnarzt morgen um 10 Uhr löschen?"); "ja" does it."""
     today = datetime.date.today()
     s = e.summary
@@ -3349,7 +3492,7 @@ def change_event(e, action, target, f, lang):
               fr=f"Je supprime {s} {old} ?", es=(f"¿Borro {s} {old}?", f"¿Borrar {s} {old}?"))
         new = None
     else:
-        new = moved_start(e, target or "", today)
+        new = moved_start(e, target or "", today, asked)
         if new is None:
             return P(lang, f, de=(f"Auf wann soll ich {s} verschieben? Sagen Sie zum Beispiel: auf Freitag um 10 Uhr.",
                                   f"Auf wann soll {s}? Sag zum Beispiel: auf Freitag um 10 Uhr."),
@@ -3390,39 +3533,27 @@ def do_calendar(text, f, lang, rnd):
     rnd.raw2 = action
     now = datetime.datetime.now().astimezone()
     today = now.date()
+    asked = asked_day()
     if action in ("move", "delete"):
         m = TARGET.search(text) if action == "move" else None
         before = text[:m.start()] if m else text  # "Verschieb den Zahnarzt morgen | auf 16 Uhr"
         day = parse_day(before, today) if action == "move" else parse_day(when, today) or parse_day(text, today)
-        e = find_event(title, day, parse_clock(before) if m or action == "delete" else None, now)
+        clock = parse_clock(before) if m or action == "delete" else None
+        # no day said: the one asked about last first ("Was ist am Freitag?" - "Lösch den Zahnarzt")
+        e = find_event(title, day, clock, now) if day or not asked else \
+            find_event(title, (asked, 1), clock, now) or find_event(title, None, clock, now)
         if e is None:
             return P(lang, f, de=("Ich finde keinen passenden Termin.", "Find keinen passenden Termin."),
                      en="I can't find that appointment.", fr="Je ne trouve pas ce rendez-vous.",
                                                           es="No encuentro esa cita.")
-        return change_event(e, action, m["to"] if m else when, f, lang)
+        ref = DAY_REF.search(text) if not m and when == "-" else None  # "Verschieb den Zahnarzt dahin"
+        return change_event(e, action, m["to"] if m else ref.group(0) if ref else when, f, lang, asked)
     if action == "add":
         day = parse_day(when, today) or parse_day(text, today)
         clock = parse_clock(when) or parse_clock(text)
-        if not day or not clock or title in ("-", ""):
-            return P(lang, f, de=("Bitte sagen Sie Tag, Uhrzeit und Titel.", "Sag mir Tag, Uhrzeit und worum's geht."),
-                     en="Please tell me the day, time and title.", fr="Dites-moi le jour, l'heure et le titre.",
-                                                                   es=("Dígame el día, la hora y el título, por favor.", "Dime el día, la hora y de qué va."))
-        start = datetime.datetime(day[0].year, day[0].month, day[0].day, clock[0], clock[1]).astimezone()
-        ev = vevent(title, start)  # parsed now, so a broken entry never reaches the question
-        target = REG.ref_source("system-calendar")
-        if ev is None or target is None:
-            raise RuntimeError("no event or no local calendar")
-        dayw = say_day(start.date(), lang, today)
-        q = P(lang, f, de=(f"Soll ich {title} {dayw} um {say_clock(*clock, 'de')} eintragen?",
-                           f"{title} {dayw} um {say_clock(*clock, 'de')} eintragen?"),
-              en=f"Add {title} {dayw} at {say_clock(*clock, 'en')}?",
-              fr=f"J'ajoute {title} {dayw} à {say_clock(*clock, 'fr')} ?",
-              es=(f"¿Añado {title} {dayw} {at_clock(*clock, 'es')}?", f"¿Apunto {title} {dayw} {at_clock(*clock, 'es')}?"))
-        def go():
-            if not DRY:
-                client_for(target, "cal").create_object_sync(ev, ECal.OperationFlags.NONE, None)
-            return None
-        return Confirm(q, go)
+        draft = {"title": None if no_title(title) else title, "day": day[0] if day else asked, "clock": clock,
+                 "allday": not clock and bool(ALLDAY.search(text))}
+        return add_event(draft, f, lang, rnd)
     if action == "next":
         evs = [e for e in events(now, now + datetime.timedelta(days=30)) if e[0] >= now or e[1]]
         if not evs:
@@ -3434,18 +3565,120 @@ def do_calendar(text, f, lang, rnd):
                  en=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
                  fr=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.",
                  es=f"{say_day(st.date(), lang, today).capitalize()} {say_events(evs[:1], lang, today)}.")
-    return calendar_list(parse_day(when, today) or parse_day(text, today) or (today, 1), f, lang, rnd)
+    return calendar_list(parse_day(when, today) or parse_day(text, today) or (today, 1), f, lang, rnd,
+                         count=bool(HOW_MANY.search(text)))
 
 
-def calendar_list(day, f, lang, rnd):
-    """The events of a span (first day, days); remembered for follow-up questions."""
+ALLDAY = re.compile(r"\b(ganzt[äa]gig\w*|den ganzen tag|all[- ]day|the whole day|toute la journ[ée]e|todo el d[ií]a)\b", re.I)
+HOW_MANY = re.compile(r"\b(wie ?viele?|anzahl|how many|combien|cu[áa]nt[oa]s)\b", re.I)
+# the day asked about last, in a move's target or a new event: "auf den Tag", "dahin", "that day"
+DAY_REF = re.compile(r"\b(an dem tag|an diesem tag|am (selben|gleichen) tag|den tag|diesen tag|dahin|dorthin|da|"
+                     r"that day|the same day|then|there|ce jour(-là)?|le même jour|ese día|el mismo día|ahí|allí)\b", re.I)
+ADD = re.compile(r"\b(trag\w*|eintrag\w*|einzutragen|notier\w*|anleg\w*|leg\w*|vormerk\w*|add|schedule|put|book|"
+                 r"ajout\w*|inscri\w*|notez|cré\w*|planifi\w*|apunt\w*|añad\w*|agend\w*|anot\w*|crea\w*)\b", re.I)
+
+
+NOT_A_TITLE = {"termin", "eintrag", "etwas", "was", "neuen", "neue", "neuer", "einen", "ein", "eine", "appointment", "event",
+               "meeting", "entry", "something", "new", "an", "a", "rendez", "vous", "un", "une", "nouveau", "nouvel",
+               "quelque", "chose", "cita", "evento", "una", "nueva", "nuevo", "algo", "-"}  # folded
+
+
+def no_title(title):
+    """The model's title is only the word for an event ("Trag einen Termin ein" -> "Termin"): none was said."""
+    return not (words_of(title or "") - NOT_A_TITLE)
+
+
+def asked_day():
+    """The one day the last calendar answer was about ("Was ist am Freitag?"), while it can be asked about."""
+    ctx = context()
+    return ctx.day[0] if ctx is not None and ctx.kind == "events" and ctx.day and ctx.day[1] == 1 else None
+
+
+def add_event(draft, f, lang, rnd):
+    """A new event: what is missing of title, day and time is asked for, one at a time (a draft the next words
+    answer), then "Zahnarzt am Freitag um 15 Uhr eintragen?"; "ja" adds it to the local calendar."""
+    title, day, clock, allday = draft["title"], draft["day"], draft["clock"], draft["allday"]
+    missing = "title" if not title else "day" if not day else "time" if not clock and not allday else None
+    if missing:
+        remember(rnd, "draft", [draft], lang, listen=FOLLOW_ASK)
+        return {"title": P(lang, f, de="Was soll ich eintragen?", en="What should I add?", fr="Qu'est-ce que je note ?",
+                           es="¿Qué apunto?"),
+                "day": P(lang, f, de="An welchem Tag?", en="On which day?", fr="Quel jour ?", es="¿Qué día?"),
+                "time": P(lang, f, de="Um wie viel Uhr? Oder ganztägig?", en="At what time? Or all day?",
+                          fr="À quelle heure ? Ou toute la journée ?", es="¿A qué hora? ¿O todo el día?")}[missing]
+    today = datetime.date.today()
+    h, m = clock or (0, 0)
+    start = datetime.datetime(day.year, day.month, day.day, h, m).astimezone()
+    ev = vevent(title, start, allday=allday)  # parsed now, so a broken entry never reaches the question
+    target = REG.ref_source("system-calendar")
+    if ev is None or target is None:
+        raise RuntimeError("no event or no local calendar")
+    dayw = say_day(day, lang, today)
+    if allday:
+        q = P(lang, f, de=(f"Soll ich {title} {dayw} ganztägig eintragen?", f"{title} {dayw} ganztägig eintragen?"),
+              en=f"Add {title} {dayw}, all day?", fr=f"J'ajoute {title} {dayw}, toute la journée ?",
+              es=(f"¿Añado {title} {dayw}, todo el día?", f"¿Apunto {title} {dayw}, todo el día?"))
+    else:
+        q = P(lang, f, de=(f"Soll ich {title} {dayw} um {say_clock(h, m, 'de')} eintragen?",
+                           f"{title} {dayw} um {say_clock(h, m, 'de')} eintragen?"),
+              en=f"Add {title} {dayw} at {say_clock(h, m, 'en')}?",
+              fr=f"J'ajoute {title} {dayw} à {say_clock(h, m, 'fr')} ?",
+              es=(f"¿Añado {title} {dayw} {at_clock(h, m, 'es')}?", f"¿Apunto {title} {dayw} {at_clock(h, m, 'es')}?"))
+
+    def go():
+        if not DRY:
+            client_for(target, "cal").create_object_sync(ev, ECal.OperationFlags.NONE, None)
+        return None
+    return Confirm(q, go)
+
+
+BARE_CLOCK = re.compile(r"\s*(?:um\s+|at\s+|à\s+|a las?\s+)?(\d{1,2})(?:[:.h](\d\d))?\s*[.!?]?\s*$", re.I)
+
+
+def follow_draft(ctx, text, f, lang, rnd):
+    """The answer to "An welchem Tag?", "Um wie viel Uhr?" or "Was soll ich eintragen?"; None (and the draft
+    gone) when the words are another request."""
+    forget()  # a draft is answered by the next words only
+    d = dict(ctx.items[0])
+    if NOBODY.search(text) or re.fullmatch(r"\W*(nein|nee|no|non)\W*", text, re.I):
+        return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.", es="Cancelado.")
+    today = datetime.date.today()
+    if not d["title"]:  # asked for: the words are the title
+        if FOREIGN.search(text) or TILE.search(text) or QFORM.search(text) or len(text.split()) > 8:
+            return None
+        d["title"] = text.strip(" .!?„“\"'")
+        return None if no_title(d["title"]) else add_event(d, f, lang, rnd)
+    if not d["day"]:
+        day = parse_day(text, today)
+        if not day:
+            return None
+        d["day"] = day[0]
+        d["clock"] = d["clock"] or parse_clock(text)  # "Freitag um zehn"
+        d["allday"] = not d["clock"] and bool(ALLDAY.search(text))
+        return add_event(d, f, lang, rnd)
+    clock = parse_clock(text)
+    bare = BARE_CLOCK.fullmatch(text)
+    if clock is None and bare and int(bare.group(1)) < 24:
+        clock = int(bare.group(1)), int(bare.group(2) or 0)
+    if clock:
+        d["clock"] = clock
+    elif ALLDAY.search(text):
+        d["allday"] = True
+    else:
+        return None
+    return add_event(d, f, lang, rnd)
+
+
+def calendar_list(day, f, lang, rnd, count=False):
+    """The events of a span (first day, days); remembered for follow-up questions. count: the number first, as
+    asked ("Wie viele Termine habe ich morgen?")."""
     today = datetime.date.today()
     start = datetime.datetime(day[0].year, day[0].month, day[0].day).astimezone()
     evs = events(start, start + datetime.timedelta(days=day[1]))
     span = say_day(day[0], lang, today) if day[1] == 1 else {"de": "in dem Zeitraum", "en": "in that time",
                                                              "fr": "sur cette période", "es": "en ese tiempo"}[lang]
     remember(rnd, "events", evs, lang, said=1 if day[1] > 1 else min(4, len(evs)), day=day,
-             listen=FOLLOW_LISTEN if evs else 0)
+             listen=FOLLOW_LISTEN if evs or day[1] == 1 else 0)  # an empty day can still get an event
     if not evs:
         return P(lang, f, de=(f"{span.capitalize()} haben Sie keine Termine.", f"{span.capitalize()} hast du nichts vor."),
                  en=f"Nothing {span}.", fr=f"Rien {span}.",
@@ -3457,6 +3690,14 @@ def calendar_list(day, f, lang, rnd):
                  fr=f"{len(evs)} rendez-vous, le premier {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
                  es=(f"Tiene {len(evs)} citas, la primera {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
                      f"{len(evs)} citas, la primera {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}."))
+    n = len(evs)
+    if count:
+        return P(lang, f, de=(f"{span.capitalize()} haben Sie {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}.",
+                              f"{span.capitalize()} hast du {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}."),
+                 en=f"{n} event{'s' if n > 1 else ''} {span}: {say_events(evs, lang, today)}.",
+                 fr=f"{n} rendez-vous {span} : {say_events(evs, lang, today)}.",
+                 es=(f"{span.capitalize()} tiene {n} cita{'s' if n > 1 else ''}: {say_events(evs, lang, today)}.",
+                     f"{span.capitalize()} tienes {n} cita{'s' if n > 1 else ''}: {say_events(evs, lang, today)}."))
     return P(lang, f, de=(f"{span.capitalize()} haben Sie {len(evs)} Termin{'e' if len(evs) > 1 else ''}: {say_events(evs, lang, today)}.",
                           f"{span.capitalize()}: {say_events(evs, lang, today)}."),
              en=f"{span.capitalize()}: {say_events(evs, lang, today)}.", fr=f"{span.capitalize()} : {say_events(evs, lang, today)}.",
@@ -4022,6 +4263,8 @@ def follow_up(ctx, text, f, lang, rnd):
         return follow_alarms(ctx, text, f, lang, rnd)
     if ctx.kind == "files":  # a file's name can be any word
         return follow_files(ctx, text, f, lang, rnd)
+    if ctx.kind == "draft":  # a title can be any word
+        return follow_draft(ctx, text, f, lang, rnd)
     if len(text.split()) > 10 or FOREIGN.search(text) or TILE.search(text):
         return None
     ctx.at = time.monotonic()  # a conversation keeps its context
@@ -4084,6 +4327,19 @@ def pick_events(ctx, text):
     return [k for k, e in enumerate(ctx.items) if said & {w for w in words_of(e.summary) if len(w) >= 4}]
 
 
+FILLER = {"bitte", "mal", "doch", "noch", "einfach", "gleich", "please", "just", "plait", "favor", "termin", "termine",
+          "event", "meeting", "appointment", "rendez", "cita", "reunion"}  # folded
+
+
+def names_other(text):
+    """A change names something (a title word, a day) that is none of the events just listed."""
+    today = datetime.date.today()
+    if parse_day(text, today):
+        return True
+    rest = {w for w in words_of(CHANGE.sub(" ", PRONOUN.sub(" ", text))) if len(w) >= 4} - FILLER - STOPWORDS
+    return bool(rest)
+
+
 def say_dated(evs, lang, today):
     return ", ".join(f"{say_day(e.start.date(), lang, today)} {say_events([e], lang, today)}" for e in evs)
 
@@ -4094,8 +4350,8 @@ def follow_events(ctx, text, f, lang, rnd):
         day = parse_day(text, today)
         if day:
             return calendar_list(day, f, lang, rnd)
-    if not ctx.items or CALLING.search(text):
-        return None
+    if not ctx.items or CALLING.search(text) or ADD.search(text) and not CHANGE.search(text):
+        return None  # a new event goes to the calendar, on the day asked about
     n = len(ctx.items)
     dated = ctx.day is None or ctx.day[1] > 1
     if MORE.search(text):
@@ -4121,7 +4377,11 @@ def follow_events(ctx, text, f, lang, rnd):
     else:
         change = CHANGE.search(text)
         m = TARGET.search(text) if change and not DELETE.search(text) else None
-        picked = pick_events(ctx, text[:m.start()] if m else text)  # "auf 16 Uhr" is where it goes, not which
+        before = text[:m.start()] if m else text
+        picked = pick_events(ctx, before)  # "auf 16 Uhr" is where it goes, not which
+        said = parse_day(before, today) if change else None
+        if change and (not picked and names_other(before) or said and ctx.day and said[0] != ctx.day[0]):
+            return None  # "Verschieb das Training", "Verschieb den Zahnarzt vom Mittwoch": not one listed
         short = len(text.split()) <= (8 if change else 6) and any(rx.search(text) for rx in (WHEN, WHERE, UNTIL, ABOUT, CHANGE))
         if not picked and short and ctx.focus is not None:
             picked = [ctx.focus]
@@ -4488,8 +4748,9 @@ DIGIT = {"eins": "1", "ein": "1", "one": "1", "un": "1", "zwei": "2", "two": "2"
 
 
 def compact(s):
-    """'eins live' / '1 Live' / '1LIVE' → '1live': how a spoken station name compares with its spelling."""
-    return "".join(DIGIT.get(w, w) for w in re.findall(r"[a-z0-9]+", fold(s)))
+    """'eins live' / '1 Live' / '1LIVE' → '1live', 'CT Viertausendvier' → 'ct4004': how a spoken name compares
+    with its spelling."""
+    return "".join(DIGIT.get(w, w) for w in re.findall(r"[a-z0-9]+", fold(spoken_digits(s).replace("ß", "ss"))))
 
 
 def near_station(query, stations):
@@ -4692,6 +4953,15 @@ def play_genre(query):
     return None
 
 
+def starts_a_word(q, name):
+    """The compacted query is the name from one of its words on ('ct4004' in "c't 4004 – der c't-3003-Podcast"):
+    numbers said as words and spelled as digits, an apostrophe or a hyphen do not keep them apart."""
+    if len(q) < 4:
+        return False
+    starts = [0] + [m.end() for m in re.finditer(r"[\s\-–—:|/(]+", name)]
+    return any(compact(name[k:]).startswith(q) for k in starts)
+
+
 def best_name(query, names):
     """Index of the name the query means: spelled alike, one holding the other as words, or sounding alike; None
     below a clear likeness."""
@@ -4701,7 +4971,7 @@ def best_name(query, names):
     for i, name in enumerate(names):
         fn = fold(name)
         sc = 3.0 if compact(name) == q else 2.0 if fq.strip() and fn.strip() and (word_in(fn.strip(), fq) or word_in(
-            fq.strip(), fn)) else difflib.SequenceMatcher(None, q, compact(name)).ratio()
+            fq.strip(), fn)) or starts_a_word(q, name) else difflib.SequenceMatcher(None, q, compact(name)).ratio()
         if sc > score:
             best, score = i, sc
     return best if score >= 0.75 and len(q) >= 3 else None
@@ -4721,6 +4991,27 @@ def episode_number(text):
     return 1
 
 
+# no show named: "Spiel den letzten Podcast", "Play the latest episode" (folded, the stage-2 argument)
+ANY_PODCAST = re.compile(r"-?|((den|die|das|einen|eine|the|a|le|la|un|une|el|los|las|mein\w*|my|mon|ma|mes|mi|mis)\s+)?"
+                         r"((letzte\w*|neueste\w*|aktuell\w*|latest|last|newest|dernier|derniere|nouvel\w*|ultim\w*|"
+                         r"nuev\w*)\s+)?(podcast\w*|folgen?|episoden?|episodes?|podcast-folgen?|episodios?)?")
+
+
+def newest_episode(shows, n=1):
+    """The newest (or n-th newest) episode of all subscribed podcasts, by publication date: ('episode', title,
+    show, n), None without any."""
+    eps = []
+    for show in shows:
+        for ep in mcp_tool("list_episodes", {"podcast_id": show["id"], "limit": n}).get("episodes", []):
+            d = published_at(ep.get("published"))
+            eps.append((d or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), show["title"], ep))
+    if len(eps) < n:
+        return None
+    _, show, ep = sorted(eps, key=lambda e: e[0], reverse=True)[n - 1]
+    mcp_tool("play_episode", {"url": ep["url"], "title": ep["title"]})
+    return "episode", ep["title"], show, n
+
+
 def play_podcast(text, query):
     """The newest (or the second or third newest, as said) episode of a subscribed podcast. ('episode', title,
     show, n), ('short', show, count) when it has fewer episodes, None when no podcast matches, 'off'."""
@@ -4728,6 +5019,8 @@ def play_podcast(text, query):
     if res is None:
         return "off"
     shows = res.get("podcasts", [])
+    if ANY_PODCAST.fullmatch(fold(query).strip(" .!?")):
+        return newest_episode(shows, episode_number(text))
     i = best_name(query, [p["title"] for p in shows])
     if i is None:
         return None
@@ -5055,7 +5348,8 @@ def do_music(text, f, lang, rnd):
                      fr=f"Rien trouvé pour « {arg} » dans Emilia.",
                      es=f"No he encontrado nada para «{arg}» en Emilia.")
         if hit[0] in ("genre", "station", "youtube", "episode", "short"):
-            rnd.silent = hit[0] != "short"
+            # which show plays is said when none was named
+            rnd.silent = hit[0] != "short" and not (tool == "play_podcast" and ANY_PODCAST.fullmatch(fold(arg).strip(" .!?")))
             return emilia_reply(hit, arg, f, lang)
         kind, name, by = hit
         what = {"de": {"artist": f"{name}", "song": f"{name}" + (f" von {by}" if by else ""),
@@ -5399,6 +5693,9 @@ def contact_names():
     return names
 
 
+TITLE_HEAD = re.compile(r"\s+[–—-]\s+|:\s+|\s+\|\s+")  # where a podcast's name ends and its tagline begins
+
+
 def media_names():
     """Emilia's stations (web and FM), podcasts and the artists with the most tracks, read from her library:
     read only, Emilia is not started for it."""
@@ -5412,9 +5709,14 @@ def media_names():
                     "select artist from track where coalesce(artist, '') != '' group by artist "
                     f"order by count(*) desc limit {VOCAB_ARTISTS}"):
             try:
-                names += [r[0] for r in con.execute(sql) if r[0]]
+                rows = [r[0] for r in con.execute(sql) if r[0]]
             except sqlite3.Error:
                 continue  # a table an older Emilia lacks
+            for name in rows:
+                names.append(name)
+                head = TITLE_HEAD.split(name, 1)[0].strip()
+                if sql.endswith("from podcast") and head and head != name:
+                    names.append(head)  # "c't 4004" of "c't 4004 – der c't-3003-Podcast": what is said
     finally:
         con.close()
     return names

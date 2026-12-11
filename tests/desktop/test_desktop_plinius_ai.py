@@ -541,7 +541,7 @@ def test_and_tomorrow_asks_the_same_for_another_day(ai, cal):
 def test_an_empty_day_still_takes_and_tomorrow(ai, cal):
     rnd = Rnd()
     assert ai.calendar_list((TODAY + datetime.timedelta(5), 1), False, "de", rnd).endswith("hast du nichts vor.")
-    assert rnd.listen == 0  # nothing to ask about: the microphone closes
+    assert rnd.listen == ai.FOLLOW_LISTEN  # an event can still be added to it
     assert ask(ai, "Wo ist der erste?")[0] is None
     assert ask(ai, "Und morgen?")[0] == "Morgen: ganztägig Urlaub."
 
@@ -3087,8 +3087,9 @@ def test_an_event_is_deleted_or_moved_after_yes(ai, cal, monkeypatch, text, stag
 
 
 def test_moving_names_the_day_without_its_article(ai, cal, monkeypatch):
-    q = change(ai, monkeypatch, "Move the dentist to Friday", "move | Friday | dentist Zahnarzt", lang="en")
-    friday = TODAY + datetime.timedelta((4 - TODAY.weekday()) % 7)
+    name = ai.DAYS["en"][(TODAY.weekday() + 2) % 7]  # never today, whatever day the tests run on
+    q = change(ai, monkeypatch, f"Move the dentist to {name}", f"move | {name} | dentist Zahnarzt", lang="en")
+    friday = TODAY + datetime.timedelta(2)
     to = ai.when_words(ai.datetime.datetime(friday.year, friday.month, friday.day, 10).astimezone(), False, "en", TODAY, True)
     assert q.question == f"Move Zahnarzt from today at 10 am to {to}?" and not to.startswith("on ")
 
@@ -3109,7 +3110,7 @@ def test_the_soonest_of_several_and_only_on_the_day_said(ai, cal, monkeypatch):
     assert change(ai, monkeypatch, "Lösch den Zahnarzt", "delete | - | Zahnarzt").question.startswith("Zahnarzt heute")
     assert asked[-1] == (TODAY, 60)
     assert change(ai, monkeypatch, "Lösch den Zahnarzt", "delete | in drei Tagen | Zahnarzt").question.startswith(
-        "Zahnarzt heute")
+        "Zahnarzt Kontrolle")  # the day said, not the soonest
     day3 = ai.say_day(TODAY + datetime.timedelta(3), "de", TODAY)
     q = ai.find_event("Zahnarzt", (TODAY + datetime.timedelta(3), 1), None, ai.datetime.datetime.now().astimezone())
     assert q.summary == "Zahnarzt Kontrolle" and asked[-1] == (TODAY + datetime.timedelta(3), 1) and day3
@@ -3131,6 +3132,150 @@ def test_changing_an_event_just_named(ai, cal, text, question):
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
     q, _ = ask(ai, text)
     assert isinstance(q, ai.Confirm) and q.question == question
+
+
+# --- calendar: dates said with their day, how many, the day asked about ------------------------------------
+DAY0 = datetime.date(2026, 12, 11)  # a Friday
+
+
+@pytest.mark.parametrize("text, day", [
+    ("Was habe ich am 24. Dezember?", datetime.date(2026, 12, 24)),
+    ("Termine am 24.12.", datetime.date(2026, 12, 24)),
+    ("Termine am 24.12", datetime.date(2026, 12, 24)),
+    ("am 3.1.2028", datetime.date(2028, 1, 3)),
+    ("am 3.1.28", datetime.date(2028, 1, 3)),
+    ("Was ist am vierundzwanzigsten Dezember?", datetime.date(2026, 12, 24)),
+    ("Hab ich am ersten Januar was?", datetime.date(2027, 1, 1)),
+    ("am 5. März", datetime.date(2027, 3, 5)),                     # passed this year: the next one
+    ("Freitag, 18. Dezember 2026", datetime.date(2026, 12, 18)),
+    ("What's on December 24th?", datetime.date(2026, 12, 24)),
+    ("on the 24th of December", datetime.date(2026, 12, 24)),
+    ("le 1er janvier", datetime.date(2027, 1, 1)),
+    ("Qu'est-ce que j'ai le 24 décembre ?", datetime.date(2026, 12, 24)),
+    ("¿Qué tengo el 24 de diciembre?", datetime.date(2026, 12, 24)),
+    ("Was ist am 24.?", datetime.date(2026, 12, 24)),              # the day alone: this month
+    ("Was ist am 5.?", datetime.date(2027, 1, 5)),                 # ... or the next
+    ("Was ist am dritten?", datetime.date(2027, 1, 3)),
+    ("on the 20th", datetime.date(2026, 12, 20)),
+    ("¿Y el 20?", datetime.date(2026, 12, 20)),
+    ("in drei Tagen", datetime.date(2026, 12, 14)),
+    ("in einer Woche", datetime.date(2026, 12, 18)),
+    ("in 2 weeks", datetime.date(2026, 12, 25)),
+    ("dans 3 jours", datetime.date(2026, 12, 14)),
+    ("dentro de dos semanas", datetime.date(2026, 12, 25)),
+    ("in zwölf Tagen", datetime.date(2026, 12, 23)),
+])
+def test_dates_said_with_their_day(ai, text, day):
+    assert ai.parse_day(text, DAY0) == (day, 1)
+
+
+@pytest.mark.parametrize("text", ["um 10.30", "am 31.02.", "am 30. Februar", "im Dezember", "am nächsten Tag",
+                                  "in vielen Tagen", "am Termin", "el dentista"])
+def test_no_date_in_it(ai, text):
+    assert ai.explicit_date(text, DAY0) is None
+    assert ai.parse_day(text, DAY0) is None
+
+
+def test_the_day_alone_skips_a_month_without_it(ai):
+    assert ai.parse_day("am 31.", datetime.date(2027, 2, 10)) == (datetime.date(2027, 3, 31), 1)
+    assert ai.parse_day("am 31.", datetime.date(2027, 1, 31)) == (datetime.date(2027, 1, 31), 1)
+
+
+@pytest.mark.parametrize("word, n", [("ersten", 1), ("erste", 1), ("dritten", 3), ("sechsten", 6), ("siebten", 7),
+                                     ("achten", 8), ("elften", 11), ("zwanzigsten", 20), ("vierundzwanzigsten", 24),
+                                     ("einunddreißigsten", 31), ("nächsten", None), ("letzten", None),
+                                     ("kosten", None), ("te", None)])
+def test_de_ordinal(ai, word, n):
+    assert ai.de_ordinal(word) == n
+
+
+@pytest.mark.parametrize("text, model, intent", [
+    ("Lösch den Zahnarzt.", "contact", "calendar"),           # measured: stage 1 took it for a contact
+    ("Verschieb das Training auf Freitag", "other", "calendar"),
+    ("Sag den Friseur ab", "question", "calendar"),
+    ("Cancel the dentist", "contact", "calendar"),
+    ("Supprime le dentiste", "other", "calendar"),
+    ("Borra la cita del dentista", "contact", "calendar"),
+    ("Lösch die Nummer von Anna", "contact", "contact"),      # a contact named
+    ("Lösch den Kontakt Tom", "contact", "contact"),
+    ("Lösch den Wecker um sieben", "contact", "alarm"),       # alarms keep theirs
+    ("Lösch das Lied aus der Playlist", "music", "music"),    # another category stays
+    ("Report a problem", "other", "other"),
+])
+def test_changing_an_event_is_the_calendar(ai, text, model, intent):
+    assert ai.rules(text, model) == intent
+
+
+@pytest.mark.parametrize("title, none", [("Termin", True), ("einen Termin", True), ("einen neuen Termin", True), ("-", True),
+                                         ("", True), (None, True), ("an appointment", True), ("un rendez-vous", True),
+                                         ("una cita", True), ("Zahnarzttermin", False), ("Termin beim Arzt", False),
+                                         ("Meeting mit Tom", False)])
+def test_no_title(ai, title, none):
+    assert ai.no_title(title) is none
+
+
+def test_how_many_says_the_number(ai, cal):
+    assert ai.calendar_list((TODAY, 1), False, "de", Rnd(), count=True) == \
+        "Heute hast du 2 Termine: um 10 Uhr Zahnarzt und um 15 Uhr Elternabend."
+    assert ai.calendar_list((TODAY + datetime.timedelta(1), 1), True, "de", Rnd(), count=True) == \
+        "Morgen haben Sie 1 Termin: ganztägig Urlaub."
+    assert ai.calendar_list((TODAY, 1), False, "en", Rnd(), count=True).startswith("2 events today: ")
+    assert ai.calendar_list((TODAY + datetime.timedelta(1), 1), False, "en", Rnd(), count=True).startswith("1 event tomorrow: ")
+    assert ai.calendar_list((TODAY, 1), False, "fr", Rnd(), count=True).startswith("2 rendez-vous aujourd'hui : ")
+    assert ai.calendar_list((TODAY, 1), False, "es", Rnd(), count=True).startswith("Hoy tienes 2 citas: ")
+    assert ai.calendar_list((TODAY + datetime.timedelta(1), 1), True, "es", Rnd(), count=True).startswith(
+        "Mañana tiene 1 cita: ")
+    assert ai.calendar_list((TODAY + datetime.timedelta(5), 1), False, "de", Rnd(), count=True).endswith("nichts vor.")
+
+
+def test_how_many_from_the_request(ai, cal, monkeypatch):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "list | heute | -")
+    assert ai.do_calendar("Wie viele Termine habe ich heute?", False, "de", Rnd()).startswith("Heute hast du 2 Termine")
+    assert ai.do_calendar("Was habe ich heute?", False, "de", Rnd()).startswith("Heute: ")
+
+
+def test_a_new_event_is_no_question_about_the_list(ai, cal):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    assert ask(ai, "Trag um 15 Uhr Training ein")[0] is None  # not "Elternabend", which is at 15 Uhr
+    assert ask(ai, "Add a meeting at 3 pm", lang="en")[0] is None
+
+
+@pytest.mark.parametrize("text", ["Verschieb das Training auf morgen", "Verschieb den Zahnarzt vom Mittwoch auf den Tag",
+                                  "Lösch die Probe", "Lösch den Termin übermorgen"])
+def test_changing_an_event_not_in_the_list_is_a_new_request(ai, cal, text):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    assert ask(ai, text)[0] is None
+
+
+def test_changing_with_only_fillers_still_asks_which(ai, cal):
+    ai.calendar_list((TODAY, 1), False, "de", Rnd())
+    reply, rnd = ask(ai, "Lösch bitte das")
+    assert reply == "Welchen: Zahnarzt oder Elternabend?" and rnd.listen == ai.FOLLOW_ASK
+
+
+def test_moving_to_the_day_asked_about(ai, cal, monkeypatch):
+    ai.calendar_list((TODAY + datetime.timedelta(5), 1), False, "de", Rnd())  # nothing that day
+    day5 = ai.say_day(TODAY + datetime.timedelta(5), "de", TODAY).removeprefix("am ")
+    q = change(ai, monkeypatch, "Verschieb den Zahnarzt auf den Tag", "move | den Tag | Zahnarzt")
+    assert q.question == f"Zahnarzt von heute um 10 Uhr auf {day5} um 10 Uhr verschieben?"
+    q = change(ai, monkeypatch, "Verschieb den Zahnarzt dahin", "move | - | Zahnarzt")
+    assert q.question == f"Zahnarzt von heute um 10 Uhr auf {day5} um 10 Uhr verschieben?"
+    q = change(ai, monkeypatch, "Verschieb den Zahnarzt auf da um 12", "move | da um 12 | Zahnarzt")
+    assert q.question == f"Zahnarzt von heute um 10 Uhr auf {day5} um 12 Uhr verschieben?"
+    ai.forget()  # without a day asked about, "auf den Tag" says nothing
+    assert change(ai, monkeypatch, "Verschieb den Zahnarzt auf den Tag", "move | den Tag | Zahnarzt").startswith(
+        "Auf wann soll Zahnarzt?")
+
+
+def test_a_change_looks_at_the_day_asked_about_first(ai, cal, monkeypatch):
+    days, asked = cal
+    days[3] = [ai.Event(at(10, day=3), False, "Zahnarzt Kontrolle", at(11, day=3))]
+    days[4] = []
+    ai.calendar_list((TODAY + datetime.timedelta(3), 1), False, "de", Rnd())
+    assert change(ai, monkeypatch, "Lösch den Zahnarzt", "delete | - | Zahnarzt").question.startswith("Zahnarzt Kontrolle")
+    ai.calendar_list((TODAY + datetime.timedelta(4), 1), False, "de", Rnd())  # not there: the next 60 days
+    assert change(ai, monkeypatch, "Lösch den Zahnarzt", "delete | - | Zahnarzt").question.startswith("Zahnarzt heute")
+    assert asked[-2:] == [(TODAY + datetime.timedelta(4), 1), (TODAY, 60)]
 
 
 def test_changing_the_event_in_focus(ai, cal):

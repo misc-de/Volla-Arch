@@ -190,6 +190,41 @@ def test_best_name(ai, query, index):
     assert ai.best_name(query, ["Lage der Nation", "Logbuch:Netzpolitik", "Kurzgesagt"]) == index
 
 
+@pytest.mark.parametrize("query, index", [
+    ("CT Viertausendvier", 1),            # a number said as a word, the name spelled with digits
+    ("c't 4004", 1),
+    ("ct vier tausend vier", 1),
+    ("Zwei wie Pech und Schwafel", 0),
+    ("der c't 3003 Podcast", 1),          # a word of the name on
+    ("Schwafel", 0),
+])
+def test_best_name_with_numbers_and_taglines(ai, query, index):
+    assert ai.best_name(query, ["Zwei wie Pech & Schwafel", "c't 4004 – der c't-3003-Podcast", "Lage der Nation"]) == index
+
+
+@pytest.mark.parametrize("text, said", [
+    ("CT Viertausendvier", "CT 4004"), ("vier tausend vier", "4004"), ("vier-tausend-vier", "4004"),
+    ("zwei drei", "2 3"), ("einundzwanzig Pilots", "21 Pilots"), ("1LIVE", "1LIVE"), ("Grundgesetz", "Grundgesetz"),
+    ("zweitausendsechsundzwanzig", "2026"), ("einhundertundeins", "101"), ("neunhundertneunundneunzigtausend", "999000"),
+    ("Dreißig", "30"), ("Hundertwasser", "Hundertwasser"), ("tausendmal", "tausendmal"), ("vier, tausend", "4, 1000"),
+    ("", ""),
+])
+def test_spoken_digits(ai, text, said):
+    assert ai.spoken_digits(text) == said
+
+
+@pytest.mark.parametrize("word, n", [("tausend", 1000), ("hundert", 100), ("zwo", 2), ("zehnhundert", 1000),
+                                     ("zehntausendtausend", None), ("tausendtausend", None), ("hundertzwanzigtausend", 120000),
+                                     ("einsund", None), ("elfundzwanzig", None), ("hunderthundert", None)])
+def test_de_number(ai, word, n):
+    assert ai.de_number(word) == n
+
+
+def test_compact_with_spoken_numbers(ai):
+    assert ai.compact("CT Viertausendvier") == ai.compact("c't 4004") == "ct4004"
+    assert ai.compact("eins live") == "1live" and ai.compact("Straße") == "strasse"
+
+
 def episodes(n):
     return {"episodes": [{"title": f"LdN {400 - i}", "url": f"https://feed.example/{400 - i}.mp3"}
                          for i in range(n)]}
@@ -224,6 +259,48 @@ def test_podcast_not_subscribed_or_emilia_off(ai, shows):
     assert ai.play_podcast("Spiel Fest und Flauschig", "Fest und Flauschig") is None
     shows.off = True
     assert ai.play_podcast("Spiel Lage der Nation", "Lage der Nation") == "off"
+
+
+def dated(show, ages):
+    return {"episodes": [{"title": f"{show} {a}", "url": f"https://feed.example/{show}/{a}.mp3", "published": rfc(a)}
+                         for a in ages]}
+
+
+@pytest.fixture
+def feeds(emilia):
+    by_id = {4: dated("LdN", [3, 10]), 5: dated("Logbuch", [1, 8]), 6: {"episodes": [{"title": "Ohne Datum", "url": "u"}]}}
+    emilia.answers.update(list_podcasts={"podcasts": [{"id": 4, "title": "Lage der Nation"},
+                                                      {"id": 5, "title": "Logbuch:Netzpolitik"},
+                                                      {"id": 6, "title": "Undatiert"}]},
+                          list_episodes=lambda args: {"episodes": by_id[args["podcast_id"]]["episodes"][:args["limit"]]})
+    return emilia
+
+
+@pytest.mark.parametrize("query", ["-", "", "Podcast", "den letzten Podcast", "die neueste Folge", "the latest episode",
+                                   "le dernier épisode", "el último episodio", "mein Podcast"])
+def test_no_show_named_plays_the_newest_of_all(ai, feeds, query):
+    assert ai.play_podcast("Spiel den letzten Podcast", query) == ("episode", "Logbuch 1", "Logbuch:Netzpolitik", 1)
+    assert feeds.calls[-1][:2] == ("play_episode", {"url": "https://feed.example/Logbuch/1.mp3", "title": "Logbuch 1"})
+
+
+def test_no_show_named_the_second_newest(ai, feeds):
+    assert ai.play_podcast("Spiel die vorletzte Folge", "-") == ("episode", "LdN 3", "Lage der Nation", 2)
+
+
+def test_no_show_named_without_episodes(ai, emilia):
+    emilia.answers.update(list_podcasts={"podcasts": []})
+    assert ai.play_podcast("Spiel den letzten Podcast", "-") is None
+    assert "play_episode" not in emilia.tools()
+
+
+def test_do_music_says_which_show_when_none_was_named(ai, feeds, music):
+    reply, rnd = music("play_podcast | -", "Spiel den letzten Podcast")
+    assert reply == "Ich spiele die neueste Folge von Logbuch:Netzpolitik: Logbuch 1." and not rnd.silent
+    reply, rnd = music("play_podcast | CT Viertausendvier", "Spiel den Podcast CT Viertausendvier")
+    assert reply == "Einen Podcast „CT Viertausendvier“ hast du in Emilia nicht abonniert." and not rnd.silent
+    feeds.answers["list_podcasts"]["podcasts"].append({"id": 4, "title": "c't 4004 – der c't-3003-Podcast"})
+    reply, rnd = music("play_podcast | CT Viertausendvier", "Spiel den letzten Podcast von CT Viertausendvier")
+    assert reply == "Ich spiele die neueste Folge von c't 4004 – der c't-3003-Podcast: LdN 3." and rnd.silent
 
 
 # --- YouTube ------------------------------------------------------------------------------------------------

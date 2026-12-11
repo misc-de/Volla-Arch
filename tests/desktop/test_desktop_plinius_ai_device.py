@@ -992,17 +992,141 @@ def test_an_event_is_added_after_yes(ai, calendar, monkeypatch):
     assert created == [] and q.action() is None and created == [("event", ics)]
 
 
+def follow(ai, text, lang="de", f=False):
+    rnd = Rnd()
+    ctx = ai.context()
+    return (ai.follow_up(ctx, text, f, lang, rnd) if ctx else None), rnd
+
+
+def test_an_event_on_the_day_asked_about(ai, calendar, monkeypatch):
+    made, created = calendar
+    monkeypatch.setattr(ai, "events", lambda s, e: [])
+    day = datetime.date.today() + datetime.timedelta(5)
+    rnd = Rnd()
+    assert ai.calendar_list((day, 1), False, "de", rnd).endswith("hast du nichts vor.")
+    assert rnd.listen == ai.FOLLOW_LISTEN  # "Dann trag ..." needs no second press
+    answer(ai, monkeypatch, "add | um 15 Uhr | Zahnarzt")
+    q = ai.do_calendar("Dann trag um 15 Uhr Zahnarzt ein", False, "de", Rnd())
+    assert q.question == f"Zahnarzt {ai.say_day(day, 'de', datetime.date.today())} um 15 Uhr eintragen?"
+    assert re.search(r"DTSTART:\d{8}T\d{6}Z", made[-1])
+    assert ai.context().kind == "events"  # the day can still be asked about
+    ai.forget()
+
+
+def test_an_event_asked_together_step_by_step(ai, calendar, monkeypatch):
+    made, created = calendar
+    ai.forget()
+    answer(ai, monkeypatch, "add | - | -")
+    assert ai.do_calendar("Trag einen Termin ein", False, "de", Rnd()) == "Was soll ich eintragen?"
+    reply, rnd = follow(ai, "Zahnarzt Kontrolle.")
+    assert reply == "An welchem Tag?" and rnd.listen == ai.FOLLOW_ASK
+    name = ai.DAYS["de"][(datetime.date.today().weekday() + 3) % 7]  # named by its weekday, not "übermorgen"
+    reply, rnd = follow(ai, f"Am {name}")
+    assert reply == "Um wie viel Uhr? Oder ganztägig?" and rnd.listen == ai.FOLLOW_ASK
+    q, _ = follow(ai, "15:30")
+    assert q.question.startswith(f"Zahnarzt Kontrolle am {name}") and q.question.endswith("um 15:30 Uhr eintragen?")
+    assert ai.context() is None  # "ja" answers the question, not the draft
+    assert q.action() is None and len(created) == 1
+
+
+def test_a_title_that_is_only_the_word_for_an_event(ai, calendar, monkeypatch):
+    ai.forget()
+    answer(ai, monkeypatch, "add | - | Termin")  # measured: "Trag einen Termin ein" gives "Termin"
+    assert ai.do_calendar("Trag einen Termin ein", False, "de", Rnd()) == "Was soll ich eintragen?"
+    assert follow(ai, "Einen Termin")[0] is None and ai.context() is None
+
+
+@pytest.mark.parametrize("answer_, question", [
+    ("Um zehn", "Urlaub morgen um 10 Uhr eintragen?"),
+    ("10", "Urlaub morgen um 10 Uhr eintragen?"),
+    ("um 9:45", "Urlaub morgen um 9:45 Uhr eintragen?"),
+    ("Ganztägig", "Urlaub morgen ganztägig eintragen?"),
+    ("Den ganzen Tag bitte", "Urlaub morgen ganztägig eintragen?"),
+])
+def test_the_time_of_a_new_event(ai, calendar, monkeypatch, answer_, question):
+    ai.forget()
+    answer(ai, monkeypatch, "add | morgen | Urlaub")
+    assert ai.do_calendar("Trag morgen Urlaub ein", False, "de", Rnd()) == "Um wie viel Uhr? Oder ganztägig?"
+    q, _ = follow(ai, answer_)
+    assert q.question == question
+
+
+def test_an_all_day_event_said_at_once(ai, calendar, monkeypatch):
+    made, created = calendar
+    answer(ai, monkeypatch, "add | morgen | Urlaub")
+    q = ai.do_calendar("Trag morgen ganztägig Urlaub ein", False, "en", Rnd())
+    assert q.question.startswith("Add Urlaub tomorrow, all day")
+    tomorrow = datetime.date.today() + datetime.timedelta(1)
+    assert f"DTSTART;VALUE=DATE:{tomorrow:%Y%m%d}\r\nDTEND;VALUE=DATE:{tomorrow + datetime.timedelta(1):%Y%m%d}" in made[-1]
+    for lang, said in (("de", "Urlaub morgen ganztägig eintragen?"), ("fr", "J'ajoute Urlaub demain, toute la journée ?"),
+                       ("es", "¿Apunto Urlaub mañana, todo el día?")):
+        assert ai.do_calendar("Trag morgen ganztägig Urlaub ein", False, lang, Rnd()).question == said
+
+
+def test_a_day_with_its_time_at_once(ai, calendar, monkeypatch):
+    ai.forget()
+    answer(ai, monkeypatch, "add | - | Zahnarzt")
+    assert ai.do_calendar("Trag Zahnarzt ein", True, "de", Rnd()) == "An welchem Tag?"
+    q, _ = follow(ai, "Übermorgen um 8 Uhr", f=True)
+    assert q.question == "Soll ich Zahnarzt übermorgen um 8 Uhr eintragen?"
+
+
+@pytest.mark.parametrize("raw, text", [
+    ("add | - | -", "Spiel was von Queen"),       # asked for a title: another request
+    ("add | - | -", "Wie spät ist es?"),
+    ("add | - | Zahnarzt", "Mach das Licht an"),   # asked for the day
+    ("add | morgen | Zahnarzt", "Wie wird das Wetter"),  # asked for the time
+])
+def test_a_draft_takes_no_other_request(ai, calendar, monkeypatch, raw, text):
+    ai.forget()
+    answer(ai, monkeypatch, raw)
+    ai.do_calendar("Trag was ein", False, "de", Rnd())
+    assert follow(ai, text)[0] is None and ai.context() is None
+
+
+@pytest.mark.parametrize("text, lang, said", [("Abbrechen", "de", "Abgebrochen."), ("Nein.", "de", "Abgebrochen."),
+                                              ("never mind", "en", "Cancelled."), ("non", "fr", "Annulé."),
+                                              ("da igual", "es", "Cancelado.")])
+def test_a_draft_cancelled(ai, calendar, monkeypatch, text, lang, said):
+    ai.forget()
+    answer(ai, monkeypatch, "add | - | Zahnarzt")
+    ai.do_calendar("Trag Zahnarzt ein", False, lang, Rnd())
+    assert follow(ai, text, lang)[0] == said and ai.context() is None
+
+
+@pytest.mark.parametrize("lang, title, day, time", [
+    ("en", "What should I add?", "On which day?", "At what time? Or all day?"),
+    ("fr", "Qu'est-ce que je note ?", "Quel jour ?", "À quelle heure ? Ou toute la journée ?"),
+    ("es", "¿Qué apunto?", "¿Qué día?", "¿A qué hora? ¿O todo el día?"),
+])
+def test_a_draft_asks_in_the_language(ai, calendar, monkeypatch, lang, title, day, time):
+    for raw, said in (("add | - | -", title), ("add | - | x", day), ("add | morgen | x", time)):
+        ai.forget()
+        answer(ai, monkeypatch, raw)
+        assert ai.do_calendar("…", False, lang, Rnd()) == said
+    ai.forget()
+
+
+def test_a_draft_follows_the_calendar_switch(ai, calendar, monkeypatch):
+    assert ai.CONTEXT_AREA["draft"] == "calendar"
+
+
 def test_a_dry_run_adds_nothing(ai, calendar, monkeypatch):
     monkeypatch.setattr(ai, "DRY", True)
     answer(ai, monkeypatch, "add | morgen um 15 Uhr | Zahnarzt")
     assert ai.do_calendar("…", False, "de", Rnd()).action() is None and calendar[1] == []
 
 
-@pytest.mark.parametrize("raw, said", [("add | morgen | Zahnarzt", "Sag mir Tag, Uhrzeit und worum's geht."),
-                                       ("add | morgen um 15 Uhr | -", "Sag mir Tag, Uhrzeit und worum's geht.")])
-def test_an_event_needs_day_time_and_title(ai, calendar, monkeypatch, raw, said):
+@pytest.mark.parametrize("raw, said", [("add | morgen | Zahnarzt", "Um wie viel Uhr? Oder ganztägig?"),
+                                       ("add | morgen um 15 Uhr | -", "Was soll ich eintragen?"),
+                                       ("add | um 15 Uhr | Zahnarzt", "An welchem Tag?")])
+def test_an_event_asks_for_what_is_missing(ai, calendar, monkeypatch, raw, said):
+    ai.forget()
     answer(ai, monkeypatch, raw)
-    assert ai.do_calendar("Trag was ein", False, "de", Rnd()) == said
+    rnd = Rnd()
+    assert ai.do_calendar("Trag was ein", False, "de", rnd) == said
+    assert rnd.listen == ai.FOLLOW_ASK and ai.context().kind == "draft"
+    ai.forget()
 
 
 def test_an_event_without_a_local_calendar_fails_loudly(ai, calendar, monkeypatch):
@@ -1022,10 +1146,11 @@ def test_next_appointment_said_as_a_list(ai, monkeypatch):
 
 def test_a_plain_list_goes_to_the_day(ai, monkeypatch):
     days = []
-    monkeypatch.setattr(ai, "calendar_list", lambda day, f, lang, rnd: days.append(day) or "Nichts.")
+    monkeypatch.setattr(ai, "calendar_list", lambda day, f, lang, rnd, count: days.append((day, count)) or "Nichts.")
     answer(ai, monkeypatch, "list | - | -")
     assert ai.do_calendar("Was steht an?", False, "de", Rnd()) == "Nichts."
-    assert days == [(datetime.date.today(), 1)]
+    assert ai.do_calendar("Wie viele Termine habe ich?", False, "de", Rnd()) == "Nichts."
+    assert days == [((datetime.date.today(), 1), False), ((datetime.date.today(), 1), True)]
 
 
 # --- the round: dispatch, failures, the yes/no ----------------------------------------------------------------------

@@ -260,7 +260,8 @@ def emilia_library(home, tables=True):
         con.execute("create table podcast (title text)")
         con.execute("create table track (artist text)")
         con.executemany("insert into stream values (?)", [("1LIVE",), ("WDR 2",), ("",)])
-        con.executemany("insert into podcast values (?)", [("Lage der Nation",)])
+        con.executemany("insert into podcast values (?)", [("Lage der Nation",), ("c't 4004 – der c't-3003-Podcast",),
+                                                         ("Logbuch: Netzpolitik",)])
         con.executemany("insert into track values (?)", [("Grönemeyer",)] * 3 + [("Adele",)] * 5 + [("",), (None,)])
     con.commit()
     con.close()
@@ -271,7 +272,9 @@ def test_media_names_from_emilias_library(ai, tmp_path, monkeypatch):
     emilia_library(tmp_path / "home")
     monkeypatch.setattr(ai, "launch_app", lambda *a: pytest.fail("Emilia is not started for it"))
     # Stations, podcasts, then the artists with the most tracks; no FM table in this Emilia
-    assert ai.media_names() == ["1LIVE", "WDR 2", "Lage der Nation", "Adele", "Grönemeyer"]
+    # a podcast's name also without its tagline, as it is said
+    assert ai.media_names() == ["1LIVE", "WDR 2", "Lage der Nation", "c't 4004 – der c't-3003-Podcast", "c't 4004",
+                                "Logbuch: Netzpolitik", "Logbuch", "Adele", "Grönemeyer"]
     monkeypatch.setattr(ai, "VOCAB_ARTISTS", 1)
     assert ai.media_names()[-1] == "Adele"
 
