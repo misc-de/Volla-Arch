@@ -413,6 +413,34 @@ def test_desktop_render_and_output_use_it():
     assert "Co-Authored-By" in PATCH.read_text()
 
 
+def test_the_camera_covers_the_whole_output():
+    """A maximized window leaves out the top bar: that strip is black, and touches end there."""
+    desktop = "\n".join(added_lines("src/desktop.c"))
+    covers = desktop.split("phoc_desktop_lock_camera_covers_output (PhocDesktop *self, PhocOutput *output)\n{", 1)[1]
+    covers = covers.split("\n}\n", 1)[0]
+    # Only while a mapped window of the camera lies on that output
+    assert "if (output == NULL || !phoc_lock_camera_is_active (priv->lock_camera))\n    return FALSE;" in covers
+    assert "!phoc_view_is_mapped (view) || !phoc_lock_camera_has_view (priv->lock_camera, view)" in covers
+    assert "wlr_output_layout_intersects (self->layout, output->wlr_output, &box)" in covers
+    # A touch beside the camera's windows reaches nothing below them, the lock screen included
+    assert "      *view = camera;\n    return surface;\n  }\n" \
+        "  /* Beside its windows (the strip of the top bar) nothing of the lock screen takes a touch */\n" \
+        "  if (phoc_desktop_lock_camera_covers_output (desktop, output))\n    return NULL;" in desktop
+    header = "\n".join(added_lines("src/desktop.h"))
+    assert "phoc_desktop_lock_camera_covers_output" in header
+    # Black over the whole output, under the camera's windows
+    render = "\n".join(added_lines("src/render.c"))
+    fn = render.split("render_lock_camera (PhocDesktop", 1)[1]
+    assert fn.index("if (!phoc_desktop_lock_camera_covers_output (desktop, output))\n    return;") \
+        < fn.index(".color = COLOR_BLACK,") < fn.index("render_view (output, view, ctx);")
+    assert ".box = { .width = output->wlr_output->width," in fn
+    assert ".clip = ctx->damage," in fn
+    # Mapping (or moving) the camera's window redraws the whole output, the strip too
+    output = "\n".join(added_lines("src/output.c"))
+    assert "if (whole && phoc_desktop_view_is_above_lock (phoc_server_get_desktop (phoc_server_get_default ()),\n" \
+        "                                                view)) {\n    phoc_output_damage_whole (self);\n    return;" in output
+
+
 @pytest.fixture(scope="module")
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-lock-camera-prepare")
@@ -436,5 +464,13 @@ def test_the_prepared_tree(prepared):
     desktop = (src / "desktop.c").read_text()
     surface_at = desktop.split("phoc_desktop_wlr_surface_at (PhocDesktop *desktop,", 1)[1]
     assert surface_at.index("lock_camera_view_at") < surface_at.index("ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY")
+    assert surface_at.index("phoc_desktop_lock_camera_covers_output (desktop, output)") \
+        < surface_at.index("ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY")
+    # The black is drawn after the overlay layer, under the camera's windows
+    camera = render.split("render_lock_camera (PhocDesktop", 1)[1]
+    assert camera.index("COLOR_BLACK") < camera.index("render_view (output, view, ctx);")
+    output = (src / "output.c").read_text()
+    from_view = output.split("phoc_output_damage_from_view (PhocOutput *self, PhocView *view, bool whole)", 1)[1]
+    assert from_view.index("phoc_output_damage_whole (self);") < from_view.index("damage_view_blings")
     conf = (PHOC / "plinius-privileged.conf").read_text()
     assert "plinius_lock_camera_manager_v1" in conf
