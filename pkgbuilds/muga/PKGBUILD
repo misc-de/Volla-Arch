@@ -2,7 +2,7 @@
 
 pkgname=muga
 pkgver=0.5.22
-pkgrel=2
+pkgrel=3
 pkgdesc="Photo and video gallery, the image viewer and video player of the Plinius"
 arch=(any)
 url="https://github.com/misc-de/Muga"
@@ -28,7 +28,7 @@ source=("git+$url.git#commit=$_commit"
 	de.cais.Muga.desktop
 	mimeapps.list)
 sha256sums=('SKIP'
-	'2fa84737a67d0e812db07aae287f8993af15698552fe8b798833b286e5838a9f'
+	'cbdc916bbda0c0c59abdc7e4e61e212c74cf5e53f81af6f9b42659c00d656bea'
 	'6328e553e401d2cfca113aef1d20ca4df55b07f42dd2b8e8a1e81b38774a572c')
 # Upgrades must not overwrite a default the user changed
 backup=(etc/xdg/mimeapps.list)
@@ -42,7 +42,7 @@ build() {
 package() {
 	cd Muga
 	python -m installer --destdir="$pkgdir" dist/*.whl
-	# In the app grid it is the image viewer. Everything GNOME gives to Loupe and Showtime goes to it.
+	# In the app grid it is the Multimedia Gallery. Everything GNOME gives to Loupe and Showtime goes to it.
 	install -Dm644 "$srcdir/de.cais.Muga.desktop" -t "$pkgdir/usr/share/applications"
 	install -Dm644 "$srcdir/mimeapps.list" -t "$pkgdir/etc/xdg"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"

@@ -128,6 +128,18 @@ def test_the_launcher_is_findable_as_a_video_player():
         assert word in entry["Keywords[de]"].split(";")
 
 
+def test_the_grid_calls_it_the_multimedia_gallery_in_every_language():
+    # Photos and videos in one app: not "Image Viewer" (and not "Media Player", that is Emilia)
+    entry = desktop_entry()
+    assert entry["Name"] == "Multimedia Gallery"
+    assert entry["Name[de]"] == "Multimedia-Galerie"
+    for lang in ("de", "es", "fr", "it", "nl", "pl", "pt", "ru"):
+        assert entry[f"Name[{lang}]"].strip()
+    # Who searches for the old name still finds it
+    assert "image viewer" in entry["Keywords"].split(";")
+    assert "Bildbetrachter" in entry["Keywords[de]"].split(";")
+
+
 def test_muga_replaces_showtime_and_brings_the_playback_plugins():
     assert pkgbuild_array("replaces") == ["showtime"]
     depends = pkgbuild_array("depends")
