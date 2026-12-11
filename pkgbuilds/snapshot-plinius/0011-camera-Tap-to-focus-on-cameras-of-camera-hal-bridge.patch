@@ -1,0 +1,466 @@
+From 74e2d1662b36a7f4cb7ae40aaa5ef154dd42b6dc Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 08:16:53 +0100
+Subject: [PATCH] camera: Tap to focus on cameras of camera-hal-bridge
+
+A tap on the picture focuses and meters there: camera-hal-bridge's
+FocusAt takes the point in the stream's frame, puts autofocus and
+exposure regions around it and starts one autofocus scan; the point holds
+for a few seconds, photos taken meanwhile included. A camera without
+autofocus only meters there.
+
+The viewfinder gets frame_point(), which turns a point of the widget into
+the stream's frame: it undoes the mirroring of the front camera, the
+bands around the fitted picture and the turn the preview shows (the
+screen's from display-rotation, or the stream's image-orientation, which
+the probe on the preview sink now remembers). A ring shows where the
+camera focuses once the bridge takes the point, drawn over the picture by
+the guidelines bin. An older bridge without FocusAt only logs.
+---
+ aperture/src/viewfinder.rs    | 158 ++++++++++++++++++++++++++++++++++
+ src/camera_bridge.rs          |  31 +++++++
+ src/widgets/camera.rs         |  53 +++++++++++-
+ src/widgets/guidelines_bin.rs |  63 +++++++++++++-
+ 4 files changed, 303 insertions(+), 2 deletions(-)
+
+diff --git a/aperture/src/viewfinder.rs b/aperture/src/viewfinder.rs
+index cc6ecf2..0818ed8 100644
+--- a/aperture/src/viewfinder.rs
++++ b/aperture/src/viewfinder.rs
+@@ -70,6 +70,10 @@ mod imp {
+         /// The last tags the preview got, to send them again rewritten when
+         /// the orientation changes
+         pub preview_tags: Arc<Mutex<Option<gst::TagList>>>,
++        /// How far the preview turns the frames clockwise, as it last showed
++        /// them: the screen's orientation or the stream's own; for
++        /// [`Viewfinder::frame_point`]
++        pub shown_orientation: Arc<AtomicI32>,
+ 
+         pub qrcode_branch: RefCell<Option<gst::Element>>,
+         pub devices: OnceCell<crate::DeviceProvider>,
+@@ -419,6 +423,7 @@ mod imp {
+             self.preview_orientation.store(-1, Ordering::SeqCst);
+             let orientation = self.preview_orientation.clone();
+             let last_tags = self.preview_tags.clone();
++            let shown = self.shown_orientation.clone();
+             paintablesink.static_pad("sink").unwrap().add_probe(
+                 gst::PadProbeType::EVENT_DOWNSTREAM,
+                 move |_, info| {
+@@ -434,6 +439,14 @@ mod imp {
+                     }
+                     last_tags.lock().unwrap().replace(tags.clone());
+                     let degrees = orientation.load(Ordering::SeqCst);
++                    shown.store(
++                        if degrees >= 0 {
++                            degrees
++                        } else {
++                            tag_degrees(&tags)
++                        },
++                        Ordering::SeqCst,
++                    );
+                     if degrees >= 0 {
+                         info.data = Some(gst::PadProbeData::Event(gst::event::Tag::new(
+                             preview_tags(tags, degrees),
+@@ -688,6 +701,23 @@ impl Viewfinder {
+         Self::default()
+     }
+ 
++    /// Where the point (`x`, `y`) of the viewfinder lies in the camera's
++    /// frames as the stream delivers them, before the turn of their
++    /// `image-orientation`: (0, 0) is their top left, (1, 1) their bottom
++    /// right. `None` outside the picture, or without one.
++    pub fn frame_point(&self, x: f64, y: f64) -> Option<(f64, f64)> {
++        let imp = self.imp();
++        frame_point(
++            x,
++            y,
++            self.width() as f64,
++            self.height() as f64,
++            self.aspect_ratio(),
++            imp.shown_orientation.load(Ordering::SeqCst),
++            imp.is_front_camera.get(),
++        )
++    }
++
+     /// Gets the aspect ratio of the camera output.
+     ///
+     /// # Returns
+@@ -1352,6 +1382,7 @@ impl Viewfinder {
+         imp.is_front_camera.set(is_front_camera);
+         imp.preview_tags.lock().unwrap().take();
+         imp.preview_orientation.store(-1, Ordering::SeqCst);
++        imp.shown_orientation.store(0, Ordering::SeqCst);
+         imp.update_preview_orientation();
+ 
+         Ok(())
+@@ -1417,6 +1448,51 @@ fn create_qrcode_bin() -> Result<gst::Element, glib::BoolError> {
+     Ok(bin.upcast())
+ }
+ 
++/// The clockwise turn of an `image-orientation` tag ("rotate-90"); 0 for none
++/// and for the flipped ones, which no camera here sends
++fn tag_degrees(tags: &gst::TagList) -> i32 {
++    tags.get::<gst::tags::ImageOrientation>()
++        .and_then(|value| value.get().strip_prefix("rotate-")?.parse().ok())
++        .filter(|degrees| matches!(*degrees, 90 | 180 | 270))
++        .unwrap_or(0)
++}
++
++/// Where the point (`x`, `y`) of a viewfinder of `width` x `height` lies in
++/// the stream's frame (0 to 1 from its top left). The picture shows the frame
++/// turned `degrees` clockwise, with the `aspect` ratio it then has, as large
++/// as it fits and in the middle; the front camera's is mirrored.
++fn frame_point(
++    x: f64,
++    y: f64,
++    width: f64,
++    height: f64,
++    aspect: f64,
++    degrees: i32,
++    mirrored: bool,
++) -> Option<(f64, f64)> {
++    if width <= 0.0 || height <= 0.0 || aspect <= f64::EPSILON {
++        return None;
++    }
++    let x = if mirrored { width - x } else { x };
++    let (shown_width, shown_height) = if width / height > aspect {
++        (height * aspect, height)
++    } else {
++        (width, width / aspect)
++    };
++    let u = (x - (width - shown_width) / 2.0) / shown_width;
++    let v = (y - (height - shown_height) / 2.0) / shown_height;
++    if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
++        return None;
++    }
++    // Back from the turn
++    Some(match degrees {
++        90 => (v, 1.0 - u),
++        180 => (1.0 - u, 1.0 - v),
++        270 => (1.0 - v, u),
++        _ => (u, v),
++    })
++}
++
+ /// `tags` with the image orientation turned `degrees` clockwise in place of
+ /// the stream's
+ fn preview_tags(mut tags: gst::TagList, degrees: i32) -> gst::TagList {
+@@ -1458,4 +1534,86 @@ mod preview_tests {
+         // The stream's own tags stay as they were, for the recording
+         assert_eq!(orientation(&tags), "rotate-90");
+     }
++
++    #[test]
++    fn the_stream_s_turn_comes_from_its_tag() {
++        gst::init().unwrap();
++        let tags = |orientation: &str| {
++            let mut tags = gst::TagList::new();
++            tags.get_mut()
++                .unwrap()
++                .add::<gst::tags::ImageOrientation>(&orientation, gst::TagMergeMode::Replace);
++            tags
++        };
++        assert_eq!(tag_degrees(&tags("rotate-90")), 90);
++        assert_eq!(tag_degrees(&tags("rotate-270")), 270);
++        assert_eq!(tag_degrees(&tags("rotate-0")), 0);
++        assert_eq!(tag_degrees(&tags("flip-rotate-90")), 0);
++        assert_eq!(tag_degrees(&tags("rotate-45")), 0);
++        assert_eq!(tag_degrees(&gst::TagList::new()), 0);
++    }
++
++    fn near(point: Option<(f64, f64)>, x: f64, y: f64) -> bool {
++        point.is_some_and(|(px, py)| (px - x).abs() < 1e-9 && (py - y).abs() < 1e-9)
++    }
++
++    #[test]
++    fn a_point_of_the_viewfinder_in_the_stream_s_frame() {
++        // A portrait picture (9:16) in a 400 x 800 viewfinder: 400 x 711.1,
++        // bands above and below
++        let aspect = 9.0 / 16.0;
++        let band = (800.0 - 400.0 / aspect) / 2.0;
++        assert!(near(
++            frame_point(200.0, 400.0, 400.0, 800.0, aspect, 0, false),
++            0.5,
++            0.5
++        ));
++        assert!(near(
++            frame_point(0.0, band, 400.0, 800.0, aspect, 0, false),
++            0.0,
++            0.0
++        ));
++        assert_eq!(
++            frame_point(200.0, band - 1.0, 400.0, 800.0, aspect, 0, false),
++            None
++        );
++        // The front camera's picture is mirrored
++        assert!(near(
++            frame_point(0.0, band, 400.0, 800.0, aspect, 0, true),
++            1.0,
++            0.0
++        ));
++        // A landscape frame turned 90 for the screen: the shown top left is
++        // the frame's bottom left, the shown top right its top left
++        assert!(near(
++            frame_point(0.0, band, 400.0, 800.0, aspect, 90, false),
++            0.0,
++            1.0
++        ));
++        assert!(near(
++            frame_point(400.0, band, 400.0, 800.0, aspect, 90, false),
++            0.0,
++            0.0
++        ));
++        assert!(near(
++            frame_point(400.0, band, 400.0, 800.0, aspect, 270, false),
++            1.0,
++            1.0
++        ));
++        assert!(near(
++            frame_point(400.0, band, 400.0, 800.0, aspect, 180, false),
++            0.0,
++            1.0
++        ));
++        // Bands to the sides in a wide viewfinder
++        assert!(near(
++            frame_point(500.0, 400.0, 1000.0, 800.0, 1.0, 0, false),
++            0.5,
++            0.5
++        ));
++        assert_eq!(frame_point(50.0, 400.0, 1000.0, 800.0, 1.0, 0, false), None);
++        // No picture yet
++        assert_eq!(frame_point(10.0, 10.0, 400.0, 800.0, 0.0, 0, false), None);
++        assert_eq!(frame_point(10.0, 10.0, 0.0, 800.0, 1.0, 0, false), None);
++    }
+ }
+diff --git a/src/camera_bridge.rs b/src/camera_bridge.rs
+index cb33a04..68ad7e9 100644
+--- a/src/camera_bridge.rs
++++ b/src/camera_bridge.rs
+@@ -8,6 +8,7 @@
+ //! writes it where asked; it also sets the HAL's scene mode, white balance,
+ //! exposure compensation and multi-frame noise reduction for all its cameras.
+ //! With `TakePictureWithOptions` the photo's EXIF also gets where it was taken.
++//! `FocusAt` focuses and meters on a point of the picture for a few seconds.
+ use gtk::{gio, glib, prelude::*};
+ 
+ use crate::location::Place;
+@@ -90,6 +91,36 @@ impl CameraBridge {
+             .map(|_| ())
+     }
+ 
++    /// Focuses and meters the streaming camera `node` on the point (`x`, `y`)
++    /// of its frames (0 to 1 from their top left) for a few seconds, the
++    /// photos taken meanwhile included. `done` learns whether the bridge
++    /// does: not an older one without `FocusAt`, nor for a camera that can
++    /// neither focus nor meter on a point.
++    pub fn focus_at(&self, node: &str, x: f64, y: f64, done: impl FnOnce(bool) + 'static) {
++        let node = node.to_owned();
++        self.bus.call(
++            Some(BRIDGE),
++            BRIDGE_PATH,
++            BRIDGE,
++            "FocusAt",
++            Some(&(node.as_str(), x, y).to_variant()),
++            None,
++            gio::DBusCallFlags::NO_AUTO_START,
++            CALL_TIMEOUT_MS,
++            gio::Cancellable::NONE,
++            move |res| {
++                if let Err(err) = &res {
++                    if err.matches(gio::DBusError::UnknownMethod) {
++                        log::debug!("The camera bridge cannot focus on a point: {err}");
++                    } else {
++                        log::warn!("Could not focus {node} on a point: {err}");
++                    }
++                }
++                done(res.is_ok());
++            },
++        );
++    }
++
+     /// Sets a bridge setting (`SceneMode`, `WhiteBalance`,
+     /// `ExposureCompensation`, `NoiseReduction`) without waiting
+     pub fn set(&self, property: &'static str, value: &str) {
+diff --git a/src/widgets/camera.rs b/src/widgets/camera.rs
+index 326ceb0..f3a4e15 100644
+--- a/src/widgets/camera.rs
++++ b/src/widgets/camera.rs
+@@ -7,7 +7,7 @@ use anyhow::Context;
+ use ashpd::desktop::camera;
+ use gettextrs::gettext;
+ use gtk::CompositeTemplate;
+-use gtk::{gio, glib};
++use gtk::{gio, glib, graphene};
+ 
+ use super::CameraControls;
+ use crate::camera_bridge::CameraBridge;
+@@ -698,6 +698,45 @@ impl Camera {
+         self.update_location();
+     }
+ 
++    /// Focuses the bridge's camera on the point (`x`, `y`) of the viewfinder
++    /// and shows a ring there once the bridge does; false where there is
++    /// nothing to focus: another camera, or no picture at that point
++    fn focus_at(&self, x: f64, y: f64) -> bool {
++        let imp = self.imp();
++        let node = imp
++            .viewfinder
++            .camera()
++            .as_ref()
++            .and_then(CameraBridge::node);
++        let (Some(bridge), Some(node)) = (imp.bridge.get(), node) else {
++            return false;
++        };
++        let Some((frame_x, frame_y)) = imp.viewfinder.frame_point(x, y) else {
++            return false;
++        };
++        let Some(ring) = imp
++            .viewfinder
++            .compute_point(&*imp.guidelines, &graphene::Point::new(x as f32, y as f32))
++        else {
++            return false;
++        };
++        bridge.focus_at(
++            &node,
++            frame_x,
++            frame_y,
++            glib::clone!(
++                #[weak(rename_to = obj)]
++                self,
++                move |focused| {
++                    if focused {
++                        obj.imp().guidelines.show_focus(ring.x(), ring.y());
++                    }
++                }
++            ),
++        );
++        true
++    }
++
+     /// The bridge tags its frames with how the phone is held, which photos and
+     /// videos keep; its preview follows the screen, which stays upright while
+     /// the rotation is locked. Other cameras keep their own tags.
+@@ -816,6 +855,18 @@ impl Camera {
+             return;
+         };
+         imp.bridge.set(bridge).unwrap();
++        // A tap on the picture of the bridge's camera focuses and meters there
++        let tap = gtk::GestureClick::new();
++        tap.connect_released(glib::clone!(
++            #[weak(rename_to = obj)]
++            self,
++            move |gesture, n_press, x, y| {
++                if n_press == 1 && obj.focus_at(x, y) {
++                    gesture.set_state(gtk::EventSequenceState::Claimed);
++                }
++            }
++        ));
++        imp.viewfinder.add_controller(tap);
+         if let Some(location) = Location::new() {
+             imp.location.set(location).unwrap();
+         }
+diff --git a/src/widgets/guidelines_bin.rs b/src/widgets/guidelines_bin.rs
+index 44fda7f..3033ac7 100644
+--- a/src/widgets/guidelines_bin.rs
++++ b/src/widgets/guidelines_bin.rs
+@@ -1,7 +1,11 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ use adw::prelude::*;
+ use adw::subclass::prelude::*;
+-use gtk::{gdk, glib, graphene};
++use gtk::{gdk, glib, graphene, gsk};
++
++/// The ring where a tap focuses: its radius, and how long it shows
++const FOCUS_RING_RADIUS: f32 = 36.0;
++const FOCUS_RING_MS: u32 = 1200;
+ 
+ mod imp {
+     use std::cell::{Cell, OnceCell};
+@@ -18,6 +22,9 @@ mod imp {
+         pub draw_guidelines: Cell<bool>,
+ 
+         pub animation: OnceCell<adw::TimedAnimation>,
++        /// Where the ring of a tap to focus shows, while its animation plays
++        pub focus_point: Cell<Option<(f32, f32)>>,
++        pub focus_animation: OnceCell<adw::TimedAnimation>,
+     }
+ 
+     impl GuidelinesBin {
+@@ -70,6 +77,47 @@ mod imp {
+             ani.set_easing(adw::Easing::EaseInQuad);
+ 
+             self.animation.set(ani).unwrap();
++
++            let target = adw::CallbackAnimationTarget::new(glib::clone!(
++                #[weak]
++                obj,
++                move |_value| {
++                    obj.queue_draw();
++                }
++            ));
++            let ani = adw::TimedAnimation::new(&*obj, 0.0, 1.0, FOCUS_RING_MS, target);
++            ani.set_easing(adw::Easing::Linear);
++            self.focus_animation.set(ani).unwrap();
++        }
++    }
++
++    impl GuidelinesBin {
++        /// The ring of a tap to focus: it closes in on the point in the
++        /// first quarter of its time and fades out in the last
++        fn snapshot_focus_ring(&self, snapshot: &gtk::Snapshot) {
++            let Some((x, y)) = self.focus_point.get() else {
++                return;
++            };
++            let animation = self.focus_animation.get().unwrap();
++            if animation.state() != adw::AnimationState::Playing {
++                return;
++            }
++            let value = animation.value() as f32;
++            let radius = FOCUS_RING_RADIUS * (1.0 + 0.25 * (1.0 - (value * 4.0).min(1.0)));
++            let alpha = ((1.0 - value) * 4.0).min(1.0);
++            let ring = |radius: f32, width: f32, color: gdk::RGBA| {
++                let bounds =
++                    graphene::Rect::new(x - radius, y - radius, 2.0 * radius, 2.0 * radius);
++                let outline = gsk::RoundedRect::from_rect(bounds, radius);
++                snapshot.append_border(&outline, &[width; 4], &[color; 4]);
++            };
++            // A dark edge keeps the white ring visible on a bright scene
++            ring(
++                radius + 1.0,
++                4.0,
++                gdk::RGBA::new(0.0, 0.0, 0.0, 0.3 * alpha),
++            );
++            ring(radius, 2.0, gdk::RGBA::new(1.0, 1.0, 1.0, alpha));
+         }
+     }
+ 
+@@ -143,6 +191,8 @@ mod imp {
+                     }
+                 }
+             }
++
++            self.snapshot_focus_ring(snapshot);
+         }
+     }
+ 
+@@ -155,6 +205,17 @@ glib::wrapper! {
+         @implements gtk::ConstraintTarget, gtk::Buildable, gtk::Accessible;
+ }
+ 
++impl GuidelinesBin {
++    /// Shows a ring around (`x`, `y`) for a moment: where the camera focuses
++    pub fn show_focus(&self, x: f32, y: f32) {
++        let imp = self.imp();
++        imp.focus_point.set(Some((x, y)));
++        let animation = imp.focus_animation.get().unwrap();
++        animation.reset();
++        animation.play();
++    }
++}
++
+ impl Default for GuidelinesBin {
+     fn default() -> Self {
+         glib::Object::new()
+-- 
+2.56.1
+

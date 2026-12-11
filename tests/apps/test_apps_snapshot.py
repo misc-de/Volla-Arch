@@ -154,3 +154,42 @@ def test_the_screen_rotation_comes_from_the_shell_and_follows_its_changes():
     assert re.search(r"let degrees = if is_bridge_camera \{\s*imp\.screen_degrees\.get\(\)\s*\} else \{\s*-1",
                      camera)
     assert "mod screen_rotation;" in "\n".join(added["src/main.rs"])
+
+
+FOCUS = DIR / "0011-camera-Tap-to-focus-on-cameras-of-camera-hal-bridge.patch"
+
+
+def test_a_tap_calls_the_bridge_s_focus_at_with_its_signature():
+    bridge = BRIDGE.read_text()
+    assert 'SD_BUS_METHOD_WITH_ARGS("FocusAt", SD_BUS_ARGS("s", node, "d", x, "d", y), SD_BUS_NO_RESULT,' in bridge
+    added = files(FOCUS)
+    code = "\n".join(added["src/camera_bridge.rs"])
+    # (node, x, y): a string and two doubles, the point in the stream's frame
+    assert '"FocusAt",' in code and "Some(&(node.as_str(), x, y).to_variant())" in code
+    assert "pub fn focus_at(&self, node: &str, x: f64, y: f64," in code
+    # An older bridge without the method: no ring, only a debug line
+    assert "gio::DBusError::UnknownMethod" in code and "done(res.is_ok());" in code
+    camera = "\n".join(added["src/widgets/camera.rs"])
+    # Only the bridge's cameras, only a single tap on the picture, the ring only once the bridge
+    # takes the point
+    assert "and_then(CameraBridge::node)" in camera
+    assert "n_press == 1 && obj.focus_at(x, y)" in camera
+    assert "imp.viewfinder.frame_point(x, y)" in camera
+    assert re.search(r"if focused \{\s*obj\.imp\(\)\.guidelines\.show_focus\(", camera)
+
+
+def test_the_tapped_point_goes_back_through_the_turn_the_preview_shows():
+    viewfinder = "\n".join(files(FOCUS)["aperture/src/viewfinder.rs"])
+    # The probe remembers the turn it shows: the screen's, or the stream's own tag
+    assert re.search(r"shown\.store\(\s*if degrees >= 0 \{\s*degrees\s*\} else \{\s*tag_degrees\(&tags\)", viewfinder)
+    # The shown picture is the frame turned clockwise; the point goes back the other way, as the
+    # bridge turns it back from its frame onto the sensor
+    assert re.search(r"90 => \(v, 1\.0 - u\),\s*180 => \(1\.0 - u, 1\.0 - v\),\s*270 => \(1\.0 - v, u\),", viewfinder)
+    assert re.search(r"case 90: \*sx = y; \*sy = 1 - x; break;\s*case 180: \*sx = 1 - x; \*sy = 1 - y; break;\s*"
+                     r"case 270: \*sx = 1 - y; \*sy = x; break;", BRIDGE.read_text())
+    # The front camera's picture is mirrored on the screen, not in the stream
+    assert "let x = if mirrored { width - x } else { x };" in viewfinder
+
+
+def test_tap_to_focus_adds_no_strings():
+    assert new_strings(files(FOCUS)) == set()
