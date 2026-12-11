@@ -1,4 +1,4 @@
-From 7b417b7993b7ba8fdf498ce04219889449f216fb Mon Sep 17 00:00:00 2001
+From d8f078f9b249548680594bb95fa04f87e2e30db4 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 11:35:10 +0100
 Subject: [PATCH 144/145] lockscreen: A camera button that opens the camera
@@ -8,8 +8,9 @@ Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 Plinius: with org.plinius.display lockscreen-camera on (GNOME Settings ›
-Lock & Unlock › Camera on Lock Screen) the lock screen shows a camera
-button in its lower right corner. It opens the camera (Snapshot) over
+Lock & Unlock › Camera on Lock Screen) the lock screen's PIN and pattern
+page shows a camera button in its lower right corner, in the emergency
+button's row and as tall as it. It opens the camera (Snapshot) over
 the lock screen without unlocking (lock-camera.c):
 
 Phosh starts the camera itself in its locked mode (SNAPSHOT_LOCKED=1:
@@ -41,8 +42,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  src/phosh-wayland.c                 |  25 ++
  src/phosh-wayland.h                 |   3 +
  src/shell.c                         |   5 +
- src/ui/lockscreen.ui                |  64 +++-
- 10 files changed, 684 insertions(+), 14 deletions(-)
+ src/stylesheet/common.css           |   7 +
+ src/ui/lockscreen.ui                |  31 ++
+ 11 files changed, 672 insertions(+)
  create mode 100644 protocol/plinius-lock-camera-v1.xml
  create mode 100644 src/lock-camera.c
  create mode 100644 src/lock-camera.h
@@ -831,88 +833,66 @@ index 487a8b94..44fdf8e8 100644
  
    priv->idle_manager = phosh_idle_manager_get_default ();
  
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index 422074ed..b4d7e271 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -658,6 +658,13 @@ phosh-lockscreen button.pin-emergency:active {
+   background-color: alpha(@phosh_emergency_button_bg_color, 0.6);
+ }
+ 
++/* Plinius: the camera button, round and as tall as the emergency button beside it */
++phosh-lockscreen button.phosh-lockscreen-camera {
++  min-width: 52px;
++  min-height: 52px;
++  padding: 0;
++}
++
+ phosh-lockscreen button.pin-submit > label {
+   /* We have contrast due to the fb-color mixin above so 0.3 is enough */
+   text-shadow: 1px 1px 1.1px rgba(0, 0, 0, 0.3);
 diff --git a/src/ui/lockscreen.ui b/src/ui/lockscreen.ui
-index 51081bf1..13105ccd 100644
+index 51081bf1..4651d674 100644
 --- a/src/ui/lockscreen.ui
 +++ b/src/ui/lockscreen.ui
-@@ -73,27 +73,63 @@
-                 <property name="hexpand">1</property>
-                 <property name="vexpand">1</property>
-                 <child>
--                  <object class="GtkBox" id="box_slide_hint">
-+                  <object class="GtkBox">
-                     <property name="visible">1</property>
--                    <property name="orientation">vertical</property>
--                    <child>
--                      <object class="GtkImage" id="lock-arrow">
-+                    <child type="center">
-+                      <object class="GtkBox" id="box_slide_hint">
-                         <property name="visible">1</property>
--                        <property name="pixel-size">32</property>
--                        <property name="icon-name">swipe-arrow-symbolic</property>
--                        <style>
--                          <class name="phosh-lockscreen-arrow"/>
--                        </style>
-+                        <property name="orientation">vertical</property>
-+                        <child>
-+                          <object class="GtkImage" id="lock-arrow">
-+                            <property name="visible">1</property>
-+                            <property name="pixel-size">32</property>
-+                            <property name="icon-name">swipe-arrow-symbolic</property>
-+                            <style>
-+                              <class name="phosh-lockscreen-arrow"/>
-+                            </style>
-+                          </object>
-+                        </child>
-+                        <child>
-+                          <object class="GtkLabel">
-+                            <property name="visible">1</property>
-+                            <property name="valign">end</property>
-+                            <property name="margin-top">4</property>
-+                            <property name="margin-bottom">32</property>
-+                            <property name="label" translatable="yes">Slide up to unlock</property>
-+                          </object>
-+                        </child>
-                       </object>
-                     </child>
-                     <child>
--                      <object class="GtkLabel">
--                        <property name="visible">1</property>
-+                      <object class="GtkButton" id="btn_camera">
-+                        <property name="visible">0</property>
-+                        <property name="halign">end</property>
-                         <property name="valign">end</property>
--                        <property name="margin-top">4</property>
--                        <property name="margin-bottom">32</property>
--                        <property name="label" translatable="yes">Slide up to unlock</property>
-+                        <property name="margin-end">24</property>
-+                        <property name="margin-bottom">24</property>
-+                        <property name="focus-on-click">0</property>
-+                        <signal name="clicked" handler="camera_clicked_cb" swapped="yes"/>
-+                        <style>
-+                          <class name="image-button"/>
-+                          <class name="circular"/>
-+                          <class name="phosh-lockscreen-camera"/>
-+                        </style>
-+                        <child internal-child="accessible">
-+                          <object class="AtkObject">
-+                            <property name="accessible-name" translatable="yes">Camera</property>
-+                          </object>
-+                        </child>
-+                        <child>
-+                          <object class="GtkImage">
-+                            <property name="visible">1</property>
-+                            <property name="icon-name">camera-photo-symbolic</property>
-+                            <property name="pixel-size">24</property>
-+                          </object>
-+                        </child>
-                       </object>
-+                      <packing>
-+                        <property name="pack-type">end</property>
-+                      </packing>
-                     </child>
-                   </object>
-                   <packing>
+@@ -362,6 +362,37 @@
+                 </style>
+               </object>
+             </child>
++            <!-- Plinius: the camera over the lock screen (lock-camera.c), in the emergency
++                 button's row in the lower right corner -->
++            <child type="overlay">
++              <object class="GtkButton" id="btn_camera">
++                <property name="visible">0</property>
++                <property name="halign">end</property>
++                <property name="valign">end</property>
++                <property name="margin-start">16</property>
++                <property name="margin-end">16</property>
++                <property name="margin-bottom">16</property>
++                <property name="focus-on-click">0</property>
++                <signal name="clicked" handler="camera_clicked_cb" swapped="yes"/>
++                <style>
++                  <class name="image-button"/>
++                  <class name="circular"/>
++                  <class name="phosh-lockscreen-camera"/>
++                </style>
++                <child internal-child="accessible">
++                  <object class="AtkObject">
++                    <property name="accessible-name" translatable="yes">Camera</property>
++                  </object>
++                </child>
++                <child>
++                  <object class="GtkImage">
++                    <property name="visible">1</property>
++                    <property name="icon-name">camera-photo-symbolic</property>
++                    <property name="pixel-size">24</property>
++                  </object>
++                </child>
++              </object>
++            </child>
+           </object>
+         </child>
+       </object>
 -- 
 2.56.1
 

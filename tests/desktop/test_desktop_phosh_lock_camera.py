@@ -7,16 +7,19 @@
 # locked mode, named to the compositor; otherwise the PIN first and the camera as usual after
 # unlocking; the camera ends on a dark screen, a call, unlocking and when Phosh ends, killed if
 # it does not quit. Besides the lines of the patch that tie it into the shell and the lock
-# screen, and their translation (0145).
+# screen (the button on the PIN and pattern page, in the emergency button's row), and their
+# translation (0145).
 
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 import time
 from pathlib import Path
 
 import pytest
 
 from conftest import PKG, REPO, compile_c, load_script
+from prepare_helper import SRCDEST, Unavailable, run_prepare
 
 PHOSH = PKG / "phosh-plinius"
 PATCH = next(PHOSH.glob("0144-lockscreen-*.patch"))
@@ -242,7 +245,7 @@ def world(dhw, harness, schemas, tmp_path):
 def alive(pid):
     try:
         status = Path(f"/proc/{pid}/status").read_text()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # gone, also between open and read
         return False
     return "State:\tZ" not in status
 
@@ -532,8 +535,57 @@ def test_the_lock_screen_button_follows_the_action():
     assert '<signal name="clicked" handler="camera_clicked_cb" swapped="yes"/>' in button
     assert '<property name="icon-name">camera-photo-symbolic</property>' in button
     assert '<property name="accessible-name" translatable="yes">Camera</property>' in button
-    # The slide hint keeps its id and stays in the middle
-    assert re.search(r'<child type="center">\s*<object class="GtkBox" id="box_slide_hint">', ui)
+    # The first page of the lock screen stays as it is: the button is on the PIN and pattern page
+    assert "box_slide_hint" not in ui
+
+
+@pytest.fixture(scope="module")
+def prepared(tmp_path_factory):
+    if not SRCDEST.is_dir():
+        pytest.skip("no source cache (build/cache/sources)")
+    work = tmp_path_factory.mktemp("prepared")
+    try:
+        r = run_prepare("phosh-plinius", work)
+    except Unavailable as e:
+        pytest.skip(str(e))
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    return work / "src" / "phosh"
+
+
+def overlays(page):
+    """The ids of the buttons laid over a GtkOverlay"""
+    return [c.find("object").get("id") for c in page.findall("child") if c.get("type") == "overlay"]
+
+
+def test_the_button_is_on_the_unlock_page_in_the_emergency_button_s_row(prepared):
+    root = ET.parse(prepared / "src/ui/lockscreen.ui").getroot()
+    objects = {o.get("id"): o for o in root.iter("object") if o.get("id")}
+    # Laid over the PIN and pattern page, beside the emergency button, not on the first page
+    assert overlays(objects["unlock_page"]) == ["btn_emergency", "btn_camera"]
+    assert [o.get("id") for o in objects["box_slide_hint"].iter("object")].count("btn_camera") == 0
+
+    def props(name):
+        return {p.get("name"): p.text for p in objects[name].findall("property")}
+
+    camera, emergency = props("btn_camera"), props("btn_emergency")
+    # Lower right corner, as far from the bottom edge as the emergency button is (lockscreen.c
+    # sets the emergency button's margin again; it stays what the camera has)
+    assert (camera["halign"], camera["valign"]) == ("end", "end")
+    assert camera["margin-bottom"] == emergency["margin-bottom"]
+    code = (prepared / "src/lockscreen.c").read_text()
+    margin = re.search(r"#define EMERGENCY_BOTTOM_MARGIN (\d+)", code).group(1)
+    assert camera["margin-bottom"] == margin
+    assert "gtk_widget_set_margin_bottom (priv->btn_emergency, EMERGENCY_BOTTOM_MARGIN);" in code
+    # As tall as the emergency button: 16 px padding above and below its 16 px bold label
+    css = (prepared / "src/stylesheet/common.css").read_text()
+    rule = block(css, "phosh-lockscreen button.phosh-lockscreen-camera {", "}")
+    assert "min-height: 52px;" in rule and "min-width: 52px;" in rule and "padding: 0;" in rule
+    assert "padding: 16px 20px;" in block(css, "phosh-lockscreen button.pin-emergency {", "}")
+
+
+def block(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i) + len(end)]
 
 
 def test_the_compositor_global_is_bound_by_phosh_wayland():
