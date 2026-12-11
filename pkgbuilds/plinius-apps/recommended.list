@@ -16,6 +16,8 @@ gnome-calculator
 gnome-maps
 gnome-text-editor
 gnome-console
+# Steps of each day from the sensor hub's step counter, stored on the phone only
+plinius-steps
 # Resource use: CPU, memory, storage per app
 gnome-usage
 nautilus

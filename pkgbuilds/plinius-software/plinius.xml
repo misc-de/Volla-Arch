@@ -275,4 +275,81 @@
     </requires>
     <content_rating type="oars-1.1"/>
   </component>
+  <component type="desktop-application">
+    <id>org.plinius.Steps</id>
+    <pkgname>plinius-steps</pkgname>
+    <!-- Preinstalled (plinius-apps' recommended.list), offered here once removed -->
+    <name>Steps</name>
+    <name xml:lang="de">Schritte</name>
+    <name xml:lang="es">Pasos</name>
+    <name xml:lang="fr">Podomètre</name>
+    <name xml:lang="it">Passi</name>
+    <name xml:lang="nl">Stappen</name>
+    <name xml:lang="pl">Kroki</name>
+    <name xml:lang="pt">Passos</name>
+    <name xml:lang="ru">Шаги</name>
+    <summary>Your steps of today and of the last week</summary>
+    <summary xml:lang="de">Deine Schritte von heute und der letzten Woche</summary>
+    <summary xml:lang="es">Tus pasos de hoy y de la última semana</summary>
+    <summary xml:lang="fr">Vos pas d’aujourd’hui et de la semaine passée</summary>
+    <summary xml:lang="it">I tuoi passi di oggi e dell’ultima settimana</summary>
+    <summary xml:lang="nl">Je stappen van vandaag en van de afgelopen week</summary>
+    <summary xml:lang="pl">Twoje kroki z dzisiaj i z ostatniego tygodnia</summary>
+    <summary xml:lang="pt">Os seus passos de hoje e da última semana</summary>
+    <summary xml:lang="ru">Ваши шаги за сегодня и за последнюю неделю</summary>
+    <description>
+      <p>Steps shows how far you are today against a daily goal you choose, and your steps of the last seven days.</p>
+      <p>The phone's step counter counts also while the screen is off, with hardly any battery. Your steps stay on the phone.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Schritte zeigt, wie weit du heute bist, gemessen an einem Tagesziel, das du wählst, und deine Schritte der letzten sieben Tage.</p>
+      <p>Der Schrittzähler des Telefons zählt auch bei ausgeschaltetem Bildschirm, fast ohne Akku zu brauchen. Deine Schritte bleiben auf dem Telefon.</p>
+    </description>
+    <description xml:lang="es">
+      <p>Pasos muestra cuánto llevas hoy frente a una meta diaria que tú eliges, y tus pasos de los últimos siete días.</p>
+      <p>El podómetro del teléfono cuenta también con la pantalla apagada, casi sin gastar batería. Tus pasos se quedan en el teléfono.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Podomètre montre où vous en êtes aujourd’hui par rapport à un objectif quotidien que vous choisissez, ainsi que vos pas des sept derniers jours.</p>
+      <p>Le podomètre du téléphone compte aussi écran éteint, presque sans consommer de batterie. Vos pas restent sur le téléphone.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Passi mostra a che punto sei oggi rispetto a un obiettivo giornaliero che scegli tu, e i tuoi passi degli ultimi sette giorni.</p>
+      <p>Il contapassi del telefono conta anche a schermo spento, quasi senza consumare batteria. I tuoi passi restano sul telefono.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>Stappen toont hoe ver je vandaag bent ten opzichte van een dagdoel dat je zelf kiest, en je stappen van de afgelopen zeven dagen.</p>
+      <p>De stappenteller van de telefoon telt ook als het scherm uit is, bijna zonder accu te verbruiken. Je stappen blijven op de telefoon.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Kroki pokazują, ile przeszedłeś dzisiaj w porównaniu z wybranym przez ciebie celem dziennym, oraz twoje kroki z ostatnich siedmiu dni.</p>
+      <p>Krokomierz telefonu liczy także przy wyłączonym ekranie, prawie nie zużywając baterii. Twoje kroki zostają w telefonie.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>Passos mostra quanto já andou hoje face a uma meta diária que escolhe, e os seus passos dos últimos sete dias.</p>
+      <p>O contador de passos do telefone conta também com o ecrã desligado, quase sem gastar bateria. Os seus passos ficam no telefone.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>«Шаги» показывают, сколько вы прошли сегодня по сравнению с выбранной вами дневной целью, и ваши шаги за последние семь дней.</p>
+      <p>Шагомер телефона считает и при выключенном экране, почти не расходуя заряд. Ваши шаги остаются на телефоне.</p>
+    </description>
+    <!-- The theme's icon exists only once the app is installed; until then the catalog's own,
+         drawn from a copy of plinius-steps' icon when plinius-software is built -->
+    <icon type="stock">org.plinius.Steps</icon>
+    <icon type="cached" width="64" height="64">org.plinius.Steps.png</icon>
+    <icon type="cached" width="128" height="128">org.plinius.Steps.png</icon>
+    <categories>
+      <category>Utility</category>
+    </categories>
+    <launchable type="desktop-id">org.plinius.Steps.desktop</launchable>
+    <project_license>MIT</project_license>
+    <url type="homepage">https://plinius.cais.de</url>
+    <developer id="de.cais.plinius">
+      <name>misc-de</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <content_rating type="oars-1.1"/>
+  </component>
 </components>
