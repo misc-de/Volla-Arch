@@ -316,6 +316,24 @@ def test_check_takes_the_manifest_as_amo_writes_it(mkxpi, tmp_path):
     assert not mkxpi.same("background.js", b"a ", b"a")
 
 
+def test_the_signed_copy_in_the_package_holds_these_sources(mkxpi):
+    """The copy AMO signed, as the package installs it."""
+    version = pkgbuild_var("_xpiver")
+    signed = PKGDIR / f"multimedia-{version}.xpi"
+    assert mkxpi.check(PKGDIR, signed) == []
+    assert manifest()["version"] == version
+
+
+def test_every_firefox_profile_gets_it_web_apps_too():
+    """policies.json applies to every profile of the system Firefox, and Settings' web apps run
+    it with a profile of their own (firefox --name ... --profile ...)."""
+    policy = (PKG / "mobile-config-firefox" / "PKGBUILD").read_text()
+    assert '"installation_mode": "force_installed"' in policy
+    assert '"private_browsing": True' in policy
+    webapps = (PKG / "gnome-control-center-plinius" / "cc-plinius-webapps.c").read_text()
+    assert '{ "--name", app_id, "--profile", profile, app->url, NULL }' in webapps
+
+
 def test_main_builds_and_explains_its_arguments(mkxpi, tmp_path, capsys):
     out = tmp_path / "o.xpi"
     assert mkxpi.main(["make-xpi.py", str(PKGDIR), str(out)]) == 0
