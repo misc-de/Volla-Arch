@@ -608,8 +608,9 @@ def test_main_serves_nmea_on_the_socket(built, geoclue, mode):
     daemon = Daemon(exe, env)
     try:
         wait_for(lambda: sock_path.is_socket(), "the socket")
-        # Only geoclue's group may read positions; without that group only the owner
-        assert sock_path.stat().st_mode & 0o777 == mode
+        # Only geoclue's group may read positions; without that group only the owner. The mode is set right
+        # after bind() (until then the umask's, which lets no one else connect): under load the socket shows first
+        wait_for(lambda: sock_path.stat().st_mode & 0o777 == mode, "the socket's mode")
         c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         c.connect(str(sock_path))
         wait_for(lambda: daemon.stderr_has("GNSS started"), "the receiver to start")
