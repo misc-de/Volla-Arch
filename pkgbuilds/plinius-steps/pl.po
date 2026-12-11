@@ -1,0 +1,85 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-steps 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-11 16:00+0100\n"
+"PO-Revision-Date: 2026-12-11 16:00+0100\n"
+"Last-Translator: plinius-steps\n"
+"Language-Team: none\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Goal reached"
+msgstr "Cel osiągnięty"
+
+msgid "{steps} to go"
+msgstr "Jeszcze {steps}"
+
+msgid "Steps"
+msgstr "Kroki"
+
+msgid "_Preferences"
+msgstr "_Preferencje"
+
+msgid "_Clear History…"
+msgstr "_Wyczyść historię…"
+
+msgid "_About Steps"
+msgstr "_O programie Kroki"
+
+msgid "Main Menu"
+msgstr "Menu główne"
+
+msgid "Step Counting Is Off"
+msgstr "Liczenie kroków jest wyłączone"
+
+msgid "Turn it on to count your steps. They stay on this phone."
+msgstr "Włącz je, aby liczyć swoje kroki. Pozostają na tym telefonie."
+
+msgid "_Turn On"
+msgstr "_Włącz"
+
+msgid "No Step Counter"
+msgstr "Brak krokomierza"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Na tym telefonie nie można teraz liczyć kroków."
+
+msgid "Last 7 Days"
+msgstr "Ostatnie 7 dni"
+
+msgid "Total"
+msgstr "Łącznie"
+
+msgid "Daily Average"
+msgstr "Średnia dzienna"
+
+msgid "of {goal}"
+msgstr "z {goal}"
+
+msgid "Count Steps"
+msgstr "Licz kroki"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Liczone przez czujnik ruchu, także gdy telefon śpi. Kroki pozostają na tym telefonie."
+
+msgid "Daily Goal"
+msgstr "Cel dzienny"
+
+msgid "Clear History?"
+msgstr "Wyczyścić historię?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Wszystkie policzone kroki zostaną usunięte z tego telefonu."
+
+msgid "_Cancel"
+msgstr "_Anuluj"
+
+msgid "C_lear"
+msgstr "Wy_czyść"
+
+msgid "Counts your steps with the phone's motion sensor."
+msgstr "Liczy twoje kroki za pomocą czujnika ruchu telefonu."

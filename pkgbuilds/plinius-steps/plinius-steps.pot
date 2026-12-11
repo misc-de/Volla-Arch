@@ -1,0 +1,118 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the plinius-steps package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-steps\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-11 14:07+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: plinius-steps.py:47
+msgid "Goal reached"
+msgstr ""
+
+#: plinius-steps.py:48
+#, python-brace-format
+msgid "{steps} to go"
+msgstr ""
+
+#: plinius-steps.py:106 plinius-steps.py:330
+msgid "Steps"
+msgstr ""
+
+#: plinius-steps.py:113
+msgid "_Preferences"
+msgstr ""
+
+#: plinius-steps.py:114
+msgid "_Clear History…"
+msgstr ""
+
+#: plinius-steps.py:115
+msgid "_About Steps"
+msgstr ""
+
+#: plinius-steps.py:117
+msgid "Main Menu"
+msgstr ""
+
+#: plinius-steps.py:121
+msgid "Step Counting Is Off"
+msgstr ""
+
+#: plinius-steps.py:122
+msgid "Turn it on to count your steps. They stay on this phone."
+msgstr ""
+
+#: plinius-steps.py:123
+msgid "_Turn On"
+msgstr ""
+
+#: plinius-steps.py:129
+msgid "No Step Counter"
+msgstr ""
+
+#: plinius-steps.py:130
+msgid "Steps cannot be counted on this phone right now."
+msgstr ""
+
+#: plinius-steps.py:165
+msgid "Last 7 Days"
+msgstr ""
+
+#: plinius-steps.py:176
+msgid "Total"
+msgstr ""
+
+#: plinius-steps.py:179
+msgid "Daily Average"
+msgstr ""
+
+#: plinius-steps.py:222
+#, python-brace-format
+msgid "of {goal}"
+msgstr ""
+
+#: plinius-steps.py:294
+msgid "Count Steps"
+msgstr ""
+
+#: plinius-steps.py:295
+msgid ""
+"Counted by the motion sensor, also while the phone sleeps. The steps stay on "
+"this phone."
+msgstr ""
+
+#: plinius-steps.py:299
+msgid "Daily Goal"
+msgstr ""
+
+#: plinius-steps.py:309
+msgid "Clear History?"
+msgstr ""
+
+#: plinius-steps.py:310
+msgid "All counted steps are deleted from this phone."
+msgstr ""
+
+#: plinius-steps.py:311
+msgid "_Cancel"
+msgstr ""
+
+#: plinius-steps.py:312
+msgid "C_lear"
+msgstr ""
+
+#: plinius-steps.py:332
+msgid "Counts your steps with the phone's motion sensor."
+msgstr ""

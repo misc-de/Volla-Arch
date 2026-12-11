@@ -26,6 +26,12 @@
 // that need no north: measured on the Plinius (0.8), the rotation vector's view lagged behind a
 // turn and kept moving on the table, about 4° a minute, as the sensor hub pulled the heading
 // towards the magnetometer's. plinius-ambient's 360° background takes this one.
+// On /net/hadess/SensorProxy/Steps, open to every user: the sensor hub's step counter (ClaimSteps,
+// signal Steps), the steps since the phone started, counted on the hub while claimed, the AP
+// asleep or not (the non-wakeup counter is taken: it does not wake the phone for a step, and its
+// next event has the total). For plinius-steps. Steps are health data: the signal goes only to
+// those who claimed the counter, never to the whole bus; a new claimant gets the last count at
+// once.
 //
 // Android apps (Waydroid container): the bridge stays the only client of the HAL and serves the
 // same interface (android.hardware.sensors.ISensors, version 1) to the container's SensorService
@@ -97,8 +103,8 @@ enum { EVENT_QUEUE_READ_AND_PROCESS = 1, EVENT_QUEUE_EVENTS_READ = 2, WAKE_LOCK_
 #define TYPE_META_DATA 0
 /* SensorType values and SensorInfo flags */
 enum { TYPE_ACCELEROMETER = 1, TYPE_LIGHT = 5, TYPE_PROXIMITY = 8, TYPE_GRAVITY = 9,
-       TYPE_LINEAR_ACCELERATION = 10, TYPE_ROTATION_VECTOR = 11, TYPE_GAME_ROTATION_VECTOR = 15, TYPE_GEOMAGNETIC_ROTATION_VECTOR = 20,
-       TYPE_PICK_UP_GESTURE = 25 };
+       TYPE_LINEAR_ACCELERATION = 10, TYPE_ROTATION_VECTOR = 11, TYPE_GAME_ROTATION_VECTOR = 15, TYPE_STEP_COUNTER = 19,
+       TYPE_GEOMAGNETIC_ROTATION_VECTOR = 20, TYPE_PICK_UP_GESTURE = 25 };
 #define SENSOR_FLAG_WAKE_UP 1
 /* Reporting mode in bits 1-3: one-shot sensors switch themselves off after an event */
 #define SENSOR_FLAG_REPORTING_MODE 0xe
@@ -118,6 +124,7 @@ struct hal_event {
 		} vec3;
 		float data[16]; /* rotation vectors: x, y, z, w (w may be 0: then from the others) */
 		float scalar;
+		int64_t step_count; /* the step counter: steps since the phone started */
 		uint8_t raw[72];
 	} payload;
 };
@@ -127,7 +134,7 @@ G_STATIC_ASSERT(sizeof(struct hal_event) == 96);
 #define STANDARD_GRAVITY 9.80665f
 
 enum sensor_id { ACCELEROMETER, LIGHT, PROXIMITY, COMPASS, PICK_UP, GRAVITY, MOTION, ORIENTATION, GAME_ORIENTATION,
-		N_SENSORS };
+		STEPS, N_SENSORS };
 
 struct sensor {
 	const char *name;    /* in the D-Bus method names: Claim<name> */
@@ -210,6 +217,8 @@ static struct {
 	double heading;
 	/* The orientation is the rotation vector (north) or the game rotation vector (relative) */
 	gboolean orientation_north;
+	/* The step counter's last count, -1 before its first event */
+	gint64 steps;
 } self = {
 	.sensors = {
 		[ACCELEROMETER] = {"Accelerometer", TYPE_ACCELEROMETER, -1, FALSE, 0, 100000000, NULL},
@@ -226,8 +235,11 @@ static struct {
 		[ORIENTATION] = {"Orientation", TYPE_ROTATION_VECTOR, -1, FALSE, 0, 20000000, NULL},
 		/* 50 Hz: the gyroscope alone, followed at once and still on a table, but no north */
 		[GAME_ORIENTATION] = {"GameOrientation", TYPE_GAME_ROTATION_VECTOR, -1, FALSE, 0, 20000000, NULL},
+		/* On change: the period only bounds how often; one second is plenty for a count */
+		[STEPS] = {"Steps", TYPE_STEP_COUNTER, -1, FALSE, 0, 1000000000, NULL},
 	},
 	.heading = -1,
+	.steps = -1,
 	.orientation = "undefined",
 	.settle_ms = 500,
 	.tilt = "vertical",
@@ -284,6 +296,12 @@ static const char introspection[] =
 	"  <property name='HasGameOrientation' type='b' access='read'/>"
 	"  <signal name='GameOrientation'><arg name='x' type='d'/><arg name='y' type='d'/><arg name='z' type='d'/>"
 	"<arg name='w' type='d'/></signal>"
+	" </interface>"
+	" <interface name='org.plinius.SensorProxyBridge.Steps'>"
+	"  <method name='ClaimSteps'/>"
+	"  <method name='ReleaseSteps'/>"
+	"  <property name='HasSteps' type='b' access='read'/>"
+	"  <signal name='Steps'><arg name='count' type='x'/></signal>"
 	" </interface>"
 	"</node>";
 
@@ -394,7 +412,7 @@ static void hal_sensor_info_clear(gpointer data)
 }
 
 /* Keeps the whole list (for Android) and picks the first sensor of each type we serve; a
- * non-wakeup accelerometer is preferred */
+ * non-wakeup accelerometer and step counter are preferred */
 static void hal_read_sensor_list(void)
 {
 	int status;
@@ -443,7 +461,7 @@ static void hal_read_sensor_list(void)
 			gboolean wakeup = (flags & SENSOR_FLAG_WAKE_UP) != 0;
 			if (type != s->type)
 				continue;
-			if (s->handle >= 0 && !(id == ACCELEROMETER && s->wakeup && !wakeup))
+			if (s->handle >= 0 && !((id == ACCELEROMETER || id == STEPS) && s->wakeup && !wakeup))
 				continue;
 			s->handle = handle;
 			s->wakeup = wakeup;
@@ -693,6 +711,30 @@ static void on_orientation(const char *signal, const float *q)
 				      g_variant_new("(dddd)", x, y, z, w), NULL);
 }
 
+/* The steps since the phone started, to one claimant (sender) or to every one of them: never to
+ * the whole bus */
+static void send_steps(const char *only)
+{
+	GHashTableIter it;
+	gpointer name;
+	g_hash_table_iter_init(&it, self.sensors[STEPS].claims);
+	while (g_hash_table_iter_next(&it, &name, NULL)) {
+		if (only && strcmp(only, name))
+			continue;
+		g_dbus_connection_emit_signal(self.bus, name, "/net/hadess/SensorProxy/Steps",
+					      "org.plinius.SensorProxyBridge.Steps", "Steps",
+					      g_variant_new("(x)", (gint64)self.steps), NULL);
+	}
+}
+
+static void on_steps(int64_t count)
+{
+	if (count < 0)
+		return;
+	self.steps = count;
+	send_steps(NULL);
+}
+
 static void android_pause_if_stalled(void);
 
 static gboolean dispatch_events(gpointer data)
@@ -714,6 +756,8 @@ static gboolean dispatch_events(gpointer data)
 			on_gravity(e->payload.vec3.x, e->payload.vec3.y, e->payload.vec3.z);
 		else if (e->sensor == self.sensors[MOTION].handle)
 			on_motion(e->payload.vec3.x, e->payload.vec3.y, e->payload.vec3.z);
+		else if (e->sensor == self.sensors[STEPS].handle)
+			on_steps(e->payload.step_count);
 		else if (e->sensor == self.sensors[ORIENTATION].handle ||
 			 e->sensor == self.sensors[GAME_ORIENTATION].handle) {
 			/* Both may be the game rotation vector (no rotation vector): each its signal */
@@ -1278,6 +1322,9 @@ static void claim(struct sensor *s, const char *sender)
 	guint watch = g_bus_watch_name_on_connection(self.bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE, NULL,
 						     on_client_vanished, NULL, NULL);
 	g_hash_table_insert(s->claims, g_strdup(sender), GUINT_TO_POINTER(watch));
+	/* Running already: the count so far at once (the counter only reports the next step) */
+	if (s == &self.sensors[STEPS] && self.steps >= 0)
+		send_steps(sender);
 	if (g_hash_table_size(s->claims) > 1)
 		return;
 	/* The last heading is stale by now: report the first new one in any case */
@@ -1347,6 +1394,8 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 		return g_variant_new_boolean(self.sensors[ORIENTATION].handle >= 0);
 	if (!strcmp(property, "HasGameOrientation"))
 		return g_variant_new_boolean(self.sensors[GAME_ORIENTATION].handle >= 0);
+	if (!strcmp(property, "HasSteps"))
+		return g_variant_new_boolean(self.sensors[STEPS].handle >= 0);
 	if (!strcmp(property, "OrientationReference"))
 		return g_variant_new_string(self.orientation_north ? "north" : "relative");
 	g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_PROPERTY, "Unknown property %s", property);
@@ -1406,6 +1455,8 @@ static void on_bus_acquired(GDBusConnection *bus, const char *name, gpointer use
 	g_dbus_connection_register_object(bus, "/net/hadess/SensorProxy/Compass", info->interfaces[2], &vtable,
 					  NULL, NULL, NULL);
 	g_dbus_connection_register_object(bus, "/net/hadess/SensorProxy/Gravity", info->interfaces[3], &vtable,
+					  NULL, NULL, NULL);
+	g_dbus_connection_register_object(bus, "/net/hadess/SensorProxy/Steps", info->interfaces[4], &vtable,
 					  NULL, NULL, NULL);
 	g_dbus_node_info_unref(info);
 }

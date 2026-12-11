@@ -1,0 +1,30 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=plinius-powerhint
+pkgver=0.1
+pkgrel=1
+pkgdesc="Power hints: tells the phone's power HAL when an app starts, for higher clocks during the start (Android's LAUNCH mode)"
+arch=(aarch64 x86_64)
+license=(MIT)
+depends=(glib2 libgbinder)
+source=(plinius-powerhint.c
+	plinius-powerhint.service
+	LICENSE)
+sha256sums=('83b0ec7301012bb5c38866251a9ed965d1a8ae675f8d21320c6538e948269a06'
+	'a4881c23f5d453682cf451cf81fc145ae25e0ff185b3d18b2ceac2a4bcec036f'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+		-o plinius-powerhint plinius-powerhint.c $(pkg-config --cflags --libs glib-2.0 libgbinder) $LDFLAGS
+}
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm755 plinius-powerhint -t "$pkgdir/usr/lib/plinius-powerhint"
+	install -Dm644 plinius-powerhint.service -t "$pkgdir/usr/lib/systemd/system"
+	# On from the start: the session's own apps start right after the login
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../plinius-powerhint.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+}

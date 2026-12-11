@@ -12,10 +12,12 @@
  * Everything the element asks for is logged to FAKE_LOG. Faults: FAKE_FAIL="op:n[:errno],..."
  * makes the n-th call of op fail (n 0: every call); the other FAKE_* knobs are read below.
  *
+ * The element is pliniush264enc, or the one VENC_ELEMENT names (pliniush265enc).
  * Commands (one per line, from the file in argv[1]):
  *   element [PROP=VALUE ...] | caps CAPS | push K [key] | pushshort | eos | flush | nodev | stop |
  *   start (the element alone to PAUSED)
- * Output: "push <flow>", "picture pts=<pts> key=<0|1> <bytes>" per buffer out, "eos <ok>",
+ * Output: "registered <element> <0|1>" and "rank <element> <rank>" for both elements,
+ * "outcaps <caps>" after the caps, "push <flow>", "picture pts=<pts> key=<0|1> <bytes>" per buffer out, "eos <ok>",
  * "error <text> | <debug>" and "warning <text> | <debug>" per bus message.
  */
 #define _GNU_SOURCE
@@ -173,6 +175,8 @@ static const char *control_name(unsigned id)
 	case V4L2_CID_MPEG_VIDEO_BITRATE: return "bitrate";
 	case V4L2_CID_MPEG_VIDEO_H264_PROFILE: return "profile";
 	case V4L2_CID_MPEG_VIDEO_H264_LEVEL: return "level";
+	case V4L2_CID_MPEG_VIDEO_HEVC_PROFILE: return "hevc-profile";
+	case V4L2_CID_MPEG_VIDEO_HEVC_LEVEL: return "hevc-level";
 	case V4L2_CID_MPEG_VIDEO_HEADER_MODE: return "header";
 	case V4L2_CID_MPEG_VIDEO_GOP_SIZE: return "gop";
 	case V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME: return "force-key";
@@ -468,12 +472,16 @@ int main(int argc, char **argv)
 	gst_init(&argc, &argv);
 	/* as GST_PLUGIN_DEFINE made it (the registry would load the .so with the same description) */
 	gst_plugin_pliniusvenc_register();
-	GstElementFactory *factory = gst_element_factory_find("pliniush264enc");
-	printf("registered %d\n", factory != NULL);
-	if (factory) {
-		printf("rank %u\n", gst_plugin_feature_get_rank(GST_PLUGIN_FEATURE(factory)));
-		gst_object_unref(factory);
+	const char *names[] = { "pliniush264enc", "pliniush265enc" };
+	for (guint i = 0; i < G_N_ELEMENTS(names); i++) {
+		GstElementFactory *factory = gst_element_factory_find(names[i]);
+		printf("registered %s %d\n", names[i], factory != NULL);
+		if (factory) {
+			printf("rank %s %u\n", names[i], gst_plugin_feature_get_rank(GST_PLUGIN_FEATURE(factory)));
+			gst_object_unref(factory);
+		}
 	}
+	const char *element_name = getenv("VENC_ELEMENT") ? getenv("VENC_ELEMENT") : "pliniush264enc";
 	gchar *script;
 	g_file_get_contents(argv[1], &script, NULL, NULL);
 	g_auto(GStrv) lines = g_strsplit(script, "\n", -1);
@@ -489,7 +497,7 @@ int main(int argc, char **argv)
 		if (!*line)
 			continue;
 		if (g_str_has_prefix(line, "element")) {
-			GstElement *element = gst_element_factory_make("pliniush264enc", NULL);
+			GstElement *element = gst_element_factory_make(element_name, NULL);
 			g_auto(GStrv) props = g_strsplit(line, " ", -1);
 			for (char **p = props + 1; element && *p; p++) {
 				g_auto(GStrv) kv = g_strsplit(*p, "=", 2);
@@ -509,6 +517,12 @@ int main(int argc, char **argv)
 			gst_video_info_from_caps(&info, caps);
 			gst_caps_unref(caps);
 			gst_harness_set_src_caps_str(h, line + 5);
+			GstCaps *out = gst_pad_get_current_caps(h->sinkpad);
+			gchar *text = out ? gst_caps_to_string(out) : g_strdup("none");
+			printf("outcaps %s\n", text);
+			g_free(text);
+			if (out)
+				gst_caps_unref(out);
 			pull(h);
 		} else if (g_str_has_prefix(line, "push ")) {
 			g_auto(GStrv) a = g_strsplit(line, " ", -1);
@@ -532,7 +546,7 @@ int main(int argc, char **argv)
 			pull(h);
 		} else if (!strcmp(line, "start")) {
 			/* the element alone to PAUSED: what start says */
-			GstElement *element = gst_element_factory_make("pliniush264enc", NULL);
+			GstElement *element = gst_element_factory_make(element_name, NULL);
 			gst_element_set_bus(element, bus);
 			printf("start %s\n", gst_element_state_change_return_get_name(
 						      gst_element_set_state(element, GST_STATE_PAUSED)));

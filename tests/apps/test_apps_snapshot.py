@@ -283,3 +283,58 @@ def test_the_locked_mode_s_close_button_is_translated(lang, tmp_path):
     head = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
     (tmp_path / "x.po").write_text(head + po + "\n")
     subprocess.run(["msgfmt", "-c", "-o", "/dev/null", tmp_path / "x.po"], check=True)
+
+
+H265 = DIR / "0013-camera-Smaller-videos-in-H.265-with-a-hardware-encod.patch"
+VENC = PKG / "plinius-vdec" / "gstpliniusvenc.c"
+
+
+def test_smaller_videos_are_off_by_default_and_offered_only_with_a_hardware_encoder():
+    added = files(H265)
+    schema = "\n".join(added["data/org.gnome.Snapshot.gschema.xml.in"])
+    assert re.search(r'<key name="efficient-video" type="b">\s*<default>false</default>', schema)
+    prefs = "\n".join(added["src/widgets/preferences_window.rs"])
+    assert 'settings.create_action("efficient-video")' in prefs
+    assert "efficient_video_row\n                .set_visible(aperture::is_hardware_encoding_supported(" in prefs
+    ui = "\n".join(added["data/resources/ui/preferences_window.ui"])
+    # Hidden until the preferences find an encoder
+    assert re.search(r'id="efficient_video_row">\s*<property name="visible">False</property>', ui)
+    assert "preferences-window.efficient-video" in ui
+    camera = "\n".join(added["src/widgets/camera.rs"])
+    assert 'imp.settings().boolean("efficient-video")\n            && aperture::is_hardware_encoding_supported(' \
+        "aperture::VideoFormat::H265Mp4)" in camera
+    assert 'Some("efficient-video")' in camera
+
+
+def test_the_h265_encoder_snapshot_looks_for_is_the_one_plinius_vdec_registers():
+    utils = "\n".join(files(H265)["aperture/src/utils.rs"])
+    assert 'lookup_feature("pliniush265enc")' in utils
+    venc = VENC.read_text()
+    assert '"pliniush265enc", "GstPliniusH265Enc"' in venc
+    # Snapshot's profile asks for video/x-h265 in MP4, the encoder gives it
+    viewfinder = "\n".join(files(H265)["aperture/src/viewfinder.rs"])
+    assert 'gst::Caps::builder("video/x-h265")' in viewfinder
+    assert 'gst::Caps::builder("video/quicktime")' in viewfinder
+    assert '"video/x-h265, stream-format=(string)byte-stream' in venc
+    enums = "\n".join(files(H265)["aperture/src/enums.rs"])
+    assert "Self::H264Mp4 | Self::H265Mp4 => \"mp4\"" in enums
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_the_smaller_videos_switch_is_translated(lang, tmp_path):
+    added = files(H265)
+    strings = new_strings(added)
+    assert strings == {"_Smaller Videos",
+                       "H.265 instead of H.264. Some older devices and programs cannot play these videos."}
+    po = "\n".join(added[f"po/{lang}.po"])
+    entries = dict(re.findall(r'msgid "([^"]+)"\nmsgstr "([^"]*)"', po))
+    assert set(entries) == strings
+    for msgid, msgstr in entries.items():
+        assert msgstr and msgstr != msgid, msgid
+        assert ("_" in msgid) == (msgstr.count("_") == 1), msgstr
+        if "_" in msgstr:
+            assert msgstr[msgstr.index("_") + 1].isalpha(), msgstr
+        assert "H.265" in msgstr or "_" in msgstr
+    head = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+    (tmp_path / "x.po").write_text(head + po + "\n")
+    subprocess.run(["msgfmt", "-c", "-o", "/dev/null", tmp_path / "x.po"], check=True)

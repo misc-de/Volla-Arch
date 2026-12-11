@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.plinius.Steps1
+Exec=/bin/false
+SystemdService=plinius-steps.service

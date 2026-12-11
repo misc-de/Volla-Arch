@@ -1,4 +1,4 @@
-# pliniush264enc of plinius-vdec as GStreamer runs it: the real element (gstpliniusvenc.c) in a
+# pliniush264enc and pliniush265enc of plinius-vdec as GStreamer runs them: the real element (gstpliniusvenc.c) in a
 # GstHarness against a fake MediaTek encoder and dma-heap (vdec/venc_element_harness.c). Checked:
 # what it asks of the driver (formats, controls, buffers), that every frame goes in with the
 # driver's pitch and comes out as its picture with its timestamp and key flag, the defaults by
@@ -88,19 +88,22 @@ FRAME = 1_000_000_000 // 30
 
 def test_registered_above_the_software_encoders(exe, root):
     res = harness(exe, root, [])
-    assert res.lines("registered") == ["registered 1"]
-    assert res.lines("rank") == ["rank 258"]   # primary + 2
+    assert res.lines("registered") == ["registered pliniush264enc 1", "registered pliniush265enc 1"]
+    # primary + 2
+    assert res.lines("rank") == ["rank pliniush264enc 258", "rank pliniush265enc 258"]
 
 
 def test_registered_only_where_the_encoder_is(exe, root):
     (root / "sys/class/video4linux/video3/name").write_text("mtk-vcodec-dec\n")
-    assert harness(exe, root, []).lines("registered") == ["registered 0"]
+    assert harness(exe, root, []).lines("registered") == ["registered pliniush264enc 0",
+                                                          "registered pliniush265enc 0"]
 
 
 def test_not_registered_without_video4linux(exe, root):
     import shutil
     shutil.rmtree(root / "sys/class/video4linux")
-    assert harness(exe, root, []).lines("registered") == ["registered 0"]
+    assert harness(exe, root, []).lines("registered") == ["registered pliniush264enc 0",
+                                                          "registered pliniush265enc 0"]
 
 
 # ---- Encoding ----
@@ -118,6 +121,9 @@ def test_frames_in_pictures_out(exe, root):
     assert res.logged("open") == ["open dev/video3"]
     assert res.logged("s_fmt") == ["s_fmt bitstream H264 160x128 size 4194304", "s_fmt frames NM12 160x128 pitch 160"]
     assert res.logged("s_parm") == ["s_parm 30/1"]
+    assert res.lines("outcaps")[0].startswith("outcaps video/x-h264, stream-format=(string)byte-stream, "
+                                              "alignment=(string)au, profile=(string)high, width=(int)160, "
+                                              "height=(int)128, ")
     # 720p and smaller: 9 Mbit/s, High profile at level 3.1, the parameter sets with the first
     # picture, a key frame each second
     assert res.logged("ctrl") == ["ctrl bitrate 9000000", "ctrl profile 4", "ctrl level 9", "ctrl header 1",
@@ -328,3 +334,37 @@ def test_stopped_while_open(exe, root):
     res = harness(exe, root, ["element", caps(160, 128), "push 0", "stop"])
     assert res.logged("close device") == ["close device"]
     assert res.logged("streamoff") == ["streamoff frames", "streamoff bitstream"]
+
+
+# ---- H.265 ----
+
+def test_h265_frames_in_pictures_out(exe, root):
+    res = harness(exe, root, ["element", caps(160, 128), "push 1", "push 2", "eos"],
+                  VENC_ELEMENT="pliniush265enc")
+    assert [p["data"].split(" bytesused")[0] for p in res.pictures] == [f"pic {i} {sums(i + 1, 160, 128)}"
+                                                                         for i in range(2)]
+    assert [p["key"] for p in res.pictures] == ["1", "0"]
+    assert res.logged("s_fmt bitstream") == ["s_fmt bitstream HEVC 160x128 size 4194304"]
+    # Main profile, level 3.1; half the H.264 bit rate
+    assert res.logged("ctrl") == ["ctrl bitrate 4500000", "ctrl hevc-profile 0", "ctrl hevc-level 4",
+                                  "ctrl header 1", "ctrl gop 30"]
+    assert res.lines("outcaps")[0].startswith(
+        "outcaps video/x-h265, stream-format=(string)byte-stream, alignment=(string)au, profile=(string)main, ")
+
+
+@pytest.mark.parametrize("w,h,bitrate,level", [
+    (1280, 720, 4_500_000, 4),
+    (1920, 1080, 10_000_000, 6),
+    (3840, 2160, 25_000_000, 8),
+])
+def test_h265_defaults_by_size(exe, root, w, h, bitrate, level):
+    res = harness(exe, root, ["element", caps(w, h), "push 0", "eos"], VENC_ELEMENT="pliniush265enc")
+    assert res.logged("ctrl bitrate") == [f"ctrl bitrate {bitrate}"]
+    assert res.logged("ctrl hevc-level") == [f"ctrl hevc-level {level}"]
+    assert len(res.pictures) == 1
+
+
+def test_h265_bit_rate_from_the_property(exe, root):
+    res = harness(exe, root, ["element bitrate=3000", caps(160, 128), "push 0", "eos"],
+                  VENC_ELEMENT="pliniush265enc")
+    assert res.logged("ctrl bitrate") == ["ctrl bitrate 3000000"]

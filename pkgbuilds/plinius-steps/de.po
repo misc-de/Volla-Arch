@@ -1,0 +1,85 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-steps 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-11 16:00+0100\n"
+"PO-Revision-Date: 2026-12-11 16:00+0100\n"
+"Last-Translator: plinius-steps\n"
+"Language-Team: none\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Goal reached"
+msgstr "Ziel erreicht"
+
+msgid "{steps} to go"
+msgstr "Noch {steps}"
+
+msgid "Steps"
+msgstr "Schritte"
+
+msgid "_Preferences"
+msgstr "_Einstellungen"
+
+msgid "_Clear History…"
+msgstr "Verlauf _löschen…"
+
+msgid "_About Steps"
+msgstr "_Info zu Schritte"
+
+msgid "Main Menu"
+msgstr "Hauptmenü"
+
+msgid "Step Counting Is Off"
+msgstr "Schrittzählung ist aus"
+
+msgid "Turn it on to count your steps. They stay on this phone."
+msgstr "Schalte sie ein, um deine Schritte zu zählen. Sie bleiben auf diesem Telefon."
+
+msgid "_Turn On"
+msgstr "_Einschalten"
+
+msgid "No Step Counter"
+msgstr "Kein Schrittzähler"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Schritte können auf diesem Telefon gerade nicht gezählt werden."
+
+msgid "Last 7 Days"
+msgstr "Letzte 7 Tage"
+
+msgid "Total"
+msgstr "Gesamt"
+
+msgid "Daily Average"
+msgstr "Tagesdurchschnitt"
+
+msgid "of {goal}"
+msgstr "von {goal}"
+
+msgid "Count Steps"
+msgstr "Schritte zählen"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Gezählt vom Bewegungssensor, auch während das Telefon schläft. Die Schritte bleiben auf diesem Telefon."
+
+msgid "Daily Goal"
+msgstr "Tagesziel"
+
+msgid "Clear History?"
+msgstr "Verlauf löschen?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Alle gezählten Schritte werden von diesem Telefon gelöscht."
+
+msgid "_Cancel"
+msgstr "_Abbrechen"
+
+msgid "C_lear"
+msgstr "_Löschen"
+
+msgid "Counts your steps with the phone's motion sensor."
+msgstr "Zählt deine Schritte mit dem Bewegungssensor des Telefons."

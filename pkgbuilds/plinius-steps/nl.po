@@ -1,0 +1,85 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-steps 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-11 16:00+0100\n"
+"PO-Revision-Date: 2026-12-11 16:00+0100\n"
+"Last-Translator: plinius-steps\n"
+"Language-Team: none\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Goal reached"
+msgstr "Doel bereikt"
+
+msgid "{steps} to go"
+msgstr "Nog {steps}"
+
+msgid "Steps"
+msgstr "Stappen"
+
+msgid "_Preferences"
+msgstr "_Voorkeuren"
+
+msgid "_Clear History…"
+msgstr "Geschiedenis _wissen…"
+
+msgid "_About Steps"
+msgstr "_Over Stappen"
+
+msgid "Main Menu"
+msgstr "Hoofdmenu"
+
+msgid "Step Counting Is Off"
+msgstr "Stappen tellen staat uit"
+
+msgid "Turn it on to count your steps. They stay on this phone."
+msgstr "Zet het aan om je stappen te tellen. Ze blijven op deze telefoon."
+
+msgid "_Turn On"
+msgstr "_Aanzetten"
+
+msgid "No Step Counter"
+msgstr "Geen stappenteller"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Stappen kunnen nu niet worden geteld op deze telefoon."
+
+msgid "Last 7 Days"
+msgstr "Afgelopen 7 dagen"
+
+msgid "Total"
+msgstr "Totaal"
+
+msgid "Daily Average"
+msgstr "Daggemiddelde"
+
+msgid "of {goal}"
+msgstr "van {goal}"
+
+msgid "Count Steps"
+msgstr "Stappen tellen"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Geteld door de bewegingssensor, ook als de telefoon slaapt. De stappen blijven op deze telefoon."
+
+msgid "Daily Goal"
+msgstr "Dagdoel"
+
+msgid "Clear History?"
+msgstr "Geschiedenis wissen?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Alle getelde stappen worden van deze telefoon verwijderd."
+
+msgid "_Cancel"
+msgstr "_Annuleren"
+
+msgid "C_lear"
+msgstr "_Wissen"
+
+msgid "Counts your steps with the phone's motion sensor."
+msgstr "Telt je stappen met de bewegingssensor van de telefoon."

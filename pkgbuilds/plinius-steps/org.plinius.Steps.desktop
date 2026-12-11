@@ -1,0 +1,29 @@
+[Desktop Entry]
+Name=Steps
+Name[de]=Schritte
+Name[es]=Pasos
+Name[fr]=Podomètre
+Name[it]=Passi
+Name[nl]=Stappen
+Name[pl]=Kroki
+Name[pt]=Passos
+Name[ru]=Шаги
+Comment=Your steps of today and of the last week
+Comment[de]=Deine Schritte von heute und der letzten Woche
+Comment[es]=Tus pasos de hoy y de la última semana
+Comment[fr]=Vos pas d’aujourd’hui et de la semaine passée
+Comment[it]=I tuoi passi di oggi e dell’ultima settimana
+Comment[nl]=Je stappen van vandaag en van de afgelopen week
+Comment[pl]=Twoje kroki z dzisiaj i z ostatniego tygodnia
+Comment[pt]=Os seus passos de hoje e da última semana
+Comment[ru]=Ваши шаги за сегодня и за последнюю неделю
+Exec=plinius-steps
+Icon=org.plinius.Steps
+Terminal=false
+Type=Application
+Categories=Utility;GTK;
+Keywords=Pedometer;Walking;Fitness;Health;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;
+# GNOME Usage (gnome-usage-plinius 0010) lists the counting service under this app
+X-Usage-Services=plinius-steps.service;

@@ -1,0 +1,67 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=plinius-steps
+pkgver=0.1
+pkgrel=1
+pkgdesc="Steps: counts the steps of each day with the sensor hub's step counter, on the phone only"
+arch=(any)
+license=(MIT)
+# plinius-steps-daemon (a user service, on for every user) keeps the step counter of
+# sensor-proxy-bridge claimed (ClaimSteps, the hub counts while the phone sleeps) and stores the
+# steps of each day in ~/.local/share/plinius-steps/steps.json (0600, a year), on the session bus as
+# org.plinius.Steps1. The Steps app (plinius-steps) shows today against a daily goal and the last
+# seven days; the switch and the goal are org.plinius.steps.
+depends=(python python-gobject glib2 gtk4 libadwaita 'sensor-proxy-bridge>=0.10-7' systemd)
+makedepends=(gettext)
+_langs=(de es fr it nl pl pt ru)
+source=(plinius-steps-daemon.py
+	plinius-steps.py
+	plinius-steps.service
+	org.plinius.Steps1.service
+	org.plinius.steps.gschema.xml
+	org.plinius.Steps.desktop
+	org.plinius.Steps.svg
+	org.plinius.Steps-symbolic.svg
+	LICENSE
+	"${_langs[@]/%/.po}")
+sha256sums=('e0495b7a340a30c06b8b01a323d58b7822f2ee90ed0918f0194477220cd08126'
+	'462a0efe3008f4ac7285db814e58e507be8cacdc4162b7b59c4c7873af0127f1'
+	'5ef0e281063839b5ad73601acdf259b7c31599747526b89b96b1699a179de11b'
+	'9966913f556e9ceb744e88d2113a30f9b6ae11a1f19b9959553790599901223e'
+	'd6ea6fe98f4fce43a2c8fde9b1d231806c217d13cd1055caf93d8454c5260a7c'
+	'bab1ba80e6c94c930082e1121c8b7e201366545566621027e59c1e4497f30efc'
+	'52bcd06c051d940e6e75cba4e927541a10ac5b3f05e1f2474d1ede649522737a'
+	'62fc465446bcb42a8226390a8b0c99f1ca6416aca388b66194628d6dc3cab0de'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
+	'63e9a298b2a99ff4fd900d86dea16cd13160b6873a9f52d5988eac503caaf6fb'
+	'38ac502db32a894372d4fdee770e4af37152cf62814f6ec70fd1c7844e82abee'
+	'5ff7213a28ac076b3c308f9c876033dbc97ad5cafbb819775af9dcfc48ca3b68'
+	'4253e133195c3b415cc42ace48c8034333fa1bae737bd38f09bfb61cce83d161'
+	'9025e1eab80947e4e11101eb6fc38b74a711bd9a70c1abc4de2edd8b81e806f4'
+	'b75121a831f619ae8d18171073408ec7407736e9b9a18f8afca0a03a331b34d5'
+	'358d8b14c59d86d2deed6853c2474d908d3b6486e6d76f5756e4f8b84428538a'
+	'e81653738c04fd0991ddf74b8e5d8afd1cebec7e30d9d068cc4a9579bb3ed429')
+
+build() {
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+}
+
+package() {
+	install -Dm755 plinius-steps-daemon.py "$pkgdir/usr/lib/plinius-steps/plinius-steps-daemon"
+	install -Dm755 plinius-steps.py "$pkgdir/usr/bin/plinius-steps"
+	install -Dm644 plinius-steps.service -t "$pkgdir/usr/lib/systemd/user"
+	# Counting from the first login on: on for every user
+	install -dm755 "$pkgdir/usr/lib/systemd/user/default.target.wants"
+	ln -s ../plinius-steps.service "$pkgdir/usr/lib/systemd/user/default.target.wants/plinius-steps.service"
+	install -Dm644 org.plinius.Steps1.service -t "$pkgdir/usr/share/dbus-1/services"
+	install -Dm644 org.plinius.steps.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
+	install -Dm644 org.plinius.Steps.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 org.plinius.Steps.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+	install -Dm644 org.plinius.Steps-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-steps.mo"
+	done
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

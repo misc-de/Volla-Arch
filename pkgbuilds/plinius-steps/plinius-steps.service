@@ -1,0 +1,14 @@
+[Unit]
+Description=Step counter for the Steps app
+Documentation=file:///usr/lib/plinius-steps/plinius-steps-daemon
+
+[Service]
+Type=dbus
+BusName=org.plinius.Steps1
+# -I: neither PYTHONPATH nor the user's site-packages
+ExecStart=/usr/bin/python3 -I /usr/lib/plinius-steps/plinius-steps-daemon
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

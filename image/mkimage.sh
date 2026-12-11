@@ -282,6 +282,10 @@ check_host
 # plinius-sar: SAR back-off, lowers the modem's transmit power while a body is near (docs/MTKRADIOEX.md).
 # plinius-datawatch: reconnects mobile data that is up but carries nothing (after a cell change).
 # plinius-datausage: mobile data per SIM card and billing period, data warning and data limit.
+# plinius-powerhint: tells the power HAL when an app starts (Android's LAUNCH mode, higher clocks
+#   for the start).
+# plinius-steps: the Steps app and its counting service (the sensor hub's step counter, the days
+#   stored in the user's home only).
 # plinius-kmsg: the kernel log into the journal without the vendor drivers' status lines
 #   (journald itself does not read it, ReadKMsg=no in device-volla-ansuz).
 # cups: printing (Settings > Printers); avahi (its dependency) finds network printers, nss-mdns
@@ -403,7 +407,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge snapshot-plinius gnome-clocks-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring-plinius rtkit gnome-control-center-plinius
 	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius xdg-desktop-portal-plinius
-	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg cups
+	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg plinius-powerhint plinius-steps cups
 	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps plinius-charge
 	ofono-binder-plugin-ext-mtk plinius-pinguard plinius-software schwupp plinius-send-to-tv xdg-desktop-portal-wlr-plinius
 	networkmanager-openvpn plinius-usb umtp-responder furios-gps-contribute

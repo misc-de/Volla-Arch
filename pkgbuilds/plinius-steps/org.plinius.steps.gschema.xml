@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.plinius.steps" path="/org/plinius/steps/">
+    <key name="count" type="b">
+      <default>true</default>
+      <summary>Count steps</summary>
+      <description>Whether plinius-steps-daemon keeps the step counter claimed and counts the steps of each day.</description>
+    </key>
+    <key name="goal" type="u">
+      <range min="1000" max="50000"/>
+      <default>8000</default>
+      <summary>Daily goal</summary>
+      <description>The steps a day the Steps app measures against.</description>
+    </key>
+  </schema>
+</schemalist>

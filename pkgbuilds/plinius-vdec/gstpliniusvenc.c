@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Hardware H.264 encoding on the Volla Phone Plinius (MediaTek Dimensity 7300): pliniush264enc.
+ * Hardware H.264 and H.265 encoding on the Volla Phone Plinius (MediaTek Dimensity 7300):
+ * pliniush264enc and pliniush265enc, one encoder with two codecs.
  *
  * The vendor encoder (mtk-vcodec-enc, module mtk_vcodec_enc_v1) is a stateful V4L2
  * memory-to-memory encoder, but GStreamer's v4l2h264enc only gets the parameter sets out of it:
@@ -12,9 +13,13 @@
  *    tells the pitch;
  *  - with the parameter sets joined to the first picture (V4L2_CID_MPEG_VIDEO_HEADER_MODE), every
  *    picture is one CAPTURE buffer, and the OUTPUT buffer's timestamp comes back on it;
- *  - High profile up to level 5.1, 3840x2160 and 2160x3840 although it reports 2176 lines at
- *    most; 1080p at about 80 fps, 4K at about 44 fps, the copy of each frame included.
- * The bit rates by default are the ones of Android's camcorder profiles on this phone.
+ *  - H.264: High profile up to level 5.1, 3840x2160 and 2160x3840 although it reports 2176 lines
+ *    at most; 1080p at about 80 fps, 4K at about 44 fps, the copy of each frame included;
+ *  - H.265 (2026-12-11): Main profile only (hevc_profile has no other), levels up to 6.2, the same
+ *    sizes; the vendor's media profiles allow it up to 60 Mbit/s at 30 fps.
+ * The H.264 bit rates by default are the ones of Android's camcorder profiles on this phone. Those
+ * name no H.265 rates: H.265 takes half of them, as it needs about half the bits for the same
+ * picture.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -48,6 +53,43 @@ GST_DEBUG_CATEGORY_STATIC(venc_debug);
 
 enum { PROP_0, PROP_BITRATE, PROP_KEY_INT_MAX };
 
+/* What one codec asks of the encoder; levels and bit rates by size: up to 720p, up to 1080p, larger */
+typedef struct {
+	const char *element, *type_name, *long_name, *description;
+	guint32 pixelformat;
+	const char *caps;
+	guint32 profile_id;
+	int profile;
+	guint32 level_id;
+	int levels[3];
+	guint bitrates[3];
+	const char *bitrate_blurb;
+} VencCodec;
+
+static const VencCodec H264 = {
+	"pliniush264enc", "GstPliniusH264Enc", "Plinius hardware H.264 encoder",
+	"H.264 with the MediaTek video encoder of the Volla Phone Plinius",
+	V4L2_PIX_FMT_H264,
+	"video/x-h264, stream-format=(string)byte-stream, alignment=(string)au, profile=(string)high",
+	V4L2_CID_MPEG_VIDEO_H264_PROFILE, V4L2_MPEG_VIDEO_H264_PROFILE_HIGH,
+	V4L2_CID_MPEG_VIDEO_H264_LEVEL,
+	{ V4L2_MPEG_VIDEO_H264_LEVEL_3_1, V4L2_MPEG_VIDEO_H264_LEVEL_4_1, V4L2_MPEG_VIDEO_H264_LEVEL_5_1 },
+	{ 9000000, 20000000, 50000000 },
+	"Bit rate in kbit/s, 0: 9, 20 or 50 Mbit/s by size",
+};
+
+static const VencCodec H265 = {
+	"pliniush265enc", "GstPliniusH265Enc", "Plinius hardware H.265 encoder",
+	"H.265 with the MediaTek video encoder of the Volla Phone Plinius",
+	V4L2_PIX_FMT_HEVC,
+	"video/x-h265, stream-format=(string)byte-stream, alignment=(string)au, profile=(string)main",
+	V4L2_CID_MPEG_VIDEO_HEVC_PROFILE, V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN,
+	V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
+	{ V4L2_MPEG_VIDEO_HEVC_LEVEL_3_1, V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1, V4L2_MPEG_VIDEO_HEVC_LEVEL_5_1 },
+	{ 4500000, 10000000, 25000000 },
+	"Bit rate in kbit/s, 0: 4.5, 10 or 25 Mbit/s by size",
+};
+
 /* A raw frame for the encoder: one dma-buf per plane, mapped for the copy */
 typedef struct {
 	int fd[2];
@@ -77,15 +119,15 @@ typedef struct {
 	guint n_bs;
 	gboolean streaming;
 	guint pending; /* frames queued whose pictures have not come back */
-} GstPliniusH264Enc;
+} GstPliniusVEnc;
 
 typedef struct {
 	GstVideoEncoderClass parent_class;
-} GstPliniusH264EncClass;
+	const VencCodec *codec;
+} GstPliniusVEncClass;
 
-#define PE(obj) ((GstPliniusH264Enc *)(obj))
-
-G_DEFINE_TYPE(GstPliniusH264Enc, gst_plinius_h264_enc, GST_TYPE_VIDEO_ENCODER)
+#define PE(obj) ((GstPliniusVEnc *)(obj))
+#define CODEC(obj) (((GstPliniusVEncClass *)G_OBJECT_GET_CLASS(obj))->codec)
 
 static int xioctl(int fd, unsigned long req, void *arg)
 {
@@ -115,33 +157,30 @@ static char *find_device(void)
 }
 
 /* Bit rate in bit/s: the property, or by the shorter side as Android records 720p, 1080p, 4K */
-static guint bitrate_for(GstPliniusH264Enc *self)
+static guint bitrate_for(GstPliniusVEnc *self)
 {
 	guint side = MIN(self->width, self->height);
+	const guint *rates = CODEC(self)->bitrates;
 	if (self->bitrate)
 		return MIN(self->bitrate, 400000u) * 1000;
-	return side <= 720 ? 9000000 : side <= 1088 ? 20000000 : 50000000;
+	return rates[side <= 720 ? 0 : side <= 1088 ? 1 : 2];
 }
 
-/* The H.264 level for the picture size at up to 30 fps: 3.1, 4.1 or 5.1 */
-static int level_for(guint width, guint height)
+/* The level for the picture size at up to 30 fps: 3.1, 4.1 or 5.1 in either codec */
+static int level_for(const VencCodec *codec, guint width, guint height)
 {
 	guint64 area = (guint64)width * height;
-	if (area <= 1280 * 720)
-		return V4L2_MPEG_VIDEO_H264_LEVEL_3_1;
-	if (area <= 2048 * 1088)
-		return V4L2_MPEG_VIDEO_H264_LEVEL_4_1;
-	return V4L2_MPEG_VIDEO_H264_LEVEL_5_1;
+	return codec->levels[area <= 1280 * 720 ? 0 : area <= 2048 * 1088 ? 1 : 2];
 }
 
-static void set_control(GstPliniusH264Enc *self, guint id, int value, const char *what)
+static void set_control(GstPliniusVEnc *self, guint id, int value, const char *what)
 {
 	struct v4l2_control c = { .id = id, .value = value };
 	if (xioctl(self->fd, VIDIOC_S_CTRL, &c) < 0)
 		GST_WARNING_OBJECT(self, "%s %d: %s", what, value, g_strerror(errno));
 }
 
-static void device_close(GstPliniusH264Enc *self)
+static void device_close(GstPliniusVEnc *self)
 {
 	if (self->fd < 0)
 		return;
@@ -171,7 +210,7 @@ static void device_close(GstPliniusH264Enc *self)
 }
 
 /* A dma-buf of the heap, mapped; FALSE if either fails */
-static gboolean input_alloc(GstPliniusH264Enc *self, VencInput *in, guint plane, gsize size)
+static gboolean input_alloc(GstPliniusVEnc *self, VencInput *in, guint plane, gsize size)
 {
 	struct dma_heap_allocation_data a = { .len = size, .fd_flags = O_RDWR | O_CLOEXEC };
 	if (xioctl(self->heap, DMA_HEAP_IOCTL_ALLOC, &a) < 0) {
@@ -189,7 +228,7 @@ static gboolean input_alloc(GstPliniusH264Enc *self, VencInput *in, guint plane,
 	return TRUE;
 }
 
-static gboolean queue_bitstream(GstPliniusH264Enc *self, guint index)
+static gboolean queue_bitstream(GstPliniusVEnc *self, guint index)
 {
 	struct v4l2_plane plane = { 0 };
 	struct v4l2_buffer b = {
@@ -205,7 +244,7 @@ static gboolean queue_bitstream(GstPliniusH264Enc *self, guint index)
 }
 
 /* Opens and sets up the encoder for the input format; with an error posted when it fails */
-static gboolean device_open(GstPliniusH264Enc *self)
+static gboolean device_open(GstPliniusVEnc *self)
 {
 	GstVideoInfo *info = &self->input_state->info;
 	gboolean nv21 = GST_VIDEO_INFO_FORMAT(info) == GST_VIDEO_FORMAT_NV21;
@@ -220,7 +259,7 @@ static gboolean device_open(GstPliniusH264Enc *self)
 
 	step = "VIDIOC_S_FMT (bitstream)";
 	struct v4l2_format cf = { .type = CAP_TYPE };
-	cf.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_H264;
+	cf.fmt.pix_mp.pixelformat = CODEC(self)->pixelformat;
 	cf.fmt.pix_mp.width = self->width;
 	cf.fmt.pix_mp.height = self->height;
 	cf.fmt.pix_mp.num_planes = 1;
@@ -256,8 +295,8 @@ static gboolean device_open(GstPliniusH264Enc *self)
 	if (xioctl(self->fd, VIDIOC_S_PARM, &parm) < 0)
 		GST_WARNING_OBJECT(self, "frame rate %d/%d: %s", fps_n, fps_d, g_strerror(errno));
 	set_control(self, V4L2_CID_MPEG_VIDEO_BITRATE, (int)bitrate_for(self), "bit rate");
-	set_control(self, V4L2_CID_MPEG_VIDEO_H264_PROFILE, V4L2_MPEG_VIDEO_H264_PROFILE_HIGH, "profile");
-	set_control(self, V4L2_CID_MPEG_VIDEO_H264_LEVEL, level_for(self->width, self->height), "level");
+	set_control(self, CODEC(self)->profile_id, CODEC(self)->profile, "profile");
+	set_control(self, CODEC(self)->level_id, level_for(CODEC(self), self->width, self->height), "level");
 	set_control(self, V4L2_CID_MPEG_VIDEO_HEADER_MODE, V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME,
 		    "header mode");
 	set_control(self, V4L2_CID_MPEG_VIDEO_GOP_SIZE,
@@ -319,7 +358,7 @@ fail:
 
 /* Takes what the encoder has done: frames it no longer reads, pictures it made. Waits up to
  * timeout ms for something when nothing is ready. */
-static GstFlowReturn process(GstPliniusH264Enc *self, int timeout)
+static GstFlowReturn process(GstPliniusVEnc *self, int timeout)
 {
 	GstVideoEncoder *enc = GST_VIDEO_ENCODER(self);
 	struct pollfd p = { .fd = self->fd, .events = POLLIN | POLLOUT };
@@ -374,7 +413,7 @@ static GstFlowReturn process(GstPliniusH264Enc *self, int timeout)
 }
 
 /* Copies a frame into a free input buffer and queues it */
-static GstFlowReturn queue_frame(GstPliniusH264Enc *self, GstVideoCodecFrame *frame)
+static GstFlowReturn queue_frame(GstPliniusVEnc *self, GstVideoCodecFrame *frame)
 {
 	VencInput *in = NULL;
 	gint64 deadline = g_get_monotonic_time() + TIMEOUT_MS * 1000;
@@ -433,9 +472,9 @@ static GstFlowReturn queue_frame(GstPliniusH264Enc *self, GstVideoCodecFrame *fr
 	return GST_FLOW_OK;
 }
 
-static GstFlowReturn gst_plinius_h264_enc_handle_frame(GstVideoEncoder *enc, GstVideoCodecFrame *frame)
+static GstFlowReturn venc_handle_frame(GstVideoEncoder *enc, GstVideoCodecFrame *frame)
 {
-	GstPliniusH264Enc *self = PE(enc);
+	GstPliniusVEnc *self = PE(enc);
 	GstFlowReturn ret;
 
 	if (self->fd < 0 && !device_open(self)) {
@@ -450,7 +489,7 @@ static GstFlowReturn gst_plinius_h264_enc_handle_frame(GstVideoEncoder *enc, Gst
 }
 
 /* Waits for the pictures of all frames queued */
-static GstFlowReturn drain(GstPliniusH264Enc *self)
+static GstFlowReturn drain(GstPliniusVEnc *self)
 {
 	gint64 deadline = g_get_monotonic_time() + TIMEOUT_MS * 1000;
 	while (self->fd >= 0 && self->pending > 0) {
@@ -465,14 +504,14 @@ static GstFlowReturn drain(GstPliniusH264Enc *self)
 	return GST_FLOW_OK;
 }
 
-static GstFlowReturn gst_plinius_h264_enc_finish(GstVideoEncoder *enc)
+static GstFlowReturn venc_finish(GstVideoEncoder *enc)
 {
 	return drain(PE(enc));
 }
 
-static gboolean gst_plinius_h264_enc_set_format(GstVideoEncoder *enc, GstVideoCodecState *state)
+static gboolean venc_set_format(GstVideoEncoder *enc, GstVideoCodecState *state)
 {
-	GstPliniusH264Enc *self = PE(enc);
+	GstPliniusVEnc *self = PE(enc);
 	GstVideoCodecState *out;
 
 	/* A new format: what is queued goes out first, the device opens again with the next frame */
@@ -480,24 +519,20 @@ static gboolean gst_plinius_h264_enc_set_format(GstVideoEncoder *enc, GstVideoCo
 	device_close(self);
 	g_clear_pointer(&self->input_state, gst_video_codec_state_unref);
 	self->input_state = gst_video_codec_state_ref(state);
-	out = gst_video_encoder_set_output_state(
-		enc,
-		gst_caps_from_string("video/x-h264, stream-format=(string)byte-stream, alignment=(string)au, "
-				     "profile=(string)high"),
-		state);
+	out = gst_video_encoder_set_output_state(enc, gst_caps_from_string(CODEC(self)->caps), state);
 	gst_video_codec_state_unref(out);
 	return gst_video_encoder_negotiate(enc);
 }
 
-static gboolean gst_plinius_h264_enc_flush(GstVideoEncoder *enc)
+static gboolean venc_flush(GstVideoEncoder *enc)
 {
 	device_close(PE(enc));
 	return TRUE;
 }
 
-static gboolean gst_plinius_h264_enc_start(GstVideoEncoder *enc)
+static gboolean venc_start(GstVideoEncoder *enc)
 {
-	GstPliniusH264Enc *self = PE(enc);
+	GstPliniusVEnc *self = PE(enc);
 	self->heap = open(HEAP_PATH, O_RDONLY | O_CLOEXEC);
 	if (self->heap < 0) {
 		GST_ELEMENT_ERROR(self, RESOURCE, OPEN_READ, ("Cannot open %s", HEAP_PATH), ("%s", g_strerror(errno)));
@@ -506,9 +541,9 @@ static gboolean gst_plinius_h264_enc_start(GstVideoEncoder *enc)
 	return TRUE;
 }
 
-static gboolean gst_plinius_h264_enc_stop(GstVideoEncoder *enc)
+static gboolean venc_stop(GstVideoEncoder *enc)
 {
-	GstPliniusH264Enc *self = PE(enc);
+	GstPliniusVEnc *self = PE(enc);
 	device_close(self);
 	g_clear_pointer(&self->input_state, gst_video_codec_state_unref);
 	if (self->heap >= 0)
@@ -517,9 +552,9 @@ static gboolean gst_plinius_h264_enc_stop(GstVideoEncoder *enc)
 	return TRUE;
 }
 
-static void gst_plinius_h264_enc_set_property(GObject *object, guint id, const GValue *value, GParamSpec *pspec)
+static void venc_set_property(GObject *object, guint id, const GValue *value, GParamSpec *pspec)
 {
-	GstPliniusH264Enc *self = PE(object);
+	GstPliniusVEnc *self = PE(object);
 	switch (id) {
 	case PROP_BITRATE:
 		self->bitrate = g_value_get_uint(value);
@@ -532,9 +567,9 @@ static void gst_plinius_h264_enc_set_property(GObject *object, guint id, const G
 	}
 }
 
-static void gst_plinius_h264_enc_get_property(GObject *object, guint id, GValue *value, GParamSpec *pspec)
+static void venc_get_property(GObject *object, guint id, GValue *value, GParamSpec *pspec)
 {
-	GstPliniusH264Enc *self = PE(object);
+	GstPliniusVEnc *self = PE(object);
 	switch (id) {
 	case PROP_BITRATE:
 		g_value_set_uint(value, self->bitrate);
@@ -547,41 +582,59 @@ static void gst_plinius_h264_enc_get_property(GObject *object, guint id, GValue 
 	}
 }
 
-static void gst_plinius_h264_enc_init(GstPliniusH264Enc *self)
+static void venc_init(GstPliniusVEnc *self, gpointer klass)
 {
 	self->fd = -1;
 	self->heap = -1;
 }
 
-static void gst_plinius_h264_enc_class_init(GstPliniusH264EncClass *klass)
+/* class_data: the codec */
+static void venc_class_init(GstPliniusVEncClass *klass, gpointer class_data)
 {
+	const VencCodec *codec = class_data;
 	GObjectClass *object_class = G_OBJECT_CLASS(klass);
 	GstElementClass *element_class = GST_ELEMENT_CLASS(klass);
 	GstVideoEncoderClass *enc_class = GST_VIDEO_ENCODER_CLASS(klass);
 
-	object_class->set_property = gst_plinius_h264_enc_set_property;
-	object_class->get_property = gst_plinius_h264_enc_get_property;
+	object_class->set_property = venc_set_property;
+	object_class->get_property = venc_get_property;
 	g_object_class_install_property(object_class, PROP_BITRATE,
-		g_param_spec_uint("bitrate", "Bit rate", "Bit rate in kbit/s, 0: 9, 20 or 50 Mbit/s by size",
+		g_param_spec_uint("bitrate", "Bit rate", codec->bitrate_blurb,
 				  0, 400000, 0, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 	g_object_class_install_property(object_class, PROP_KEY_INT_MAX,
 		g_param_spec_uint("key-int-max", "Key frame interval", "Frames from one key frame to the next, 0: one second",
 				  0, 65535, 0, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
-	gst_element_class_set_static_metadata(element_class, "Plinius hardware H.264 encoder",
-					      "Codec/Encoder/Video/Hardware",
-					      "H.264 with the MediaTek video encoder of the Volla Phone Plinius", "misc-de");
+	klass->codec = codec;
+	gst_element_class_set_static_metadata(element_class, codec->long_name, "Codec/Encoder/Video/Hardware",
+					      codec->description, "misc-de");
 	gst_element_class_add_pad_template(element_class, gst_pad_template_new("sink", GST_PAD_SINK, GST_PAD_ALWAYS,
 		gst_caps_from_string("video/x-raw, format=(string){ NV12, NV21 }, width=(int)[160,3840], "
 				     "height=(int)[128,3840], framerate=(fraction)[0/1,120/1]")));
 	gst_element_class_add_pad_template(element_class, gst_pad_template_new("src", GST_PAD_SRC, GST_PAD_ALWAYS,
-		gst_caps_from_string("video/x-h264, stream-format=(string)byte-stream, alignment=(string)au, "
-				     "profile=(string)high")));
-	enc_class->start = gst_plinius_h264_enc_start;
-	enc_class->stop = gst_plinius_h264_enc_stop;
-	enc_class->set_format = gst_plinius_h264_enc_set_format;
-	enc_class->handle_frame = gst_plinius_h264_enc_handle_frame;
-	enc_class->finish = gst_plinius_h264_enc_finish;
-	enc_class->flush = gst_plinius_h264_enc_flush;
+		gst_caps_from_string(codec->caps)));
+	enc_class->start = venc_start;
+	enc_class->stop = venc_stop;
+	enc_class->set_format = venc_set_format;
+	enc_class->handle_frame = venc_handle_frame;
+	enc_class->finish = venc_finish;
+	enc_class->flush = venc_flush;
+}
+
+/* The element type of a codec, one class each over the same encoder */
+static GType venc_type(const VencCodec *codec)
+{
+	GType type = g_type_from_name(codec->type_name);
+	if (!type) {
+		const GTypeInfo info = {
+			.class_size = sizeof(GstPliniusVEncClass),
+			.class_init = (GClassInitFunc)venc_class_init,
+			.class_data = codec,
+			.instance_size = sizeof(GstPliniusVEnc),
+			.instance_init = (GInstanceInitFunc)venc_init,
+		};
+		type = g_type_register_static(GST_TYPE_VIDEO_ENCODER, codec->type_name, &info, 0);
+	}
+	return type;
 }
 
 static gboolean plugin_init(GstPlugin *plugin)
@@ -592,7 +645,8 @@ static gboolean plugin_init(GstPlugin *plugin)
 	if (!device)
 		return TRUE;
 	/* above the software encoders, so that encodebin picks the hardware */
-	return gst_element_register(plugin, "pliniush264enc", GST_RANK_PRIMARY + 2, gst_plinius_h264_enc_get_type());
+	return gst_element_register(plugin, H264.element, GST_RANK_PRIMARY + 2, venc_type(&H264)) &&
+	       gst_element_register(plugin, H265.element, GST_RANK_PRIMARY + 2, venc_type(&H265));
 }
 
 GST_PLUGIN_DEFINE(GST_VERSION_MAJOR, GST_VERSION_MINOR, pliniusvenc,

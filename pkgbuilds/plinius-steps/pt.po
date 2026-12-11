@@ -1,0 +1,85 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-steps 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-11 16:00+0100\n"
+"PO-Revision-Date: 2026-12-11 16:00+0100\n"
+"Last-Translator: plinius-steps\n"
+"Language-Team: none\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Goal reached"
+msgstr "Objetivo alcançado"
+
+msgid "{steps} to go"
+msgstr "Faltam {steps}"
+
+msgid "Steps"
+msgstr "Passos"
+
+msgid "_Preferences"
+msgstr "_Preferências"
+
+msgid "_Clear History…"
+msgstr "_Limpar histórico…"
+
+msgid "_About Steps"
+msgstr "_Sobre Passos"
+
+msgid "Main Menu"
+msgstr "Menu principal"
+
+msgid "Step Counting Is Off"
+msgstr "A contagem de passos está desligada"
+
+msgid "Turn it on to count your steps. They stay on this phone."
+msgstr "Ligue-a para contar os seus passos. Ficam neste telefone."
+
+msgid "_Turn On"
+msgstr "_Ligar"
+
+msgid "No Step Counter"
+msgstr "Sem contador de passos"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Não é possível contar passos neste telefone neste momento."
+
+msgid "Last 7 Days"
+msgstr "Últimos 7 dias"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "Daily Average"
+msgstr "Média diária"
+
+msgid "of {goal}"
+msgstr "de {goal}"
+
+msgid "Count Steps"
+msgstr "Contar passos"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Contados pelo sensor de movimento, também enquanto o telefone dorme. Os passos ficam neste telefone."
+
+msgid "Daily Goal"
+msgstr "Objetivo diário"
+
+msgid "Clear History?"
+msgstr "Limpar o histórico?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Todos os passos contados serão apagados deste telefone."
+
+msgid "_Cancel"
+msgstr "_Cancelar"
+
+msgid "C_lear"
+msgstr "_Limpar"
+
+msgid "Counts your steps with the phone's motion sensor."
+msgstr "Conta os seus passos com o sensor de movimento do telefone."

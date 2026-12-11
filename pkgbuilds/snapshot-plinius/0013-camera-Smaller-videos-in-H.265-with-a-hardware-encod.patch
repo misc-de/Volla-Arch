@@ -1,0 +1,376 @@
+From c0ed41ac43112a89494bc853081fe0f09eb750cb Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 13:35:30 +0100
+Subject: [PATCH] camera: Smaller videos in H.265 with a hardware encoder
+
+A switch under Video Recording, shown only where a hardware H.265
+encoder exists (software cannot keep up on a phone), records videos
+in H.265 instead of H.264 into the same MP4 container: about half
+the size for the same picture. Off by default, as some older devices
+and programs cannot play them.
+
+aperture gets the video format H265Mp4 (MP4 with video/x-h265); the
+hardware encoders known for it include pliniush265enc of the Volla
+Phone Plinius.
+---
+ aperture/src/enums.rs                   |  6 ++++-
+ aperture/src/utils.rs                   |  6 +++++
+ aperture/src/viewfinder.rs              | 30 ++++++++++++++++++++-
+ data/org.gnome.Snapshot.gschema.xml.in  |  5 ++++
+ data/resources/ui/preferences_window.ui |  9 +++++++
+ po/de.po                                |  8 ++++++
+ po/es.po                                |  8 ++++++
+ po/fr.po                                |  8 ++++++
+ po/it.po                                |  8 ++++++
+ po/nl.po                                |  8 ++++++
+ po/pl.po                                |  8 ++++++
+ po/pt.po                                |  8 ++++++
+ po/ru.po                                |  8 ++++++
+ src/widgets/camera.rs                   | 36 +++++++++++++++++++------
+ src/widgets/preferences_window.rs       |  9 +++++++
+ 15 files changed, 155 insertions(+), 10 deletions(-)
+
+diff --git a/aperture/src/enums.rs b/aperture/src/enums.rs
+index 642b3ba..5b7892a 100644
+--- a/aperture/src/enums.rs
++++ b/aperture/src/enums.rs
+@@ -55,13 +55,16 @@ pub enum VideoFormat {
+     Vp8Webm,
+     #[enum_value(nick = "h264mp4")]
+     H264Mp4,
++    /// H.265 in MP4, only with a hardware encoder: software cannot keep up on a phone
++    #[enum_value(nick = "h265mp4")]
++    H265Mp4,
+ }
+ 
+ impl VideoFormat {
+     pub fn extension_as_str(&self) -> &str {
+         match self {
+             Self::Vp8Webm => "webm",
+-            Self::H264Mp4 => "mp4",
++            Self::H264Mp4 | Self::H265Mp4 => "mp4",
+         }
+     }
+ }
+@@ -71,6 +74,7 @@ impl From<i32> for VideoFormat {
+         match value {
+             0 => Self::Vp8Webm,
+             1 => Self::H264Mp4,
++            2 => Self::H265Mp4,
+             _ => Self::default(),
+         }
+     }
+diff --git a/aperture/src/utils.rs b/aperture/src/utils.rs
+index fd4ba4c..9b06ae8 100644
+--- a/aperture/src/utils.rs
++++ b/aperture/src/utils.rs
+@@ -217,6 +217,12 @@ pub fn is_hardware_encoding_supported(format: crate::VideoFormat) -> bool {
+                 || registry.lookup_feature("vah264enc").is_some()
+                 || registry.lookup_feature("v4l2h264enc").is_some()
+         }
++        crate::VideoFormat::H265Mp4 => {
++            registry.lookup_feature("pliniush265enc").is_some()
++                || registry.lookup_feature("vah265lpenc").is_some()
++                || registry.lookup_feature("vah265enc").is_some()
++                || registry.lookup_feature("v4l2h265enc").is_some()
++        }
+         crate::VideoFormat::Vp8Webm => {
+             registry.lookup_feature("vavp8lpenc").is_some()
+                 || registry.lookup_feature("vavp8enc").is_some()
+diff --git a/aperture/src/viewfinder.rs b/aperture/src/viewfinder.rs
+index 0818ed8..9e4c993 100644
+--- a/aperture/src/viewfinder.rs
++++ b/aperture/src/viewfinder.rs
+@@ -291,7 +291,8 @@ mod imp {
+ 
+             if value != self.enable_hw_encoding.replace(value) {
+                 match self.video_format.get() {
+-                    VideoFormat::Vp8Webm => (),
++                    // H.265 has hardware encoders only, whose ranks the switch leaves
++                    VideoFormat::Vp8Webm | VideoFormat::H265Mp4 => (),
+                     VideoFormat::H264Mp4 => obj.reset_pipeline(),
+                 }
+                 obj.notify_enable_hw_encoding();
+@@ -1193,6 +1194,33 @@ impl Viewfinder {
+ 
+                 container_profile.build()
+             }
++            VideoFormat::H265Mp4 => {
++                // Chosen only with a hardware encoder, which ranks above everything else
++                log::debug!("Setting up recording with h265/mp4 profile with hw acceleration");
++
++                let caps = gst::Caps::builder("video/quicktime").build();
++                let mut container_profile = gst_pbutils::EncodingContainerProfile::builder(&caps)
++                    .name("MP4 audio/video")
++                    .description("MP4/H265/MP3");
++
++                let video_profile = gst_pbutils::EncodingVideoProfile::builder(
++                    &gst::Caps::builder("video/x-h265").build(),
++                )
++                .variable_framerate(true)
++                .element_properties(video_properties_map)
++                .build();
++                container_profile = container_profile.add_profile(video_profile);
++
++                if !self.disable_audio_recording() {
++                    let audio_profile = gst_pbutils::EncodingAudioProfile::builder(
++                        &gst::Caps::builder("audio/mpeg").build(),
++                    )
++                    .build();
++                    container_profile = container_profile.add_profile(audio_profile);
++                }
++
++                container_profile.build()
++            }
+             VideoFormat::Vp8Webm => {
+                 let mut hw_encoder_found = false;
+                 let registry = gst::Registry::get();
+diff --git a/data/org.gnome.Snapshot.gschema.xml.in b/data/org.gnome.Snapshot.gschema.xml.in
+index c2f56d2..5d72fe8 100644
+--- a/data/org.gnome.Snapshot.gschema.xml.in
++++ b/data/org.gnome.Snapshot.gschema.xml.in
+@@ -121,6 +121,11 @@
+       <summary>Noise reduction</summary>
+       <description>Whether the camera HAL may combine several frames into one photo against noise, for cameras of camera-hal-bridge. Slower, and fine detail comes out softer</description>
+     </key>
++    <key name="efficient-video" type="b">
++      <default>false</default>
++      <summary>Smaller videos</summary>
++      <description>Whether to record videos in H.265 instead of H.264, about half the size; only where a hardware H.265 encoder exists. Some older devices and programs cannot play them</description>
++    </key>
+     <key name="video-resolution" type="u">
+       <default>1080</default>
+       <summary>Video resolution</summary>
+diff --git a/data/resources/ui/preferences_window.ui b/data/resources/ui/preferences_window.ui
+index 333b01f..9f5195c 100644
+--- a/data/resources/ui/preferences_window.ui
++++ b/data/resources/ui/preferences_window.ui
+@@ -43,6 +43,15 @@
+                 <property name="use-underline">True</property>
+               </object>
+             </child>
++            <child>
++              <object class="AdwSwitchRow" id="efficient_video_row">
++                <property name="visible">False</property>
++                <property name="title" translatable="yes">_Smaller Videos</property>
++                <property name="subtitle" translatable="yes">H.265 instead of H.264. Some older devices and programs cannot play these videos.</property>
++                <property name="action-name">preferences-window.efficient-video</property>
++                <property name="use-underline">True</property>
++              </object>
++            </child>
+           </object>
+         </child>
+         <child>
+diff --git a/po/de.po b/po/de.po
+index 79c6ed8..9a7a987 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -587,3 +587,11 @@ msgstr "Fotos werden ohne Ort gespeichert"
+ #: src/widgets/camera.rs
+ msgid "Close"
+ msgstr "Schließen"
++
++#: data/resources/ui/preferences_window.ui
++msgid "_Smaller Videos"
++msgstr "_Kleinere Videos"
++
++#: data/resources/ui/preferences_window.ui
++msgid "H.265 instead of H.264. Some older devices and programs cannot play these videos."
++msgstr "H.265 statt H.264. Manche älteren Geräte und Programme können diese Videos nicht abspielen."
+diff --git a/po/es.po b/po/es.po
+index c4a3d0e..0a25447 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -572,3 +572,11 @@ msgstr "Las fotos se guardan sin ubicación"
+ #: src/widgets/camera.rs
+ msgid "Close"
+ msgstr "Cerrar"
++
++#: data/resources/ui/preferences_window.ui
++msgid "_Smaller Videos"
++msgstr "Vídeos más _pequeños"
++
++#: data/resources/ui/preferences_window.ui
++msgid "H.265 instead of H.264. Some older devices and programs cannot play these videos."
++msgstr "H.265 en lugar de H.264. Algunos dispositivos y programas antiguos no pueden reproducir estos vídeos."
+diff --git a/po/fr.po b/po/fr.po
+index 276283f..895b8f7 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -590,3 +590,11 @@ msgstr "Les photos sont enregistrées sans position"
+ #: src/widgets/camera.rs
+ msgid "Close"
+ msgstr "Fermer"
++
++#: data/resources/ui/preferences_window.ui
++msgid "_Smaller Videos"
++msgstr "Vidéos plus _légères"
++
++#: data/resources/ui/preferences_window.ui
++msgid "H.265 instead of H.264. Some older devices and programs cannot play these videos."
++msgstr "H.265 au lieu de H.264. Certains appareils et programmes anciens ne peuvent pas lire ces vidéos."
+diff --git a/po/it.po b/po/it.po
+index 43c1978..99201ba 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -568,3 +568,11 @@ msgstr "Le foto vengono salvate senza posizione"
+ #: src/widgets/camera.rs
+ msgid "Close"
+ msgstr "Chiudi"
++
++#: data/resources/ui/preferences_window.ui
++msgid "_Smaller Videos"
++msgstr "Video più _piccoli"
++
++#: data/resources/ui/preferences_window.ui
++msgid "H.265 instead of H.264. Some older devices and programs cannot play these videos."
++msgstr "H.265 invece di H.264. Alcuni dispositivi e programmi meno recenti non riescono a riprodurre questi video."
+diff --git a/po/nl.po b/po/nl.po
+index 314ebfa..07687cd 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -588,3 +588,11 @@ msgstr "Foto’s worden zonder locatie opgeslagen"
+ #: src/widgets/camera.rs
+ msgid "Close"
+ msgstr "Sluiten"
++
++#: data/resources/ui/preferences_window.ui
++msgid "_Smaller Videos"
++msgstr "_Kleinere video's"
++
++#: data/resources/ui/preferences_window.ui
++msgid "H.265 instead of H.264. Some older devices and programs cannot play these videos."
++msgstr "H.265 in plaats van H.264. Sommige oudere apparaten en programma's kunnen deze video's niet afspelen."
+diff --git a/po/pl.po b/po/pl.po
+index f4eedfc..ca3b10d 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -566,3 +566,11 @@ msgstr "Zdjęcia są zapisywane bez lokalizacji"
+ #: src/widgets/camera.rs
+ msgid "Close"
+ msgstr "Zamknij"
++
++#: data/resources/ui/preferences_window.ui
++msgid "_Smaller Videos"
++msgstr "_Mniejsze filmy"
++
++#: data/resources/ui/preferences_window.ui
++msgid "H.265 instead of H.264. Some older devices and programs cannot play these videos."
++msgstr "H.265 zamiast H.264. Niektóre starsze urządzenia i programy nie odtworzą tych filmów."
+diff --git a/po/pt.po b/po/pt.po
+index 9c15bee..63b7aa4 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -588,3 +588,11 @@ msgstr "As fotos são guardadas sem localização"
+ #: src/widgets/camera.rs
+ msgid "Close"
+ msgstr "Fechar"
++
++#: data/resources/ui/preferences_window.ui
++msgid "_Smaller Videos"
++msgstr "Vídeos mais _pequenos"
++
++#: data/resources/ui/preferences_window.ui
++msgid "H.265 instead of H.264. Some older devices and programs cannot play these videos."
++msgstr "H.265 em vez de H.264. Alguns dispositivos e programas mais antigos não conseguem reproduzir estes vídeos."
+diff --git a/po/ru.po b/po/ru.po
+index 361e926..ae7c243 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -582,3 +582,11 @@ msgstr "Фото сохраняются без местоположения"
+ #: src/widgets/camera.rs
+ msgid "Close"
+ msgstr "Закрыть"
++
++#: data/resources/ui/preferences_window.ui
++msgid "_Smaller Videos"
++msgstr "_Уменьшенные видео"
++
++#: data/resources/ui/preferences_window.ui
++msgid "H.265 instead of H.264. Some older devices and programs cannot play these videos."
++msgstr "H.265 вместо H.264. Некоторые старые устройства и программы не смогут воспроизвести эти видео."
+diff --git a/src/widgets/camera.rs b/src/widgets/camera.rs
+index 0d2c084..e1749f5 100644
+--- a/src/widgets/camera.rs
++++ b/src/widgets/camera.rs
+@@ -360,14 +360,15 @@ mod imp {
+                 .bind("capture-mode", &*obj, "capture-mode")
+                 .build();
+ 
+-            let format = if aperture::is_h264_encoding_supported() {
+-                log::debug!("Found openh264enc feature, using the h264/mp4 profile");
+-                aperture::VideoFormat::H264Mp4
+-            } else {
+-                log::debug!("Did not find openh264enc feature, using the vp8/webm profile");
+-                aperture::VideoFormat::Vp8Webm
+-            };
+-            self.viewfinder.set_video_format(format);
++            obj.update_video_format();
++            self.settings().connect_changed(
++                Some("efficient-video"),
++                glib::clone!(
++                    #[weak(rename_to = imp)]
++                    self,
++                    move |_, _| imp.obj().update_video_format()
++                ),
++            );
+ 
+             self.settings()
+                 .bind(
+@@ -420,6 +421,25 @@ impl Camera {
+         Self::default()
+     }
+ 
++    /// H.265 when chosen and a hardware encoder for it exists, else H.264
++    /// with an H.264 encoder, else VP8
++    fn update_video_format(&self) {
++        let imp = self.imp();
++        let format = if imp.settings().boolean("efficient-video")
++            && aperture::is_hardware_encoding_supported(aperture::VideoFormat::H265Mp4)
++        {
++            log::debug!("Smaller videos chosen, using the h265/mp4 profile");
++            aperture::VideoFormat::H265Mp4
++        } else if aperture::is_h264_encoding_supported() {
++            log::debug!("Found openh264enc feature, using the h264/mp4 profile");
++            aperture::VideoFormat::H264Mp4
++        } else {
++            log::debug!("Did not find openh264enc feature, using the vp8/webm profile");
++            aperture::VideoFormat::Vp8Webm
++        };
++        imp.viewfinder.set_video_format(format);
++    }
++
+     fn on_portal_not_allowed(&self) {
+         // We don't start the device provider if we are not
+         // allowed to use cameras.
+diff --git a/src/widgets/preferences_window.rs b/src/widgets/preferences_window.rs
+index 52b90cb..41d90b9 100644
+--- a/src/widgets/preferences_window.rs
++++ b/src/widgets/preferences_window.rs
+@@ -22,6 +22,8 @@ mod imp {
+ 
+         #[template_child]
+         pub experimental_group: TemplateChild<adw::PreferencesGroup>,
++        #[template_child]
++        pub efficient_video_row: TemplateChild<adw::SwitchRow>,
+     }
+ 
+     #[glib::object_subclass]
+@@ -58,7 +60,14 @@ mod imp {
+                 action_group.add_action(&enable_audio_recording);
+                 let enable_hw_encoder = settings.create_action("enable-hardware-encoding");
+                 action_group.add_action(&enable_hw_encoder);
++                let efficient_video = settings.create_action("efficient-video");
++                action_group.add_action(&efficient_video);
+             }
++            // H.265 only with a hardware encoder for it
++            self.efficient_video_row
++                .set_visible(aperture::is_hardware_encoding_supported(
++                    aperture::VideoFormat::H265Mp4,
++                ));
+ 
+             if aperture::is_h264_encoding_supported() {
+                 self.experimental_group
+-- 
+2.56.1
+

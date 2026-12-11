@@ -725,6 +725,12 @@ static void command(const char *a)
 	} else if (!strcmp(w[0], "event")) {
 		/* event:<handle>:<v0,v1,...> */
 		push_event(atoi(w[1]), w[2]);
+	} else if (!strcmp(w[0], "steps")) {
+		/* steps:<handle>:<count>: a step counter event */
+		struct hal_event e = {.timestamp = 1, .sensor = atoi(w[1]), .type = TYPE_STEP_COUNTER};
+		e.payload.step_count = g_ascii_strtoll(w[2], NULL, 10);
+		fake_fmq_write((GBinderFmq *)events_q, &e, 1);
+		events_written++;
 	} else if (!strcmp(w[0], "run")) {
 		run_for(atoi(w[1]));
 	} else if (!strcmp(w[0], "drain")) {
@@ -995,6 +1001,47 @@ def test_service_events_become_signals(service):
     # two in all, one queue item per batch the daemon read (one or two, as the events arrived)
     lock = re.search(r"wake-lock written=(\d+) items=(\d+) woken=(\d+) events-woken=(\d+)", out)
     assert lock and lock.group(1) == "2" and lock.group(2) in ("1", "2") and lock.group(4) == "2", out
+
+
+STEPS_P, STEPS_IF = "/net/hadess/SensorProxy/Steps", "org.plinius.SensorProxyBridge.Steps"
+
+
+def test_service_step_counter_only_to_its_claimants(service):
+    d, binary = service
+    # A wakeup and a non-wakeup counter: the non-wakeup one is taken, it does not wake the phone
+    r = binary("sensor:50:19:2147483647:1", "sensor:51:19:2147483647:2", "start",
+               f"get|{STEPS_P}|{STEPS_IF}|HasSteps", "hal",
+               "steps:51:7", "drain",
+               f"call|{STEPS_P}|{STEPS_IF}|:1.5|ClaimSteps", "hal",
+               "steps:51:1234", "steps:51:-1", "drain",
+               f"call|{STEPS_P}|{STEPS_IF}|:1.6|ClaimSteps",
+               "steps:51:1240", "drain",
+               f"call|{STEPS_P}|{STEPS_IF}|:1.5|ReleaseSteps",
+               "steps:51:1250", "drain",
+               f"call|{STEPS_P}|{STEPS_IF}|:1.6|ReleaseSteps", "hal")
+    out = r.stdout
+    assert f"register {STEPS_P} {STEPS_IF}" in out
+    assert kv(out)["get HasSteps"] == "true"
+    # Claimed: once a second at most, on the non-wakeup handle
+    assert hal_lines(out)[2] == "request;i32 51;i64 1000000000;i64 0;tx 2;request;i32 51;i32 1;tx 1;"
+    sig = [line for line in out.splitlines() if line.startswith("signal ") and " Steps(" in line]
+    # Never to the whole bus; an event before any claim reaches nobody, a negative count is dropped;
+    # the second claimant gets the count so far at once
+    dests = [line.split()[1] for line in sig]
+    counts = [line.split("Steps(")[1] for line in sig]
+    assert all(dest != "*" for dest in dests)
+    assert list(zip(dests, counts)) == [(":1.5", "7,)"), (":1.5", "1234,)"), (":1.6", "1234,)"),
+                                        (":1.5", "1240,)"), (":1.6", "1240,)"), (":1.6", "1250,)")], sig
+    # Off when the last claimant released it (the line after it is the exit's)
+    assert hal_lines(out)[-2] == "request;i32 51;i32 0;tx 1;"
+
+
+def test_service_without_step_counter(service):
+    d, binary = service
+    r = binary("sensor:10:1:39.2:0", "start", f"get|{STEPS_P}|{STEPS_IF}|HasSteps",
+               f"call|{STEPS_P}|{STEPS_IF}|:1.5|ClaimSteps")
+    assert kv(r.stdout)["get HasSteps"] == "false"
+    assert "reply ClaimSteps error org.freedesktop.DBus.Error.Failed: No Steps" in r.stdout
 
 
 def test_service_event_not_lost_when_a_read_fails(service):

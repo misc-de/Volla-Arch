@@ -1,0 +1,85 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-steps 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-11 16:00+0100\n"
+"PO-Revision-Date: 2026-12-11 16:00+0100\n"
+"Last-Translator: plinius-steps\n"
+"Language-Team: none\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Goal reached"
+msgstr "Obiettivo raggiunto"
+
+msgid "{steps} to go"
+msgstr "Ancora {steps}"
+
+msgid "Steps"
+msgstr "Passi"
+
+msgid "_Preferences"
+msgstr "_Preferenze"
+
+msgid "_Clear History…"
+msgstr "_Cancella cronologia…"
+
+msgid "_About Steps"
+msgstr "_Informazioni su Passi"
+
+msgid "Main Menu"
+msgstr "Menu principale"
+
+msgid "Step Counting Is Off"
+msgstr "Il conteggio dei passi è disattivato"
+
+msgid "Turn it on to count your steps. They stay on this phone."
+msgstr "Attivalo per contare i tuoi passi. Restano su questo telefono."
+
+msgid "_Turn On"
+msgstr "_Attiva"
+
+msgid "No Step Counter"
+msgstr "Nessun contapassi"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Al momento non è possibile contare i passi su questo telefono."
+
+msgid "Last 7 Days"
+msgstr "Ultimi 7 giorni"
+
+msgid "Total"
+msgstr "Totale"
+
+msgid "Daily Average"
+msgstr "Media giornaliera"
+
+msgid "of {goal}"
+msgstr "di {goal}"
+
+msgid "Count Steps"
+msgstr "Conta i passi"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Contati dal sensore di movimento, anche mentre il telefono è in standby. I passi restano su questo telefono."
+
+msgid "Daily Goal"
+msgstr "Obiettivo giornaliero"
+
+msgid "Clear History?"
+msgstr "Cancellare la cronologia?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Tutti i passi contati verranno eliminati da questo telefono."
+
+msgid "_Cancel"
+msgstr "_Annulla"
+
+msgid "C_lear"
+msgstr "_Cancella"
+
+msgid "Counts your steps with the phone's motion sensor."
+msgstr "Conta i tuoi passi con il sensore di movimento del telefono."

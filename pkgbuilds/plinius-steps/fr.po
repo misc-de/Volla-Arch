@@ -1,0 +1,85 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-steps 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-11 16:00+0100\n"
+"PO-Revision-Date: 2026-12-11 16:00+0100\n"
+"Last-Translator: plinius-steps\n"
+"Language-Team: none\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Goal reached"
+msgstr "Objectif atteint"
+
+msgid "{steps} to go"
+msgstr "Encore {steps}"
+
+msgid "Steps"
+msgstr "Podomètre"
+
+msgid "_Preferences"
+msgstr "_Préférences"
+
+msgid "_Clear History…"
+msgstr "_Effacer l’historique…"
+
+msgid "_About Steps"
+msgstr "À _propos de Podomètre"
+
+msgid "Main Menu"
+msgstr "Menu principal"
+
+msgid "Step Counting Is Off"
+msgstr "Le comptage des pas est désactivé"
+
+msgid "Turn it on to count your steps. They stay on this phone."
+msgstr "Activez-le pour compter vos pas. Ils restent sur ce téléphone."
+
+msgid "_Turn On"
+msgstr "_Activer"
+
+msgid "No Step Counter"
+msgstr "Aucun podomètre"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Les pas ne peuvent pas être comptés sur ce téléphone pour le moment."
+
+msgid "Last 7 Days"
+msgstr "7 derniers jours"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "Daily Average"
+msgstr "Moyenne quotidienne"
+
+msgid "of {goal}"
+msgstr "sur {goal}"
+
+msgid "Count Steps"
+msgstr "Compter les pas"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Comptés par le capteur de mouvement, même quand le téléphone est en veille. Les pas restent sur ce téléphone."
+
+msgid "Daily Goal"
+msgstr "Objectif quotidien"
+
+msgid "Clear History?"
+msgstr "Effacer l’historique ?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Tous les pas comptés seront supprimés de ce téléphone."
+
+msgid "_Cancel"
+msgstr "_Annuler"
+
+msgid "C_lear"
+msgstr "_Effacer"
+
+msgid "Counts your steps with the phone's motion sensor."
+msgstr "Compte vos pas avec le capteur de mouvement du téléphone."
