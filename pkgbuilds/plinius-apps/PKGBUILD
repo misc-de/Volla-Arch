@@ -12,7 +12,8 @@ license=(MIT)
 # Since 0.11-18 the apps below "# Not preinstalled" there are only offered, not preinstalled;
 # first plinius-retro-games (game emulators), since 0.11-21 waydroid-plinius (Android apps),
 # since 0.11-25 warnings-de (NINA warnings) and weather-radar-de (rain radar and pollen).
-# Since 0.11-26 the Steps app (plinius-steps) is recommended (preinstalled, removable).
+# Since 0.11-26 the Steps app (plinius-steps) is recommended (preinstalled, removable), and
+# Showtime no longer: Muga plays the videos (muga replaces showtime on existing devices).
 # The browser is Firefox (maintainer's choice), not GNOME Web. Deliberately not included:
 # gnome-software with PackageKit (does not fit the update model with approved channels,
 # docs/PAKETIERUNG.md); apps and system updates are handled by plinius-software.
@@ -41,7 +42,7 @@ source=(90-plinius-apps.gschema.override
 	thunderbird-plinius-prefs.js
 	LICENSE)
 sha256sums=('f99ff1e0d2a1f07bb3a33a5d843a061cd2ffcdad9223f2e49a87f7ef635d44d7'
-	'd435bbef66839285af5932102ae81bfdad529dbb7232e74f7b479680dff1c27a'
+	'6beacae40e875c7e612ec278071d99e8b633eb416e86d8b64c2a41371587b1da'
 	'54d070e196ad83fdd6355305ad86efe8da8ed59aac6a19e8c885ba81877d57f3'
 	'f36c298ba7364a4e2a3b2ac6084168d845c6f206d30bb3f6c0a85415a95a1396'
 	'39b74c546b81e18590d8397a4393a70440af2f793237a55a566541e75f22c1a1'

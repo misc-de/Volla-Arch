@@ -313,6 +313,8 @@ check_host
 # xdg-desktop-portal-wlr-plinius (named here, else pacman takes ALARM's portal for phosh's dependency).
 # plinius-send-to-tv: Firefox hands YouTube links to the TV Schwupp casts to (long press on a link,
 #   button in the address bar).
+# plinius-multimedia: Firefox hands web videos to Muga, the video player (long press on a video or
+#   a link to one, button in the address bar).
 # plinius-usb: what a computer gets over USB (USB quick setting), umtp-responder its file sharing.
 # plinius-epo: GPS orbit predictions every 6 hours, a fix in seconds instead of a minute (off by
 #   default: they come from MediaTek's servers; Settings > Privacy > Location > Faster GPS Fix). Also
@@ -361,7 +363,7 @@ check_host
 # pipewire-pulse-plinius: Arch's pipewire-pulse whose source list holds only microphones (no
 #   monitors of the sinks, not the FM tuner), so that an app's microphone choice is short; named
 #   here, else pacman takes ALARM's pipewire-pulse. Same PipeWire release as above.
-# plinius-vdec: hardware video decoding (H.264, H.265, VP9) for GStreamer apps such as Showtime.
+# plinius-vdec: hardware video decoding (H.264, H.265, VP9) for GStreamer apps such as Muga.
 # plinius-apparmor: AppArmor profiles of the network and radio services, loaded by its own
 #   service (Arch's apparmor.service with its untried profiles stays off).
 # plinius-kernel: our kernel and its modules. The image starts with the kernel of the boot files
@@ -407,7 +409,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius xdg-desktop-portal-plinius
 	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg plinius-powerhint cups
 	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps plinius-charge
-	ofono-binder-plugin-ext-mtk plinius-pinguard plinius-software schwupp plinius-send-to-tv xdg-desktop-portal-wlr-plinius
+	ofono-binder-plugin-ext-mtk plinius-pinguard plinius-software schwupp plinius-send-to-tv plinius-multimedia xdg-desktop-portal-wlr-plinius
 	networkmanager-openvpn plinius-usb umtp-responder furios-gps-contribute
 	plinius-health plinius-rollback plinius-mce plinius-face plinius-tflite plinius-security plinius-netlog
 	plinius-ambient plinius-suspend plinius-dictate bluez-obex-plinius plinius-callfocus plinius-screentime plinius-satellite

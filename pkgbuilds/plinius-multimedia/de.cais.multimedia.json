@@ -1,0 +1,7 @@
+{
+  "name": "de.cais.multimedia",
+  "description": "Hands a video link from Firefox to the media player",
+  "path": "/usr/lib/plinius-multimedia/multimedia-host",
+  "type": "stdio",
+  "allowed_extensions": ["multimedia@de.cais"]
+}

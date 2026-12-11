@@ -21,10 +21,10 @@ plinius-steps
 # Resource use: CPU, memory, storage per app
 gnome-usage
 nautilus
-# Media
+# Media: Muga is the gallery, the image viewer and the video player (instead of Loupe and
+# Showtime)
 muga
 snapshot
-showtime
 # Music, podcasts, audiobooks, radio and voice memos; the default for audio files (instead of
 # Decibels, Amberol and Sound Recorder)
 emilia

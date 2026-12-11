@@ -1,0 +1,62 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=plinius-multimedia
+pkgver=0.1
+pkgrel=1
+_xpiver=0.1.0
+pkgdesc="Firefox: play web videos in the media player, Muga (context menu, address bar)"
+arch=(any)
+license=(MIT)
+# The add-on (multimedia@de.cais) hands the link of a video, a video page or a video in a page
+# to multimedia-host over native messaging; the host starts Muga with it, which plays it full
+# screen with the hardware decoder and finds the streams behind a page with yt-dlp.
+# Firefox release only loads add-ons signed by Mozilla: multimedia-$_xpiver.xpi is the copy AMO
+# signed (unlisted) from what make-xpi.py builds out of the sources here. check() makes sure it
+# holds exactly these sources. A change to the add-on: raise _xpiver and "version" in
+# manifest.json, build with make-xpi.py, have it signed, put the signed copy here.
+# mobile-config-firefox installs and enables it for every profile (policies.json, from the path
+# below). Firefox is optional, as there.
+# Links play from Muga 0.5.24 on
+depends=('muga>=0.5.24' python yt-dlp)
+optdepends=('firefox: the browser it extends')
+source=(multimedia-host
+	de.cais.multimedia.json
+	make-xpi.py
+	manifest.json
+	background.js
+	multimedia.svg
+	multimedia.pot
+	de.po es.po fr.po it.po nl.po pl.po pt.po ru.po
+	"multimedia-$_xpiver.xpi"
+	LICENSE)
+noextract=("multimedia-$_xpiver.xpi")
+sha256sums=('608ac911b8f6e50be021175beac9ad3cc80c59647e6037dfeab5e5e48bf38769'
+	'a8ae2190003bf2fa46a743afa4c77c487ad55e7f40319c0d7827939b3fbf5405'
+	'3017cb06780b8bdf2d6dbe436085e9076214399f8c4d8e438a64e9b7fc30a294'
+	'b4e790ea6159c743f22e3caa2a270b3be548b7b0efb6159d9cd18b9b99f979bc'
+	'd4447f2265cff3fbae46a8ffb6a56ad8b7292da066c51a91c72ef95954233ac3'
+	'49347fc3a23059561731325ee8da971305a3c58063d880510eac65623e5013cc'
+	'a83db1072865c903ae0ecebcd6aff4e0d831a33d7b147df739f0e8ff45eec7d9'
+	'c041a6b141f3f0cff55807c3347c63eb0371b0bb082934d0b2d23bbcb94cab62'
+	'1ad6691da6a1afd95b0a792a24cb01495f7bfa07d0fa55f0bdf094cac322afcd'
+	'c35777a941152cc7228a4a53ee1bc862f0f13e2472f174345ac8bb021282918f'
+	'5a77285a085101394a1fda3361c44e68e81c98cdf3854f00a9dffc8e26a74ae9'
+	'3f2af8f6c1283ee128439ff4f3d6db87533e2b8552777161f8272bf07ed3ed08'
+	'1a081c49df55766038fce67695ef1422c36145cde7f5c16a4bbcfd31f5f96db0'
+	'b033bf9b684eb5bd1207a0d846249a0e3bda10e01c1cbabe3525e7931f2dce77'
+	'005b4d1f165831499b7467a5e5e7afff5546ec073ecf66234c2b84de2638bd6a'
+	'SKIP'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+check() {
+	python3 make-xpi.py --check . "multimedia-$_xpiver.xpi"
+}
+
+package() {
+	install -Dm755 multimedia-host -t "$pkgdir/usr/lib/plinius-multimedia"
+	install -Dm644 de.cais.multimedia.json -t "$pkgdir/usr/lib/mozilla/native-messaging-hosts"
+	# Firefox finds system add-ons by their ID as file name
+	install -Dm644 "multimedia-$_xpiver.xpi" \
+		"$pkgdir/usr/lib/firefox/browser/extensions/multimedia@de.cais.xpi"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}
