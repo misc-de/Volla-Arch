@@ -8,7 +8,8 @@ so the device page draws them without knowing where they come from:
 - group "audio", for every headphone: the codec (PipeWire's A2DP profiles of the card), the
   battery (BlueZ) and an equalizer on the phone. The equalizer is a PipeWire filter chain per
   device (plinius-eq.service), a smart filter WirePlumber puts in front of that device only;
-  its bands change live, switching it on or off restarts the filter host.
+  its bands change live, switching it on or off restarts the filter host. The filter is no
+  output of its own: plinius.hidden keeps it out of the lists of Settings and Phosh (gvc).
 - group "vendor": what the headphones themselves can do (noise canceling, their own equalizer,
   LDAC, buttons, …) over the maker's protocol. Soundcore through openscq30; its settings and
   categories carry ids only, their names come from openscq30's translations.
@@ -425,6 +426,7 @@ context.modules = [
       capture.props = {{
         node.name = "{node}"
         media.class = Audio/Sink
+        plinius.hidden = true
         filter.smart = true
         filter.smart.name = "plinius-eq.{address}"
         filter.smart.target = {{ api.bluez5.address = "{address}" media.class = "Audio/Sink" }}
@@ -493,6 +495,12 @@ class Equalizers:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(eq_dropin(address, entry["name"], entry["bands"]))
         os.replace(tmp, path)
+
+    def refresh(self):
+        """Every device's drop-in written anew from its settings: one an older plinius-headset
+        wrote gets what this one writes (plinius-eq.service, before the filter host starts)"""
+        for address in self.state:
+            self.write_dropin(address)
 
     def settings(self, address):
         entry = self.entry(address)
@@ -939,8 +947,18 @@ class Headset:
                                   GLib.Variant("(ss)", (address, group)))
 
 
+def write_equalizers(argv):
+    """`plinius-headset --write-equalizers`: the drop-ins anew, then done (plinius-eq.service)"""
+    if argv != ["--write-equalizers"]:
+        return False
+    Equalizers().refresh()
+    return True
+
+
 def main():  # pragma: no cover - needs a session bus and a main loop
     locale.setlocale(locale.LC_ALL, "")
+    if write_equalizers(sys.argv[1:]):
+        return
     loop = GLib.MainLoop()
     service = {}
 

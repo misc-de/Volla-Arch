@@ -6,9 +6,9 @@
 -- properties }), W.files (path -> the section's table, "unreadable", or nil for none),
 -- W.cgroups (pid -> the first line of its cgroup file), W.env, W.plugins. What the hook does is
 -- recorded: W.log, W.saved (state name -> what it saved), W.destroyed (bound-ids), W.calls
--- (plugin calls), W.idle (functions waiting for the idle loop), W.local_nodes (the nodes the hook
--- made: factory, properties, the callback of their activation). W.select_target runs the linking
--- hook on a stream and its target, W.link_added announces a link, W.bind binds a node the hook made.
+-- (plugin calls), W.idle (functions waiting for the idle loop). W.select_target runs the linking
+-- hook on a stream and its target, W.link_added announces a link. The hook makes no node of its
+-- own (PipeWire makes the stand-in): there is no LocalNode.
 
 W = {
   clients = {}, nodes = {}, links = {}, files = {}, cgroups = {}, env = {}, plugins = {},
@@ -31,21 +31,6 @@ Log = {
 os.getenv = function (name) return W.env[name] end
 
 Perm = { NONE = 0, RX = 500, ALL = 510 }
-
-Feature = { Proxy = { BOUND = 1 } }
-
--- LocalNode (factory, properties): kept until W.bind exports it
-W.local_nodes = {}
-
-function LocalNode (factory, props)
-  local n = { factory = factory, props = props }
-  function n:activate (features, cb)
-    assert (features == Feature.Proxy.BOUND)
-    self.on_bound = cb
-  end
-  table.insert (W.local_nodes, n)
-  return n
-end
 
 function Constraint (t) return t end
 function Interest (t) return t end
@@ -164,20 +149,6 @@ function W.remove (list, o)
   if om and om.handlers["object-removed"] then
     om.handlers["object-removed"] (om, o)
   end
-end
-
--- The local node @n bound as global @id of the client @client_id (a node of the world from then
--- on), or failed with @err
-function W.bind (n, id, client_id, err)
-  if err ~= nil then
-    n.on_bound (n, err)
-    return nil
-  end
-  local props = { ["client.id"] = tostring (client_id) }
-  for k, v in pairs (n.props) do props[k] = tostring (v) end
-  n["bound-id"] = id
-  n.on_bound (n, nil)
-  return W.object ("nodes", id, props)
 end
 
 -- A permission manager as the other scripts make them, with the default permissions @default

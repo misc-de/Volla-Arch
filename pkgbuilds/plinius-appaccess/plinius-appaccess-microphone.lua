@@ -199,22 +199,17 @@ end
 -- priority.session among the sources it sees). WirePlumber makes no session item of it
 -- (wireplumber.is-virtual, node/create-item.lua): it is never a default source, never a target a
 -- stream is linked to; a stream that names it falls back to the default source, held back until
--- its app may record.
+-- its app may record. PipeWire makes it (pipewire.conf.d/60-plinius-microphone-ask.conf), not
+-- WirePlumber: a node WirePlumber exports itself never appears in its own object managers
+-- (measured on the phone, WirePlumber 0.5.21), so no permission manager would see it and every
+-- client would have it at its manager's default.
 M.PLACEHOLDER = "plinius-microphone-ask"
 
-function M.placeholder_props ()
-  return {
-    ["factory.name"] = "support.null-audio-sink",
-    ["node.name"] = M.PLACEHOLDER,
-    ["node.description"] = "Microphone",
-    ["media.class"] = "Audio/Source/Virtual",
-    ["audio.channels"] = 1,
-    ["audio.position"] = "MONO",
-    ["audio.rate"] = 48000,
-    ["node.virtual"] = "true",
-    ["priority.session"] = 2000,
-    ["wireplumber.is-virtual"] = "true",
-  }
+-- Whether a node with @props is the stand-in: its name, and made by PipeWire itself (a node of a
+-- client always carries the client's client.id, PipeWire sets it; one named like the stand-in is
+-- that client's source like any other)
+function M.is_placeholder (props)
+  return props["node.name"] == M.PLACEHOLDER and props["client.id"] == nil
 end
 
 -- What a client with @access gets on a source: @default its permission manager gives, @read_call

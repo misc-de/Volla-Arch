@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=64
+pkgrel=65
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -158,7 +158,7 @@ source=(
 	0092-power-menu-The-buttons-one-below-the-other.patch
 	0093-app-grid-Icons-fade-out-where-the-grid-scrolls-on.patch
 	0094-overview-Icons-fade-out-in-a-band-at-the-running-apps-cards.patch
-	0095-gvc-Sources-marked-plinius.hidden-are-not-listed.patch
+	0095-gvc-Hidden-sources-and-sinks-and-the-stand-in-microphone-are-not-listed.patch
 	0096-app-grid-Fade-the-band-without-drawing-the-grid-twice.patch
 	0097-activity-A-card-s-thumbnail-is-scaled-once-not-for-every-frame.patch
 	0098-camera-status-icon-No-icon-flashing-up-at-startup.patch
@@ -310,7 +310,7 @@ sha256sums=('SKIP'
 	'd9cbfbbf08d5416a728b245353f6930d3c04fbbbe8238dabc7c0affb7224d234'
 	'799a98441dd70d95278ea4394c66610dec44d81305ede3b1bb56f0eae411adf3'
 	'55ef6a543509bdf88262634cf8a71f2012c3d668374105674692b404757145e9'
-	'dfa332fb9e1ff6373bf5c998dc6946ea0cda054cd207e67a5a4b5c1dd76e4a24'
+	'c9766e4cca804c90100d33f72c8708b9dc79ec6c64d3044b2e791b39b93587b0'
 	'bb95794f6079db3ae81caf8d8f341ce91233d17529f1cbc160bcfa1b97a56dcb'
 	'3581b507835fdfa7e03985a4306d8b219e0a542954aa868ebf2960b217960f75'
 	'8de3aebb48bd35baa168c7e43468f3c328c818626b386727db5c651464013732'
@@ -444,9 +444,11 @@ prepare() {
 	# Phosh crashed when a headset connected or switched to hands-free: the hands-free port
 	# (no UI device, 0027) kept the card's freed profiles; every port takes the new ones
 	patch -d phosh/subprojects/gvc -Np1 -i "$srcdir/0069-gvc-Hands-free-ports-take-the-new-profiles-of-the-card.patch"
-	# The FM tuner's sound (audio-hal-bridge, plinius.hidden) is no input in the sound menu;
-	# the radio app opens it by name (the same patch as gnome-control-center-plinius 0096)
-	patch -d phosh/subprojects/gvc -Np1 -i "$srcdir/0095-gvc-Sources-marked-plinius.hidden-are-not-listed.patch"
+	# No device in the sound menu: the FM tuner's sound (audio-hal-bridge) and a Bluetooth
+	# device's equalizer (plinius-headset), both plinius.hidden, and the silent stand-in
+	# microphone of an app that is asked (plinius-appaccess); the same patch as
+	# gnome-control-center-plinius 0096
+	patch -d phosh/subprojects/gvc -Np1 -i "$srcdir/0095-gvc-Hidden-sources-and-sinks-and-the-stand-in-microphone-are-not-listed.patch"
 	# Without gnome-software the AppStream pool served nothing, but every change of the
 	# AppStream data reloaded the whole Flathub catalog and kept ~60 MB each time
 	patch -d phosh -Np1 -i "$srcdir/0070-metainfo-cache-No-AppStream-pool-without-GNOME-Software.patch"

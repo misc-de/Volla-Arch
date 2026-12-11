@@ -6,6 +6,8 @@ BindsTo=pipewire.service
 ConditionDirectoryNotEmpty=%h/.config/pipewire/plinius-eq.conf.d
 
 [Service]
+# The drop-ins as this plinius-headset writes them, from the settings of each device
+ExecStartPre=/usr/bin/plinius-headset --write-equalizers
 ExecStart=/usr/bin/pipewire -c plinius-eq.conf
 Restart=on-failure
 Slice=session.slice

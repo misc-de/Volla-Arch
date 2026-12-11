@@ -6,6 +6,7 @@
 
 import json
 import os
+import re
 
 import pytest
 from gi.repository import GLib
@@ -242,6 +243,26 @@ def test_list_cards(hs, fake_bin):
 
 # ----- the phone's equalizer -----
 
+def test_the_filter_host_writes_the_drop_ins_anew_before_it_starts(hs, tmp_path):
+    # A drop-in an older plinius-headset wrote, without plinius.hidden
+    eq = hs.Equalizers()
+    eq.set(ADDR, "eq.enabled", True, "Car")
+    eq.set("00:11:22:33:44:55", "eq.enabled", False, "Off")
+    path = tmp_path / "config/pipewire/plinius-eq.conf.d/F4_9D_8A_7C_5C_66.conf"
+    path.write_text(path.read_text().replace("        plinius.hidden = true\n", ""))
+    assert hs.write_equalizers(["--write-equalizers"]) is True
+    assert "plinius.hidden = true" in path.read_text()
+    # Only the devices switched on have one
+    assert [p.name for p in path.parent.iterdir()] == [path.name]
+    # Anything else is the D-Bus service
+    assert hs.write_equalizers([]) is False
+    assert hs.write_equalizers(["--other"]) is False
+
+
+def test_the_filter_host_service_writes_them_first():
+    unit = (PKG / "plinius-headset" / "plinius-eq.service").read_text()
+    assert unit.index("ExecStartPre=/usr/bin/plinius-headset --write-equalizers") < unit.index("ExecStart=")
+
 def test_equalizer_switched_on_writes_a_smart_filter(hs, tmp_path):
     eq = hs.Equalizers()
     assert eq.set(ADDR, "eq.enabled", True, "Liberty \"4\" Pro") is True
@@ -249,6 +270,8 @@ def test_equalizer_switched_on_writes_a_smart_filter(hs, tmp_path):
     text = path.read_text()
     assert 'filter.smart.target = { api.bluez5.address = "F4:9D:8A:7C:5C:66" media.class = "Audio/Sink" }' in text
     assert 'node.name = "plinius_eq.F4_9D_8A_7C_5C_66"' in text
+    # Part of the device, no output to choose in Settings or Phosh (gvc skips plinius.hidden)
+    assert re.search(r'media.class = Audio/Sink\n\s+plinius.hidden = true\n', text)
     assert 'node.description = "Equalizer for Liberty \\"4\\" Pro"' in text
     assert text.count("bq_peaking") == 8 and "bq_lowshelf" in text and "bq_highshelf" in text
     assert '{ output = "pre:Out" input = "eq_1:In" }' in text

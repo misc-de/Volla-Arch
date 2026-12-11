@@ -2,7 +2,7 @@
 
 pkgname=plinius-appaccess
 pkgver=0.2
-pkgrel=14
+pkgrel=15
 pkgdesc="Per app: cameras, FIDO keys, network, microphone, SMS and calls allowed, refused or asked for, with the attempts counted (cgroup BPF, WirePlumber, ofono2mm), for GNOME Settings"
 arch=(aarch64 x86_64)
 # The daemon and the agent are MIT; the BPF programs are GPL-2.0-only (the kernel's helpers ask for it)
@@ -11,7 +11,8 @@ license=(MIT GPL-2.0-only)
 # arm64, 6.1 cannot attach BPF to kernel functions). The app pages of gnome-control-center-plinius
 # ask over D-Bus (org.plinius.AppAccess1); the agent asks the user in the session. The microphone
 # is decided in WirePlumber (find-plinius-microphone-access.lua: permission managers, ProcUtils,
-# Conf of a single file, file-monitor-api).
+# Conf of a single file, file-monitor-api); PipeWire makes the stand-in an asked app sees
+# (60-plinius-microphone-ask.conf).
 depends=(glib2 libbpf systemd)
 # The questions in Phosh's access dialog with its three buttons (0109); without it notifications
 optdepends=("phosh-plinius>=0.59.0-21: the questions in Phosh's access dialog"
@@ -29,6 +30,7 @@ source=(appaccess.h
 	plinius-appaccess-microphone.lua
 	find-plinius-microphone-access.lua
 	70-plinius-microphone-access.conf
+	60-plinius-microphone-ask.conf
 	LICENSE
 	"${_langs[@]/%/.po}")
 sha256sums=('032858997d14510200c52add27e5d065c08342a3ee83d587e316f347c4af451a'
@@ -39,9 +41,10 @@ sha256sums=('032858997d14510200c52add27e5d065c08342a3ee83d587e316f347c4af451a'
 	'eb0babe5d6011e68c4d64ef7aee063edb34f9763db76fb9c2e88f7cc57a499d8'
 	'9a2d317ba5fee917ef4af03a2c3b6a91d0ca95de03ca555ab36c701c0691da71'
 	'd70007d74bf1885397cb1e4994fd5a07ce70996045f7db79825b7ad5cd8e3e41'
-	'6424e74397f16fd841c8a9c5187ba66a7bf0e5b917ed9abe02c39f4628450472'
-	'82729b8d581f9c579c417b1b32288fb6709aabb02f9d8c342712f3cfb9ca26cb'
+	'642155f0eb725dda4ebb707a471a59cf85a376e4283a1b59540eae5187fa4472'
+	'e4a85409c0d84faa96b4c26d4bbd076c6c096e1a34b07a869b532af0eb2e7a0d'
 	'92afd5acca56fdbeb243da3b6a0cb48480039cc3c5c9232391cb4895e608ad27'
+	'ef1da4ab76a4eaa88c3a1e5c9fc518e63b4a831bdcec509bdab6533ee22e2636'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'4470a14101a6263bbb6bd196a0caa68f03f442bfce7c3348ddaceeae955566ef'
 	'1cd40563a1a6202f17e2060eb87b9e455d0e712ed45ca98dbbbdb131f0404093'
@@ -87,6 +90,7 @@ package() {
 	install -Dm644 plinius-appaccess-microphone.lua -t "$pkgdir/usr/share/wireplumber/scripts/lib"
 	install -Dm644 find-plinius-microphone-access.lua -t "$pkgdir/usr/share/wireplumber/scripts/plinius"
 	install -Dm644 70-plinius-microphone-access.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"
+	install -Dm644 60-plinius-microphone-ask.conf -t "$pkgdir/usr/share/pipewire/pipewire.conf.d"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 	for l in "${_langs[@]}"; do
 		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-appaccess.mo"

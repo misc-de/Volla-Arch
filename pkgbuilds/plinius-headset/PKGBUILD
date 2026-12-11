@@ -2,7 +2,7 @@
 
 pkgname=plinius-headset
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 pkgdesc="Settings of Bluetooth headphones: codec, an equalizer per device on the phone, and the headphones' own settings"
 arch=(any)
 license=(MIT)
@@ -24,11 +24,11 @@ source=(plinius-headset.py
 	"${_langs[@]/%/.po}"
 	"${_ftl[@]}"
 	LICENSE)
-sha256sums=('c2e595b25a69d8a0cb97f8ad250c0d6a424212bb006db5972fc80dc327315908'
+sha256sums=('3eec0fbb0a7b5c714fbfe6b61968a2f2ba2b9d443c20c80c5b195dfd306d6ac4'
 	'519487234f94d5867a3e1d29a698de7ff90d7f1dc313574c14009bd655710ad3'
 	'7666fa2c81df4c29c03b576d83028a0bb466c627fe6d5df8ae80a7b43a31785f'
 	'bb1dbd0ce293670467bec13daa96727611d2515d41af4ec680dbfd278a67a565'
-	'76098df144d207ed64c7235c7bf8557bff6657a491af1fa5e6e9a30f4fd8a564'
+	'c2ac9e75e78db6d633155c090b50502500958c54868ad82ed888b6ff84d3d6a3'
 	'fe6e19f2df0ec637ee9dd66b6c96080de53a1718ba9172d06b8baba9c4d6b957'
 	'c2e70043a64e240f3f2dab41045bb523a5d661b270320b2c6858c1af8a5670b3'
 	'4c13fc9db914a00c5ba85ea544f92356e05c499a02a0a6cbf4ef34d3a63294bc'

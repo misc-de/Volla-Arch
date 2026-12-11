@@ -1,0 +1,73 @@
+From 85ad9b540a059fe3281a8793190b061100289ca8 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 22:09:31 +0100
+Subject: [PATCH] Hidden sources and sinks and the stand-in microphone are not
+ listed
+
+Some nodes are no device to choose in Settings or in Phosh's sound menu:
+- audio-hal-bridge offers the FM tuner's sound as a source of its own,
+  which the radio app records by name (plinius.hidden=true);
+- plinius-headset puts an equalizer in front of a Bluetooth device as a
+  sink of its own, which WirePlumber links the device's streams through
+  (plinius.hidden=true);
+- plinius-appaccess gives an app that is asked whether it may record a
+  silent stand-in named "Microphone" (plinius-microphone-ask).
+
+gvc skips sources and sinks whose properties say plinius.hidden=true and
+the stand-in, so each device is listed once.
+---
+ gvc-mixer-control.c | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/gvc-mixer-control.c b/gvc-mixer-control.c
+index 1e0844f..8c0147f 100644
+--- a/gvc-mixer-control.c
++++ b/gvc-mixer-control.c
+@@ -1494,6 +1494,20 @@ is_bluetooth (const pa_proplist *proplist)
+         return FALSE;
+ }
+ 
++/*
++ * Nodes that are no device to choose: those that say plinius.hidden=true (the FM tuner's
++ * sound, which the radio app opens by name, from audio-hal-bridge; the equalizer a Bluetooth
++ * device's sound runs through, from plinius-headset) and the silent stand-in microphone an app
++ * sees while it is asked whether it may record (plinius-appaccess). Neither is listed.
++ */
++static gboolean
++is_hidden (const char        *name,
++           const pa_proplist *proplist)
++{
++        return g_strcmp0 (pa_proplist_gets (proplist, "plinius.hidden"), "true") == 0 ||
++               g_strcmp0 (name, "plinius-microphone-ask") == 0;
++}
++
+ /*
+  * Called when anything changes with a sink.
+  */
+@@ -1518,6 +1532,11 @@ update_sink (GvcMixerControl    *control,
+                  map_buff);
+ #endif
+ 
++        if (is_hidden (info->name, info->proplist)) {
++                g_debug ("Ignoring hidden sink '%s'", info->name);
++                return;
++        }
++
+         map = NULL;
+         is_new = FALSE;
+         stream = g_hash_table_lookup (control->priv->sinks,
+@@ -1658,6 +1677,11 @@ update_source (GvcMixerControl      *control,
+                 return;
+         }
+ 
++        if (is_hidden (info->name, info->proplist)) {
++                g_debug ("Ignoring hidden source '%s'", info->name);
++                return;
++        }
++
+         is_new = FALSE;
+ 
+         stream = g_hash_table_lookup (control->priv->sources,
+-- 
+2.56.1
+

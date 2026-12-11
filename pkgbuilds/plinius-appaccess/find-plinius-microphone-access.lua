@@ -15,9 +15,9 @@
 -- WirePlumber tries again on its next rescan). Allowed, the app sees the real sources instead of
 -- the stand-in, and its waiting stream is linked to the default source (one that named the
 -- stand-in too: it has no session item, so WirePlumber falls back to the default). Nobody else
--- sees the stand-in but the connection of WirePlumber that made it (a client always gets what
--- its manager gives on a node it made itself). The verdicts come from the daemon's file for this account
--- (plinius-appaccess-microphone.lua says how a client is matched to its app, only by what the
+-- sees the stand-in (PipeWire makes it, see plinius-appaccess-microphone.lua; without an account
+-- or verdicts every client is "all" and does not see it either). The verdicts come from the
+-- daemon's file for this account (plinius-appaccess-microphone.lua says how a client is matched to its app, only by what the
 -- client cannot set itself; one that cannot be told gets no sources); without the file
 -- (the daemon is not running) nothing is refused. When the file changes, every client is decided
 -- anew: what is allowed now gets the sources, and the streams waiting for them are linked
@@ -48,8 +48,6 @@ CAPTURE = "Stream/Input/Audio*"
 REPORTS_KEPT = 8
 
 state = nil
-placeholder = nil  -- the stand-in (LocalNode), placeholder_id its global once it is bound
-placeholder_id = nil
 managers = {}      -- tostring (pm) -> pm: the permission managers with the microphone's rule
 clients = {}       -- client serial -> { who, verdict }
 streams = {}       -- capture stream serial -> true reported (or nothing to report), false pending
@@ -99,7 +97,7 @@ function decide (client)
 end
 
 function is_placeholder (node)
-  return placeholder_id ~= nil and node ~= nil and node["bound-id"] == placeholder_id
+  return node ~= nil and mic.is_placeholder (node.properties)
 end
 
 function extend (pm)
@@ -288,25 +286,9 @@ nodes_om:activate ()
 links_om:activate ()
 load ()
 
--- The stand-in, once bound: every client is decided anew (a manager that saw its global before
--- took it for a microphone)
-function placeholder_bound (node, err)
-  if err ~= nil then
-    log:warning ("no stand-in microphone for apps that are asked: " .. tostring (err))
-    placeholder = nil
-    return
-  end
-  placeholder_id = node["bound-id"]
-  for _, pm in pairs (managers) do
-    pm:update_permissions ()
-  end
-end
-
 if path == nil then
   log:warning ("no account in XDG_RUNTIME_DIR: the microphone is not decided per app")
 else
-  placeholder = LocalNode ("adapter", mic.placeholder_props ())
-  placeholder:activate (Feature.Proxy.BOUND, placeholder_bound)
   fm = Plugin.find ("file-monitor-api")
   if fm == nil then
     log:warning ("no file-monitor-api: the microphone's verdicts are read only at start")

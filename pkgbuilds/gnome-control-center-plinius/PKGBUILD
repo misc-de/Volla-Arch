@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=44
+pkgrel=45
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -239,7 +239,7 @@ source=(
 	0093-network-Delete-below-the-pages-of-a-known-Wi-Fi-network.patch
 	0094-wwan-The-settings-of-an-access-point-in-the-list-style.patch
 	0095-network-No-trash-button-in-the-list-of-saved-Wi-Fi-networks.patch
-	0096-gvc-Sources-marked-plinius.hidden-are-not-listed.patch
+	0096-gvc-Hidden-sources-and-sinks-and-the-stand-in-microphone-are-not-listed.patch
 	0097-sound-Volume-Levels-at-the-end-of-Output-no-group-Sounds.patch
 	cc-plinius-epo.c cc-plinius-epo.h
 	0098-location-Faster-GPS-Fix-below-the-location-switch.patch
@@ -503,7 +503,7 @@ sha256sums=('SKIP'
 	'9708856f69165d74155ecf69b3a215f7e890354f17e40857401af9250fe3bba6'
 	'd1a06c284dd49f724b528d2ecf96067c497a1f998af18f1fd141090c735b0249'
 	'19c147d8d01187ec7866293d3399502d0da0a6df38afefec33c20f3606f0d36d'
-	'dfa332fb9e1ff6373bf5c998dc6946ea0cda054cd207e67a5a4b5c1dd76e4a24'
+	'c9766e4cca804c90100d33f72c8708b9dc79ec6c64d3044b2e791b39b93587b0'
 	'f4b87990d23454ce08927d2096b4e95767ae97158a731e5afb65db72a94f7f4f'
 	'c87dd37e312b73e86920f1738a5d1bec9b289a268db66f358a672ddc1d4eddd6'
 	'f3ef819f9b737d4592840881c55ab0b0fdf91f7b670d32b36b105f54543d520e'
@@ -872,9 +872,10 @@ prepare() {
 	patch -Np1 -i "$srcdir/0094-wwan-The-settings-of-an-access-point-in-the-list-style.patch"
 	# Wi-Fi: no trash button in the list of saved networks, Delete only on a network's pages
 	patch -Np1 -i "$srcdir/0095-network-No-trash-button-in-the-list-of-saved-Wi-Fi-networks.patch"
-	# Sound: the FM tuner's sound (audio-hal-bridge, plinius.hidden) is no input to choose; the
-	# radio app opens it by name (the same patch as phosh-plinius 0095)
-	patch -d subprojects/gvc -Np1 -i "$srcdir/0096-gvc-Sources-marked-plinius.hidden-are-not-listed.patch"
+	# Sound: no device to choose in the FM tuner's sound (audio-hal-bridge) and a Bluetooth
+	# device's equalizer (plinius-headset), both plinius.hidden, nor in the silent stand-in
+	# microphone of an app that is asked (plinius-appaccess); the same patch as phosh-plinius 0095
+	patch -d subprojects/gvc -Np1 -i "$srcdir/0096-gvc-Hidden-sources-and-sinks-and-the-stand-in-microphone-are-not-listed.patch"
 	# Sound: no group "Sounds"; Volume Levels at the end of Output, the alert sound in Sounds and
 	# Vibration (feedbackd plays it, phoc-plinius 0032 hands the bell to it)
 	patch -Np1 -i "$srcdir/0097-sound-Volume-Levels-at-the-end-of-Output-no-group-Sounds.patch"

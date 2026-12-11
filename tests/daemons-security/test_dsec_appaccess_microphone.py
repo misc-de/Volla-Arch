@@ -6,6 +6,7 @@
 # (the measurements on the phone) is in the hook's comment.
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -188,25 +189,42 @@ def test_what_a_client_gets_on_one_source(access, placeholder, own, perms):
                f' 510, 500) }}))') == [perms]
 
 
-def test_the_stand_in_is_silent_listed_and_no_target_of_wireplumber():
-    props = lua('print (W.json (mic.placeholder_props ()))')
-    assert props == {
+def stand_in_args():
+    """The args of the one object 60-plinius-microphone-ask.conf makes, as strings"""
+    text = (APPACCESS / "60-plinius-microphone-ask.conf").read_text()
+    body = re.search(r"args = \{(.*?)\}", text, re.S).group(1)
+    return dict(re.findall(r'^\s*([\w.-]+)\s*=\s*"?([^"\n]*?)"?\s*$', body, re.M))
+
+
+def test_pipewire_makes_the_stand_in_silent_listed_and_no_target_of_wireplumber():
+    text = (APPACCESS / "60-plinius-microphone-ask.conf").read_text()
+    assert re.search(r"\{ factory = adapter\b", text) and "flags = [ nofail ]" in text
+    assert stand_in_args() == {
         "factory.name": "support.null-audio-sink", "node.name": "plinius-microphone-ask",
         "node.description": "Microphone", "media.class": "Audio/Source/Virtual",
-        "audio.channels": 1, "audio.position": "MONO", "audio.rate": 48000, "node.virtual": "true",
+        "audio.channels": "1", "audio.position": "MONO", "audio.rate": "48000", "node.virtual": "true",
         # pipewire-pulse's default for a client among the sources it sees: above the radio (100)
-        "priority.session": 2000,
+        "priority.session": "2000",
         # node/create-item.lua makes no session item of it: no default source, no link target
         "wireplumber.is-virtual": "true",
     }
-    # Named like the phone's microphone, which audio-hal-bridge publishes
-    bridge = (PKG / "audio-hal-bridge" / "audio-hal-bridge.c").read_text()
-    assert '.name = "hal_input", .description = "Microphone"' in bridge
+    # The name the hook knows it by
+    assert lua('print (W.json ({ mic.PLACEHOLDER }))') == [stand_in_args()["node.name"]]
+    # Installed where the PipeWire daemon reads it (not pipewire-pulse, not the equalizers' host)
+    assert ('-t "$pkgdir/usr/share/pipewire/pipewire.conf.d"'
+            in (APPACCESS / "PKGBUILD").read_text())
 
-def test_without_verdicts_nothing_is_refused_or_counted():
-    out = lua('local v = mic.decide (nil, { pid = 5000, cgroup = "' + SNAP + '" })\n'
-              'print (W.json ({ v, mic.allowed (v), mic.report (v, {}) == nil }))')
-    assert out == ["off", True, True]
+
+@pytest.mark.parametrize("props,placeholder", [
+    # PipeWire's own node: no client.id
+    ({"node.name": "plinius-microphone-ask", "media.class": "Audio/Source/Virtual"}, True),
+    # A client's node of that name: PipeWire gives it the client's id, it is that client's source
+    ({"node.name": "plinius-microphone-ask", "client.id": "41"}, False),
+    ({"node.name": "hal_input"}, False),
+    ({}, False),
+])
+def test_the_stand_in_is_pipewires_node_of_its_name(props, placeholder):
+    assert lua(f'print (W.json ({{ mic.is_placeholder ({lua_table(props)}) }}))') == [placeholder]
 
 
 @pytest.mark.parametrize("t,parsed", [
@@ -589,45 +607,24 @@ print (W.json ({{ before, cached, fresh, #report_list }}))''')
 
 # ---- The stand-in an app that is asked sees ----
 
-# The stand-in bound as node 90 of WirePlumber's client 60 (its connection for local nodes)
-BIND = 'ph = W.bind (W.local_nodes[1], 90, 60)\n'
+# The stand-in: node 90, made by PipeWire itself (no client.id)
+BIND = ('ph = W.object ("nodes", 90, { ["media.class"] = "Audio/Source/Virtual",'
+        ' ["node.name"] = "plinius-microphone-ask" })\n')
 WP_CLIENT = 'wp = W.object ("clients", 60, { ["pipewire.sec.pid"] = "2" })\n'
 
 
-def test_the_stand_in_is_made_once_for_an_account():
-    out = hook(WORLD, '''
-local n = W.local_nodes[1]
-print (W.json ({ #W.local_nodes, n.factory, n.props["node.name"], n.props["media.class"] }))''')
-    assert out == [1, "adapter", "plinius-microphone-ask", "Audio/Source/Virtual"]
-    # Without an account nothing is decided, nobody needs it
-    out = hook(WORLD, 'print (W.json ({ #W.local_nodes }))', env={})
-    assert out == [0]
-
-
 def test_only_a_client_that_is_asked_sees_the_stand_in():
-    out = hook(WORLD + WP_CLIENT + '''
+    out = hook(WORLD + WP_CLIENT + BIND + '''
 denied = W.object ("clients", 46, { ["pipewire.sec.pid"] = "5000", ["pipewire.sec.flatpak"] = "true",
                                      ["pipewire.access.portal.app_id"] = "org.example.Denied" })
 ''', '''
 for _, c in ipairs ({ snap, new, recorder, bridge, denied, wp }) do W.select_access (c, default_pm) end
 W.select_access (flat, flatpak_pm)
--- Its global seen before it is bound: a source like any other, the asked app gets nothing
-local ph = W.object ("nodes", 90, { ["media.class"] = "Audio/Source/Virtual",
-                                    ["node.name"] = "plinius-microphone-ask", ["client.id"] = "60" })
-local early = { default_pm:permissions (snap, ph), default_pm:permissions (recorder, ph) }
-local updates = default_pm.updates
-local n = W.local_nodes[1]
-n["bound-id"] = 90
-n.on_bound (n, nil)
 local function on (c, pm) pm = pm or default_pm; return { ph = pm:permissions (c, ph), mic = pm:permissions (c, mic_node) } end
-print (W.json ({ early = early, updated = { default_pm.updates - updates, flatpak_pm.updates },
-                 snap = on (snap), new = on (new), recorder = on (recorder), bridge = on (bridge),
+print (W.json ({ snap = on (snap), new = on (new), recorder = on (recorder), bridge = on (bridge),
                  denied = on (denied), wp = on (wp), flat = on (flat, flatpak_pm),
                  limited = flatpak_pm:permissions (snap, ph) }))''')
     assert out == {
-        "early": [0, 510],
-        # Bound: every client decided anew
-        "updated": [1, 1],
         # Asked or not published yet: the stand-in, read and call, no microphone
         "snap": {"ph": 500, "mic": 0}, "new": {"ph": 500, "mic": 0},
         # Allowed, a service: the microphone, not the stand-in
@@ -635,20 +632,35 @@ print (W.json ({ early = early, updated = { default_pm.updates - updates, flatpa
         "flat": {"ph": 0, "mic": 500},
         # Refused: neither
         "denied": {"ph": 0, "mic": 0},
-        # WirePlumber's connection that made it: its own node (a part of the system, so the microphone too)
-        "wp": {"ph": 510, "mic": 510},
+        # WirePlumber, Phosh, GNOME Settings' sound panel and any other part of the system: the
+        # microphone only, no second "Microphone" beside it
+        "wp": {"ph": 0, "mic": 510},
         # Never more than its manager gives
         "limited": 500,
     }
 
 
-def test_a_stand_in_that_cannot_be_made_leaves_nothing_to_see():
-    out = hook(WORLD, '''
+def test_without_an_account_nobody_sees_the_stand_in():
+    # Nothing is decided per app then: everyone records, the stand-in is hidden from all
+    out = hook(WORLD + BIND, '''
 W.select_access (snap, default_pm)
-W.bind (W.local_nodes[1], nil, nil, "no factory adapter")
-local ph = W.object ("nodes", 90, { ["media.class"] = "Audio/Source/Virtual", ["node.name"] = "plinius-microphone-ask" })
-print (W.json ({ default_pm:permissions (snap, ph), default_pm.updates, placeholder == nil, W.log }))''')
-    assert out == [0, 0, True, ["W no stand-in microphone for apps that are asked: no factory adapter"]]
+W.select_access (recorder, default_pm)
+print (W.json ({ default_pm:permissions (snap, ph), default_pm:permissions (snap, mic_node),
+                 default_pm:permissions (recorder, ph), W.log }))''', env={})
+    assert out == [0, 510, 0, ["W no account in XDG_RUNTIME_DIR: the microphone is not decided per app"]]
+
+
+def test_a_source_named_like_the_stand_in_is_its_clients_source():
+    # An app cannot make itself a stand-in: its node of that name is a source like any other
+    out = hook(WORLD, '''
+local fake = W.object ("nodes", 93, { ["media.class"] = "Audio/Source/Virtual",
+                                      ["node.name"] = "plinius-microphone-ask", ["client.id"] = "41" })
+W.select_access (snap, default_pm)
+W.select_access (recorder, default_pm)
+W.select_access (bridge, default_pm)
+print (W.json ({ default_pm:permissions (snap, fake), default_pm:permissions (recorder, fake),
+                 default_pm:permissions (bridge, fake) }))''')
+    assert out == [0, 510, 510]
 
 
 def test_a_node_an_app_made_itself_stays_its_own():
