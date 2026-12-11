@@ -1599,7 +1599,8 @@ def test_plinius_catalog_offers_mail_under_recommended_until_installed(mod, cata
 
 def test_plinius_catalog_entries_name_our_packages_in_every_language(mod):
     cpts = plinius_catalog(mod)
-    assert {c.get_pkgname() for c in cpts} == {"plinius-retro-games", "salutations"}
+    assert {c.get_pkgname() for c in cpts} == {"plinius-retro-games", "salutations", "warnings-de",
+                                               "weather-radar-de"}
     for cpt in cpts:
         assert (PKG / cpt.get_pkgname() / "PKGBUILD").is_file()
     mail = next(c for c in cpts if c.get_id() == "net.dunevent.Salutations")
@@ -1612,13 +1613,45 @@ def test_plinius_catalog_entries_name_our_packages_in_every_language(mod):
     assert mail.get_name() == "Mail"
     # The name in the app grid as salutations' PKGBUILD sets it
     assert "Name=Mail" in (PKG / "salutations" / "PKGBUILD").read_text()
+    # The standalone apps: name, summary and description in every language, launched by their
+    # own desktop id, from the repository their PKGBUILD builds
+    for app_id, pkg, de in (("de.cais.Warnings", "warnings-de", "Warnungen"),
+                            ("de.cais.WeatherRadar", "weather-radar-de", "Wetterradar")):
+        cpt = next(c for c in cpts if c.get_id() == app_id)
+        assert cpt.get_pkgname() == pkg
+        launchable = cpt.get_launchable(mod.AppStream.LaunchableKind.DESKTOP_ID).get_entries()
+        assert launchable == [app_id + ".desktop"]
+        for lang in LANGS:
+            cpt.set_context_locale(lang)
+            assert cpt.get_name() and cpt.get_summary() and cpt.get_description(), (app_id, lang)
+        cpt.set_context_locale("de")
+        assert cpt.get_name() == de
+        homepage = cpt.get_url(mod.AppStream.UrlKind.HOMEPAGE)
+        assert f'url="{homepage}"' in (PKG / pkg / "PKGBUILD").read_text()
+
+
+def test_standalone_apps_offered_but_not_preinstalled(mod, catalog):
+    # Below "# Not preinstalled": the image builders stop there, plinius-software offers them
+    listed = (PKG / "plinius-apps" / "recommended.list").read_text().splitlines()
+    offered = listed[listed.index("# Not preinstalled"):]
+    for pkg in ("warnings-de", "weather-radar-de"):
+        assert pkg in offered and listed.count(pkg) == 1
+    sl = ["plinius warnings-de 0.1-1", "plinius weather-radar-de 0.1-1"]
+    window = types.SimpleNamespace(shown={mod.PHONE, mod.SCALED})
+    cpts = plinius_catalog(mod)
+    apps, _pool = catalog(cpts, sl=sl, recommended=["warnings-de", "weather-radar-de"])
+    for app_id in ("de.cais.Warnings", "de.cais.WeatherRadar"):
+        app = next(a for a in apps if a.id == app_id)
+        assert not app.installed and app.recommended and app.rating == mod.PHONE
+        assert mod.in_category(app, "recommended") and mod.Window.offered(window, app)
 
 
 def test_plinius_catalog_icon_until_the_app_is_installed(mod, tmp_path):
     # AppStream looks for cached icons next to the catalog: icons/<origin>/<size>/ (on the phone
     # /usr/share/swcatalog/icons/plinius/), where plinius-software installs them
     pkgbuild = (PKG / "plinius-software" / "PKGBUILD").read_text()
-    assert '"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/net.dunevent.Salutations.png"' in pkgbuild
+    for app_id in ("net.dunevent.Salutations", "de.cais.Warnings", "de.cais.WeatherRadar"):
+        assert f'"$pkgdir/usr/share/swcatalog/icons/plinius/${{s}}x$s/{app_id}.png"' in pkgbuild
     assert "for s in 64 128; do" in pkgbuild
     shutil.copy(CATALOG, tmp_path / "plinius.xml")
     for size in (64, 128):

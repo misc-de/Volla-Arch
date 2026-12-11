@@ -45,3 +45,8 @@ secrets
 plinius-retro-games
 # Android apps in a container; Settings > Apps > Android sets it up
 waydroid-plinius
+# Warnings of civil protection, weather, flood centers and police for saved places in Germany
+# (NINA); adds to cell broadcast, which warns only where the phone is
+warnings-de
+# Rain radar with forecast, weather warnings and pollen for Germany (DWD), next to GNOME Weather
+weather-radar-de

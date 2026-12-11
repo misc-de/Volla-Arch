@@ -120,4 +120,159 @@
       <content_attribute id="social-chat">intense</content_attribute>
     </content_rating>
   </component>
+  <component type="desktop-application">
+    <id>de.cais.Warnings</id>
+    <pkgname>warnings-de</pkgname>
+    <!-- NINA's warnings for saved places; adds to cell broadcast, which warns only where the
+         phone is -->
+    <name>Warnings</name>
+    <name xml:lang="de">Warnungen</name>
+    <name xml:lang="es">Avisos</name>
+    <name xml:lang="fr">Alertes</name>
+    <name xml:lang="it">Allerte</name>
+    <name xml:lang="nl">Waarschuwingen</name>
+    <name xml:lang="pl">Ostrzeżenia</name>
+    <name xml:lang="pt">Alertas</name>
+    <name xml:lang="ru">Предупреждения</name>
+    <summary>Civil protection, weather, flood and police warnings for your places</summary>
+    <summary xml:lang="de">Warnungen von Bevölkerungsschutz, Wetterdienst, Hochwasser und Polizei für deine Orte</summary>
+    <summary xml:lang="es">Avisos de protección civil, tiempo, inundaciones y policía para tus lugares</summary>
+    <summary xml:lang="fr">Alertes de protection civile, météo, crues et police pour vos lieux</summary>
+    <summary xml:lang="it">Allerte di protezione civile, meteo, piene e polizia per i tuoi luoghi</summary>
+    <summary xml:lang="nl">Waarschuwingen van civiele bescherming, weer, hoogwater en politie voor jouw plaatsen</summary>
+    <summary xml:lang="pl">Ostrzeżenia ochrony ludności, pogodowe, powodziowe i policji dla twoich miejsc</summary>
+    <summary xml:lang="pt">Alertas de proteção civil, meteorologia, cheias e polícia para os teus lugares</summary>
+    <summary xml:lang="ru">Предупреждения гражданской защиты, о погоде, паводках и от полиции для ваших мест</summary>
+    <description>
+      <p>Warnings shows what is in force where you are and at places you care about, such as where your parents live: warnings of civil protection, KATWARN, BIWAPP, the German Weather Service, the flood centers and the police, from the NINA service of the federal government.</p>
+      <p>New warnings come as notifications, also while the app is closed; weather warnings only from the level you choose. For places in Germany.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Warnungen zeigt, was dort gilt, wo du bist, und an Orten, die dir wichtig sind, etwa wo deine Eltern wohnen: Warnungen des Bevölkerungsschutzes, KATWARN, BIWAPP, des Deutschen Wetterdienstes, der Hochwasserzentralen und der Polizei, aus dem NINA-Dienst des Bundes.</p>
+      <p>Neue Warnungen kommen als Benachrichtigung, auch wenn die App geschlossen ist; Wetterwarnungen erst ab der gewählten Stufe. Für Orte in Deutschland.</p>
+    </description>
+    <description xml:lang="es">
+      <p>Avisos muestra lo que está vigente donde estás y en los lugares que te importan, como donde viven tus padres: avisos de protección civil, KATWARN, BIWAPP, del Servicio Meteorológico Alemán, de los centros de inundaciones y de la policía, del servicio NINA del gobierno federal.</p>
+      <p>Los avisos nuevos llegan como notificaciones, también con la aplicación cerrada; los avisos meteorológicos solo a partir del nivel que elijas. Para lugares en Alemania.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Alertes montre ce qui est en vigueur là où vous êtes et dans les lieux qui comptent pour vous, comme là où vivent vos parents : alertes de la protection civile, KATWARN, BIWAPP, du service météorologique allemand, des centres de crues et de la police, issues du service NINA de l’État fédéral.</p>
+      <p>Les nouvelles alertes arrivent en notification, même lorsque l’application est fermée ; les alertes météo seulement à partir du niveau choisi. Pour des lieux en Allemagne.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Allerte mostra ciò che è in vigore dove ti trovi e nei luoghi che ti stanno a cuore, come dove vivono i tuoi genitori: allerte della protezione civile, KATWARN, BIWAPP, del servizio meteorologico tedesco, dei centri piene e della polizia, dal servizio NINA del governo federale.</p>
+      <p>Le nuove allerte arrivano come notifiche, anche ad app chiusa; le allerte meteo solo dal livello scelto. Per luoghi in Germania.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>Waarschuwingen toont wat er geldt waar je bent en op plaatsen die je belangrijk vindt, zoals waar je ouders wonen: waarschuwingen van de civiele bescherming, KATWARN, BIWAPP, de Duitse weerdienst, de hoogwatercentra en de politie, uit de NINA-dienst van de Duitse overheid.</p>
+      <p>Nieuwe waarschuwingen komen als melding, ook als de app gesloten is; weerwaarschuwingen pas vanaf het gekozen niveau. Voor plaatsen in Duitsland.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Ostrzeżenia pokazują, co obowiązuje tam, gdzie jesteś, i w miejscach, na których ci zależy, na przykład tam, gdzie mieszkają twoi rodzice: ostrzeżenia ochrony ludności, KATWARN, BIWAPP, niemieckiej służby meteorologicznej, centrów powodziowych i policji, z serwisu NINA rządu federalnego.</p>
+      <p>Nowe ostrzeżenia przychodzą jako powiadomienia, także gdy aplikacja jest zamknięta; ostrzeżenia pogodowe dopiero od wybranego poziomu. Dla miejsc w Niemczech.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>Alertas mostra o que está em vigor onde estás e nos lugares que te importam, como onde vivem os teus pais: alertas da proteção civil, KATWARN, BIWAPP, do serviço meteorológico alemão, dos centros de cheias e da polícia, do serviço NINA do governo federal.</p>
+      <p>Os novos alertas chegam como notificações, também com a aplicação fechada; os alertas meteorológicos só a partir do nível escolhido. Para lugares na Alemanha.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>«Предупреждения» показывают, что действует там, где вы находитесь, и в важных для вас местах, например там, где живут ваши родители: предупреждения гражданской защиты, KATWARN, BIWAPP, Немецкой метеослужбы, паводковых центров и полиции из службы NINA федерального правительства.</p>
+      <p>Новые предупреждения приходят уведомлениями, даже когда приложение закрыто; предупреждения о погоде — только начиная с выбранного уровня. Для мест в Германии.</p>
+    </description>
+    <!-- The theme's icon exists only once the app is installed; until then the catalog's own,
+         drawn from the same file when plinius-software is built -->
+    <icon type="stock">de.cais.Warnings</icon>
+    <icon type="cached" width="64" height="64">de.cais.Warnings.png</icon>
+    <icon type="cached" width="128" height="128">de.cais.Warnings.png</icon>
+    <categories>
+      <category>Utility</category>
+    </categories>
+    <launchable type="desktop-id">de.cais.Warnings.desktop</launchable>
+    <project_license>MIT</project_license>
+    <url type="homepage">https://github.com/misc-de/Warnings</url>
+    <developer id="de.cais">
+      <name>misc-de</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <content_rating type="oars-1.1"/>
+  </component>
+  <component type="desktop-application">
+    <id>de.cais.WeatherRadar</id>
+    <pkgname>weather-radar-de</pkgname>
+    <!-- The DWD's rain radar with forecast, weather warnings and pollen, next to GNOME Weather -->
+    <name>Weather Radar</name>
+    <name xml:lang="de">Wetterradar</name>
+    <name xml:lang="es">Radar meteorológico</name>
+    <name xml:lang="fr">Radar météo</name>
+    <name xml:lang="it">Radar meteo</name>
+    <name xml:lang="nl">Weerradar</name>
+    <name xml:lang="pl">Radar pogodowy</name>
+    <name xml:lang="pt">Radar meteorológico</name>
+    <name xml:lang="ru">Метеорадар</name>
+    <summary>Rain radar with forecast, weather warnings and pollen for Germany</summary>
+    <summary xml:lang="de">Regenradar mit Vorhersage, Wetterwarnungen und Pollenflug für Deutschland</summary>
+    <summary xml:lang="es">Radar de lluvia con previsión, avisos meteorológicos y polen para Alemania</summary>
+    <summary xml:lang="fr">Radar de pluie avec prévision, alertes météo et pollen pour l'Allemagne</summary>
+    <summary xml:lang="it">Radar della pioggia con previsione, allerte meteo e pollini per la Germania</summary>
+    <summary xml:lang="nl">Regenradar met verwachting, weerwaarschuwingen en pollen voor Duitsland</summary>
+    <summary xml:lang="pl">Radar opadów z prognozą, ostrzeżenia pogodowe i pyłki dla Niemiec</summary>
+    <summary xml:lang="pt">Radar de chuva com previsão, alertas meteorológicos e pólen para a Alemanha</summary>
+    <summary xml:lang="ru">Радар осадков с прогнозом, предупреждения о погоде и пыльца для Германии</summary>
+    <description>
+      <p>The rain radar of the German Weather Service on a map of Germany: the last hour and almost two hours of forecast, to step through or play as an animation.</p>
+      <p>Also the weather warnings for your place and the pollen forecast of the next days, with a notification in the morning when your pollen are expected.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Das Regenradar des Deutschen Wetterdienstes auf einer Deutschlandkarte: die letzte Stunde und knapp zwei Stunden Vorhersage, Bild für Bild oder als Animation.</p>
+      <p>Dazu die Wetterwarnungen für deinen Ort und der Pollenflug der nächsten Tage, mit einer Benachrichtigung am Morgen, wenn deine Pollen erwartet werden.</p>
+    </description>
+    <description xml:lang="es">
+      <p>El radar de lluvia del Servicio Meteorológico Alemán en un mapa de Alemania: la última hora y casi dos horas de previsión, imagen a imagen o como animación.</p>
+      <p>Además, los avisos meteorológicos de tu lugar y la previsión de polen de los próximos días, con una notificación por la mañana cuando se espera tu polen.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Le radar de pluie du service météorologique allemand sur une carte de l’Allemagne : la dernière heure et près de deux heures de prévision, image par image ou en animation.</p>
+      <p>Ainsi que les alertes météo de votre lieu et la prévision des pollens des prochains jours, avec une notification le matin quand vos pollens sont attendus.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Il radar della pioggia del servizio meteorologico tedesco su una mappa della Germania: l’ultima ora e quasi due ore di previsione, immagine per immagine o come animazione.</p>
+      <p>Inoltre le allerte meteo del tuo luogo e la previsione dei pollini dei prossimi giorni, con una notifica al mattino quando sono attesi i tuoi pollini.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>De regenradar van de Duitse weerdienst op een kaart van Duitsland: het laatste uur en bijna twee uur verwachting, beeld voor beeld of als animatie.</p>
+      <p>Daarbij de weerwaarschuwingen voor jouw plaats en de pollenverwachting voor de komende dagen, met een melding in de ochtend als jouw pollen verwacht worden.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Radar opadów niemieckiej służby meteorologicznej na mapie Niemiec: ostatnia godzina i prawie dwie godziny prognozy, klatka po klatce lub jako animacja.</p>
+      <p>Do tego ostrzeżenia pogodowe dla twojego miejsca i prognoza pylenia na najbliższe dni, z powiadomieniem rano, gdy spodziewane są twoje pyłki.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>O radar de chuva do serviço meteorológico alemão num mapa da Alemanha: a última hora e quase duas horas de previsão, imagem a imagem ou em animação.</p>
+      <p>E ainda os alertas meteorológicos do teu lugar e a previsão de pólen dos próximos dias, com uma notificação de manhã quando o teu pólen é esperado.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>Радар осадков Немецкой метеослужбы на карте Германии: последний час и почти два часа прогноза, по кадрам или в виде анимации.</p>
+      <p>А также предупреждения о погоде для вашего места и прогноз пыльцы на ближайшие дни с уведомлением утром, когда ожидается ваша пыльца.</p>
+    </description>
+    <!-- The theme's icon exists only once the app is installed; until then the catalog's own,
+         drawn from the same file when plinius-software is built -->
+    <icon type="stock">de.cais.WeatherRadar</icon>
+    <icon type="cached" width="64" height="64">de.cais.WeatherRadar.png</icon>
+    <icon type="cached" width="128" height="128">de.cais.WeatherRadar.png</icon>
+    <categories>
+      <category>Utility</category>
+    </categories>
+    <launchable type="desktop-id">de.cais.WeatherRadar.desktop</launchable>
+    <project_license>MIT</project_license>
+    <url type="homepage">https://github.com/misc-de/WeatherRadar</url>
+    <developer id="de.cais">
+      <name>misc-de</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <content_rating type="oars-1.1"/>
+  </component>
 </components>

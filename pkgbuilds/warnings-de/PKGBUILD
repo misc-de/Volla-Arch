@@ -1,0 +1,33 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=warnings-de
+pkgver=0.1
+pkgrel=1
+pkgdesc="Warnings of civil protection, weather service, flood centers and police for your places in Germany (NINA)"
+arch=(any)
+url="https://github.com/misc-de/Warnings"
+license=(MIT)
+# A standalone app (Meson, GTK 4, libadwaita); on the Plinius it is offered under "Recommended"
+# (plinius-apps' recommended.list, plinius-software's plinius.xml), not preinstalled. It adds to
+# cell broadcast, which warns where the phone is: saved places, and what goes out only through
+# the NINA apps. Its user timer (warnings-de-watch.timer, every 10 minutes) is on in every session
+# and does nothing until the app saved a place or the location; it looks up the location only
+# with "Always Allow" in Phosh's permission store.
+depends=(python python-gobject gtk4 libadwaita geoclue)
+makedepends=(git meson gettext)
+# Commit of the release: a tag can be moved later, a commit hash cannot.
+_commit=ebd63545c7e84af9bce7fc7ba841a73c88e98c6a  # 0.1
+source=("git+$url.git#commit=$_commit")
+sha256sums=('SKIP')
+
+build() {
+	arch-meson Warnings build
+	meson compile -C build
+}
+
+package() {
+	meson install -C build --destdir "$pkgdir"
+	# Compiled once here: the app's folder is not writable at run time
+	python -m compileall -q -d /usr/share/warnings-de "$pkgdir/usr/share/warnings-de"
+	install -Dm644 Warnings/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

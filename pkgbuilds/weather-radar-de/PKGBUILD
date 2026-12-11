@@ -1,0 +1,35 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=weather-radar-de
+pkgver=0.1
+pkgrel=1
+pkgdesc="Rain radar of the DWD with forecast on a map, weather warnings and pollen for Germany"
+arch=(any)
+url="https://github.com/misc-de/WeatherRadar"
+license=(MIT)
+# A standalone app (Meson, GTK 4, libadwaita, libshumate as in GNOME Maps); on the Plinius it is
+# offered under "Recommended" (plinius-apps' recommended.list, plinius-software's plinius.xml),
+# not preinstalled. It has what GNOME Weather lacks: the radar with two hours of forecast, the
+# DWD's weather warnings of the place and the pollen forecast. Its user timer
+# (weather-radar-de-pollen.timer, hourly from 7 to 12 o'clock) is on in every session and does
+# nothing until the app saved its settings; it notifies at most once a day. Notifications of
+# warnings are left to warnings-de, so nothing comes twice.
+depends=(python python-gobject gtk4 libadwaita libshumate geoclue)
+makedepends=(git meson gettext)
+optdepends=('warnings-de: notifications of weather and civil protection warnings')
+# Commit of the release: a tag can be moved later, a commit hash cannot.
+_commit=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57  # 0.1
+source=("git+$url.git#commit=$_commit")
+sha256sums=('SKIP')
+
+build() {
+	arch-meson WeatherRadar build
+	meson compile -C build
+}
+
+package() {
+	meson install -C build --destdir "$pkgdir"
+	# Compiled once here: the app's folder is not writable at run time
+	python -m compileall -q -d /usr/share/weather-radar-de "$pkgdir/usr/share/weather-radar-de"
+	install -Dm644 WeatherRadar/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

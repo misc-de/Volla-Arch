@@ -420,6 +420,8 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | `schwupp` | [misc-de/Schwupp](https://github.com/misc-de/Schwupp) (own project) | MIT | none |
 | `muga` | [misc-de/Muga](https://github.com/misc-de/Muga) (own project) | MIT | none |
 | `emilia` | [misc-de/emilia](https://github.com/misc-de/emilia) (own project) | GPL-3.0-or-later | none |
+| `warnings-de` | [misc-de/Warnings](https://github.com/misc-de/Warnings) (own project) | MIT | none; offered under Recommended, not preinstalled |
+| `weather-radar-de` | [misc-de/WeatherRadar](https://github.com/misc-de/WeatherRadar) (own project) | MIT | none; offered under Recommended, not preinstalled |
 | `salutations` | [ajdunevent/Salutations](https://github.com/ajdunevent/Salutations) | GPL-3.0-or-later, its bindings of evolution-data-server LGPL-2.1-or-later | none (native instead of its Flatpak); the default for mailto links and saved messages |
 
 ### Embedded in the builds above
