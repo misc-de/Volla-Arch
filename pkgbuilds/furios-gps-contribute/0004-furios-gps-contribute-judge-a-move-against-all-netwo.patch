@@ -1,0 +1,114 @@
+From 6c96f6caebc9423c352e561c3b367a3fc8946465 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 04:57:14 +0100
+Subject: [PATCH] furios-gps-contribute: judge a move against all networks of
+ the place
+
+The pause after failed fixes could still not grow at night. A phone on a
+table indoors ran the receiver 28 times in 8.8 h, 2 min each time, every
+attempt without a fix, 5 to 12 minutes apart for hours (measured on a
+Volla Phone Plinius): the doubling kept starting anew.
+
+The cause is the test for a move. It compared the networks in range with
+those of the last failed attempt, scan against scan. Indoors most of them
+are weak, and nmcli's list of them changes from one scan to the next; the
+overlap of two scans at the same spot fell below 0.5 often enough that the
+phone read as moved, the count of failures went back to zero and the next
+pause was 3 minutes again.
+
+"Here" is now every network seen at the failed attempts since the last move
+(at most PLACE_MAX, the most recent), and a move is when less than half of
+the networks in range were seen there. A weak network coming and going no
+longer counts; leaving the building still does, once most networks around
+are new. The log line of a move says how much of the scan was known.
+---
+ tools/furios-gps-contribute | 45 ++++++++++++++++++++++++++++---------
+ 1 file changed, 34 insertions(+), 11 deletions(-)
+
+diff --git a/tools/furios-gps-contribute b/tools/furios-gps-contribute
+index 22be49c..ae212df 100755
+--- a/tools/furios-gps-contribute
++++ b/tools/furios-gps-contribute
+@@ -113,11 +113,19 @@ FIX_WAIT_S = int(os.environ.get("CONTRIB_FIX_WAIT", "120"))
+ # running for 1.5 h. A move cuts the pause short (MOVED_OVERLAP) and starts the
+ # doubling afresh, so a walk is not slept through however long the pause.
+ MISS_PAUSE_MAX_S = int(os.environ.get("CONTRIB_MISS_PAUSE_MAX", "21600"))
+-# Below this overlap with the networks of the last failed attempt the phone
+-# has gone somewhere else, and the pause is cut short. Looser than
+-# same_surroundings(): a flickering network at home must not read as a move,
+-# or the receiver would run every few minutes indoors.
++# When less than this share of the networks in range was seen at the failed
++# attempts here, the phone has gone somewhere else, and the pause is cut
++# short. "Here" is every network of those attempts together, not the last
++# scan alone: indoors most networks are weak, and nmcli's list of them changes
++# from one scan to the next. Compared scan by scan, half of them differed
++# often enough that a phone on a table read as moved, the doubling began
++# anew, and the receiver ran every 5 to 12 minutes all night (46 min in 8 h,
++# measured on a Volla Phone Plinius).
+ MOVED_OVERLAP = 0.5
++# Networks kept as "here" for that comparison, the most recently seen ones.
++# Enough for a block of flats; a bound so that a long stay does not grow the
++# state file without end.
++PLACE_MAX = 200
+ 
+ 
+ class GeolocationOff(Exception):
+@@ -494,6 +502,19 @@ def overlap(aps, before):
+     return len(now & before) / max(1, len(now | before))
+ 
+ 
++def known_share(aps, place):
++    """Share of the networks in range that were seen here before, 0 to 1."""
++    now = {a["macAddress"] for a in aps}
++    return len(now & set(place or [])) / max(1, len(now))
++
++
++def remember_place(place, aps):
++    """The networks of the failed attempts here, with these added."""
++    now = [a["macAddress"] for a in aps]
++    kept = [m for m in (place or []) if m not in set(now)]
++    return (kept + now)[-PLACE_MAX:]
++
++
+ def same_surroundings(aps, s):
+     """Do these access points look like the ones from last time?
+ 
+@@ -543,18 +564,20 @@ def measure(dry=False):
+ 
+     # Indoors there is never a fix, and looking for one every few minutes is
+     # the worst case for the battery: the receiver runs and finds nothing. So
+-    # a run of failures stretches the wait between attempts - unless the
+-    # networks around have changed since the last failed one: then the phone
++    # a run of failures stretches the wait between attempts - unless most
++    # networks around are new to the place of the failed ones: then the phone
+     # has moved, perhaps out of the building, and the next try is worth it.
+     misses = s.get("gnss_misses", 0)
++    place = s.get("miss_aps") if misses else None
+     if misses and not dry:
+         next_try = s.get("gnss_next_try", 0)
+-        moved = (s.get("miss_aps") is not None
+-                 and overlap(aps, s["miss_aps"]) < MOVED_OVERLAP)
+-        if moved:
+-            log("other networks than at the last failed fix - trying now")
++        share = known_share(aps, place)
++        if place and share < MOVED_OVERLAP:
++            log(f"other networks than at the failed fixes here ({share:.0%} of "
++                f"{len(aps)} seen there) - trying now")
+             # A new place: its first failure is not the tenth of the old one
+             misses = 0
++            place = None
+         elif time.time() < next_try:
+             log(f"skipped: {misses} fixes in a row came to nothing, "
+                 f"waiting {int((next_try - time.time())/60)} min")
+@@ -574,7 +597,7 @@ def measure(dry=False):
+         # (the exponent only bounded so that the number stays small).
+         delay = min(MISS_PAUSE_MAX_S, INTERVAL_S * (2 ** min(misses, 16)))
+         s["gnss_next_try"] = time.time() + delay
+-        s["miss_aps"] = [a["macAddress"] for a in aps]
++        s["miss_aps"] = remember_place(place, aps)
+         save_stats(s)
+         return None
+     s["gnss_misses"] = 0
+-- 
+2.56.1
+

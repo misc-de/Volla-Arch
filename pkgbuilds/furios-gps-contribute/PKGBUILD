@@ -2,7 +2,7 @@
 
 pkgname=furios-gps-contribute
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Contribute Wi-Fi observations with a GPS fix to beaconDB - off until switched on"
 arch=(any)
 url="https://github.com/misc-de/furios_gps"
@@ -26,23 +26,34 @@ source=("git+$url.git#commit=$_commit"
 	0002-furios-gps-contribute-give-a-cold-start-time-and-do-.patch
 	# After failed fixes at the same place the pause grows to 6 h, a move still tries at
 	# once (to be sent upstream)
-	0003-furios-gps-contribute-keep-the-receiver-off-while-th.patch)
+	0003-furios-gps-contribute-keep-the-receiver-off-while-th.patch
+	# A move is judged against every network of the failed attempts at the place, not the
+	# last scan alone: weak networks flickering indoors restarted the pauses all night
+	# (to be sent upstream)
+	0004-furios-gps-contribute-judge-a-move-against-all-netwo.patch
+	# Its stdout reaches the journal (stored at notice)
+	50-plinius-log-level.conf)
 sha256sums=('SKIP'
 	'83a92c48fbc3195625b944207018c5e29f184c8bf628929cc03b1fa3f08189ea'
 	'b9762dfa46ff389e32ba758e6fed6a139800c4319d5560e2e9ecf428ca1208ca'
-	'3b0ede0f9fbd1d4d5df4a38c239012d07b595ef9afffbd282bb645b3a6c67e0b')
+	'3b0ede0f9fbd1d4d5df4a38c239012d07b595ef9afffbd282bb645b3a6c67e0b'
+	'1af1d57ec55b6bcdc0548df915a6e12860e70dea3ec3c61006f27856ea04d677'
+	'51984746aeab8a26032124733d7d43e4e0d4b451349e0b889e1892df05722ab5')
 
 prepare() {
 	cd furios_gps
 	patch -Np1 -i "$srcdir/0001-wait-past-geoclue-s-cached-location-for-a-fresh-fix.patch"
 	patch -Np1 -i "$srcdir/0002-furios-gps-contribute-give-a-cold-start-time-and-do-.patch"
 	patch -Np1 -i "$srcdir/0003-furios-gps-contribute-keep-the-receiver-off-while-th.patch"
+	patch -Np1 -i "$srcdir/0004-furios-gps-contribute-judge-a-move-against-all-netwo.patch"
 }
 
 package() {
 	cd furios_gps
 	install -Dm755 tools/furios-gps-contribute -t "$pkgdir/usr/bin"
 	install -Dm644 systemd/furios-gps-contribute.service -t "$pkgdir/usr/lib/systemd/user"
+	install -Dm644 "$srcdir/50-plinius-log-level.conf" \
+		-t "$pkgdir/usr/lib/systemd/user/furios-gps-contribute.service.d"
 	install -Dm644 README.md NOTICE -t "$pkgdir/usr/share/doc/$pkgname"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }
