@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 17:32:19 +0100
+Subject: [PATCH] Bluetooth: MGMT: report the ISO Broadcaster and Sync Receiver
+ settings
+
+BlueZ offers a broadcast source endpoint (Auracast, BAP broadcast)
+only when the adapter's current settings carry ISO Broadcaster, and a
+broadcast sink only with ISO Sync Receiver (profiles/audio/media.c,
+experimental_broadcaster_ep_supported()). 6.1 knows neither setting,
+so PipeWire's bap_bcast_source role fails: bluetoothd answers its
+RegisterApplication with "No object received".
+
+The controller has both LE features (bits 30 and 31), and the ISO
+socket of 6.1 sends a broadcast through HCI (measured on the phone:
+BIG created, HCI data path set up, 966 of 966 BIS packets completed).
+
+Set the two bits from the LE features as 6.6 does, in the current
+settings and, so current stays a part of supported, in the supported
+settings too. Only defines and two settings functions change; no type
+the vendor modules see.
+---
+ include/net/bluetooth/hci.h      |  1 +
+ include/net/bluetooth/hci_core.h |  1 +
+ include/net/bluetooth/mgmt.h     |  2 ++
+ net/bluetooth/mgmt.c             | 12 ++++++++++++
+ 4 files changed, 16 insertions(+)
+
+diff --git a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
+index 1c8555a..4e130b1 100644
+--- a/include/net/bluetooth/hci.h
++++ b/include/net/bluetooth/hci.h
+@@ -595,6 +595,7 @@ enum {
+ #define HCI_LE_CIS_CENTRAL		0x10
+ #define HCI_LE_CIS_PERIPHERAL		0x20
+ #define HCI_LE_ISO_BROADCASTER		0x40
++#define HCI_LE_ISO_SYNC_RECEIVER	0x80
+ 
+ /* Connection modes */
+ #define HCI_CM_ACTIVE	0x0000
+diff --git a/include/net/bluetooth/hci_core.h b/include/net/bluetooth/hci_core.h
+index 7248e23..b92890d 100644
+--- a/include/net/bluetooth/hci_core.h
++++ b/include/net/bluetooth/hci_core.h
+@@ -1816,6 +1816,7 @@ void hci_conn_del_sysfs(struct hci_conn *conn);
+ #define cis_peripheral_capable(dev) \
+ 	((dev)->le_features[3] & HCI_LE_CIS_PERIPHERAL)
+ #define bis_capable(dev) ((dev)->le_features[3] & HCI_LE_ISO_BROADCASTER)
++#define sync_recv_capable(dev) ((dev)->le_features[3] & HCI_LE_ISO_SYNC_RECEIVER)
+ 
+ #define mws_transport_config_capable(dev) (((dev)->commands[30] & 0x08) && \
+ 	(!test_bit(HCI_QUIRK_BROKEN_MWS_TRANSPORT_CONFIG, &(dev)->quirks)))
+diff --git a/include/net/bluetooth/mgmt.h b/include/net/bluetooth/mgmt.h
+index a4b1664..e083f0f 100644
+--- a/include/net/bluetooth/mgmt.h
++++ b/include/net/bluetooth/mgmt.h
+@@ -111,6 +111,8 @@ struct mgmt_rp_read_index_list {
+ #define MGMT_SETTING_WIDEBAND_SPEECH	BIT(17)
+ #define MGMT_SETTING_CIS_CENTRAL	BIT(18)
+ #define MGMT_SETTING_CIS_PERIPHERAL	BIT(19)
++#define MGMT_SETTING_ISO_BROADCASTER	BIT(20)
++#define MGMT_SETTING_ISO_SYNC_RECEIVER	BIT(21)
+ 
+ #define MGMT_OP_READ_INFO		0x0004
+ #define MGMT_READ_INFO_SIZE		0
+diff --git a/net/bluetooth/mgmt.c b/net/bluetooth/mgmt.c
+index cf0dc4e..80081fc 100644
+--- a/net/bluetooth/mgmt.c
++++ b/net/bluetooth/mgmt.c
+@@ -861,6 +861,12 @@ static u32 get_supported_settings(struct hci_dev *hdev)
+ 	if (cis_peripheral_capable(hdev))
+ 		settings |= MGMT_SETTING_CIS_PERIPHERAL;
+ 
++	if (bis_capable(hdev))
++		settings |= MGMT_SETTING_ISO_BROADCASTER;
++
++	if (sync_recv_capable(hdev))
++		settings |= MGMT_SETTING_ISO_SYNC_RECEIVER;
++
+ 	settings |= MGMT_SETTING_PHY_CONFIGURATION;
+ 
+ 	return settings;
+@@ -937,6 +943,12 @@ static u32 get_current_settings(struct hci_dev *hdev)
+ 	if (cis_peripheral_capable(hdev))
+ 		settings |= MGMT_SETTING_CIS_PERIPHERAL;
+ 
++	if (bis_capable(hdev))
++		settings |= MGMT_SETTING_ISO_BROADCASTER;
++
++	if (sync_recv_capable(hdev))
++		settings |= MGMT_SETTING_ISO_SYNC_RECEIVER;
++
+ 	return settings;
+ }
+ 

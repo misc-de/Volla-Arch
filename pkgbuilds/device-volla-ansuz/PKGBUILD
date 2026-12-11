@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=114
+pkgrel=115
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -136,6 +136,7 @@ source=(
 	plinius-drop-setuid
 	50-plinius-udisks-loop.rules
 	90-plinius-no-binder.conf
+	bluetooth-le-audio.conf
 	73-plinius-seat-late-noacl.rules
 	plinius-dev-acl
 	plinius-dev-acl.service
@@ -145,8 +146,7 @@ source=(
 	plinius-user-agent.sh
 	plinius-user-agent.sudoers
 	halium-sysfs-perms.rc)
-sha256sums=(
-	'ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
+sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'a57351d5f4a5215df6dce38679b9de851a71fe9d26ce5a90381ab3ea463c6660'
 	'c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
 	'c66d0dbe1a21d368d72215222f4fcdc8e2f53ddbb078d86603555fdfd28c9cc5'
@@ -246,6 +246,7 @@ sha256sums=(
 	'd7158f51d84027ce9c2bd93ff9ffe674bdb09f1bcb5b5a5161f065fb274fc32c'
 	'868568857e79e3a9362884f0c5a0c7cae49d96282eb266d88ed7fa6286d6e123'
 	'f25d84776135779d0ad9d1a9476b275b8a3d5b04dfaaf7b620e09bc50865d7d5'
+	'2d31437ee93fa8598784e6c3752e4c8dcdb579e05a26bcf68112c690af97d895'
 	'884b46efdb8c2d3958c1b02d9bbc53a07f48a219b9cb5c749aff95536527455a'
 	'32ce5f28c5a4c33e474c57fb437ceece7fec905bf5e1773fea6f6e0291de0bd5'
 	'a8dd8c7420c0f1ee953fa478b97d54c2be5e05f3db16a9240395e9380cd0c406'
@@ -377,6 +378,8 @@ package() {
 	# Bluetooth: bluebinder after the container, address from NVRAM
 	install -Dm755 droid-get-bt-address.sh -t "$pkgdir/usr/bin/droid"
 	install -Dm644 bluebinder-plinius.conf "$pkgdir/usr/lib/systemd/system/bluebinder.service.d/plinius.conf"
+	# BlueZ with LE Audio and the kernel's ISO socket (Auracast)
+	install -Dm644 bluetooth-le-audio.conf "$pkgdir/usr/lib/systemd/system/bluetooth.service.d/50-plinius-le-audio.conf"
 	# Play, pause and next from a car or headset (AVRCP) reach the media players: BlueZ only knows
 	# players registered with it, and mpris-proxy does that for MPRIS. Arch ships the unit disabled
 	install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"

@@ -52,6 +52,10 @@
 # (uid 1000-60000) without CAP_MAC_ADMIN may not change its AppArmor profile, so a label names a
 # program; system accounts (systemd's AppArmorProfile= after User=) and queries keep it.
 #
+# 6.1.194-5, patch 0014 (no CVE, docs/PLAN-AURACAST.md): the management interface reports the
+# controller's ISO Broadcaster and Sync Receiver LE features as the settings BlueZ checks before it
+# offers a broadcast source or sink endpoint (Auracast), with the bits BlueZ's lib/mgmt.h has.
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -857,3 +861,22 @@ def test_apparmor_unconfined_regular_user_cannot_choose_a_profile(trees):
     assert guard < body.index("aa_replace_current_label(") and guard < body.index("aa_set_current_onexec(")
     # change_hat stays refused to every unconfined task, as before
     assert 'info = "unconfined can not change_hat";' in function(src, "aa_change_hat")
+
+
+def test_mgmt_reports_iso_broadcaster_and_sync_receiver(trees):
+    _, new, _ = trees
+    # The values of BlueZ (lib/mgmt.h) and of the Core spec's LE feature bits 30 and 31
+    mgmt_h = (new / "include/net/bluetooth/mgmt.h").read_text()
+    assert re.search(r"^#define MGMT_SETTING_ISO_BROADCASTER\tBIT\(20\)$", mgmt_h, re.M)
+    assert re.search(r"^#define MGMT_SETTING_ISO_SYNC_RECEIVER\tBIT\(21\)$", mgmt_h, re.M)
+    hci_h = (new / "include/net/bluetooth/hci.h").read_text()
+    assert re.search(r"^#define HCI_LE_ISO_BROADCASTER\t+0x40$", hci_h, re.M)
+    assert re.search(r"^#define HCI_LE_ISO_SYNC_RECEIVER\t+0x80$", hci_h, re.M)
+    core = (new / "include/net/bluetooth/hci_core.h").read_text()
+    assert "#define sync_recv_capable(dev) ((dev)->le_features[3] & HCI_LE_ISO_SYNC_RECEIVER)\n" in core
+    src = (new / "net/bluetooth/mgmt.c").read_text()
+    # BlueZ checks the current settings; supported keeps current a part of it
+    for name in ("get_supported_settings", "get_current_settings"):
+        body = function(src, name)
+        assert "\tif (bis_capable(hdev))\n\t\tsettings |= MGMT_SETTING_ISO_BROADCASTER;\n" in body, name
+        assert "\tif (sync_recv_capable(hdev))\n\t\tsettings |= MGMT_SETTING_ISO_SYNC_RECEIVER;\n" in body, name
