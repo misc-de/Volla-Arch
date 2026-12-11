@@ -2,7 +2,7 @@
 
 pkgname=salutations
 pkgver=0.6.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Mail for GNOME Online Accounts, adaptive for the phone, the mail app of the Plinius"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/ajdunevent/Salutations"
@@ -17,9 +17,11 @@ optdepends=('gnupg: signing and encrypting with OpenPGP')
 # Commit of the release: a tag can be moved later, a commit hash cannot.
 _commit=cfbb58cd9d71df3aa7454a7dcb6dfcc0c7881633  # v0.6.0
 source=("git+$url.git#commit=$_commit"
-	phosh-mimeapps.list)
+	phosh-mimeapps.list
+	0001-window-Keep-the-thread-locals-off-bionic-s-TLS-slots.patch)
 sha256sums=('SKIP'
-	'aa5dca916fc8183c19c9ea2c14c5b280bf4f4bab62ace5a6d419a9d2d71c0e20')
+	'aa5dca916fc8183c19c9ea2c14c5b280bf4f4bab62ace5a6d419a9d2d71c0e20'
+	'30ef6f097047fc75cf07b22347949f10a81473b8b555cc5e2907ecde1bbe659f')
 # Upgrades must not overwrite a default the user changed
 backup=(etc/xdg/phosh-mimeapps.list)
 
@@ -31,6 +33,9 @@ _name_mail() {
 }
 
 prepare() {
+	# The window's own TLS starts at tp+64, off the bionic slots Mali's GL driver writes:
+	# otherwise opening an account's settings crashed
+	patch -d Salutations -Np1 -i "$srcdir/0001-window-Keep-the-thread-locals-off-bionic-s-TLS-slots.patch"
 	cd Salutations
 	# Fetch the crates now, not during the build
 	CARGO_HOME="$srcdir/cargo-home" \

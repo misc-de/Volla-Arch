@@ -1,0 +1,77 @@
+From 81009da368bcc10084bbd21cde3a686e63f03e2e Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 21:05:08 +0100
+Subject: [PATCH] window: Keep the thread-locals off bionic's TLS slots
+
+On aarch64 phones that reach their GPU through libhybris, the Android GL
+driver writes bionic's TLS slots tp+16..tp+63 with inline code. glibc puts
+the executable's own TLS block exactly there, so the window's first
+thread-locals shared memory with the GL context: opening an account's
+settings pushed onto the Unified Inbox rows, whose vector held the
+driver's pointers, and the window crashed (SIGSEGV).
+
+A thread-local aligned to 64 bytes makes the linker and glibc start the
+block at tp+64, past bionic's last slot.
+---
+ crates/salutations/src/bionic_tls.rs | 30 ++++++++++++++++++++++++++++
+ crates/salutations/src/main.rs       |  2 ++
+ 2 files changed, 32 insertions(+)
+ create mode 100644 crates/salutations/src/bionic_tls.rs
+
+diff --git a/crates/salutations/src/bionic_tls.rs b/crates/salutations/src/bionic_tls.rs
+new file mode 100644
+index 0000000..1ddd14a
+--- /dev/null
++++ b/crates/salutations/src/bionic_tls.rs
+@@ -0,0 +1,30 @@
++//! Keeps the window's thread-locals off the TLS slots of Android's bionic.
++//!
++//! On aarch64 glibc puts the executable's static TLS block right after the
++//! 16-byte TCB, at tp+16. On phones that reach their GPU through libhybris,
++//! the Android GL driver (Mali's libGLES) writes bionic's slots tp+16..tp+63
++//! (`TLS_SLOT_APP` .. `TLS_SLOT_ART_THREAD_SELF`, e.g. the current GL context
++//! in `TLS_SLOT_OPENGL`) with inline code. The first thread-locals of the
++//! window then share memory with them: the Unified Inbox rows of the
++//! preferences got the driver's pointers as their vector, and opening an
++//! account's settings crashed. An alignment of 64 makes both the linker and
++//! glibc start the block at tp+64, past bionic's last slot, as Android's own
++//! linker demands of arm64 executables.
++
++#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
++#[repr(align(64))]
++struct BionicTlsGap(#[allow(dead_code)] u8);
++
++#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
++thread_local! {
++    static BIONIC_TLS_GAP: BionicTlsGap = const { BionicTlsGap(0) };
++}
++
++/// Referenced from `main` so the link keeps the variable, and with it the
++/// alignment of the whole block.
++pub fn reserve() {
++    #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
++    BIONIC_TLS_GAP.with(|gap| {
++        std::hint::black_box(std::ptr::from_ref(gap));
++    });
++}
+diff --git a/crates/salutations/src/main.rs b/crates/salutations/src/main.rs
+index dc72007..237b11b 100644
+--- a/crates/salutations/src/main.rs
++++ b/crates/salutations/src/main.rs
+@@ -1,4 +1,5 @@
+ mod background;
++mod bionic_tls;
+ mod clock;
+ mod composer;
+ mod contact_menu;
+@@ -40,6 +41,7 @@ use salutations_core::edataserver::SourceRegistry;
+ /// The window process, started by the background process (the
+ /// `salutations` command), which it talks to over a private connection.
+ fn main() -> glib::ExitCode {
++    bionic_tls::reserve();
+     debug::init();
+     gio::resources_register_include!("salutations.gresource").expect("bundled resources");
+     if let Err(e) = salutations_core::init_window() {
+-- 
+2.56.1
+

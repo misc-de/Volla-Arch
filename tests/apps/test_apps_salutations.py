@@ -8,6 +8,7 @@ import configparser
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -202,3 +203,93 @@ def test_a_launcher_that_changed_stops_the_build(tmp_path):
 def test_the_package_renames_the_installed_launcher():
     package = re.search(r"^package\(\) \{\n(.*?)^\}", PKGBUILD.read_text(), re.S | re.M).group(1)
     assert '_name_mail "$pkgdir/usr/share/applications/net.dunevent.Salutations.desktop"' in package
+
+
+# The window's own TLS off bionic's slots (patch 0001): on aarch64 glibc puts an executable's
+# static TLS at tp+16, where Mali's GL driver writes bionic's slots tp+16..tp+63 with inline
+# code. The patch's module is compiled for aarch64 with a thread-local like the preferences'
+# Unified Inbox rows (the one that crashed) and run under qemu-user, if the host has them.
+TLS_PATCH = SALUTATIONS / "0001-window-Keep-the-thread-locals-off-bionic-s-TLS-slots.patch"
+AARCH64_SYSROOT = "/usr/aarch64-linux-gnu"
+
+TLS_PROBE = """
+#[path = "bionic_tls.rs"]
+mod bionic_tls;
+use std::cell::RefCell;
+thread_local! { static ROWS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) }; }
+fn main() {
+    #[cfg(gap)]
+    bionic_tls::reserve();
+    let tp: usize;
+    unsafe { std::arch::asm!("mrs {}, tpidr_el0", out(reg) tp) };
+    ROWS.with(|r| println!("{}", r as *const _ as usize - tp));
+}
+"""
+
+
+def patch_files():
+    """{path: [lines added]} of the patch"""
+    files, current = {}, None
+    for line in TLS_PATCH.read_text().splitlines():
+        if line.startswith("+++ b/"):
+            current = files.setdefault(line[6:], [])
+        elif line.startswith("diff --git"):
+            current = None
+        elif current is not None and line.startswith("+"):
+            current.append(line[1:])
+    return files
+
+
+def test_the_window_reserves_the_gap_first():
+    files = patch_files()
+    assert set(files) == {"crates/salutations/src/bionic_tls.rs", "crates/salutations/src/main.rs"}
+    # Only the window: the background process draws nothing
+    assert files["crates/salutations/src/main.rs"] == ["mod bionic_tls;", "    bionic_tls::reserve();"]
+    hunk = TLS_PATCH.read_text().split("b/crates/salutations/src/main.rs")[-1]
+    assert "fn main() -> glib::ExitCode {\n+    bionic_tls::reserve();\n     debug::init();" in hunk
+
+
+def test_prepare_applies_the_patch():
+    prepare = re.search(r"^prepare\(\) \{\n(.*?)^\}", pkgbuild_text(), re.S | re.M).group(1)
+    assert f'patch -d Salutations -Np1 -i "$srcdir/{TLS_PATCH.name}"' in prepare
+    sources = re.search(r"source=\((.*?)\)", pkgbuild_text(), re.S).group(1).split()
+    sums = re.search(r"sha256sums=\((.*?)\)", pkgbuild_text(), re.S).group(1).split()
+    digest = hashlib.sha256(TLS_PATCH.read_bytes()).hexdigest()
+    assert sums[sources.index(TLS_PATCH.name)].strip("'") == digest
+
+
+@pytest.fixture(scope="module")
+def tls_offsets(tmp_path_factory):
+    rustc = shutil.which("rustc")
+    linker = shutil.which("aarch64-linux-gnu-gcc")
+    qemu = shutil.which("qemu-aarch64-static") or shutil.which("qemu-aarch64")
+    if not rustc or not linker or not qemu or not os.path.isdir(AARCH64_SYSROOT):
+        pytest.skip("no rustc, aarch64 cross linker, qemu-user or sysroot on the host")
+    targets = subprocess.run([rustc, "--print", "target-list"], capture_output=True, text=True).stdout
+    d = tmp_path_factory.mktemp("salutations-tls")
+    (d / "bionic_tls.rs").write_text("\n".join(patch_files()["crates/salutations/src/bionic_tls.rs"]) + "\n")
+    (d / "main.rs").write_text(TLS_PROBE)
+    offsets = {}
+    for name, cfg in (("gap", ["--cfg", "gap"]), ("plain", [])):
+        r = subprocess.run([rustc, "--edition", "2021", "-O", "-A", "warnings", "--check-cfg", "cfg(gap)",
+                            "--target", "aarch64-unknown-linux-gnu", "-C", f"linker={linker}", *cfg,
+                            "-o", str(d / name), str(d / "main.rs")], capture_output=True, text=True)
+        if r.returncode != 0 and "aarch64-unknown-linux-gnu" in targets and "can't find crate" in r.stderr:
+            pytest.skip("Rust's standard library for aarch64 is not installed")
+        assert r.returncode == 0, r.stderr
+        run = subprocess.run([qemu, "-L", AARCH64_SYSROOT, str(d / name)],
+                             capture_output=True, text=True, timeout=60)
+        assert run.returncode == 0, run.stderr
+        offsets[name] = int(run.stdout)
+    return offsets
+
+
+@pytest.mark.slow
+def test_with_the_gap_the_thread_locals_start_past_bionic_s_slots(tls_offsets):
+    assert tls_offsets["gap"] >= 64
+
+
+@pytest.mark.slow
+def test_without_it_they_lie_on_the_slots(tls_offsets):
+    # What crashed: the first thread-local at tp+16, on TLS_SLOT_APP..TLS_SLOT_OPENGL
+    assert tls_offsets["plain"] == 16
