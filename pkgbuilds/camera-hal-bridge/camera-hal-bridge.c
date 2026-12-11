@@ -107,7 +107,9 @@ static const struct size {
 #define BRIDGE_NAME "org.plinius.CameraBridge"
 #define BRIDGE_PATH "/org/plinius/CameraBridge"
 
-#define JPEG_QUALITY 95
+/* The HAL's JPEG and our HDR's: 88 against 95 halves a 16 MP photo nearly (−43 %) at SSIM 0.986–0.989
+ * against the 95 one (two photos, libjpeg's scale, which the HAL's sizes match) */
+#define JPEG_QUALITY 88
 #define PREVIEW_IMAGES 4
 #define HDR_FRAMES 3	  /* -HDR_EV, 0, +HDR_EV */
 #define HDR_EV 2

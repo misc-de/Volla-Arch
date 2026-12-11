@@ -909,7 +909,7 @@ def test_take_picture(start, bus, tmp_path):
     assert settings_of(b, "0", "still", since) == {
         "CONTROL_MODE": 1, "SCENE_MODE": 0, "AWB_MODE": 1, "AE_MODE": 1, "FLASH_MODE": 0,
         "AE_EXPOSURE_COMPENSATION": 0, "AF_MODE": 4, "AF_REGIONS": -1, "AE_REGIONS": -1,
-        "JPEG_QUALITY": 95, "JPEG_ORIENTATION": 90, "MTK_MFB_MODE": 0,
+        "JPEG_QUALITY": 88, "JPEG_ORIENTATION": 90, "MTK_MFB_MODE": 0,
         # no place given: none in the photo (-1: the entry removed)
         "GPS_COORDINATES": -1, "GPS_TIMESTAMP": -1}
     assert b.lines("ndk ACameraCaptureSession_capture", since) == ["ndk ACameraCaptureSession_capture 0 still n=1"]
