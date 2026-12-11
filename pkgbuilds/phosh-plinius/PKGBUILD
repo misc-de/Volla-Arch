@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=62
+pkgrel=63
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -206,6 +206,8 @@ source=(
 	0141-po-The-USB-tile-in-every-language.patch
 	0142-assistant-glow-Light-the-notch-while-the-voice-assis.patch
 	0143-notify-manager-The-notification-list-for-the-voice-a.patch
+	0144-lockscreen-A-camera-button-that-opens-the-camera-ove.patch
+	0145-po-The-lock-screen-s-camera-button-in-every-language.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -291,7 +293,7 @@ sha256sums=('SKIP'
 	'dc6fcf89e8c59742aec0e01143823856e8f24268991d54d21a30452fea2f0207'
 	'5006b8efedf47e753fdea49f95dd76c112fe8abd6647541a0631e09c5e14c9ea'
 	'1bd69a14176e1b6b7bdc5911fbf1058813c61cb07c3cdcaa496dafab2984c1df'
-	'9627add4a12e1a6082b038d0377c470edb45c21dd76c23a94e7b6b1aa3b7c84e'
+	'a5d864147ec93381ffef4d1c7b53f4b271ca70a47aad354c885756bb9cdf02fd'
 	'a8fcd469150acadd8dec4a6c7be4821db2c23edfd14c56d5813b25d00e85b1be'
 	'ee1a580a30584c92e2cb0b6ab47c89678fd58e09106bd5bcaa84ca7a117c2615'
 	'bb14a4b48cfbad71b350f9191e76066139e5bda46ca5405de1de0becc39a27f4'
@@ -356,6 +358,8 @@ sha256sums=('SKIP'
 	'e656044a02225b295b1d63791abb15ce67c0dd5725a72bbe0d759c623af55029'
 	'edd23938dddd873642a1e1bc4f4ad621c353241bc629ef6104ca2ef97547ebf5'
 	'dd1f02f5ae249c7f2d7c62a5e35c11b3bde7510ebbab90868f3f62a9f477ed20'
+	'3b5acf9e7046c7d4e664a261452fe6040f41b13577dfbafc2039a70a06550051'
+	'88240e51aa11e68f349706143bcc1927f5d1e807def09de50bcb08cd4160dbc9'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -722,6 +726,11 @@ prepare() {
 	# List, only for the owner of org.plinius.Assistant1 in plinius-ai-assistant.service of Phosh's
 	# user (whole cgroup path, by pidfd) and only while unlocked; app, summary, time, no bodies
 	patch -d phosh -Np1 -i "$srcdir/0143-notify-manager-The-notification-list-for-the-voice-a.patch"
+	# Lock screen: a camera button in the lower right corner (org.plinius.display lockscreen-camera)
+	# opens Snapshot over the lock screen without unlocking (its locked mode, snapshot-plinius;
+	# phoc-plinius 0053 shows it); without the camera always allowed, the PIN first
+	patch -d phosh -Np1 -i "$srcdir/0144-lockscreen-A-camera-button-that-opens-the-camera-ove.patch"
+	patch -d phosh -Np1 -i "$srcdir/0145-po-The-lock-screen-s-camera-button-in-every-language.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

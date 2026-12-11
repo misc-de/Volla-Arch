@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=25
+pkgrel=26
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -79,6 +79,7 @@ source=(
 	0050-view-The-area-a-window-left-on-a-screen-is-drawn-ane.patch
 	0051-seat-A-tap-from-a-virtual-touchscreen-wakes-a-dozing.patch
 	0052-server-Privileged-globals-only-for-clients-on-a-list.patch
+	0053-desktop-The-camera-opened-from-the-lock-screen-above-it.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -132,7 +133,8 @@ sha256sums=('SKIP'
 	'3d96afe561dcc9508ef43f023c8d3ccbba284d5672818044397f7df46cf24d31'
 	'7d6838de307f6a8bd497166029ccf18904503f6654a564fe587167fcdb354b61'
 	'ea14249fbeb51dee42d38f7cc85fb9f4118da6523e8670766cb79f68819af0e6'
-	'2f28cb86151f3bd39de1b413d3d8120f98eeecb156e4cecc84262ea73abc610a')
+	'78f30ee02e7ab87fb793577bd49e812bbd40b8e474bb02886f67ff127688ea5b'
+	'66476a15e3f89600e85acae08d4a08e4d3f61d0479cf4e70b846fea03f364151')
 
 prepare() {
 	# Place the subprojects where phoc's .wrap files expect them (no download during build)
@@ -285,6 +287,10 @@ prepare() {
 	# plinius-privileged.conf, and for the session phoc spawns; mode log (the default) only logs
 	# who binds what, enforce hides them (docs/PLAN-SANDBOX.md, B1)
 	patch -d phoc -Np1 -i "$srcdir/0052-server-Privileged-globals-only-for-clients-on-a-list.patch"
+	# The camera Phosh opens from its lock screen shows over it: the windows of the process the
+	# shell names (plinius_lock_camera_manager_v1, a privileged global) are drawn above the
+	# overlay layer and get the touches there; everything else stays under the lock screen
+	patch -d phoc -Np1 -i "$srcdir/0053-desktop-The-camera-opened-from-the-lock-screen-above-it.patch"
 }
 
 build() {

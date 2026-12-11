@@ -1,0 +1,918 @@
+From 7b417b7993b7ba8fdf498ce04219889449f216fb Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:35:10 +0100
+Subject: [PATCH 144/145] lockscreen: A camera button that opens the camera
+ over the lock screen
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Plinius: with org.plinius.display lockscreen-camera on (GNOME Settings ›
+Lock & Unlock › Camera on Lock Screen) the lock screen shows a camera
+button in its lower right corner. It opens the camera (Snapshot) over
+the lock screen without unlocking (lock-camera.c):
+
+Phosh starts the camera itself in its locked mode (SNAPSHOT_LOCKED=1:
+an instance of its own whose gallery shows only the pictures taken
+since and that opens no other app), puts it into an app scope as the
+app tracker does, and names its process to phoc
+(plinius_lock_camera_manager_v1, phoc-plinius 0053), which draws its
+windows over the lock screen and hands them the touches there. Every
+other window stays under the lock screen, the keyboard with it.
+
+Only for a camera allowed for good: access dialogs wait while the phone
+is locked and "Allow Once" ends with the lock, so the permission store
+must say "yes" for org.gnome.Snapshot (devices/camera). Otherwise the
+button asks for the PIN and opens the camera as usual once unlocked.
+
+The camera goes back under the lock screen at once and is asked to quit
+(killed after 5 s) when the screen goes off, on a call and on
+unlocking; its own close button ends it too. The button shows while the
+setting is on, Snapshot is installed and phoc has the global.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ protocol/meson.build                |   1 +
+ protocol/plinius-lock-camera-v1.xml |  35 ++
+ src/lock-camera.c                   | 511 ++++++++++++++++++++++++++++
+ src/lock-camera.h                   |  22 ++
+ src/lockscreen.c                    |  31 ++
+ src/meson.build                     |   1 +
+ src/phosh-wayland.c                 |  25 ++
+ src/phosh-wayland.h                 |   3 +
+ src/shell.c                         |   5 +
+ src/ui/lockscreen.ui                |  64 +++-
+ 10 files changed, 684 insertions(+), 14 deletions(-)
+ create mode 100644 protocol/plinius-lock-camera-v1.xml
+ create mode 100644 src/lock-camera.c
+ create mode 100644 src/lock-camera.h
+
+diff --git a/protocol/meson.build b/protocol/meson.build
+index 3007a1c1..d9594b22 100644
+--- a/protocol/meson.build
++++ b/protocol/meson.build
+@@ -14,6 +14,7 @@ wl_protos = [
+   ['phoc-device-state-unstable-v1.xml'],
+   ['phoc-layer-shell-effects-unstable-v1.xml'],
+   ['phosh-private.xml'],
++  ['plinius-lock-camera-v1.xml'],
+   ['virtual-keyboard-unstable-v1.xml'],
+   ['wlr-foreign-toplevel-management-unstable-v1.xml'],
+   ['wlr-gamma-control-unstable-v1.xml'],
+diff --git a/protocol/plinius-lock-camera-v1.xml b/protocol/plinius-lock-camera-v1.xml
+new file mode 100644
+index 00000000..9355bcf8
+--- /dev/null
++++ b/protocol/plinius-lock-camera-v1.xml
+@@ -0,0 +1,35 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="plinius_lock_camera_v1">
++  <copyright>
++    Copyright (C) 2026 misc-de
++
++    SPDX-License-Identifier: MIT
++  </copyright>
++
++  <interface name="plinius_lock_camera_manager_v1" version="1">
++    <description summary="the camera opened from the lock screen, over it">
++      The shell starts a camera from its lock screen and shows it over the lock screen
++      without unlocking. The compositor draws the windows of that one process above all
++      layer surfaces, the lock screen included, and hands them the touches and the pointer
++      there; every other window stays under the lock screen.
++
++      The process is named by its id: the shell starts it itself and knows it before the
++      camera connects, which no app id can say for sure (an app picks its own). Only the
++      shell may bind this global (a privileged one).
++    </description>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the manager">
++        A camera this manager object named goes back under the lock screen.
++      </description>
++    </request>
++
++    <request name="set_camera">
++      <description summary="the process whose windows show over the lock screen">
++        From now on the windows of the client with this process id show over the lock
++        screen; 0 ends it. The last request of any manager object counts.
++      </description>
++      <arg name="pid" type="int" summary="the camera's process id, 0 for none"/>
++    </request>
++  </interface>
++</protocol>
+diff --git a/src/lock-camera.c b/src/lock-camera.c
+new file mode 100644
+index 00000000..76a5ff3f
+--- /dev/null
++++ b/src/lock-camera.c
+@@ -0,0 +1,511 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phosh-lock-camera"
++
++#include "phosh-config.h"
++
++#include "lock-camera.h"
++
++#include "app-tracker.h"
++#include "calls-manager.h"
++#include "lockscreen-manager.h"
++#include "lockscreen.h"
++#include "phosh-wayland.h"
++#include "shell-priv.h"
++
++#include <gio/gdesktopappinfo.h>
++#include <libgnome-desktop/gnome-systemd.h>
++
++#include <signal.h>
++#include <sys/types.h>
++
++/**
++ * PhoshLockCamera:
++ *
++ * Plinius: the camera from the lock screen. The lock screen's camera button
++ * activates the shell's action "lock-camera.open". The camera (Snapshot) then
++ * opens over the lock screen without unlocking: Phosh starts it itself, in its
++ * locked mode (SNAPSHOT_LOCKED=1: a process of its own whose gallery shows only
++ * the pictures taken since, nothing that opens other apps), puts it into an
++ * app scope as any app Phosh starts, and names its process to the compositor
++ * (plinius_lock_camera_manager_v1, phoc-plinius), which draws its windows over
++ * the lock screen and hands them the touches there. Everything else stays
++ * under the lock screen.
++ *
++ * Only for a camera the user allowed for good: Phosh's access dialogs wait while
++ * the phone is locked (they would lie under the camera anyway), and "Allow Once"
++ * ends with the lock. So the permission store must say "yes" for the camera app
++ * (table devices, id camera, as xdg-desktop-portal reads it); otherwise the button
++ * asks for the PIN first and opens the camera as usual once unlocked.
++ *
++ * The camera ends, its window back under the lock screen at once and the process
++ * asked to quit (killed if it does not within a few seconds), when the screen
++ * goes off (the power button, the screen's timeout), on an active or incoming
++ * call (the lock screen shows it), and on unlocking. It also ends by itself: its
++ * close button.
++ *
++ * The action is enabled while org.plinius.display lockscreen-camera is on, the
++ * camera app is installed and the compositor has the global; the lock screen's
++ * button follows it.
++ */
++
++#define CAMERA_APP_ID    "org.gnome.Snapshot"
++#define CAMERA_DESKTOP   CAMERA_APP_ID ".desktop"
++#ifndef LOCK_CAMERA_EXEC
++#define LOCK_CAMERA_EXEC "snapshot"
++#endif
++#define LOCKED_ENV       "SNAPSHOT_LOCKED"
++#define DISPLAY_SCHEMA   "org.plinius.display"
++#define CAMERA_KEY       "lockscreen-camera"
++#define ACTION_NAME      "lock-camera.open"
++#ifndef LOCK_CAMERA_KILL_MS
++#define LOCK_CAMERA_KILL_MS 5000
++#endif
++
++#define PERMISSION_STORE_NAME      "org.freedesktop.impl.portal.PermissionStore"
++#define PERMISSION_STORE_PATH      "/org/freedesktop/impl/portal/PermissionStore"
++#define PERMISSION_STORE_INTERFACE "org.freedesktop.impl.portal.PermissionStore"
++
++enum {
++  PROP_0,
++  PROP_SHELL,
++  PROP_RUNNING,
++  PROP_LAST_PROP
++};
++static GParamSpec *props[PROP_LAST_PROP];
++
++struct _PhoshLockCamera {
++  GObject         parent;
++
++  PhoshShell     *shell;        /* unowned, outlives us */
++  GSettings      *settings;
++  GSimpleAction  *action;
++  GCancellable   *cancel;
++
++  GPid            pid;          /* the camera over the lock screen, 0: none */
++  guint           child_watch_id;
++  guint           kill_id;
++  gboolean        checking;     /* the permission store is being asked */
++  gboolean        after_unlock; /* open the camera as usual once unlocked */
++};
++
++G_DEFINE_TYPE (PhoshLockCamera, phosh_lock_camera, G_TYPE_OBJECT)
++
++
++/* Tell the compositor whose windows go over the lock screen; 0: nobody's */
++static void
++set_compositor_camera (GPid pid)
++{
++  struct plinius_lock_camera_manager_v1 *manager;
++
++  manager = phosh_wayland_get_plinius_lock_camera_manager_v1 (phosh_wayland_get_default ());
++  if (manager)
++    plinius_lock_camera_manager_v1_set_camera (manager, pid);
++}
++
++
++static gboolean
++on_kill_timeout (gpointer user_data)
++{
++  PhoshLockCamera *self = PHOSH_LOCK_CAMERA (user_data);
++
++  g_warning ("Camera %d did not quit, killing it", (int)self->pid);
++  kill (self->pid, SIGKILL);
++  self->kill_id = 0;
++  return G_SOURCE_REMOVE;
++}
++
++
++/* Back under the lock screen at once, the process asked to quit */
++static void
++end_camera (PhoshLockCamera *self, const char *why)
++{
++  if (self->pid == 0 || self->kill_id)
++    return;
++
++  g_debug ("Ending the camera over the lock screen: %s", why);
++  set_compositor_camera (0);
++  kill (self->pid, SIGTERM);
++  self->kill_id = g_timeout_add (LOCK_CAMERA_KILL_MS, on_kill_timeout, self);
++}
++
++
++static void
++on_child_exited (GPid pid, int status, gpointer user_data)
++{
++  PhoshLockCamera *self = PHOSH_LOCK_CAMERA (user_data);
++
++  g_debug ("Camera %d exited", (int)pid);
++  g_spawn_close_pid (pid);
++  self->child_watch_id = 0;
++  g_clear_handle_id (&self->kill_id, g_source_remove);
++  if (self->pid == pid) {
++    self->pid = 0;
++    set_compositor_camera (0);
++    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_RUNNING]);
++  }
++}
++
++
++static void
++on_scope_done (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++
++  if (!gnome_start_systemd_scope_finish (res, &err))
++    g_warning ("Camera not moved into an app scope: %s", err->message);
++}
++
++
++static void
++start_camera (PhoshLockCamera *self, GDBusConnection *bus)
++{
++  g_autoptr (GError) err = NULL;
++  g_auto (GStrv) envp = g_get_environ ();
++  char *argv[] = { (char *)LOCK_CAMERA_EXEC, NULL };
++  GPid pid;
++
++  envp = g_environ_setenv (envp, LOCKED_ENV, "1", TRUE);
++  /* Not a launch of the shell's app grid: no startup notification to finish */
++  envp = g_environ_unsetenv (envp, "DESKTOP_STARTUP_ID");
++  envp = g_environ_unsetenv (envp, "XDG_ACTIVATION_TOKEN");
++
++  if (!g_spawn_async (NULL, argv, envp, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
++                      &pid, &err)) {
++    g_warning ("Cannot start the camera: %s", err->message);
++    return;
++  }
++
++  g_debug ("Camera %d over the lock screen", (int)pid);
++  self->pid = pid;
++  self->child_watch_id = g_child_watch_add (pid, on_child_exited, self);
++  /* Before its first window: the compositor knows it when it maps */
++  set_compositor_camera (pid);
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_RUNNING]);
++
++  /* As the app tracker does for apps it launches: the portal knows the app by its scope */
++  gnome_start_systemd_scope (CAMERA_APP_ID, pid, "Camera launched from the lock screen", bus,
++                             self->cancel, on_scope_done, NULL);
++}
++
++
++/* The camera as any app: after unlocking, with its usual access dialog */
++static void
++launch_camera (PhoshLockCamera *self)
++{
++  g_autoptr (GDesktopAppInfo) info = g_desktop_app_info_new (CAMERA_DESKTOP);
++
++  if (info == NULL)
++    return;
++  phosh_app_tracker_launch_app_info (phosh_shell_get_app_tracker (self->shell), G_APP_INFO (info));
++}
++
++
++static gboolean
++can_open (PhoshLockCamera *self)
++{
++  return phosh_shell_get_locked (self->shell) &&
++    !(phosh_shell_get_state (self->shell) & PHOSH_STATE_BLANKED);
++}
++
++
++/* Whether the permission store allows the camera app the camera for good */
++static gboolean
++camera_allowed (GVariant *reply)
++{
++  g_autoptr (GVariant) perms = NULL;
++  g_autofree const char **values = NULL;
++
++  perms = g_variant_get_child_value (reply, 0);
++  if (!g_variant_lookup (perms, CAMERA_APP_ID, "^a&s", &values))
++    return FALSE;
++
++  return values[0] && g_str_equal (values[0], "yes");
++}
++
++
++static void
++on_looked_up (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  PhoshLockscreenManager *manager;
++  PhoshLockscreen *lockscreen;
++  PhoshLockCamera *self;
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GError) err = NULL;
++  gboolean allowed;
++
++  reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), res, &err);
++  if (g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++    return;
++
++  self = PHOSH_LOCK_CAMERA (user_data);
++  self->checking = FALSE;
++  allowed = reply && camera_allowed (reply);
++  if (err)
++    g_debug ("No camera permissions: %s", err->message);
++
++  /* The screen went off or the phone was unlocked meanwhile */
++  if (!can_open (self))
++    return;
++
++  if (allowed) {
++    start_camera (self, G_DBUS_CONNECTION (source));
++    return;
++  }
++
++  /* Not allowed for good: the PIN first, then the camera as usual */
++  g_debug ("Camera not allowed for good, asking for the PIN first");
++  self->after_unlock = TRUE;
++  manager = phosh_shell_get_lockscreen_manager (self->shell);
++  lockscreen = manager ? phosh_lockscreen_manager_get_lockscreen (manager) : NULL;
++  if (lockscreen)
++    phosh_lockscreen_set_page (lockscreen, PHOSH_LOCKSCREEN_PAGE_UNLOCK);
++}
++
++
++static void
++on_open_activated (GSimpleAction *action, GVariant *param, gpointer user_data)
++{
++  PhoshLockCamera *self = PHOSH_LOCK_CAMERA (user_data);
++  g_autoptr (GDBusConnection) bus = NULL;
++
++  if (!phosh_shell_get_locked (self->shell)) {
++    launch_camera (self);
++    return;
++  }
++
++  if (self->pid || self->checking || !can_open (self))
++    return;
++
++  bus = g_bus_get_sync (G_BUS_TYPE_SESSION, self->cancel, NULL);
++  if (bus == NULL)
++    return;
++
++  self->checking = TRUE;
++  g_dbus_connection_call (bus,
++                          PERMISSION_STORE_NAME,
++                          PERMISSION_STORE_PATH,
++                          PERMISSION_STORE_INTERFACE,
++                          "Lookup",
++                          g_variant_new ("(ss)", "devices", "camera"),
++                          G_VARIANT_TYPE ("(a{sas}v)"),
++                          G_DBUS_CALL_FLAGS_NONE,
++                          -1,
++                          self->cancel,
++                          on_looked_up,
++                          self);
++}
++
++
++static void
++update_enabled (PhoshLockCamera *self)
++{
++  g_autoptr (GDesktopAppInfo) info = g_desktop_app_info_new (CAMERA_DESKTOP);
++  gboolean enabled;
++
++  enabled = self->settings && g_settings_get_boolean (self->settings, CAMERA_KEY) && info &&
++    phosh_wayland_get_plinius_lock_camera_manager_v1 (phosh_wayland_get_default ());
++  g_simple_action_set_enabled (self->action, enabled);
++}
++
++
++static void
++on_locked_changed (PhoshLockCamera *self)
++{
++  if (phosh_shell_get_locked (self->shell))
++    return;
++
++  end_camera (self, "unlocked");
++  if (self->after_unlock) {
++    self->after_unlock = FALSE;
++    launch_camera (self);
++  }
++}
++
++
++static void
++on_shell_state_changed (PhoshLockCamera *self)
++{
++  if (!(phosh_shell_get_state (self->shell) & PHOSH_STATE_BLANKED))
++    return;
++
++  /* Put away: the PIN asked for the camera is not asked any more either */
++  self->after_unlock = FALSE;
++  end_camera (self, "the screen went off");
++}
++
++
++static void
++on_active_call_changed (PhoshLockCamera *self, GParamSpec *pspec, PhoshCallsManager *calls)
++{
++  if (phosh_calls_manager_get_active_call_handle (calls))
++    end_camera (self, "a call");
++}
++
++
++static GSettings *
++display_settings (void)
++{
++  GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
++  g_autoptr (GSettingsSchema) schema = NULL;
++
++  if (source)
++    schema = g_settings_schema_source_lookup (source, DISPLAY_SCHEMA, TRUE);
++  if (schema == NULL || !g_settings_schema_has_key (schema, CAMERA_KEY))
++    return NULL;
++
++  return g_settings_new (DISPLAY_SCHEMA);
++}
++
++
++static void
++phosh_lock_camera_set_property (GObject      *object,
++                                guint         property_id,
++                                const GValue *value,
++                                GParamSpec   *pspec)
++{
++  PhoshLockCamera *self = PHOSH_LOCK_CAMERA (object);
++
++  switch (property_id) {
++  case PROP_SHELL:
++    self->shell = g_value_get_object (value);
++    break;
++  default:
++    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
++    break;
++  }
++}
++
++
++static void
++phosh_lock_camera_get_property (GObject    *object,
++                                guint       property_id,
++                                GValue     *value,
++                                GParamSpec *pspec)
++{
++  PhoshLockCamera *self = PHOSH_LOCK_CAMERA (object);
++
++  switch (property_id) {
++  case PROP_SHELL:
++    g_value_set_object (value, self->shell);
++    break;
++  case PROP_RUNNING:
++    g_value_set_boolean (value, self->pid != 0);
++    break;
++  default:
++    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
++    break;
++  }
++}
++
++
++static void
++phosh_lock_camera_constructed (GObject *object)
++{
++  PhoshLockCamera *self = PHOSH_LOCK_CAMERA (object);
++  PhoshCallsManager *calls;
++
++  G_OBJECT_CLASS (phosh_lock_camera_parent_class)->constructed (object);
++
++  self->settings = display_settings ();
++  if (self->settings) {
++    g_signal_connect_object (self->settings, "changed::" CAMERA_KEY,
++                             G_CALLBACK (update_enabled), self, G_CONNECT_SWAPPED);
++  }
++
++  self->action = g_simple_action_new (ACTION_NAME, NULL);
++  g_signal_connect_object (self->action, "activate", G_CALLBACK (on_open_activated), self, 0);
++  update_enabled (self);
++  g_action_map_add_action (G_ACTION_MAP (self->shell), G_ACTION (self->action));
++
++  g_signal_connect_object (self->shell, "notify::locked",
++                           G_CALLBACK (on_locked_changed), self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (self->shell, "notify::shell-state",
++                           G_CALLBACK (on_shell_state_changed), self, G_CONNECT_SWAPPED);
++  calls = phosh_shell_get_calls_manager (self->shell);
++  if (calls) {
++    g_signal_connect_object (calls, "notify::active-call",
++                             G_CALLBACK (on_active_call_changed), self, G_CONNECT_SWAPPED);
++  }
++}
++
++
++static void
++phosh_lock_camera_dispose (GObject *object)
++{
++  PhoshLockCamera *self = PHOSH_LOCK_CAMERA (object);
++
++  g_cancellable_cancel (self->cancel);
++  g_clear_object (&self->cancel);
++
++  /* Phosh goes: so does the camera over its lock screen */
++  if (self->pid) {
++    set_compositor_camera (0);
++    kill (self->pid, SIGTERM);
++    self->pid = 0;
++  }
++  g_clear_handle_id (&self->child_watch_id, g_source_remove);
++  g_clear_handle_id (&self->kill_id, g_source_remove);
++
++  if (self->action && self->shell)
++    g_action_map_remove_action (G_ACTION_MAP (self->shell), ACTION_NAME);
++  g_clear_object (&self->action);
++  g_clear_object (&self->settings);
++
++  G_OBJECT_CLASS (phosh_lock_camera_parent_class)->dispose (object);
++}
++
++
++static void
++phosh_lock_camera_class_init (PhoshLockCameraClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++
++  object_class->constructed = phosh_lock_camera_constructed;
++  object_class->dispose = phosh_lock_camera_dispose;
++  object_class->set_property = phosh_lock_camera_set_property;
++  object_class->get_property = phosh_lock_camera_get_property;
++
++  props[PROP_SHELL] =
++    g_param_spec_object ("shell", "", "",
++                         PHOSH_TYPE_SHELL,
++                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
++  /**
++   * PhoshLockCamera:running:
++   *
++   * Whether the camera is over the lock screen
++   */
++  props[PROP_RUNNING] =
++    g_param_spec_boolean ("running", "", "",
++                          FALSE,
++                          G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
++
++  g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
++}
++
++
++static void
++phosh_lock_camera_init (PhoshLockCamera *self)
++{
++  self->cancel = g_cancellable_new ();
++}
++
++
++PhoshLockCamera *
++phosh_lock_camera_new (PhoshShell *shell)
++{
++  return g_object_new (PHOSH_TYPE_LOCK_CAMERA, "shell", shell, NULL);
++}
++
++
++gboolean
++phosh_lock_camera_get_running (PhoshLockCamera *self)
++{
++  g_return_val_if_fail (PHOSH_IS_LOCK_CAMERA (self), FALSE);
++
++  return self->pid != 0;
++}
+diff --git a/src/lock-camera.h b/src/lock-camera.h
+new file mode 100644
+index 00000000..f637786b
+--- /dev/null
++++ b/src/lock-camera.h
+@@ -0,0 +1,22 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include "shell.h"
++
++#include <glib-object.h>
++
++G_BEGIN_DECLS
++
++#define PHOSH_TYPE_LOCK_CAMERA (phosh_lock_camera_get_type ())
++
++G_DECLARE_FINAL_TYPE (PhoshLockCamera, phosh_lock_camera, PHOSH, LOCK_CAMERA, GObject)
++
++PhoshLockCamera *phosh_lock_camera_new         (PhoshShell      *shell);
++gboolean         phosh_lock_camera_get_running (PhoshLockCamera *self);
++
++G_END_DECLS
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index b2863837..d447993f 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -176,6 +176,8 @@ typedef struct {
+   GtkWidget          *btn_keyboard;
+   GtkWidget          *btn_emergency;
+   guint               emergency_bind_id;
++  /* Plinius: the camera over the lock screen (lock-camera.c) */
++  GtkWidget          *btn_camera;
+   /* Plinius: the content waits for the top bar at startup (setup_content) */
+   gboolean            content_shown;
+   guint               content_fade_id;
+@@ -637,6 +639,32 @@ emergency_clicked_cb (PhoshLockscreen *self)
+ }
+ 
+ 
++/* Plinius: the camera over the lock screen, or the PIN first (lock-camera.c) */
++static void
++camera_clicked_cb (PhoshLockscreen *self)
++{
++  g_action_group_activate_action (G_ACTION_GROUP (phosh_shell_get_default ()),
++                                  "lock-camera.open", NULL);
++}
++
++
++/* Plinius: the camera button shows while the shell's action is enabled: the setting is on, the
++ * camera is installed and the compositor can show it over the lock screen */
++static void
++bind_camera_action (PhoshLockscreen *self)
++{
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++  GAction *action;
++
++  action = g_action_map_lookup_action (G_ACTION_MAP (phosh_shell_get_default ()),
++                                       "lock-camera.open");
++  if (action == NULL)
++    return;
++
++  g_object_bind_property (action, "enabled", priv->btn_camera, "visible", G_BINDING_SYNC_CREATE);
++}
++
++
+ /*
+  * The button is only as available as the emergency menu, which depends on Calls running. The
+  * emergency calls manager and its action can come up after the lock screen, so keep looking.
+@@ -1546,6 +1574,7 @@ phosh_lockscreen_constructed (GObject *object)
+     gtk_widget_set_sensitive (priv->btn_emergency, FALSE);
+     priv->emergency_bind_id = g_timeout_add_seconds (1, bind_emergency_action, self);
+   }
++  bind_camera_action (self);
+ 
+   g_signal_connect_object (priv->box_unlock, "size-allocate",
+                            G_CALLBACK (on_box_unlock_size_allocate), self, G_CONNECT_SWAPPED);
+@@ -1832,7 +1861,9 @@ phosh_lockscreen_class_init (PhoshLockscreenClass *klass)
+   gtk_widget_class_bind_template_child_private (widget_class, PhoshLockscreen, btn_submit);
+   gtk_widget_class_bind_template_child_private (widget_class, PhoshLockscreen, btn_keyboard);
+   gtk_widget_class_bind_template_child_private (widget_class, PhoshLockscreen, btn_emergency);
++  gtk_widget_class_bind_template_child_private (widget_class, PhoshLockscreen, btn_camera);
+   gtk_widget_class_bind_template_callback (widget_class, emergency_clicked_cb);
++  gtk_widget_class_bind_template_callback (widget_class, camera_clicked_cb);
+ 
+   gtk_widget_class_bind_template_callback (widget_class, delete_button_clicked_cb);
+   gtk_widget_class_bind_template_callback (widget_class, input_changed_cb);
+diff --git a/src/meson.build b/src/meson.build
+index d6a21dbc..29a9b68c 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -430,6 +430,7 @@ phosh_sources = files(
+   'location-info.c',
+   'location-manager.c',
+   'location-permission.c',
++  'lock-camera.c',
+   'lockscreen-bg.c',
+   'lockscreen-manager.c',
+   'lockscreen.c',
+diff --git a/src/phosh-wayland.c b/src/phosh-wayland.c
+index bd9acd5e..cab3c9ca 100644
+--- a/src/phosh-wayland.c
++++ b/src/phosh-wayland.c
+@@ -58,6 +58,7 @@ struct _PhoshWayland {
+   struct zphoc_layer_shell_effects_v1     *zphoc_layer_shell_effects_v1;
+   uint32_t                                 layer_shell_effects_version;
+   struct zphoc_device_state_v1            *zphoc_device_state_v1;
++  struct plinius_lock_camera_manager_v1   *plinius_lock_camera_manager_v1; /* Plinius */
+   struct wl_shm                           *wl_shm;
+   GHashTable                              *wl_outputs;
+   PhoshWaylandSeatCapabilities             seat_capabilities;
+@@ -95,6 +96,12 @@ registry_handle_global (void               *data,
+                                                     name,
+                                                     &zphoc_device_state_v1_interface,
+                                                     1);
++  } else if (!strcmp (interface, plinius_lock_camera_manager_v1_interface.name)) {
++    /* Plinius: the camera opened from the lock screen over it (phoc-plinius) */
++    self->plinius_lock_camera_manager_v1 = wl_registry_bind (registry,
++                                                             name,
++                                                             &plinius_lock_camera_manager_v1_interface,
++                                                             1);
+   } else if (!strcmp (interface, zwlr_layer_shell_v1_interface.name)) {
+     self->layer_shell = wl_registry_bind (registry,
+                                           name,
+@@ -331,6 +338,7 @@ phosh_wayland_dispose (GObject *object)
+   g_clear_pointer (&self->zxdg_output_manager_v1, zxdg_output_manager_v1_destroy);
+   g_clear_pointer (&self->zphoc_layer_shell_effects_v1, zphoc_layer_shell_effects_v1_destroy);
+   g_clear_pointer (&self->zphoc_device_state_v1, zphoc_device_state_v1_destroy);
++  g_clear_pointer (&self->plinius_lock_camera_manager_v1, plinius_lock_camera_manager_v1_destroy);
+ 
+   g_clear_pointer (&self->wl_outputs, g_hash_table_destroy);
+ 
+@@ -601,3 +609,20 @@ phosh_wayland_get_zphoc_device_state_v1 (PhoshWayland *self)
+ 
+   return self->zphoc_device_state_v1;
+ }
++
++
++/**
++ * phosh_wayland_get_plinius_lock_camera_manager_v1:
++ * @self: The #PhoshWayland singleton
++ *
++ * Plinius: the compositor's camera over the lock screen, %NULL with a compositor without it.
++ *
++ * Returns: (transfer none) (nullable): The manager
++ */
++struct plinius_lock_camera_manager_v1 *
++phosh_wayland_get_plinius_lock_camera_manager_v1 (PhoshWayland *self)
++{
++  g_return_val_if_fail (PHOSH_IS_WAYLAND (self), NULL);
++
++  return self->plinius_lock_camera_manager_v1;
++}
+diff --git a/src/phosh-wayland.h b/src/phosh-wayland.h
+index ef5c53a7..c0c3eed8 100644
+--- a/src/phosh-wayland.h
++++ b/src/phosh-wayland.h
+@@ -11,6 +11,7 @@
+ #include "virtual-keyboard-unstable-v1-client-protocol.h"
+ #include "phoc-device-state-unstable-v1-client-protocol.h"
+ #include "phoc-layer-shell-effects-unstable-v1-client-protocol.h"
++#include "plinius-lock-camera-v1-client-protocol.h"
+ #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
+ #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+ #include "wlr-gamma-control-unstable-v1-client-protocol.h"
+@@ -78,4 +79,6 @@ PhoshWaylandSeatCapabilities          phosh_wayland_get_seat_capabilities (Phosh
+ struct zphoc_layer_shell_effects_v1  *phosh_wayland_get_zphoc_layer_shell_effects_v1 (PhoshWayland *self);
+ uint32_t                              phosh_wayland_get_layer_shell_effects_version (PhoshWayland *self);
+ struct zphoc_device_state_v1         *phosh_wayland_get_zphoc_device_state_v1 (PhoshWayland *self);
++struct plinius_lock_camera_manager_v1 *
++                        phosh_wayland_get_plinius_lock_camera_manager_v1 (PhoshWayland *self);
+ G_END_DECLS
+diff --git a/src/shell.c b/src/shell.c
+index 487a8b94..44fdf8e8 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -64,6 +64,7 @@
+ #include "location-info.h"
+ #include "layout-manager.h"
+ #include "location-manager.h"
++#include "lock-camera.h"
+ #include "lockscreen-manager-priv.h"
+ #include "default-media-player.h"
+ #include "mode-manager.h"
+@@ -187,6 +188,7 @@ typedef struct {
+   gboolean                    phone_has_toplevel;
+   PhoshMonitorManager        *monitor_manager;
+   PhoshLockscreenManager     *lockscreen_manager;
++  PhoshLockCamera            *lock_camera; /* Plinius: the camera over the lock screen */
+   PhoshIdleManager           *idle_manager;
+   PhoshOskManager            *osk_manager;
+   PhoshToplevelManager       *toplevel_manager;
+@@ -847,6 +849,7 @@ phosh_shell_dispose (GObject *object)
+   g_clear_object (&priv->toplevel_manager);
+   g_clear_object (&priv->osk_manager);
+   g_clear_object (&priv->idle_manager);
++  g_clear_object (&priv->lock_camera);
+   g_clear_object (&priv->lockscreen_manager);
+   if (priv->aod)
+     gtk_widget_destroy (priv->aod);
+@@ -1460,6 +1463,8 @@ phosh_shell_constructed (GObject *object)
+   g_object_bind_property (priv->lockscreen_manager, "locked",
+                           self, "locked",
+                           G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
++  /* Plinius: the lock screen's camera button, before the first lock screen asks for it */
++  priv->lock_camera = phosh_lock_camera_new (self);
+ 
+   priv->idle_manager = phosh_idle_manager_get_default ();
+ 
+diff --git a/src/ui/lockscreen.ui b/src/ui/lockscreen.ui
+index 51081bf1..13105ccd 100644
+--- a/src/ui/lockscreen.ui
++++ b/src/ui/lockscreen.ui
+@@ -73,27 +73,63 @@
+                 <property name="hexpand">1</property>
+                 <property name="vexpand">1</property>
+                 <child>
+-                  <object class="GtkBox" id="box_slide_hint">
++                  <object class="GtkBox">
+                     <property name="visible">1</property>
+-                    <property name="orientation">vertical</property>
+-                    <child>
+-                      <object class="GtkImage" id="lock-arrow">
++                    <child type="center">
++                      <object class="GtkBox" id="box_slide_hint">
+                         <property name="visible">1</property>
+-                        <property name="pixel-size">32</property>
+-                        <property name="icon-name">swipe-arrow-symbolic</property>
+-                        <style>
+-                          <class name="phosh-lockscreen-arrow"/>
+-                        </style>
++                        <property name="orientation">vertical</property>
++                        <child>
++                          <object class="GtkImage" id="lock-arrow">
++                            <property name="visible">1</property>
++                            <property name="pixel-size">32</property>
++                            <property name="icon-name">swipe-arrow-symbolic</property>
++                            <style>
++                              <class name="phosh-lockscreen-arrow"/>
++                            </style>
++                          </object>
++                        </child>
++                        <child>
++                          <object class="GtkLabel">
++                            <property name="visible">1</property>
++                            <property name="valign">end</property>
++                            <property name="margin-top">4</property>
++                            <property name="margin-bottom">32</property>
++                            <property name="label" translatable="yes">Slide up to unlock</property>
++                          </object>
++                        </child>
+                       </object>
+                     </child>
+                     <child>
+-                      <object class="GtkLabel">
+-                        <property name="visible">1</property>
++                      <object class="GtkButton" id="btn_camera">
++                        <property name="visible">0</property>
++                        <property name="halign">end</property>
+                         <property name="valign">end</property>
+-                        <property name="margin-top">4</property>
+-                        <property name="margin-bottom">32</property>
+-                        <property name="label" translatable="yes">Slide up to unlock</property>
++                        <property name="margin-end">24</property>
++                        <property name="margin-bottom">24</property>
++                        <property name="focus-on-click">0</property>
++                        <signal name="clicked" handler="camera_clicked_cb" swapped="yes"/>
++                        <style>
++                          <class name="image-button"/>
++                          <class name="circular"/>
++                          <class name="phosh-lockscreen-camera"/>
++                        </style>
++                        <child internal-child="accessible">
++                          <object class="AtkObject">
++                            <property name="accessible-name" translatable="yes">Camera</property>
++                          </object>
++                        </child>
++                        <child>
++                          <object class="GtkImage">
++                            <property name="visible">1</property>
++                            <property name="icon-name">camera-photo-symbolic</property>
++                            <property name="pixel-size">24</property>
++                          </object>
++                        </child>
+                       </object>
++                      <packing>
++                        <property name="pack-type">end</property>
++                      </packing>
+                     </child>
+                   </object>
+                   <packing>
+-- 
+2.56.1
+

@@ -1,0 +1,607 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:28:41 +0100
+Subject: [PATCH] desktop: The camera opened from the lock screen above it
+
+Plinius: Phosh opens the camera from its lock screen without unlocking.
+The lock screen is a layer surface on the overlay layer, every window
+lies below it, so the camera's window would never show.
+
+A new privileged global, plinius_lock_camera_manager_v1, lets the shell
+name the process of that camera. Phosh starts it itself and knows its
+id before it connects; an app id would be the app's own word. The
+windows of that process now count as visible above the overlay layer,
+are drawn after it, and get the touches and the pointer there first.
+Every other window stays under the lock screen and suspended, and the
+keyboard stays with the lock screen. The camera goes back under the
+lock screen with set_camera(0) or the manager object that named it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ protocols/meson.build                |   1 +
+ protocols/plinius-lock-camera-v1.xml |  35 +++++
+ src/desktop.c                        | 104 ++++++++++++++
+ src/desktop.h                        |   3 +
+ src/lock-camera.c                    | 199 +++++++++++++++++++++++++++
+ src/lock-camera.h                    |  31 +++++
+ src/meson.build                      |   2 +
+ src/output.c                         |   3 +-
+ src/render.c                         |  31 ++++-
+ 9 files changed, 406 insertions(+), 3 deletions(-)
+ create mode 100644 protocols/plinius-lock-camera-v1.xml
+ create mode 100644 src/lock-camera.c
+ create mode 100644 src/lock-camera.h
+
+diff --git a/protocols/meson.build b/protocols/meson.build
+index 79c741d0..3b931524 100644
+--- a/protocols/meson.build
++++ b/protocols/meson.build
+@@ -21,6 +21,7 @@ wayland_protocols = [
+   ['phoc-foreign-toplevel-pidfd-v1.xml'],
+   ['phoc-layer-shell-effects-unstable-v1.xml'],
+   ['phosh-private.xml'],
++  ['plinius-lock-camera-v1.xml'],
+   ['wlr-foreign-toplevel-management-unstable-v1.xml'],
+   ['wlr-layer-shell-unstable-v1.xml'],
+   ['wlr-output-power-management-unstable-v1.xml'],
+diff --git a/protocols/plinius-lock-camera-v1.xml b/protocols/plinius-lock-camera-v1.xml
+new file mode 100644
+index 00000000..9355bcf8
+--- /dev/null
++++ b/protocols/plinius-lock-camera-v1.xml
+@@ -0,0 +1,35 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="plinius_lock_camera_v1">
++  <copyright>
++    Copyright (C) 2026 misc-de
++
++    SPDX-License-Identifier: MIT
++  </copyright>
++
++  <interface name="plinius_lock_camera_manager_v1" version="1">
++    <description summary="the camera opened from the lock screen, over it">
++      The shell starts a camera from its lock screen and shows it over the lock screen
++      without unlocking. The compositor draws the windows of that one process above all
++      layer surfaces, the lock screen included, and hands them the touches and the pointer
++      there; every other window stays under the lock screen.
++
++      The process is named by its id: the shell starts it itself and knows it before the
++      camera connects, which no app id can say for sure (an app picks its own). Only the
++      shell may bind this global (a privileged one).
++    </description>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the manager">
++        A camera this manager object named goes back under the lock screen.
++      </description>
++    </request>
++
++    <request name="set_camera">
++      <description summary="the process whose windows show over the lock screen">
++        From now on the windows of the client with this process id show over the lock
++        screen; 0 ends it. The last request of any manager object counts.
++      </description>
++      <arg name="pid" type="int" summary="the camera's process id, 0 for none"/>
++    </request>
++  </interface>
++</protocol>
+diff --git a/src/desktop.c b/src/desktop.c
+index dd45624e..57c04f73 100644
+--- a/src/desktop.c
++++ b/src/desktop.c
+@@ -34,6 +34,7 @@
+ #include "desktop-xwayland.h"
+ #include "idle-inhibit.h"
+ #include "layer-shell.h"
++#include "lock-camera.h"
+ #include "output.h"
+ #include "seat.h"
+ #include "server.h"
+@@ -101,6 +102,7 @@ typedef struct _PhocDesktopPrivate {
+   /* Protocols without upstreamable implementations */
+   PhocPhoshPrivate         *phosh;
+   PhocGtkShell             *gtk_shell;
++  PhocLockCamera           *lock_camera; /* Plinius: the camera over the lock screen */
+ 
+   /* Protocols that should go upstream */
+   PhocLayerShellEffects    *layer_shell_effects;
+@@ -204,6 +206,31 @@ desktop_view_at (PhocDesktop         *self,
+ }
+ 
+ 
++/* Plinius: a window of the camera opened from the lock screen, topmost first */
++static PhocView *
++lock_camera_view_at (PhocDesktop         *self,
++                     double               lx,
++                     double               ly,
++                     struct wlr_surface **surface,
++                     double              *sx,
++                     double              *sy)
++{
++  PhocDesktopPrivate *priv = phoc_desktop_get_instance_private (self);
++
++  if (!phoc_lock_camera_is_active (priv->lock_camera))
++    return NULL;
++
++  for (GList *l = phoc_workspace_get_views (priv->active_workspace)->head; l; l = l->next) {
++    PhocView *view = PHOC_VIEW (l->data);
++
++    if (phoc_view_is_mapped (view) && phoc_lock_camera_has_view (priv->lock_camera, view) &&
++        view_at (view, lx, ly, surface, sx, sy))
++      return view;
++  }
++  return NULL;
++}
++
++
+ static struct wlr_surface *
+ desktop_unmanaged_at (PhocDesktop *self, double lx, double ly, double *sx, double *sy)
+ {
+@@ -292,6 +319,14 @@ phoc_desktop_wlr_surface_at (PhocDesktop *desktop,
+   if (output)
+     wlr_output_layout_output_coords (desktop->layout, output->wlr_output, &ox, &oy);
+ 
++  /* Plinius: the camera opened from the lock screen lies above everything */
++  PhocView *camera = lock_camera_view_at (desktop, lx, ly, &surface, sx, sy);
++  if (camera) {
++    if (view)
++      *view = camera;
++    return surface;
++  }
++
+   /* Layers above regular views */
+   if (output) {
+     surface = layer_surface_at (output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, ox, oy, sx, sy);
+@@ -380,6 +415,10 @@ phoc_desktop_view_check_visibility (PhocDesktop *self, PhocView *view)
+     goto out;
+   }
+ 
++  /* Plinius: the camera opened from the lock screen shows above it */
++  if (phoc_lock_camera_has_view (priv->lock_camera, view))
++    goto out;
++
+   /* current heuristics work well only for single output */
+   if (wl_list_length (&self->outputs) != 1)
+     goto out;
+@@ -640,6 +679,28 @@ handle_backend_destroy (struct wl_listener *listener, void *data)
+ }
+ 
+ 
++/* Plinius: the camera over the lock screen came or went: every window is drawn (or suspended
++ * under the lock screen) anew */
++static gboolean
++recheck_visibility_iter (PhocDesktop *self, PhocView *view, gpointer user_data)
++{
++  phoc_desktop_view_check_visibility (self, view);
++  return TRUE;
++}
++
++
++static void
++on_lock_camera_changed (gpointer user_data)
++{
++  PhocDesktop *self = PHOC_DESKTOP (user_data);
++  PhocOutput *output;
++
++  phoc_desktop_for_each_view (self, recheck_visibility_iter, NULL);
++  wl_list_for_each (output, &self->outputs, link)
++    phoc_output_damage_whole (output);
++}
++
++
+ static void
+ phoc_desktop_constructed (GObject *object)
+ {
+@@ -699,6 +760,7 @@ phoc_desktop_constructed (GObject *object)
+ 
+   priv->gtk_shell = phoc_gtk_shell_create (self, wl_display);
+   priv->phosh = phoc_phosh_private_new ();
++  priv->lock_camera = phoc_lock_camera_create (wl_display, on_lock_camera_changed, self);
+ 
+   self->xdg_activation_v1 = wlr_xdg_activation_v1_create (wl_display);
+   self->xdg_activation_v1_request_activate.notify = phoc_xdg_activation_v1_handle_request_activate;
+@@ -803,6 +865,7 @@ phoc_desktop_finalize (GObject *object)
+ 
+   g_clear_pointer (&priv->idle_inhibit, phoc_idle_inhibit_destroy);
+   g_clear_object (&priv->phosh);
++  g_clear_pointer (&priv->lock_camera, phoc_lock_camera_destroy);
+   g_clear_pointer (&priv->gtk_shell, phoc_gtk_shell_destroy);
+   g_clear_object (&priv->layer_shell_effects);
+   g_clear_pointer (&self->layout, wlr_output_layout_destroy);
+@@ -1336,6 +1399,46 @@ phoc_desktop_get_phosh_private (PhocDesktop *self)
+   return priv->phosh;
+ }
+ 
++
++/**
++ * phoc_desktop_view_is_above_lock:
++ * @self: The `PhocDesktop`
++ * @view: A view
++ *
++ * Plinius: whether @view is a window of the camera the shell opened from its lock screen
++ * (plinius_lock_camera_manager_v1), drawn above every layer surface.
++ *
++ * Returns: %TRUE for a window of that camera
++ */
++gboolean
++phoc_desktop_view_is_above_lock (PhocDesktop *self, PhocView *view)
++{
++  PhocDesktopPrivate *priv;
++
++  g_assert (PHOC_IS_DESKTOP (self));
++  priv = phoc_desktop_get_instance_private (self);
++
++  return phoc_lock_camera_has_view (priv->lock_camera, view);
++}
++
++
++/**
++ * phoc_desktop_has_lock_camera:
++ * @self: The `PhocDesktop`
++ *
++ * Returns: whether the shell named a camera to show over the lock screen
++ */
++gboolean
++phoc_desktop_has_lock_camera (PhocDesktop *self)
++{
++  PhocDesktopPrivate *priv;
++
++  g_assert (PHOC_IS_DESKTOP (self));
++  priv = phoc_desktop_get_instance_private (self);
++
++  return phoc_lock_camera_is_active (priv->lock_camera);
++}
++
+ void
+ phoc_desktop_notify_activity (PhocDesktop *self, PhocSeat *seat)
+ {
+@@ -1359,6 +1462,7 @@ phoc_desktop_is_privileged_protocol (PhocDesktop *self, const struct wl_global *
+   is_priv = (
+     global == phoc_layer_shell_effects_get_global (priv->layer_shell_effects) ||
+     global == phoc_phosh_private_get_global (priv->phosh) ||
++    global == phoc_lock_camera_get_global (priv->lock_camera) ||
+     global == priv->data_control_manager_v1->global ||
+     global == priv->screencopy_manager_v1->global ||
+     global == self->export_dmabuf_manager_v1->global ||
+diff --git a/src/desktop.h b/src/desktop.h
+index 4d290d88..97b14a03 100644
+--- a/src/desktop.h
++++ b/src/desktop.h
+@@ -178,6 +178,9 @@ GSList *                phoc_desktop_get_layer_surface_stacks    (PhocDesktop *s
+ 
+ PhocGtkShell *          phoc_desktop_get_gtk_shell               (PhocDesktop *self);
+ PhocPhoshPrivate *      phoc_desktop_get_phosh_private           (PhocDesktop *self);
++gboolean                phoc_desktop_view_is_above_lock          (PhocDesktop *self,
++                                                                  PhocView    *view);
++gboolean                phoc_desktop_has_lock_camera             (PhocDesktop *self);
+ 
+ void                    phoc_desktop_notify_activity             (PhocDesktop *self,
+                                                                   PhocSeat    *seat);
+diff --git a/src/lock-camera.c b/src/lock-camera.c
+new file mode 100644
+index 00000000..c7d6cbc8
+--- /dev/null
++++ b/src/lock-camera.c
+@@ -0,0 +1,199 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phoc-lock-camera"
++
++#include "phoc-config.h"
++
++#include "lock-camera.h"
++
++#include "plinius-lock-camera-v1-protocol.h"
++
++#include <sys/types.h>
++
++#define LOCK_CAMERA_VERSION 1
++
++/**
++ * PhocLockCamera:
++ *
++ * Plinius: the camera the shell opened from its lock screen (plinius_lock_camera_manager_v1).
++ * The windows of the process the shell names draw above every layer surface, the lock screen
++ * included, and get the touches and the pointer there (desktop.c, render.c, output.c ask
++ * phoc_lock_camera_has_view()). One process at a time: the last set_camera of any manager
++ * object counts, and destroying the object that made it ends it.
++ */
++struct _PhocLockCamera {
++  struct wl_global      *global;
++  GSList                *resources; /* the manager objects */
++  struct wl_resource    *owner;   /* the manager object that named the process */
++  pid_t                  pid;     /* 0: none */
++
++  PhocLockCameraChanged  changed;
++  gpointer               user_data;
++};
++
++
++static void
++lock_camera_set (PhocLockCamera *self, struct wl_resource *owner, pid_t pid)
++{
++  gboolean changed = self->pid != pid;
++
++  self->owner = pid ? owner : NULL;
++  self->pid = pid;
++  if (!changed)
++    return;
++
++  g_debug ("Camera over the lock screen: %s %d", pid ? "process" : "none", (int)pid);
++  if (self->changed)
++    self->changed (self->user_data);
++}
++
++
++static void
++handle_set_camera (struct wl_client *client, struct wl_resource *resource, int32_t pid)
++{
++  PhocLockCamera *self = wl_resource_get_user_data (resource);
++
++  if (self == NULL)
++    return;
++
++  lock_camera_set (self, resource, pid > 0 ? pid : 0);
++}
++
++
++static void
++handle_destroy (struct wl_client *client, struct wl_resource *resource)
++{
++  wl_resource_destroy (resource);
++}
++
++
++static const struct plinius_lock_camera_manager_v1_interface lock_camera_impl = {
++  .destroy = handle_destroy,
++  .set_camera = handle_set_camera,
++};
++
++
++static void
++handle_resource_destroy (struct wl_resource *resource)
++{
++  PhocLockCamera *self = wl_resource_get_user_data (resource);
++
++  if (self == NULL)
++    return;
++
++  self->resources = g_slist_remove (self->resources, resource);
++  if (self->owner == resource)
++    lock_camera_set (self, NULL, 0);
++}
++
++
++static void
++lock_camera_bind (struct wl_client *client, void *data, uint32_t version, uint32_t id)
++{
++  PhocLockCamera *self = data;
++  struct wl_resource *resource;
++
++  resource = wl_resource_create (client, &plinius_lock_camera_manager_v1_interface, version, id);
++  if (resource == NULL) {
++    wl_client_post_no_memory (client);
++    return;
++  }
++  wl_resource_set_implementation (resource, &lock_camera_impl, self, handle_resource_destroy);
++  self->resources = g_slist_prepend (self->resources, resource);
++}
++
++
++/**
++ * phoc_lock_camera_create:
++ * @display: The Wayland display
++ * @changed: (nullable): Called when the camera's process changes
++ * @user_data: For @changed
++ *
++ * Returns: (transfer full): the global's handler, %NULL if the global cannot be made
++ */
++PhocLockCamera *
++phoc_lock_camera_create (struct wl_display *display, PhocLockCameraChanged changed, gpointer user_data)
++{
++  PhocLockCamera *self = g_new0 (PhocLockCamera, 1);
++
++  self->changed = changed;
++  self->user_data = user_data;
++  self->global = wl_global_create (display, &plinius_lock_camera_manager_v1_interface,
++                                   LOCK_CAMERA_VERSION, self, lock_camera_bind);
++  if (self->global == NULL) {
++    g_free (self);
++    return NULL;
++  }
++  return self;
++}
++
++
++void
++phoc_lock_camera_destroy (PhocLockCamera *self)
++{
++  if (self == NULL)
++    return;
++
++  /* Manager objects that outlive the global must not reach it */
++  for (GSList *l = self->resources; l; l = l->next)
++    wl_resource_set_user_data (l->data, NULL);
++  g_slist_free (self->resources);
++  wl_global_destroy (self->global);
++  g_free (self);
++}
++
++
++struct wl_global *
++phoc_lock_camera_get_global (PhocLockCamera *self)
++{
++  return self ? self->global : NULL;
++}
++
++
++gboolean
++phoc_lock_camera_is_active (PhocLockCamera *self)
++{
++  return self && self->pid != 0;
++}
++
++
++/**
++ * phoc_lock_camera_has_client:
++ * @self: (nullable): The handler
++ * @client: (nullable): A Wayland client
++ *
++ * Returns: whether @client is the camera's process
++ */
++gboolean
++phoc_lock_camera_has_client (PhocLockCamera *self, struct wl_client *client)
++{
++  pid_t pid = 0;
++
++  if (!phoc_lock_camera_is_active (self) || client == NULL)
++    return FALSE;
++
++  wl_client_get_credentials (client, &pid, NULL, NULL);
++  return pid == self->pid;
++}
++
++
++/**
++ * phoc_lock_camera_has_view:
++ * @self: (nullable): The handler
++ * @view: (nullable): A view
++ *
++ * Returns: whether @view is a window of the camera's process, to be shown over the lock screen
++ */
++gboolean
++phoc_lock_camera_has_view (PhocLockCamera *self, PhocView *view)
++{
++  if (!phoc_lock_camera_is_active (self) || view == NULL || view->wlr_surface == NULL ||
++      view->wlr_surface->resource == NULL)
++    return FALSE;
++
++  return phoc_lock_camera_has_client (self, wl_resource_get_client (view->wlr_surface->resource));
++}
+diff --git a/src/lock-camera.h b/src/lock-camera.h
+new file mode 100644
+index 00000000..1c13dab4
+--- /dev/null
++++ b/src/lock-camera.h
+@@ -0,0 +1,31 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include "view.h"
++
++#include <glib.h>
++#include <wayland-server-core.h>
++
++G_BEGIN_DECLS
++
++typedef struct _PhocLockCamera PhocLockCamera;
++
++typedef void (*PhocLockCameraChanged) (gpointer user_data);
++
++PhocLockCamera   *phoc_lock_camera_create     (struct wl_display     *display,
++                                               PhocLockCameraChanged  changed,
++                                               gpointer               user_data);
++void              phoc_lock_camera_destroy    (PhocLockCamera        *self);
++struct wl_global *phoc_lock_camera_get_global (PhocLockCamera        *self);
++gboolean          phoc_lock_camera_is_active  (PhocLockCamera        *self);
++gboolean          phoc_lock_camera_has_client (PhocLockCamera        *self,
++                                               struct wl_client      *client);
++gboolean          phoc_lock_camera_has_view   (PhocLockCamera        *self,
++                                               PhocView              *view);
++
++G_END_DECLS
+diff --git a/src/meson.build b/src/meson.build
+index 53832b00..0c9dfbdf 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -81,6 +81,8 @@ sources = files(
+   'layout-transaction.h',
+   'light-sensor.c',
+   'light-sensor.h',
++  'lock-camera.c',
++  'lock-camera.h',
+   'output-cutouts.c',
+   'output-cutouts.h',
+   'output-shield.c',
+diff --git a/src/output.c b/src/output.c
+index 85c2752f..70510aaf 100644
+--- a/src/output.c
++++ b/src/output.c
+@@ -1837,7 +1837,8 @@ phoc_view_accept_damage (PhocOutput *self, PhocView  *view)
+   if (!phoc_desktop_view_check_visibility (desktop, view))
+     return false;
+ 
+-  if (self->fullscreen_view == NULL)
++  /* Plinius: the camera over the lock screen is drawn over a fullscreen window too */
++  if (self->fullscreen_view == NULL || phoc_desktop_view_is_above_lock (desktop, view))
+     return true;
+ 
+   if (self->fullscreen_view == view)
+diff --git a/src/render.c b/src/render.c
+index d1f806d6..5c94d59a 100644
+--- a/src/render.c
++++ b/src/render.c
+@@ -304,6 +304,30 @@ render_blings (PhocOutput *output, PhocView *view, PhocRenderContext *ctx)
+ }
+ 
+ 
++static void render_view (PhocOutput *output, PhocView *view, PhocRenderContext *ctx);
++
++/*
++ * Plinius: the windows of the camera the shell opened from its lock screen
++ * (plinius_lock_camera_manager_v1), above every layer surface, the lock screen included.
++ */
++static void
++render_lock_camera (PhocDesktop       *desktop,
++                    PhocWorkspace     *workspace,
++                    PhocOutput        *output,
++                    PhocRenderContext *ctx)
++{
++  if (!phoc_desktop_has_lock_camera (desktop))
++    return;
++
++  for (GList *l = phoc_workspace_get_views (workspace)->tail; l; l = l->prev) {
++    PhocView *view = PHOC_VIEW (l->data);
++
++    if (phoc_view_is_mapped (view) && phoc_desktop_view_is_above_lock (desktop, view))
++      render_view (output, view, ctx);
++  }
++}
++
++
+ static void
+ render_view (PhocOutput *output, PhocView *view, PhocRenderContext *ctx)
+ {
+@@ -774,11 +798,12 @@ phoc_renderer_render_output (PhocRenderer *self, PhocOutput *output, PhocRenderC
+     render_layer (ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, ctx);
+     render_layer (ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM, ctx);
+ 
+-    /* Render all views */
++    /* Render all views; Plinius: the camera over the lock screen comes last */
+     for (GList *l = phoc_workspace_get_views (workspace)->tail; l; l = l->prev) {
+       PhocView *view = PHOC_VIEW (l->data);
+ 
+-      if (phoc_desktop_view_check_visibility (desktop, view))
++      if (phoc_desktop_view_check_visibility (desktop, view) &&
++          !phoc_desktop_view_is_above_lock (desktop, view))
+         render_view (output, view, ctx);
+     }
+ 
+@@ -792,6 +817,8 @@ phoc_renderer_render_output (PhocRenderer *self, PhocOutput *output, PhocRenderC
+ 
+   render_layer (ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, ctx);
+ 
++  render_lock_camera (desktop, workspace, output, ctx);
++
+   render_output_blings (output, ctx);
+ 
+   wlr_output_add_software_cursors_to_render_pass (wlr_output, ctx->render_pass, damage);

@@ -1,0 +1,133 @@
+From 5b0a0e8e3b84b5b06e3d23e72496d4290c671992 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:35:11 +0100
+Subject: [PATCH 145/145] po: The lock screen's camera button in every language
+
+Plinius: the name of the new camera button on the lock screen (what a
+screen reader says) in German, Spanish, French, Italian, Dutch, Polish,
+Portuguese (both) and Russian.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ po/de.po    | 4 ++++
+ po/es.po    | 4 ++++
+ po/fr.po    | 4 ++++
+ po/it.po    | 4 ++++
+ po/nl.po    | 4 ++++
+ po/pl.po    | 4 ++++
+ po/pt.po    | 4 ++++
+ po/pt_BR.po | 4 ++++
+ po/ru.po    | 4 ++++
+ 9 files changed, 36 insertions(+)
+
+diff --git a/po/de.po b/po/de.po
+index f414892a..260bc9b4 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1870,3 +1870,7 @@ msgstr "Schnelleinstellung USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Dateifreigabe, Netzwerk und Internet für einen angeschlossenen Computer (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Kamera"
+diff --git a/po/es.po b/po/es.po
+index 10d65304..ca9db8a8 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1200,3 +1200,7 @@ msgstr "Ajuste rápido de USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Compartir archivos, red e Internet para un ordenador conectado (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Cámara"
+diff --git a/po/fr.po b/po/fr.po
+index 31a2dcf3..94d0e3b7 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1532,3 +1532,7 @@ msgstr "Réglage rapide USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Partage de fichiers, réseau et Internet pour un ordinateur connecté (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Appareil photo"
+diff --git a/po/it.po b/po/it.po
+index 97d1fa81..4a073fc4 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1282,3 +1282,7 @@ msgstr "Impostazione rapida USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Condivisione file, rete e Internet per un computer collegato (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Fotocamera"
+diff --git a/po/nl.po b/po/nl.po
+index 91155af7..24bb9659 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1853,3 +1853,7 @@ msgstr "Snelle instelling USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Bestanden delen, netwerk en internet voor een aangesloten computer (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Camera"
+diff --git a/po/pl.po b/po/pl.po
+index 73bf2ee3..b4968cf9 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1818,3 +1818,7 @@ msgstr "Szybkie ustawienie USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Udostępnianie plików, sieć i internet dla podłączonego komputera (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Aparat"
+diff --git a/po/pt.po b/po/pt.po
+index abcf138b..a9a6b70d 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1803,3 +1803,7 @@ msgstr "Definição rápida de USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Partilha de ficheiros, rede e Internet para um computador ligado (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Câmara"
+diff --git a/po/pt_BR.po b/po/pt_BR.po
+index 4eb6963f..8a3c2b7d 100644
+--- a/po/pt_BR.po
++++ b/po/pt_BR.po
+@@ -1895,3 +1895,7 @@ msgstr "Configuração rápida de USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Compartilhamento de arquivos, rede e internet para um computador conectado (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Câmera"
+diff --git a/po/ru.po b/po/ru.po
+index eb4d2337..9bce21cd 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1915,3 +1915,7 @@ msgstr "Быстрая настройка USB"
+ #: plugins/usb-quick-setting/usb-quick-setting.desktop.in.in
+ msgid "File sharing, network and internet for an attached computer (plinius-usb)"
+ msgstr "Обмен файлами, сеть и интернет для подключённого компьютера (plinius-usb)"
++
++#: src/ui/lockscreen.ui
++msgid "Camera"
++msgstr "Камера"
+-- 
+2.56.1
+

@@ -72,5 +72,16 @@
         off as before.
       </description>
     </key>
+    <key name="lockscreen-camera" type="b">
+      <default>true</default>
+      <summary>Camera on the lock screen</summary>
+      <description>
+        Whether the lock screen shows a camera button in its lower right corner. The camera
+        (Snapshot) then opens over the lock screen without unlocking, and its gallery shows
+        only the pictures and videos taken since. It closes when the screen goes off, on an
+        incoming call and on unlocking. Without the camera always allowed for Snapshot, the
+        button asks for the PIN first and opens the camera as usual.
+      </description>
+    </key>
   </schema>
 </schemalist>

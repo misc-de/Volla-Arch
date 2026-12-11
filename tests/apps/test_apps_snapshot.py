@@ -1,6 +1,7 @@
 # snapshot-plinius: the patches are Rust and only built in the package. These tests check that the
 # PKGBUILD applies them in order with matching checksums, that the place Snapshot hands to
-# camera-hal-bridge is what the bridge reads, and that every new string is translated.
+# camera-hal-bridge is what the bridge reads, that the locked mode is the one Phosh starts from its
+# lock screen, and that every new string is translated.
 
 import hashlib
 import re
@@ -193,3 +194,92 @@ def test_the_tapped_point_goes_back_through_the_turn_the_preview_shows():
 
 def test_tap_to_focus_adds_no_strings():
     assert new_strings(files(FOCUS)) == set()
+
+
+LOCKED = DIR / "0012-window-A-locked-mode-for-the-camera-over-the-lock-sc.patch"
+PHOSH_CAMERA = next((PKG / "phosh-plinius").glob("0144-lockscreen-*.patch"))
+
+
+def phosh_lock_camera():
+    """lock-camera.c of phosh-plinius 0144, the side that starts and ends the locked mode"""
+    return "\n".join(files(PHOSH_CAMERA)["src/lock-camera.c"])
+
+
+def test_the_locked_mode_is_the_one_phosh_starts():
+    utils = "\n".join(files(LOCKED)["src/utils.rs"])
+    phosh = phosh_lock_camera()
+    # The same variable and value on both sides
+    env = re.search(r'#define LOCKED_ENV\s+"(\w+)"', phosh).group(1)
+    assert f'envp = g_environ_setenv (envp, LOCKED_ENV, "1", TRUE);' in phosh
+    assert f'std::env::var_os("{env}").is_some_and(|value| value == "1")' in utils
+    # The app id Phosh moves into a scope and asks the permission store about is Snapshot's own:
+    # the locked instance keeps it, as one of its own (NON_UNIQUE), never the running one
+    assert '#define CAMERA_APP_ID    "org.gnome.Snapshot"' in phosh
+    app = "\n".join(files(LOCKED)["src/application.rs"])
+    assert "gio::ApplicationFlags::NON_UNIQUE" in app
+    assert '.property("flags", flags)' in app
+
+
+def test_phoshs_sigterm_stops_a_recording_before_quitting():
+    phosh = phosh_lock_camera()
+    assert "kill (self->pid, SIGTERM);" in phosh
+    app = "\n".join(files(LOCKED)["src/application.rs"])
+    assert "const SIGTERM: std::ffi::c_int = 15;" in app
+    assert "super::g_unix_signal_add(SIGTERM, super::on_sigterm, std::ptr::null_mut());" in app
+    # Only in the locked mode, and every window's recording, not only the first one's
+    assert re.search(r"if crate::utils::is_locked\(\) \{\s*const SIGTERM", app)
+    assert "recording |= window.stop_recording();" in app
+    # Time to save the recording, within the time Phosh gives before SIGKILL
+    delay = int(re.search(r"let delay = if recording \{ (\d+) \} else \{ 0 \};", app).group(1))
+    kill_ms = int(re.search(r"#define LOCK_CAMERA_KILL_MS (\d+)", phosh).group(1))
+    assert 0 < delay < kill_ms
+    window = "\n".join(files(LOCKED)["src/widgets/window.rs"])
+    assert re.search(r"if !camera\.is_recording_active\(\) \{\s*return false;\s*\}\s*"
+                     r"camera\.stop_recording\(\);\s*true", window)
+
+
+def test_the_locked_mode_leads_nowhere_else():
+    added = files(LOCKED)
+    window = "\n".join(added["src/widgets/window.rs"])
+    gallery = "\n".join(added["src/widgets/gallery.rs"])
+    qr = "\n".join(added["src/widgets/qr_bottom_sheet.rs"])
+    camera = "\n".join(added["src/widgets/camera.rs"])
+    # The thumbnail opens Snapshot's own gallery, not the default app
+    assert re.search(r"if utils::is_locked\(\) \{\s*window\.toggle_own_gallery\(\);\s*return;", window)
+    # The about dialog and the preferences are off
+    assert 'obj.action_set_enabled("win.about", false);' in window
+    assert 'obj.action_set_enabled("win.preferences", false);' in window
+    # The gallery shows only what is taken since and opens nothing with another app
+    assert re.search(r"only what is taken from now on\s*if crate::utils::is_locked\(\) \{\s*return Ok\(\(\)\);", gallery)
+    assert gallery.count('anyhow::bail!("No other app over the lock screen");') == 2
+    assert 'obj.action_set_enabled("gallery.open", false);' in gallery
+    assert "self.open_external.set_visible(false);" in gallery
+    # A QR code's link can be copied, not opened
+    assert ".set_visible(is_url && !crate::utils::is_locked());" in qr
+    # A close button in place of the main menu
+    assert 'self.multi_layout_view.set_child("primary-menu", &close);' in camera
+    assert '.action_name("window.close")' in camera
+    assert "pub multi_layout_view: TemplateChild<adw::MultiLayoutView>," in camera
+
+
+def test_the_locked_mode_starts_the_camera_without_an_active_window():
+    window = "\n".join(files(LOCKED)["src/widgets/window.rs"])
+    # Over the lock screen the window is never activated: the camera starts at once, before the
+    # handler that waits for it
+    assert re.search(r"if utils::is_locked\(\) \{\s*glib::spawn_future_local\(glib::clone!\(\s*#\[weak\]\s*obj,"
+                     r"\s*async move \{\s*obj\.imp\(\)\.camera\.start\(\)\.await;\s*\}\s*\)\);\s*return;", window)
+    # The size over the lock screen is not the app's
+    assert re.search(r"if !utils::is_locked\(\)\s*&& let Err\(err\) = window\.save_window_size\(\)", window)
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_the_locked_mode_s_close_button_is_translated(lang, tmp_path):
+    added = files(LOCKED)
+    assert new_strings(added) == {"Close"}
+    po = "\n".join(added[f"po/{lang}.po"])
+    entries = dict(re.findall(r'msgid "([^"]+)"\nmsgstr "([^"]*)"', po))
+    assert set(entries) == {"Close"}
+    assert entries["Close"] and entries["Close"] != "Close"
+    head = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+    (tmp_path / "x.po").write_text(head + po + "\n")
+    subprocess.run(["msgfmt", "-c", "-o", "/dev/null", tmp_path / "x.po"], check=True)

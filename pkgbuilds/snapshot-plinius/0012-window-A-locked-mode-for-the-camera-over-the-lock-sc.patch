@@ -1,0 +1,450 @@
+From 4dfd005285e7915d8c425fed353f2c437740fc40 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:41:33 +0100
+Subject: [PATCH] window: A locked mode for the camera over the lock screen
+
+Phosh starts Snapshot from its lock screen with SNAPSHOT_LOCKED=1 and
+shows its window over the lock screen without unlocking. In that mode
+Snapshot is an instance of its own (NON_UNIQUE) and leads nowhere else:
+the gallery starts empty and shows only the pictures and videos taken
+since, in Snapshot's own gallery instead of the default app; opening an
+item with another app, a QR code's link, the about dialog and the
+preferences are off, and a close button takes the place of the main
+menu.
+
+The window is never activated there (the lock screen keeps the
+keyboard), so the camera starts at once instead of waiting for it. Phosh
+ends the camera with SIGTERM when the screen goes off, on a call and on
+unlocking: a recording is stopped and saved before Snapshot quits.
+glib-rs 0.22 has no binding for Unix signal sources, so libglib's
+g_unix_signal_add() is declared directly. The window's size over the
+lock screen is not saved.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ po/de.po                       |  4 +++
+ po/es.po                       |  4 +++
+ po/fr.po                       |  4 +++
+ po/it.po                       |  4 +++
+ po/nl.po                       |  4 +++
+ po/pl.po                       |  4 +++
+ po/pt.po                       |  4 +++
+ po/ru.po                       |  4 +++
+ src/application.rs             | 52 +++++++++++++++++++++++++++++++
+ src/utils.rs                   | 10 ++++++
+ src/widgets/camera.rs          | 16 ++++++++++
+ src/widgets/gallery.rs         | 19 ++++++++++++
+ src/widgets/qr_bottom_sheet.rs |  9 +++++-
+ src/widgets/window.rs          | 57 +++++++++++++++++++++++++++++++++-
+ 14 files changed, 193 insertions(+), 2 deletions(-)
+
+diff --git a/po/de.po b/po/de.po
+index 9a01eb7..79c6ed8 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -583,3 +583,7 @@ msgstr "Bitte stillhalten"
+ #: src/widgets/camera.rs
+ msgid "Photos Are Saved Without Location"
+ msgstr "Fotos werden ohne Ort gespeichert"
++
++#: src/widgets/camera.rs
++msgid "Close"
++msgstr "Schließen"
+diff --git a/po/es.po b/po/es.po
+index 1003e18..c4a3d0e 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -568,3 +568,7 @@ msgstr "No se mueva"
+ #: src/widgets/camera.rs
+ msgid "Photos Are Saved Without Location"
+ msgstr "Las fotos se guardan sin ubicación"
++
++#: src/widgets/camera.rs
++msgid "Close"
++msgstr "Cerrar"
+diff --git a/po/fr.po b/po/fr.po
+index 00ae439..276283f 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -586,3 +586,7 @@ msgstr "Ne bougez pas"
+ #: src/widgets/camera.rs
+ msgid "Photos Are Saved Without Location"
+ msgstr "Les photos sont enregistrées sans position"
++
++#: src/widgets/camera.rs
++msgid "Close"
++msgstr "Fermer"
+diff --git a/po/it.po b/po/it.po
+index 94a0ebc..43c1978 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -564,3 +564,7 @@ msgstr "Restare fermi"
+ #: src/widgets/camera.rs
+ msgid "Photos Are Saved Without Location"
+ msgstr "Le foto vengono salvate senza posizione"
++
++#: src/widgets/camera.rs
++msgid "Close"
++msgstr "Chiudi"
+diff --git a/po/nl.po b/po/nl.po
+index 5186b3d..314ebfa 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -584,3 +584,7 @@ msgstr "Stilhouden"
+ #: src/widgets/camera.rs
+ msgid "Photos Are Saved Without Location"
+ msgstr "Foto’s worden zonder locatie opgeslagen"
++
++#: src/widgets/camera.rs
++msgid "Close"
++msgstr "Sluiten"
+diff --git a/po/pl.po b/po/pl.po
+index 901a315..f4eedfc 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -562,3 +562,7 @@ msgstr "Nie ruszaj się"
+ #: src/widgets/camera.rs
+ msgid "Photos Are Saved Without Location"
+ msgstr "Zdjęcia są zapisywane bez lokalizacji"
++
++#: src/widgets/camera.rs
++msgid "Close"
++msgstr "Zamknij"
+diff --git a/po/pt.po b/po/pt.po
+index 2e4e19d..9c15bee 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -584,3 +584,7 @@ msgstr "Não se mexa"
+ #: src/widgets/camera.rs
+ msgid "Photos Are Saved Without Location"
+ msgstr "As fotos são guardadas sem localização"
++
++#: src/widgets/camera.rs
++msgid "Close"
++msgstr "Fechar"
+diff --git a/po/ru.po b/po/ru.po
+index 22bcf9a..361e926 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -578,3 +578,7 @@ msgstr "Не двигайтесь"
+ #: src/widgets/camera.rs
+ msgid "Photos Are Saved Without Location"
+ msgstr "Фото сохраняются без местоположения"
++
++#: src/widgets/camera.rs
++msgid "Close"
++msgstr "Закрыть"
+diff --git a/src/application.rs b/src/application.rs
+index 8f5d267..ad6b5b4 100644
+--- a/src/application.rs
++++ b/src/application.rs
+@@ -99,6 +99,16 @@ mod imp {
+ 
+             app.setup_gactions();
+             app.setup_accels();
++
++            // Over the lock screen Phosh ends the camera with SIGTERM (the screen went
++            // off, a call, unlocking): a recording is stopped and saved before quitting
++            if crate::utils::is_locked() {
++                const SIGTERM: std::ffi::c_int = 15;
++                // SAFETY: on_sigterm runs on the main context; it needs no data
++                unsafe {
++                    super::g_unix_signal_add(SIGTERM, super::on_sigterm, std::ptr::null_mut());
++                }
++            }
+         }
+ 
+         fn shutdown(&self) {
+@@ -123,10 +133,33 @@ glib::wrapper! {
+         @implements gio::ActionMap, gio::ActionGroup;
+ }
+ 
++// Plinius: glib-rs 0.22 binds no Unix signal source, libglib has it
++unsafe extern "C" {
++    fn g_unix_signal_add(
++        signum: std::ffi::c_int,
++        handler: unsafe extern "C" fn(glib::ffi::gpointer) -> glib::ffi::gboolean,
++        user_data: glib::ffi::gpointer,
++    ) -> std::ffi::c_uint;
++}
++
++unsafe extern "C" fn on_sigterm(_: glib::ffi::gpointer) -> glib::ffi::gboolean {
++    if let Some(app) = gio::Application::default().and_downcast::<Application>() {
++        app.end_over_lock_screen();
++    }
++    glib::ffi::GFALSE
++}
++
+ impl Default for Application {
+     fn default() -> Self {
++        // Plinius: over the lock screen an instance of its own, never the running one
++        let flags = if crate::utils::is_locked() {
++            gio::ApplicationFlags::NON_UNIQUE
++        } else {
++            gio::ApplicationFlags::empty()
++        };
+         glib::Object::builder()
+             .property("application-id", APP_ID)
++            .property("flags", flags)
+             .property("resource-base-path", "/org/gnome/Snapshot/")
+             .build()
+     }
+@@ -137,6 +170,25 @@ impl Application {
+         Self::default()
+     }
+ 
++    /// Plinius: ended by Phosh over the lock screen; a recording is stopped and saved first
++    fn end_over_lock_screen(&self) {
++        let mut recording = false;
++        for window in self.windows() {
++            if let Some(window) = window.downcast_ref::<crate::Window>() {
++                recording |= window.stop_recording();
++            }
++        }
++        let delay = if recording { 1500 } else { 0 };
++        glib::timeout_add_local_once(
++            std::time::Duration::from_millis(delay),
++            glib::clone!(
++                #[weak(rename_to = app)]
++                self,
++                move || app.quit()
++            ),
++        );
++    }
++
+     fn setup_gactions(&self) {
+         let actions = [gio::ActionEntryBuilder::new("quit")
+             .activate(|app: &Self, _, _| app.quit())
+diff --git a/src/utils.rs b/src/utils.rs
+index c7463a7..3e4421e 100644
+--- a/src/utils.rs
++++ b/src/utils.rs
+@@ -11,6 +11,16 @@ use gtk::{gio, glib};
+ 
+ const DATE_FORMAT: &str = "%Y-%m-%d %H-%M-%S.%f";
+ 
++/// Plinius: started by Phosh from its lock screen (SNAPSHOT_LOCKED=1), over the lock
++/// screen without unlocking. An instance of its own; its gallery shows only the pictures
++/// and videos taken since, and nothing opens another app, the about dialog or the
++/// preferences.
++pub fn is_locked() -> bool {
++    static LOCKED: LazyLock<bool> =
++        LazyLock::new(|| std::env::var_os("SNAPSHOT_LOCKED").is_some_and(|value| value == "1"));
++    *LOCKED
++}
++
+ pub fn picture_file_name(picture_format: crate::PictureFormat) -> String {
+     // Alternatively check
+     // https://gitlab.gnome.org/sdroege/las-workshop-2019/-/blob/master/src/pipeline.rs.
+diff --git a/src/widgets/camera.rs b/src/widgets/camera.rs
+index f3a4e15..0d2c084 100644
+--- a/src/widgets/camera.rs
++++ b/src/widgets/camera.rs
+@@ -121,6 +121,8 @@ mod imp {
+         pub bottom_sheet: TemplateChild<adw::BottomSheet>,
+         #[template_child]
+         pub qr_bottom_sheet: TemplateChild<crate::QrBottomSheet>,
++        #[template_child]
++        pub multi_layout_view: TemplateChild<adw::MultiLayoutView>,
+     }
+ 
+     #[glib::object_subclass]
+@@ -197,6 +199,20 @@ mod imp {
+             // `on_camera_page_showing()` keep this in sync afterwards.
+             self.page_visible.set(true);
+ 
++            // Plinius: over the lock screen a close button in place of the main menu
++            // (preferences and about lead elsewhere); closing goes back to the lock screen
++            if crate::utils::is_locked() {
++                let close = gtk::Button::builder()
++                    .icon_name("window-close-symbolic")
++                    .tooltip_text(gettext("Close"))
++                    .valign(gtk::Align::Center)
++                    .action_name("window.close")
++                    .build();
++                close.add_css_class("circular");
++                close.add_css_class("flat");
++                self.multi_layout_view.set_child("primary-menu", &close);
++            }
++
+             let provider = aperture::DeviceProvider::instance();
+             self.provider.set(provider.clone()).unwrap();
+ 
+diff --git a/src/widgets/gallery.rs b/src/widgets/gallery.rs
+index 4470a4c..cd52009 100644
+--- a/src/widgets/gallery.rs
++++ b/src/widgets/gallery.rs
+@@ -163,6 +163,12 @@ mod imp {
+ 
+             obj.setup_media_controls();
+ 
++            // Plinius: over the lock screen no other app can show
++            if crate::utils::is_locked() {
++                obj.action_set_enabled("gallery.open", false);
++                self.open_external.set_visible(false);
++            }
++
+             glib::spawn_future_local(glib::clone!(
+                 #[weak]
+                 obj,
+@@ -244,6 +250,10 @@ impl Gallery {
+     pub async fn open_newest_with_system(&self) -> anyhow::Result<()> {
+         let imp = self.imp();
+ 
++        if crate::utils::is_locked() {
++            anyhow::bail!("No other app over the lock screen");
++        }
++
+         let Some(item) = imp.sliding_view.pages().into_iter().next() else {
+             anyhow::bail!("The gallery has no items");
+         };
+@@ -305,6 +315,10 @@ impl Gallery {
+     async fn open_with_system(&self) -> anyhow::Result<()> {
+         let imp = self.imp();
+ 
++        if crate::utils::is_locked() {
++            anyhow::bail!("No other app over the lock screen");
++        }
++
+         let Some(item) = imp.sliding_view.current_page() else {
+             anyhow::bail!("SlidingView does not have current page");
+         };
+@@ -371,6 +385,11 @@ impl Gallery {
+     }
+ 
+     async fn load_items(&self) -> anyhow::Result<()> {
++        // Plinius: over the lock screen only what is taken from now on
++        if crate::utils::is_locked() {
++            return Ok(());
++        }
++
+         let pictures_dir = crate::utils::pictures_dir()?;
+         let videos_dir = crate::utils::videos_dir()?;
+ 
+diff --git a/src/widgets/qr_bottom_sheet.rs b/src/widgets/qr_bottom_sheet.rs
+index 49b03df..378fdac 100644
+--- a/src/widgets/qr_bottom_sheet.rs
++++ b/src/widgets/qr_bottom_sheet.rs
+@@ -35,8 +35,10 @@ mod imp {
+             }
+             self.action_row.set_subtitle(&contents);
+ 
++            // Plinius: over the lock screen no browser can show, the link can be copied
+             let is_url = contents.starts_with("https://") || contents.starts_with("http://");
+-            self.open_external_button.set_visible(is_url);
++            self.open_external_button
++                .set_visible(is_url && !crate::utils::is_locked());
+ 
+             self.contents.replace(Some(contents));
+ 
+@@ -108,6 +110,11 @@ impl QrBottomSheet {
+     async fn open_external(&self) -> Result<(), glib::Error> {
+         let imp = self.imp();
+ 
++        // Plinius: over the lock screen no browser can show
++        if crate::utils::is_locked() {
++            return Ok(());
++        }
++
+         let launcher = if let Some(uri) = imp.contents.borrow().as_ref() {
+             gtk::UriLauncher::new(uri)
+         } else {
+diff --git a/src/widgets/window.rs b/src/widgets/window.rs
+index c5d98dc..ba0061d 100644
+--- a/src/widgets/window.rs
++++ b/src/widgets/window.rs
+@@ -123,6 +123,12 @@ mod imp {
+             // its type; Snapshot's own gallery is no longer shown. The gallery widget
+             // still keeps the list of items for the thumbnail.
+             klass.install_action_async("win.toggle-gallery", None, async |window, _, _| {
++                // Plinius: over the lock screen no other app can show; Snapshot's own
++                // gallery, with only the items taken since, as before
++                if utils::is_locked() {
++                    window.toggle_own_gallery();
++                    return;
++                }
+                 if let Err(err) = window.imp().gallery.open_newest_with_system().await {
+                     log::error!("Could not open the newest item with the default app: {err}");
+                     window.send_toast(&gettext("No app to open pictures"));
+@@ -154,6 +160,12 @@ mod imp {
+                 obj.add_css_class("devel");
+             }
+ 
++            // Plinius: over the lock screen nothing that leads elsewhere
++            if utils::is_locked() {
++                obj.action_set_enabled("win.about", false);
++                obj.action_set_enabled("win.preferences", false);
++            }
++
+             obj.action_set_enabled("win.toggle-gallery", false);
+             self.gallery.connect_item_added(glib::clone!(
+                 #[weak]
+@@ -200,6 +212,19 @@ mod imp {
+ 
+             self.camera.set_gallery(self.gallery.get());
+ 
++            // Plinius: over the lock screen the window never becomes active (the lock
++            // screen keeps the keyboard): the camera starts at once
++            if utils::is_locked() {
++                glib::spawn_future_local(glib::clone!(
++                    #[weak]
++                    obj,
++                    async move {
++                        obj.imp().camera.start().await;
++                    }
++                ));
++                return;
++            }
++
+             // We start the camera only after the window is active.
+             let is_active_handle = obj.connect_is_active_notify(|obj| {
+                 if !obj.is_active() {
+@@ -226,7 +251,10 @@ mod imp {
+         fn close_request(&self) -> glib::Propagation {
+             let window = self.obj();
+ 
+-            if let Err(err) = window.save_window_size() {
++            // Plinius: the size over the lock screen is not the one of the app
++            if !utils::is_locked()
++                && let Err(err) = window.save_window_size()
++            {
+                 log::warn!("Failed to save window state, {err:?}");
+             }
+ 
+@@ -257,6 +285,33 @@ impl Window {
+         self.imp().camera.switch_off_light();
+     }
+ 
++    /// Plinius: stops a recording so that it is saved; whether one was running
++    pub fn stop_recording(&self) -> bool {
++        let camera = &self.imp().camera;
++
++        if !camera.is_recording_active() {
++            return false;
++        }
++        camera.stop_recording();
++        true
++    }
++
++    /// Plinius: Snapshot's own gallery over the camera, or back to the camera
++    fn toggle_own_gallery(&self) {
++        let imp = self.imp();
++
++        if imp
++            .navigation_view
++            .visible_page()
++            .is_some_and(|page| page == *imp.camera_page)
++        {
++            imp.navigation_view.push(&*imp.gallery_page);
++            imp.gallery.open();
++        } else {
++            imp.navigation_view.pop();
++        }
++    }
++
+     fn setup_gactions(&self) {
+         let imp = self.imp();
+ 
+-- 
+2.56.1
+
