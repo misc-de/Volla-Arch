@@ -2,8 +2,9 @@
 # who uses oFono and ModemManager on the system bus and which Wayland clients bind phoc's
 # privileged globals (docs/PLAN-SANDBOX.md B2, phoc log week). The logger watches a private
 # dbus-daemon of the test with stand-ins for oFono and ModemManager; phoc's journal lines come
-# from a file; bus-audit.sh talks to a fake ssh.
+# from a file; bus-audit.sh talks to a fake ssh and sudo.
 
+import base64
 import os
 import signal
 import subprocess
@@ -402,17 +403,27 @@ def test_report_from_the_command_line(tmp_path):
 
 # --- bus-audit.sh against a fake ssh ---
 
+STAGING = "/var/tmp/busaudit-fetch.Ab12"
+
+# The phone has no root login: what needs root comes as "echo BASE64 | base64 -d | sudo sh -eu"
 FAKE_SSH = r"""
 cmd=${@: -1}
 case $cmd in
-	*"ls *.txt"*) printf '%s\n' "${LOG_NAME:-busaudit-20261210-190000.txt}" ;;
-	"cat "*/busaudit-*.txt) cat "$AUDIT_FILE" ;;
-	"sha256sum < "*) sha256sum < "$AUDIT_FILE" ;;
-	"systemctl is-active -q plinius-busaudit.service") exit "${ACTIVE_RC:-3}" ;;
-	*"systemctl restart"*) cat > /dev/null; echo active ;;
-	*) cat > /dev/null 2>&1 || true ;;
+	"echo "*" | base64 -d | sudo sh -eu")
+		script=$(sed 's/^echo \([^ ]*\) .*/\1/' <<< "$cmd" | base64 -d)
+		case $script in
+			*busaudit-fetch*)
+				[ -z "${NO_LOG:-}" ] || { echo 'busaudit-fetch none'; exit 0; }
+				printf '[sudo] password for plinius: \r\nbusaudit-fetch %s %s\r\n' \
+					"${FETCH_DIR:-STAGING}" "${ACTIVE:-0}" ;;
+			*"systemctl restart"*) echo active ;;
+		esac
+		exit "${ROOT_RC:-0}" ;;
+	"ls STAGING") printf '%s\n' "${LOG_NAME:-busaudit-20261210-190000.txt}" ;;
+	"cat STAGING/"*) cat "$AUDIT_FILE" ;;
+	"sha256sum < STAGING/"*) sha256sum < "$AUDIT_FILE" ;;
 esac
-"""
+""".replace("STAGING", STAGING)
 
 
 def control(fake_bin, tmp_path, *args, **extra):
@@ -423,6 +434,17 @@ def control(fake_bin, tmp_path, *args, **extra):
 
 def ssh_commands(fake_bin):
     return [c[-1] for c in fake_bin.calls("ssh")]
+
+
+def root_scripts(fake_bin):
+    """The scripts that ran through sudo, decoded; every one of them with a terminal for the PIN"""
+    scripts = []
+    for call in fake_bin.calls("ssh"):
+        head, sep, tail = call[-1].partition(" | base64 -d | ")
+        if sep:
+            assert tail == "sudo sh -eu" and "-t" in call
+            scripts.append(base64.b64decode(head.removeprefix("echo ")).decode())
+    return scripts
 
 
 def audit_log(tmp_path):
@@ -436,22 +458,34 @@ def test_control_start_installs_a_unit_that_survives_updates_and_restarts(tmp_pa
     fake_bin.stub("ssh", FAKE_SSH)
     r = control(fake_bin, tmp_path, "start", "10")
     assert r.returncode == 0, r.stderr
-    install, unit = ssh_commands(fake_bin)
+    assert fake_bin.calls("ssh")[0][-2] == "plinius@10.15.19.82"
+    [install] = root_scripts(fake_bin)
     assert "install -d -m 0700 -o root -g root /var/lib/plinius-busaudit" in install
-    assert "cat > /var/lib/plinius-busaudit/busaudit.py.new" in install
-    assert "+ 10 * 86400" in unit
-    assert "/etc/systemd/system/plinius-busaudit.service" in unit
-    assert "WantedBy=multi-user.target" in unit and "systemctl enable -q" in unit
-    assert "Restart=on-failure" in unit and "StartLimitIntervalSec=0" in unit
-    assert "ExecStart=/usr/bin/python3 -I /var/lib/plinius-busaudit/busaudit.py" in unit
-    assert "systemctl restart plinius-busaudit.service" in unit
+    assert "'0:0:700:directory'" in install
+    # The logger travels inside the script, never through a file plinius could change
+    [logger] = [w for w in install.split() if len(w) > 1000]
+    assert base64.b64decode(logger) == LOGGER.read_bytes()
+    assert "base64 -d > /var/lib/plinius-busaudit/busaudit.py.new" in install
+    assert "+ 10 * 86400" in install
+    assert "/etc/systemd/system/plinius-busaudit.service" in install
+    assert "WantedBy=multi-user.target" in install and "systemctl enable -q" in install
+    assert "Restart=on-failure" in install and "StartLimitIntervalSec=0" in install
+    assert "ExecStart=/usr/bin/python3 -I /var/lib/plinius-busaudit/busaudit.py" in install
+    assert "systemctl restart plinius-busaudit.service" in install
     assert "10 days" in r.stderr
 
 
 def test_control_start_default_is_a_week(tmp_path, fake_bin):
     fake_bin.stub("ssh", FAKE_SSH)
     assert control(fake_bin, tmp_path, "start").returncode == 0
-    assert "+ 7 * 86400" in ssh_commands(fake_bin)[1]
+    assert "+ 7 * 86400" in root_scripts(fake_bin)[0]
+
+
+def test_control_as_root_on_a_root_login_needs_no_sudo(tmp_path, fake_bin):
+    fake_bin.stub("ssh")
+    assert control(fake_bin, tmp_path, "status", PHONE="root@192.0.2.7").returncode == 0
+    [call] = fake_bin.calls("ssh")
+    assert call[-2] == "root@192.0.2.7" and call[-1].endswith("| base64 -d |  sh -eu")
 
 
 @pytest.mark.parametrize("days", ["0", "32", "x"])
@@ -462,11 +496,11 @@ def test_control_start_refuses_odd_days(tmp_path, fake_bin, days):
     assert fake_bin.calls("ssh") == []
 
 
-def test_control_start_stops_when_the_directory_is_not_roots(tmp_path, fake_bin):
-    fake_bin.stub("ssh", 'case ${@: -1} in *"install -d"*) cat > /dev/null; exit 1;; esac')
-    r = control(fake_bin, tmp_path, "start")
-    assert r.returncode == 1 and "nothing installed" in r.stderr
-    assert len(fake_bin.calls("ssh")) == 1
+def test_control_start_stops_when_root_refuses(tmp_path, fake_bin):
+    fake_bin.stub("ssh", FAKE_SSH)
+    r = control(fake_bin, tmp_path, "start", ROOT_RC="1")
+    assert r.returncode == 1 and "not installed" in r.stderr
+    assert "logger runs" not in r.stderr
 
 
 def test_control_fetch_copies_checks_removes_and_reports(tmp_path, fake_bin):
@@ -476,46 +510,86 @@ def test_control_fetch_copies_checks_removes_and_reports(tmp_path, fake_bin):
     assert r.returncode == 0, r.stderr
     assert (tmp_path / "fetched/busaudit-20261210-190000.txt").read_text() == log.read_text()
     assert "copied and removed from the phone" in r.stderr
+    # sudo's question reaches the terminal although the answer is read
+    assert "[sudo] password for plinius" in r.stderr
     assert "2  org.ofono.Manager.GetModems" in r.stdout
     cmds = ssh_commands(fake_bin)
-    assert "rm -f /var/lib/plinius-busaudit/busaudit-20261210-190000.txt" in cmds
-    assert any("rmdir /var/lib/plinius-busaudit" in c for c in cmds)
+    assert f"rm -f {STAGING}/busaudit-20261210-190000.txt" in cmds
+    assert cmds[-1] == f"rmdir {STAGING}"
 
 
 def test_control_fetch_leaves_a_log_still_written(tmp_path, fake_bin):
     fake_bin.stub("ssh", FAKE_SSH)
-    r = control(fake_bin, tmp_path, "fetch", AUDIT_FILE=audit_log(tmp_path), ACTIVE_RC=0)
+    r = control(fake_bin, tmp_path, "fetch", AUDIT_FILE=audit_log(tmp_path), ACTIVE="1")
     assert r.returncode == 0, r.stderr
     assert "it stays on the phone" in r.stderr
-    assert not any(c.startswith("rm -f") or "rmdir" in c for c in ssh_commands(fake_bin))
 
 
 def test_control_fetch_keeps_a_copy_that_differs(tmp_path, fake_bin):
     fake_bin.stub("ssh", FAKE_SSH.replace('sha256sum < "$AUDIT_FILE"', "echo 0000 -"))
     r = control(fake_bin, tmp_path, "fetch", AUDIT_FILE=audit_log(tmp_path))
-    assert r.returncode == 1 and "copy differs, left on the phone" in r.stderr
-    assert not any(c.startswith("rm -f") for c in ssh_commands(fake_bin))
+    assert r.returncode == 1 and "copy differs, left on the phone in " + STAGING in r.stderr
+    assert not any(c.startswith("rm") for c in ssh_commands(fake_bin))
 
 
-def test_control_fetch_refuses_odd_file_names(tmp_path, fake_bin):
+def test_control_fetch_refuses_odd_file_names_and_directories(tmp_path, fake_bin):
     fake_bin.stub("ssh", FAKE_SSH)
     r = control(fake_bin, tmp_path, "fetch", AUDIT_FILE=audit_log(tmp_path),
                 LOG_NAME="../../etc/shadow.txt")
     assert r.returncode == 1 and "unexpected file" in r.stderr
+    r = control(fake_bin, tmp_path, "fetch", FETCH_DIR="/home/plinius/x")
+    assert r.returncode == 1 and "unexpected directory /home/plinius/x" in r.stderr
 
 
-def test_control_fetch_without_a_log(tmp_path, fake_bin):
-    fake_bin.stub("ssh", "exit 0")
-    r = control(fake_bin, tmp_path, "fetch")
+def test_control_fetch_without_a_log_or_without_sudo(tmp_path, fake_bin):
+    fake_bin.stub("ssh", FAKE_SSH)
+    r = control(fake_bin, tmp_path, "fetch", NO_LOG="1")
     assert r.returncode == 1 and "no log on the phone" in r.stderr
+    r = control(fake_bin, tmp_path, "fetch", ROOT_RC="1")
+    assert r.returncode == 1 and "nothing fetched" in r.stderr
+
+
+@pytest.mark.parametrize("active", [False, True])
+def test_the_fetch_script_hands_the_logs_to_the_user(tmp_path, fake_bin, active):
+    """The root half of fetch, run here with its paths moved into the test's directory"""
+    fake_bin.stub("ssh", FAKE_SSH)
+    control(fake_bin, tmp_path, "fetch", NO_LOG="1")
+    [script] = root_scripts(fake_bin)
+    var = tmp_path / "var"
+    logs = var / "lib/plinius-busaudit"
+    logs.mkdir(parents=True)
+    (var / "tmp").mkdir()
+    (logs / "busaudit-20261210-190000.txt").write_text("log\n")
+    (logs / "busaudit.py").write_text("")
+    script = script.replace("/var/", f"{var}/")
+    fake_bin.stub("systemctl", f"exit {0 if active else 3}")
+    fake_bin.stub("chown")
+    r = subprocess.run(["sh", "-eu"], input=script, env=fake_bin.env(SUDO_UID="1", SUDO_GID="1"),
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    _, staging, flag = r.stdout.split()
+    assert flag == ("1" if active else "0") and staging.startswith(f"{var}/tmp/busaudit-fetch.")
+    assert (Path(staging) / "busaudit-20261210-190000.txt").read_text() == "log\n"
+    assert (logs / "busaudit-20261210-190000.txt").exists() == active
+    assert fake_bin.calls("chown") == [["-R", "1:1", staging]]
+    # Without logs: no directory left behind
+    (logs / "busaudit-20261210-190000.txt").unlink(missing_ok=True)
+    for f in Path(staging).iterdir():
+        f.unlink()
+    Path(staging).rmdir()
+    r = subprocess.run(["sh", "-eu"], input=script, env=fake_bin.env(),
+                       capture_output=True, text=True, timeout=30)
+    assert r.stdout == f"busaudit-fetch none {int(active)}\n"
+    assert list((var / "tmp").iterdir()) == []
 
 
 def test_control_stop_status_and_usage(tmp_path, fake_bin):
     fake_bin.stub("ssh")
     assert control(fake_bin, tmp_path, "stop").returncode == 0
-    [stop] = ssh_commands(fake_bin)
+    [stop] = root_scripts(fake_bin)
     assert "systemctl disable --now plinius-busaudit.service" in stop
     assert "rm -f /etc/systemd/system/plinius-busaudit.service" in stop
     assert control(fake_bin, tmp_path, "status").returncode == 0
+    assert "systemctl is-active plinius-busaudit.service" in root_scripts(fake_bin)[1]
     r = control(fake_bin, tmp_path)
     assert r.returncode == 2 and "Usage" in r.stderr
