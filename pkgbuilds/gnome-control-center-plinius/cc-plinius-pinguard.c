@@ -1,8 +1,8 @@
 /*
  * cc-plinius-pinguard.c
  *
- * Plinius: "Wait After Wrong PINs" on the Screen Lock page, a group right below GNOME's lock
- * options. plinius-pinguard checks the PIN for the lock screen, sudo and polkit; with this switch
+ * Plinius: "Wait After Wrong PINs" on the Screen Lock page, a row in the group of GNOME's lock
+ * options, after them. plinius-pinguard checks the PIN for the lock screen, sudo and polkit; with this switch
  * on, every wrong PIN after the first five makes the next try wait longer (30 s up to 1 h).
  * It is off unless switched on here.
  *
@@ -105,23 +105,18 @@ on_active_changed (AdwSwitchRow *row, GParamSpec *pspec, Pinguard *self)
 
 /**
  * cc_plinius_pinguard_setup:
- * @page: the Screen Lock page
+ * @group: the group of the lock options
  *
- * Adds the group with the switch right below the page's first group (GNOME's lock options).
- * Returns %FALSE without plinius-pinguard.
+ * Adds the switch at the end of @group. Returns %FALSE without plinius-pinguard.
  */
 gboolean
-cc_plinius_pinguard_setup (AdwPreferencesPage *page)
+cc_plinius_pinguard_setup (AdwPreferencesGroup *group)
 {
-    AdwPreferencesGroup *group;
     GtkWidget *row;
     Pinguard *self;
 
     if (!g_file_test (SET_TOOL, G_FILE_TEST_IS_EXECUTABLE))
         return FALSE;
-
-    group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-    adw_preferences_page_add (page, group);
 
     row = adw_switch_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Wait After Wrong PINs"));

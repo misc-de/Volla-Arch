@@ -17,6 +17,11 @@
 // with the screen off only when Tilt is on; PickUpBrighten needs it only while the screen is on.
 // The screen state comes from the hook of plinius-backlight-wake (SetDisplay, root only).
 //
+// Glove mode: the same touch driver raises its sensitivity with fts_glove_mode = 1, for gloves and
+// thick screen protectors (what LineageOS' touch HAL switches as "high touch sensitivity"). It is
+// written again each time the display comes on (the chip may be reset while it is off) and when
+// the touch driver appears late.
+//
 // Either way the screen comes on through a KEY_WAKEUP from a uinput device: phoc takes every key
 // as activity, logind, gsd-media-keys and Phosh ignore this one (docs: HARDWARE.md). Nothing
 // wakes while the proximity sensor is covered (in a pocket).
@@ -38,6 +43,7 @@
 #define SPI_DEVICES "/sys/bus/spi/devices"
 #define TOUCH_GESTURE_MODE "fts_gesture_mode"
 #define TOUCH_DOUBLE_TAP "double_tap_pressed"
+#define TOUCH_GLOVE_MODE "fts_glove_mode"
 /* The touch module can come after us: look again this often while double tap is on */
 #define TOUCH_RESCAN_S 5
 
@@ -60,8 +66,10 @@ static const char introspection[] =
 	"  <property name='DoubleTap' type='b' access='readwrite'/>"
 	"  <property name='Tilt' type='b' access='readwrite'/>"
 	"  <property name='PickUpBrighten' type='b' access='readwrite'/>"
+	"  <property name='GloveMode' type='b' access='readwrite'/>"
 	"  <property name='HasDoubleTap' type='b' access='read'/>"
 	"  <property name='HasTilt' type='b' access='read'/>"
+	"  <property name='HasGloveMode' type='b' access='read'/>"
 	"  <method name='SetDisplay'><arg direction='in' type='b'/></method>"
 	" </interface>"
 	"</node>";
@@ -73,6 +81,7 @@ static struct {
 	gboolean double_tap;
 	gboolean tilt;
 	gboolean brighten;
+	gboolean glove;
 	/* Double tap: the touch device's sysfs directory, the watched double_tap_pressed */
 	char *touch_dir;
 	int tap_fd;
@@ -266,21 +275,64 @@ static gboolean start_double_tap(void)
 	return TRUE;
 }
 
+/* ---- Glove mode ---- */
+
+static gboolean has_glove_mode(void)
+{
+	g_autofree char *path = NULL;
+
+	if (!self.touch_dir)
+		self.touch_dir = find_touch_dir();
+	if (!self.touch_dir)
+		return FALSE;
+	path = g_build_filename(self.touch_dir, TOUCH_GLOVE_MODE, NULL);
+	return g_file_test(path, G_FILE_TEST_EXISTS);
+}
+
+/* Writes the setting to the driver; FALSE while the touch driver is not there (yet). A driver
+ * without the attribute has nothing to wait for */
+static gboolean write_glove_mode(void)
+{
+	if (!has_glove_mode())
+		return self.touch_dir != NULL;
+	write_sysfs(self.touch_dir, TOUCH_GLOVE_MODE, self.glove ? "1" : "0");
+	return TRUE;
+}
+
+/* ---- Waiting for the touch driver ---- */
+
+/* Until the touch driver is there: what double tap and glove mode still need */
 static gboolean rescan_touch(gpointer user_data)
 {
-	if (!self.double_tap || start_double_tap()) {
+	gboolean tap_done = !self.double_tap || self.tap_fd >= 0 || start_double_tap();
+	gboolean glove_done = !self.glove || write_glove_mode();
+
+	if (tap_done && glove_done) {
 		self.rescan_source = 0;
 		return G_SOURCE_REMOVE;
 	}
 	return G_SOURCE_CONTINUE;
 }
 
+static void rescan_touch_later(void)
+{
+	if (!self.rescan_source)
+		self.rescan_source = g_timeout_add_seconds(TOUCH_RESCAN_S, rescan_touch, NULL);
+}
+
 static void apply_double_tap(void)
 {
 	stop_double_tap();
 	g_clear_handle_id(&self.rescan_source, g_source_remove);
-	if (self.double_tap && !start_double_tap())
-		self.rescan_source = g_timeout_add_seconds(TOUCH_RESCAN_S, rescan_touch, NULL);
+	if ((self.double_tap && !start_double_tap()) || (self.glove && !write_glove_mode()))
+		rescan_touch_later();
+}
+
+/* Off only when it was switched off here: a driver nobody asked for glove mode keeps its own */
+static void apply_glove_mode(gboolean switched)
+{
+	if ((self.glove || switched) && !write_glove_mode() && self.glove)
+		rescan_touch_later();
 }
 
 /* ---- Tilt and pick-up ---- */
@@ -388,6 +440,7 @@ static void load_settings(void)
 	self.double_tap = g_key_file_get_boolean(file, "wake", "double-tap", NULL);
 	self.tilt = g_key_file_get_boolean(file, "wake", "tilt", NULL);
 	self.brighten = g_key_file_get_boolean(file, "wake", "pick-up-brighten", NULL);
+	self.glove = g_key_file_get_boolean(file, "touch", "glove", NULL);
 }
 
 static void save_settings(void)
@@ -398,6 +451,7 @@ static void save_settings(void)
 	g_key_file_set_boolean(file, "wake", "double-tap", self.double_tap);
 	g_key_file_set_boolean(file, "wake", "tilt", self.tilt);
 	g_key_file_set_boolean(file, "wake", "pick-up-brighten", self.brighten);
+	g_key_file_set_boolean(file, "touch", "glove", self.glove);
 	if (!g_key_file_save_to_file(file, SETTINGS_FILE, &error))
 		g_warning("Cannot save the settings: %s", error->message);
 }
@@ -416,6 +470,10 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 		return g_variant_new_boolean(self.tilt);
 	if (!strcmp(property, "PickUpBrighten"))
 		return g_variant_new_boolean(self.brighten);
+	if (!strcmp(property, "GloveMode"))
+		return g_variant_new_boolean(self.glove);
+	if (!strcmp(property, "HasGloveMode"))
+		return g_variant_new_boolean(has_glove_mode());
 	if (!strcmp(property, "HasDoubleTap")) {
 		if (!self.touch_dir)
 			self.touch_dir = find_touch_dir();
@@ -458,6 +516,11 @@ static gboolean on_set_property(GDBusConnection *bus, const char *sender, const 
 			return TRUE;
 		self.brighten = on;
 		apply_tilt();
+	} else if (!strcmp(property, "GloveMode")) {
+		if (on == self.glove)
+			return TRUE;
+		self.glove = on;
+		apply_glove_mode(TRUE);
 	} else {
 		g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_PROPERTY_READ_ONLY, "Property %s is read-only",
 			    property);
@@ -479,6 +542,8 @@ static void on_method_call(GDBusConnection *bus, const char *sender, const char 
 	if (on != self.display_on) {
 		self.display_on = on;
 		apply_tilt();
+		if (on && self.glove)
+			write_glove_mode();
 	}
 	g_dbus_method_invocation_return_value(invocation, NULL);
 }
@@ -570,6 +635,10 @@ int main(void)
 	/* Leave the touch chip as the driver had it */
 	if (self.double_tap)
 		stop_double_tap();
+	if (self.glove) {
+		self.glove = FALSE;
+		write_glove_mode();
+	}
 	self.tilt = FALSE;
 	self.brighten = FALSE;
 	apply_tilt();

@@ -1,5 +1,5 @@
 # plinius-charge: the charge limit (stop at 80 %, start again at 75 %), what it writes to the
-# charger driver, fast charging and the settings. The driver's sysfs files are files in tmp; the
+# charger driver, fast charging, reverse charging through the Qi chip and the settings. The driver's sysfs files are files in tmp; the
 # daemon's main() runs on a private dbus-daemon (dhw_daemon_bus).
 
 import functools
@@ -44,11 +44,20 @@ static void state(const char *label)
 	       fast ? g_strstrip(fast) : "-");
 }
 
+static void reverse_state(const char *label)
+{
+	g_autofree char *tx = NULL;
+	g_file_get_contents(REVERSE_TX, &tx, NULL, NULL);
+	printf("R %s reverse:%d tx:%s check:%d\n", label, self.reverse, tx ? g_strstrip(tx) : "-",
+	       self.check_source != 0);
+}
+
 /* What main() does before the main loop */
 static void start(void)
 {
 	load_settings();
 	self.stopped = read_sysfs(CHARGE_DISABLE) == 1;
+	reverse_off();
 	apply_fast_charge();
 	apply_limit();
 }
@@ -69,14 +78,18 @@ int main(int argc, char **argv)
 				put(BATTERY_CAPACITY, a + 4);
 			check_level(NULL);
 			state(a);
+			reverse_state(a);
 		} else if (!strcmp(a, "start")) {
 			start();
 			printf("limit=%d fastsetting=%d\n", self.limit, self.fast_charge);
 			state("start");
+			reverse_state("start");
 		} else if (!strcmp(a, "stop")) {
 			/* main() after the loop */
 			set_stopped(FALSE);
+			reverse_off();
 			state("stop");
+			reverse_state("stop");
 		} else if (g_str_has_prefix(a, "set:")) {
 			/* set:<Property>:<0|1> */
 			g_auto(GStrv) p = g_strsplit(a, ":", 3);
@@ -84,8 +97,11 @@ int main(int argc, char **argv)
 			gboolean ok = on_set_property(NULL, NULL, NULL, NULL, p[1], g_variant_new_boolean(atoi(p[2])),
 						      &error, NULL);
 			printf("%s=%d\n", a, ok);
+			if (error)
+				printf("error=%s\n", error->message);
 			g_clear_error(&error);
 			state(a);
+			reverse_state(a);
 		} else if (g_str_has_prefix(a, "get:")) {
 			GError *error = NULL;
 			g_autoptr(GVariant) v = on_get_property(NULL, NULL, NULL, NULL, a + 4, &error, NULL);
@@ -105,6 +121,7 @@ def built(tmp_path_factory):
     sandboxed_source(SRC, d, [
         ("/sys/devices/platform/charger", d / "charger"),
         ("/sys/class/power_supply/battery/capacity", d / "capacity"),
+        ("/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx", d / "enabletx"),
         ("/var/lib/plinius-charge/settings", d / "settings"),
     ])
     exe = build_harness(d, "charge", HARNESS, pkgs=("gio-unix-2.0",))
@@ -115,10 +132,12 @@ def built(tmp_path_factory):
 def charge(built):
     d, binary = built
     (d / "charger").mkdir(exist_ok=True)
-    for f in ("charger/cmd_charge_disable", "charger/user_fast_charge_enabled", "capacity", "settings"):
+    for f in ("charger/cmd_charge_disable", "charger/user_fast_charge_enabled", "capacity", "settings",
+              "enabletx"):
         (d / f).unlink(missing_ok=True)
     (d / "charger/cmd_charge_disable").write_text("0\n")
     (d / "charger/user_fast_charge_enabled").write_text("1\n")
+    (d / "enabletx").write_text("0\n")
     return d, binary
 
 
@@ -129,6 +148,11 @@ def states(out):
 
 def state(out, label):
     return [line.split(" ", 2)[2] for line in out.splitlines() if line.startswith(f"L {label} ")][-1]
+
+
+def reverse(out, label):
+    """Reverse charging after a step: 'reverse:<0|1> tx:<enabletx> check:<level watched>'"""
+    return [line.split(" ", 2)[2] for line in out.splitlines() if line.startswith(f"R {label} ")][-1]
 
 
 def test_limit_hysteresis(charge):
@@ -223,6 +247,84 @@ def test_properties(charge):
     assert out["get:LimitStart"] == "uint32 75"
     assert out["get:HasLimit"] == "true"
     assert out["get:Nothing"] == "error"
+
+
+# ---- Reverse charging ----
+
+def test_reverse_charging_is_off_at_start(charge):
+    d, binary = charge
+    # A previous run (or a crash) left the chip sending
+    (d / "enabletx").write_text("1\n")
+    (d / "capacity").write_text("80\n")
+    out = binary("start", "get:ReverseCharge").stdout
+    assert reverse(out, "start") == "reverse:0 tx:0 check:0"
+    assert kv(out)["get:ReverseCharge"] == "false"
+
+
+def test_reverse_charging_switches_the_chip_and_watches_the_level(charge):
+    d, binary = charge
+    (d / "capacity").write_text("80\n")
+    out = binary("start", "set:ReverseCharge:1", "cap=50", "cap=31", "cap=30", "cap=60").stdout
+    assert "set:ReverseCharge:1=1" in out
+    assert reverse(out, "set:ReverseCharge:1") == "reverse:1 tx:1 check:1"
+    assert reverse(out, "cap=31") == "reverse:1 tx:1 check:1"
+    # At the stop level it ends by itself, and stays off when the level rises again
+    assert reverse(out, "cap=30") == "reverse:0 tx:0 check:0"
+    assert reverse(out, "cap=60") == "reverse:0 tx:0 check:0"
+    assert out.index("'ReverseCharge': <true>") < out.index("'ReverseCharge': <false>")
+    # Never saved: off at the next start
+    assert not (d / "settings").exists()
+
+
+def test_reverse_charging_on_a_low_battery_ends_at_once(charge):
+    d, binary = charge
+    (d / "capacity").write_text("25\n")
+    out = binary("set:ReverseCharge:1").stdout
+    assert "set:ReverseCharge:1=1" in out
+    assert reverse(out, "set:ReverseCharge:1") == "reverse:0 tx:0 check:0"
+    # The UI sees it go on and off again, so its switch follows
+    signals = [line for line in out.splitlines() if "ReverseCharge" in line and line.startswith("signal=")]
+    assert signals == ["signal=('org.plinius.Charge', {'ReverseCharge': <true>}, [])",
+                       "signal=('org.plinius.Charge', {'ReverseCharge': <false>}, [])"]
+
+
+def test_reverse_charging_keeps_the_level_watched_for_the_limit(charge):
+    d, binary = charge
+    (d / "settings").write_text("[charge]\nlimit=true\n")
+    (d / "capacity").write_text("60\n")
+    out = binary("start", "set:ReverseCharge:1", "set:ReverseCharge:0", "set:Limit:0").stdout
+    # Off again, the limit still needs the check; with both off it stops
+    assert reverse(out, "set:ReverseCharge:0") == "reverse:0 tx:0 check:1"
+    assert reverse(out, "set:Limit:0") == "reverse:0 tx:0 check:0"
+
+
+def test_reverse_charging_without_the_chip(charge):
+    d, binary = charge
+    (d / "enabletx").unlink()
+    r = binary("start", "get:HasReverseCharge", "set:ReverseCharge:1", "set:ReverseCharge:0")
+    out = r.stdout
+    assert kv(out)["get:HasReverseCharge"] == "false"
+    # Refused with an error the UI can show, nothing switched
+    assert "set:ReverseCharge:1=0" in out
+    assert "error=Cannot switch reverse charging" in out
+    assert reverse(out, "set:ReverseCharge:1") == "reverse:0 tx:- check:0"
+    # Switching off what is off is fine
+    assert "set:ReverseCharge:0=1" in out
+    assert not (d / "enabletx").exists()
+
+
+def test_reverse_charging_ends_with_the_service(charge):
+    d, binary = charge
+    (d / "capacity").write_text("70\n")
+    out = binary("set:ReverseCharge:1", "stop").stdout
+    assert reverse(out, "stop") == "reverse:0 tx:0 check:1"
+
+
+def test_reverse_charging_properties(charge):
+    d, binary = charge
+    out = kv(binary("get:HasReverseCharge", "get:ReverseChargeStop").stdout)
+    assert out["get:HasReverseCharge"] == "true"
+    assert out["get:ReverseChargeStop"] == "uint32 30"
 
 
 def test_driver_that_cannot_be_written_is_not_taken_as_stopped(charge):

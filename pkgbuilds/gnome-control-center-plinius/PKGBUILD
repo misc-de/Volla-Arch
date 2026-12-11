@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=42
+pkgrel=44
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -291,6 +291,8 @@ source=(
 	# Package helpers (download size, progress, messages) and small widgets several pages share
 	cc-plinius-pkg.c cc-plinius-pkg.h cc-plinius-widgets.c cc-plinius-widgets.h
 	0118-common-Package-helpers-and-small-widgets-that-severa.patch
+	0119-privacy-screen-The-lock-options-in-one-group-with-ours.patch
+	0120-power-Battery-Share-plinius-charge-s-reverse-charging.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -372,7 +374,7 @@ sha256sums=('SKIP'
 	'7ea2323d00acfcaf8e91a692cee22304b05e4de2840402805876c42cae7f05ce'
 	'2f9a14489deb9cfc94ba37a4243571bc956e49951e0187bc4a8950fd86e64294'
 	'24fbf993d27afb83075e46d90361d145ebac97dda1d1937e3e259a91ba32dac4'
-	'a8e9d1c081674688e6f065eb0d7745126c552de997c2e81d977a06172b182729'
+	'9be80e990cd2bce64d0b81ea92fd3ebc90ffbfdb8a33a0ac6ae350cc64330e68'
 	'ccd571f320ead43c006728345ffc3c25b56c4ba84d1893d84bcebfd6f6a2d48f'
 	'c98efb5cf60d59fbbdf8cbab603a8962a00e68aecdd45a81f6da2981e78732ba'
 	'e5bdab8212c0d05a58cce2bb0986f522079ebdbd68da5330d0077012f524e52b'
@@ -388,8 +390,8 @@ sha256sums=('SKIP'
 	'a9de78616ad185fc3d5529c36f92c292a9eac31857e96da58f5e0ced6fb792f0'
 	'a7a34d144a970b6c96b60adc38622a3fe06143801ffb4dc33979d5182b231453'
 	'96498572a4414a1b1f8cf436e25d48f77b674ae58ebb62c8236736d8706a82d7'
-	'2ff3de25c6f33158425b426616a600745dca71b0c363b37bc7e585594e66766c'
-	'9b72a3fd8b9426ceef511ce2fdbf8854a979266803ec10ccfaddd2a81ea3de04'
+	'eb3350ec8662f5642172ee1f074d86697ef4ea79f4410b9a04c410f5ae52b410'
+	'dd4191def6b9cf926a7fdbd155e002829159346d4e1274f2c475869d0ab3b09a'
 	'cdfb6d53a2e878b6df29c15449bb67045af639a22f0fc03b7a851ad5f3311079'
 	'94837da0b777f3ab57585fbbfcd5568868a6a95f117912a62c0966a34a19bc1a'
 	'd2e716745d1b4269b2d8a34a00e5db47110248400e8a02e4400bd9abaa661a25'
@@ -411,10 +413,10 @@ sha256sums=('SKIP'
 	'970d4fd675613d705dfab7c3adef96dcb6c0f3cffde3fefb753672b40feb6a3e'
 	'8434724509b9247d8f6d2ce6bf2cef4f1d2b1b3113eec7b445a6b2d9e1f3a0f1'
 	'64d87e4fa07db2e03a7f451da720e9a683d84ac55de9dc8a3d646942bd3ce4a2'
-	'6138d627e7c93478b613f111ac9519a9896344fc24fc7af0a5702aad479b9b1d'
-	'66f3de2789dfd3bcbc8e4623357310020d29e187b935696bad9605683ea28c21'
-	'f5ca6e4fe7b632e19a1a3b0cc767370cc08c881658e29235068c88b6c720a5ad'
-	'844c1b711bf12999af2680c0c5f6ac2102871a90cf2ff49a68b94c348df619d7'
+	'b3a3d8ac367200064c54987d56007a82c85640db1825f5ea45816ac0dde55e6a'
+	'c46d43e9c65c8930328e01819faf0682cae95798076a6002df4149be6e1907e4'
+	'bda29416d489050283d17d49583fa4bc0fcebad7d5d97eb04dcf5ed46957eaa2'
+	'3848d16d3f11af713efcd8fc11d43706ab115d3dc90abe7596920c108d941e38'
 	'a8358cc6aa0f2432f7dbbfecd97486d7524e2377beb3c2e7f80202761001a8fc'
 	'18b307ae157592523e1a15aac55dabce8dffba3207ffd463ff1a1c60fdb5b0db'
 	'78342d52682ae14b8050ff16960e6f7eca7e689fc753d72646e827efbffca8b7'
@@ -453,14 +455,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'554cf997e8b05f06030ac95e5dc8ada81da345f4b21543970817945384c886c9'
-	'ec33163039af2a4c0d6714e537c0864a98fb5fdd6366275826e487cdce3e3f86'
-	'4892ec1ecddb3452e958dc72e8e1d79ada81003181d4520aa5ff37c690e9ee52'
-	'8d823df9f6b630eaa09869eff55dffa2fef1aa81d05ff9220bdc2f1e44276bf1'
-	'9d80f52381a564af630787b3ab616d5993ddcbd98f07e19ba1785252fa8ad6b5'
-	'55737b4b908acddab55a4db6e0feae2a8ef08c9a9c28f13a83d197e71792aaae'
-	'c3e29e3c091802f87ac685ed52055d7ad5d282040b427ebae2bbc69d1289d78c'
-	'7c167aecd393d6ad5fc2f250295720c9ef8d5e8fe8f975c258cbd2a7f12c873e'
+	'4b2edf1475b31fc3f8fc34f5798100caacd91c96ade269b28f9ca203bc5976bb'
+	'82f4f18ad231c6718ec041029b0f426669786ccdea0fbc4c9de90294ce6fbb7e'
+	'd5488887acdbb0c25349fd477ec9d95813a86ec229cc9b92f2c76ea0fd2a0190'
+	'4f2c4d0c225cbce3fffc592a769dc3b2ba0b8a4b918f9060936ab1c77bf005a5'
+	'5e12d9e6f77f39c16f3cb489ccfab99b82f425d4321d615f6e5c16cbf855ed2a'
+	'a33490b2e67b393acbe2f8d40dfba6f5cbd34af5e064fe8307eee595cea79054'
+	'd65296e450a511324e0b7a821e09e8b54d81bdd4acd4604eeb79bb553bd88339'
+	'c523e0c60db374daaefbed8a952e4b9911cd44d60dc2d0ddc77fb2b37055e91c'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'a81b4ce20da456ebe997eb163a48ee5f2a67f265f0fdd91cde34026b3221cad8'
@@ -552,7 +554,9 @@ sha256sums=('SKIP'
 	'c6213443f1ba3f6be38265fd9b61f960154cc80d173d121b3faa645bd822867f'
 	'd3de85b38608869a682205c907007949c0e758502b2f52be60f8aff5c00661ac'
 	'a0bf03a1019e0062e0a225b633cf98443da1b14709f6f5af7a99124021d58226'
-	'071ef33e2b23bddf465847785a7d0461164d9cb52257c9c59ae7333f638b716d')
+	'071ef33e2b23bddf465847785a7d0461164d9cb52257c9c59ae7333f638b716d'
+	'910dbd4f95ccc3960aa48d5d247cdce2b0d75160fae4687d4f434048123a83db'
+	'bae4ad17ff8e634cef8000fc10c554cbd66741444aff7af7bdae7cca9313265b')
 
 prepare() {
 	cd gnome-control-center
@@ -946,6 +950,11 @@ prepare() {
 	# widgets (pill buttons, wrapped labels, subpages, value and text rows) several pages share
 	cp "$srcdir"/cc-plinius-{pkg,widgets}.{c,h} panels/common/
 	patch -Np1 -i "$srcdir/0118-common-Package-helpers-and-small-widgets-that-severa.patch"
+	# Lock & Unlock: "Wait After Wrong PINs", "Scramble PIN Keypad" and "Camera on Lock Screen"
+	# as rows of the lock options' group, one block for the lock screen
+	patch -Np1 -i "$srcdir/0119-privacy-screen-The-lock-options-in-one-group-with-ours.patch"
+	# Power: "Battery Share", plinius-charge's reverse charging through the Qi chip
+	patch -Np1 -i "$srcdir/0120-power-Battery-Share-plinius-charge-s-reverse-charging.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po

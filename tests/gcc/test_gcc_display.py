@@ -194,11 +194,14 @@ def sensors(world, settle_time=500, ambient=True, own=True, set_errors=None):
 
 
 def wake(world, double_tap=True, tilt=True, has_double_tap=True, has_tilt=True, brighten=False, old=False,
-         set_errors=None):
+         set_errors=None, glove=None):
     props = {"DoubleTap": str(double_tap).lower(), "Tilt": str(tilt).lower(),
              "HasDoubleTap": str(has_double_tap).lower(), "HasTilt": str(has_tilt).lower()}
     if not old:
         props["PickUpBrighten"] = str(brighten).lower()
+    # glove: None = the touch driver has no glove mode, else whether it is on
+    props["HasGloveMode"] = str(glove is not None).lower()
+    props["GloveMode"] = str(bool(glove)).lower()
     world.service("system", WAKE, WAKE_PATH, OLD_WAKE_XML if old else WAKE_XML, properties=props,
                   set_errors=set_errors)
 
@@ -388,6 +391,36 @@ def test_wake_rows_only_for_what_the_phone_has(program, gcc_world, has_double_ta
     assert s.has(type="AdwPreferencesGroup", text="Wake Up") is bool(rows)
     # The group is there (hidden): the setup has something
     assert r.value("set_up")["display"] is True
+
+
+# ----- Touch screen (plinius-wake's glove mode) -----
+
+def test_glove_mode_switch_sets_the_service(program, gcc_world):
+    use(gcc_world, program, "bare")
+    wake(gcc_world, glove=False)
+    r = gcc_world.run(program, [dump("before"), set_active(True, type="AdwSwitchRow", text="Higher Sensitivity"),
+                                settle(200)])
+    assert switches(r.dump("before"), "Touch Screen") == [("Higher Sensitivity", False)]
+    assert [c["args"] for c in gcc_world.calls(WAKE, "Set")] == [[WAKE, "GloveMode", True]]
+    assert not r.warnings()
+
+
+def test_glove_mode_follows_the_service(program, gcc_world):
+    use(gcc_world, program, "bare")
+    wake(gcc_world, glove=False)
+    ctl = gcc_world.control()
+    r = gcc_world.run(program, [ctl.set_property(WAKE_PATH, WAKE, "GloveMode", "true"), settle(200),
+                                dump("after")])
+    assert switches(r.dump("after"), "Touch Screen") == [("Higher Sensitivity", True)]
+    assert gcc_world.calls(WAKE, "Set") == []
+
+
+def test_no_touch_screen_group_without_glove_mode(program, gcc_world):
+    use(gcc_world, program, "bare")
+    wake(gcc_world)
+    r = gcc_world.run(program, [dump("page")])
+    assert not r.dump("page").has(type="AdwPreferencesGroup", text="Touch Screen")
+    assert not r.dump("page").has(type="AdwSwitchRow", text="Higher Sensitivity")
 
 
 # ----- Brightness and screen off -----

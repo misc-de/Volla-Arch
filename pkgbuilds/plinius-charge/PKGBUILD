@@ -1,9 +1,9 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-charge
-pkgver=0.1
-pkgrel=3
-pkgdesc="Battery charging options for the Volla Phone Plinius: stop at 80 % and fast charging"
+pkgver=0.2
+pkgrel=1
+pkgdesc="Battery charging options for the Volla Phone Plinius: stop at 80 %, fast charging, reverse wireless charging"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
 depends=(glib2)
@@ -11,8 +11,8 @@ source=(plinius-charge.c
 	plinius-charge.service
 	org.plinius.Charge.conf
 	LICENSE)
-sha256sums=('e07f6da8fbc978265a2ea951f053f254812e94a29ef95133fc3cf865fc51fc6d'
-	'ae1d0c3835c744cce007bc4d740a742422cee2ce20ac8b5a1469516978466991'
+sha256sums=('135a9d30aa3e40e72deb6523d644c415da8774057f9f83005355029fe8c6bb6f'
+	'52899236afe619c32a1294dbdff4bfd896a8bd313ff8f4ecf7f37bbf9965a40e'
 	'a690095c292506baae98b228c37c8d4cc0d68414ed37b2961c4e092a443547cf'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 

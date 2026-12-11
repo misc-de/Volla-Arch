@@ -222,6 +222,21 @@ cc_plinius_charge_fast_row_new (void)
     return row;
 }
 
+/* Reverse wireless charging through the Qi chip; the subtitle names the level it ends at */
+GtkWidget *
+cc_plinius_charge_reverse_row_new (GDBusProxy *proxy)
+{
+    GtkWidget *row = adw_switch_row_new ();
+    g_autofree char *subtitle = NULL;
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Battery Share"));
+    /* Translators: reverse wireless charging; %u is the battery level it switches off at, e.g. 30 */
+    subtitle = g_strdup_printf (P_("Charges earbuds or a watch on the back of the phone. Turns off at %u %%."),
+                                cc_plinius_charge_get_level (proxy, "ReverseChargeStop"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
+    return row;
+}
+
 char *
 cc_plinius_charge_limit_subtitle (GDBusProxy *proxy)
 {

@@ -9,6 +9,8 @@
  *   display settings put right below "Auto Rotate".
  * - Wake up: double tap and tilt, and brightening a dimmed screen when the phone is picked up
  *   (plinius-wake, org.plinius.Wake).
+ * - Touch screen: higher sensitivity for gloves and screen protectors (plinius-wake's glove mode),
+ *   only where the touch driver has it.
  * No row for the flip cover (plinius-assist, key "cover" of org.plinius.assistant-button): it
  * stays hidden until switching the screen with the Hall sensor is proven on the phone.
  * Display page, moved from Power and Screen Lock so that all of it is in one place:
@@ -172,6 +174,8 @@ typedef struct {
     AdwSwitchRow *double_tap_row;
     AdwSwitchRow *tilt_row;
     AdwSwitchRow *brighten_row;
+    /* In a group of its own, NULL without the touch driver's glove mode */
+    AdwSwitchRow *glove_row;
     gboolean updating;
 } WakeRows;
 
@@ -197,6 +201,8 @@ wake_update_rows (WakeRows *rows)
     adw_switch_row_set_active (rows->double_tap_row, wake_get (rows, "DoubleTap"));
     adw_switch_row_set_active (rows->tilt_row, wake_get (rows, "Tilt"));
     adw_switch_row_set_active (rows->brighten_row, wake_get (rows, "PickUpBrighten"));
+    if (rows->glove_row)
+        adw_switch_row_set_active (rows->glove_row, wake_get (rows, "GloveMode"));
     rows->updating = FALSE;
 }
 
@@ -204,7 +210,8 @@ static void
 wake_row_changed_cb (AdwSwitchRow *row, GParamSpec *pspec, WakeRows *rows)
 {
     const char *property = (row == rows->double_tap_row) ? "DoubleTap" :
-                           (row == rows->tilt_row)       ? "Tilt" : "PickUpBrighten";
+                           (row == rows->tilt_row)       ? "Tilt" :
+                           (row == rows->glove_row)      ? "GloveMode" : "PickUpBrighten";
 
     if (rows->updating)
         return;
@@ -250,6 +257,13 @@ setup_wake (GtkBox *box)
     gtk_widget_set_visible (GTK_WIDGET (rows->tilt_row), wake_get (rows, "HasTilt"));
     gtk_widget_set_visible (GTK_WIDGET (rows->brighten_row), wake_get (rows, "HasTilt") && brighten != NULL);
     gtk_widget_set_visible (GTK_WIDGET (group), wake_get (rows, "HasDoubleTap") || wake_get (rows, "HasTilt"));
+    /* plinius-wake before 0.6, or a touch driver without it: no group */
+    if (wake_get (rows, "HasGloveMode")) {
+        AdwPreferencesGroup *touch = new_group (box, P_("Touch Screen"), NULL);
+
+        rows->glove_row = new_switch_row (touch, P_("Higher Sensitivity"), P_("For gloves and screen protectors"));
+        g_signal_connect (rows->glove_row, "notify::active", G_CALLBACK (wake_row_changed_cb), rows);
+    }
     wake_update_rows (rows);
 
     g_signal_connect (rows->double_tap_row, "notify::active", G_CALLBACK (wake_row_changed_cb), rows);

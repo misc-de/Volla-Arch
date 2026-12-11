@@ -272,6 +272,15 @@ msgstr "Oplichten bij oppakken"
 msgid "A dimmed screen gets bright again, a dark one stays off"
 msgstr "Een gedimd scherm wordt weer helder, een donker scherm blijft uit"
 
+msgid "Touch Screen"
+msgstr "Aanraakscherm"
+
+msgid "Higher Sensitivity"
+msgstr "Hogere gevoeligheid"
+
+msgid "For gloves and screen protectors"
+msgstr "Voor handschoenen en schermbeschermers"
+
 msgid "App Overview"
 msgstr "App-overzicht"
 
@@ -496,6 +505,13 @@ msgstr "Snelladen"
 
 msgid "Charges faster with a suitable charger. The battery gets warmer."
 msgstr "Laadt sneller met een geschikte lader. De accu wordt warmer."
+
+msgid "Battery Share"
+msgstr "Accu delen"
+
+#, c-format
+msgid "Charges earbuds or a watch on the back of the phone. Turns off at %u %%."
+msgstr "Laadt oordopjes of een horloge op de achterkant van de telefoon. Schakelt uit bij %u %%."
 
 #, c-format
 msgid "Charging stops at %u %% and starts again at %u %%"
@@ -1407,6 +1423,14 @@ msgstr "Pincodetoetsen door elkaar"
 #: cc-plinius-keypad.c
 msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
 msgstr "De cijfers van het vergrendelscherm elke keer in een nieuwe volgorde, zodat niemand de pincode afleidt uit waar de vinger tikt."
+
+#: cc-plinius-keypad.c
+msgid "Camera on Lock Screen"
+msgstr "Camera op het vergrendelscherm"
+
+#: cc-plinius-keypad.c
+msgid "A camera button in the lower right corner. Pictures can be taken without unlocking; only those taken then can be seen."
+msgstr "Een cameraknop rechtsonder. Foto's maken kan zonder ontgrendelen; alleen de dan gemaakte foto's zijn te zien."
 
 #: cc-streaming-panel.c
 msgid "Resolution"

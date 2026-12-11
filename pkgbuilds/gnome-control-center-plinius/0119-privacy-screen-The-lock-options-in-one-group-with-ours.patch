@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:24:42 +0100
+Subject: [PATCH] privacy/screen: The lock options in one group with ours
+
+Plinius: "Wait After Wrong PINs" (plinius-pinguard), "Scramble PIN
+Keypad" and the new "Camera on Lock Screen" (cc-plinius-keypad.c) were
+groups of their own below "Screen Lock" on Lock & Unlock. They are rows
+of the lock options' group now, after GNOME's own: one block for
+everything about the lock screen.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ panels/privacy/screen/cc-screen-page.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/panels/privacy/screen/cc-screen-page.c b/panels/privacy/screen/cc-screen-page.c
+index f109c90dc..372c889ec 100644
+--- a/panels/privacy/screen/cc-screen-page.c
++++ b/panels/privacy/screen/cc-screen-page.c
+@@ -220,11 +220,11 @@ cc_screen_page_move_groups (CcScreenPage *self, AdwPreferencesPage *to)
+         adw_preferences_page_add (to, groups[i]);
+         g_object_unref (groups[i]);
+ 
+-        /* The wait after wrong PINs (plinius-pinguard) and the keypad's random order (Phosh),
+-         * below the lock options */
++        /* The wait after wrong PINs (plinius-pinguard), the keypad's random order and the
++         * camera on the lock screen (Phosh): rows of the lock options' own group */
+         if (groups[i] == self->lock_group) {
+-            cc_plinius_pinguard_setup (to);
+-            cc_plinius_keypad_setup (to);
++            cc_plinius_pinguard_setup (self->lock_group);
++            cc_plinius_keypad_setup (self->lock_group);
+         }
+     }
+ }

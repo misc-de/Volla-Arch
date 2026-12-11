@@ -272,6 +272,15 @@ msgstr "Iluminar ao levantar"
 msgid "A dimmed screen gets bright again, a dark one stays off"
 msgstr "Um ecrã escurecido volta a ficar claro, um apagado continua desligado"
 
+msgid "Touch Screen"
+msgstr "Ecrã tátil"
+
+msgid "Higher Sensitivity"
+msgstr "Maior sensibilidade"
+
+msgid "For gloves and screen protectors"
+msgstr "Para luvas e películas protetoras"
+
 msgid "App Overview"
 msgstr "Vista de aplicações"
 
@@ -496,6 +505,13 @@ msgstr "Carregamento rápido"
 
 msgid "Charges faster with a suitable charger. The battery gets warmer."
 msgstr "Carrega mais depressa com um carregador adequado. A bateria aquece mais."
+
+msgid "Battery Share"
+msgstr "Partilha de bateria"
+
+#, c-format
+msgid "Charges earbuds or a watch on the back of the phone. Turns off at %u %%."
+msgstr "Carrega auriculares ou um relógio pousados na parte de trás do telefone. Desliga-se aos %u %%."
 
 #, c-format
 msgid "Charging stops at %u %% and starts again at %u %%"
@@ -1407,6 +1423,14 @@ msgstr "Embaralhar o teclado do PIN"
 #: cc-plinius-keypad.c
 msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
 msgstr "Os dígitos da tela de bloqueio em uma nova ordem a cada vez, para que ninguém descubra o PIN pelo lugar onde o dedo toca."
+
+#: cc-plinius-keypad.c
+msgid "Camera on Lock Screen"
+msgstr "Câmara no ecrã de bloqueio"
+
+#: cc-plinius-keypad.c
+msgid "A camera button in the lower right corner. Pictures can be taken without unlocking; only those taken then can be seen."
+msgstr "Um botão da câmara no canto inferior direito. É possível tirar fotos sem desbloquear; só se veem as tiradas nesse momento."
 
 #: cc-streaming-panel.c
 msgid "Resolution"

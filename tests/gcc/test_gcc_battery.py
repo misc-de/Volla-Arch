@@ -98,6 +98,16 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
         json_builder_add_boolean_value (result, cc_plinius_charge_get (charge, json_array_get_string_element (args, 0)));
         return TRUE;
     }
+    if (g_str_equal (name, "reverse")) {
+        GtkWidget *row = cc_plinius_charge_reverse_row_new (charge);
+        g_autofree char *text = g_strdup_printf ("%s|%s", adw_preferences_row_get_title (ADW_PREFERENCES_ROW (row)),
+                                                 adw_action_row_get_subtitle (ADW_ACTION_ROW (row)));
+
+        g_object_ref_sink (row);
+        g_object_unref (row);
+        json_builder_add_string_value (result, text);
+        return TRUE;
+    }
     if (g_str_equal (name, "subtitle")) {
         g_autofree char *text = cc_plinius_charge_limit_subtitle (charge);
 
@@ -224,6 +234,23 @@ def test_charge_options_from_the_service(program, gcc_world):
     assert r.value("limit") is True and r.value("fast") is False
     assert r.value("stop") == 80
     assert r.value("subtitle") == "Charging stops at 80 % and starts again at 75 %"
+
+
+def test_battery_share_names_the_level_it_ends_at(program, gcc_world):
+    charge(gcc_world, HasLimit="true", HasReverseCharge="true", ReverseCharge="false",
+           ReverseChargeStop="uint32 30")
+    r = gcc_world.run(program, [call("proxy"), call("get", "HasReverseCharge", label="has"),
+                                call("reverse")])
+    assert r.value("has") is True
+    assert r.value("reverse") == ("Battery Share|Charges earbuds or a watch on the back of the phone. "
+                                  "Turns off at 30 %.")
+
+
+def test_battery_share_switches_through_the_service(program, gcc_world):
+    charge(gcc_world, HasLimit="true", HasReverseCharge="true", ReverseCharge="false")
+    r = gcc_world.run(program, [call("proxy"), call("set", "ReverseCharge", True), settle()])
+    assert r.value("set") is True
+    assert [c["args"] for c in gcc_world.calls(CHARGE, "Set")] == [[CHARGE, "ReverseCharge", True]]
 
 
 def test_values_of_another_type_count_as_unset(program, gcc_world):

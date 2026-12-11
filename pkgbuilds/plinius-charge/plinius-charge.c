@@ -7,6 +7,9 @@
 // attributes; MediaTek's charger driver only offers cmd_charge_disable, so this service watches
 // the level and switches it. The phone keeps running from USB while charging is stopped.
 // Fast charging: user_fast_charge_enabled of the same driver (higher voltage and current).
+// Reverse charging ("Share Battery"): the Qi chip (MediaTek MT5706) sends power from the back of
+// the phone to earbuds or a watch (enabletx, the file LineageOS' powershare HAL switches). It is
+// off at every start, as on Android, and switches itself off at REVERSE_STOP.
 //
 // When the service stops, charging is allowed again, so a stopped or crashed service never
 // leaves the battery without charge (Restart=on-failure brings the limit back).
@@ -24,12 +27,15 @@
 #define CHARGE_DISABLE CHARGER_DIR "/cmd_charge_disable"
 #define FAST_CHARGE CHARGER_DIR "/user_fast_charge_enabled"
 #define BATTERY_CAPACITY "/sys/class/power_supply/battery/capacity"
+#define REVERSE_TX "/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx"
 
 /* Same levels as UPower's default charge thresholds */
 #define LIMIT_STOP 80
 #define LIMIT_START 75
-/* How often the level is checked while the limit is on; at most about 1 % per minute when
- * charging fast, so it never goes far beyond LIMIT_STOP */
+/* Reverse charging ends at this level, so the phone itself keeps enough for the day */
+#define REVERSE_STOP 30
+/* How often the level is checked while the limit or reverse charging is on; at most about 1 % per
+ * minute when charging fast, so it never goes far beyond LIMIT_STOP */
 #define CHECK_INTERVAL_S 60
 
 static const char introspection[] =
@@ -39,6 +45,9 @@ static const char introspection[] =
 	"  <property name='FastCharge' type='b' access='readwrite'/>"
 	"  <property name='HasLimit' type='b' access='read'/>"
 	"  <property name='HasFastCharge' type='b' access='read'/>"
+	"  <property name='ReverseCharge' type='b' access='readwrite'/>"
+	"  <property name='HasReverseCharge' type='b' access='read'/>"
+	"  <property name='ReverseChargeStop' type='u' access='read'/>"
 	"  <property name='LimitStop' type='u' access='read'/>"
 	"  <property name='LimitStart' type='u' access='read'/>"
 	" </interface>"
@@ -51,6 +60,8 @@ static struct {
 	gboolean fast_charge;
 	/* Charging stopped by the limit (cmd_charge_disable is 1) */
 	gboolean stopped;
+	/* Reverse charging on (enabletx is 1) */
+	gboolean reverse;
 	guint check_source;
 } self = {
 	.fast_charge = TRUE,
@@ -89,30 +100,68 @@ static void set_stopped(gboolean stopped)
 	}
 }
 
-/* Hysteresis between LIMIT_START and LIMIT_STOP, so charging does not toggle at every percent */
+static void emit_changed(const char *property, GVariant *value);
+static void update_check(void);
+
+/* Switches reverse charging and announces it; FALSE when the chip cannot be switched */
+static gboolean set_reverse(gboolean on)
+{
+	if (on == self.reverse)
+		return TRUE;
+	if (!g_file_test(REVERSE_TX, G_FILE_TEST_EXISTS) || !write_sysfs(REVERSE_TX, on))
+		return FALSE;
+	self.reverse = on;
+	g_message("Reverse charging %s", on ? "on" : "off");
+	emit_changed("ReverseCharge", g_variant_new_boolean(on));
+	update_check();
+	return TRUE;
+}
+
+/* Hysteresis between LIMIT_START and LIMIT_STOP, so charging does not toggle at every percent;
+ * reverse charging ends at REVERSE_STOP */
 static gboolean check_level(gpointer user_data)
 {
 	int capacity = read_sysfs(BATTERY_CAPACITY);
 
 	if (capacity < 0)
 		return G_SOURCE_CONTINUE;
-	if (capacity >= LIMIT_STOP)
-		set_stopped(TRUE);
-	else if (capacity <= LIMIT_START)
-		set_stopped(FALSE);
+	if (self.limit) {
+		if (capacity >= LIMIT_STOP)
+			set_stopped(TRUE);
+		else if (capacity <= LIMIT_START)
+			set_stopped(FALSE);
+	}
+	if (self.reverse && capacity <= REVERSE_STOP)
+		set_reverse(FALSE);
 	return G_SOURCE_CONTINUE;
 }
 
-static void apply_limit(void)
+/* The level is watched while the limit or reverse charging needs it */
+static void update_check(void)
 {
-	if (self.limit) {
-		check_level(NULL);
+	if (self.limit || self.reverse) {
 		if (!self.check_source)
 			self.check_source = g_timeout_add_seconds(CHECK_INTERVAL_S, check_level, NULL);
 	} else {
 		g_clear_handle_id(&self.check_source, g_source_remove);
-		set_stopped(FALSE);
 	}
+}
+
+static void apply_limit(void)
+{
+	if (self.limit)
+		check_level(NULL);
+	else
+		set_stopped(FALSE);
+	update_check();
+}
+
+/* At start and at the end: reverse charging off, also when a previous run left it on */
+static void reverse_off(void)
+{
+	if (read_sysfs(REVERSE_TX) > 0)
+		write_sysfs(REVERSE_TX, 0);
+	self.reverse = FALSE;
 }
 
 static void apply_fast_charge(void)
@@ -163,6 +212,12 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 		return g_variant_new_uint32(LIMIT_STOP);
 	if (!strcmp(property, "LimitStart"))
 		return g_variant_new_uint32(LIMIT_START);
+	if (!strcmp(property, "ReverseCharge"))
+		return g_variant_new_boolean(self.reverse);
+	if (!strcmp(property, "HasReverseCharge"))
+		return g_variant_new_boolean(g_file_test(REVERSE_TX, G_FILE_TEST_EXISTS));
+	if (!strcmp(property, "ReverseChargeStop"))
+		return g_variant_new_uint32(REVERSE_STOP);
 	g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_PROPERTY, "Unknown property %s", property);
 	return NULL;
 }
@@ -183,6 +238,17 @@ static gboolean on_set_property(GDBusConnection *bus, const char *sender, const 
 {
 	gboolean on = g_variant_get_boolean(value);
 
+	/* Not saved: off at every start. set_reverse() announces it; a battery at or below
+	 * REVERSE_STOP switches it off again at once (and announces that) */
+	if (!strcmp(property, "ReverseCharge")) {
+		if (!set_reverse(on)) {
+			g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_FAILED, "Cannot switch reverse charging");
+			return FALSE;
+		}
+		if (on)
+			check_level(NULL);
+		return TRUE;
+	}
 	if (!strcmp(property, "Limit")) {
 		if (on == self.limit)
 			return TRUE;
@@ -233,6 +299,7 @@ int main(void)
 	load_settings();
 	/* Start from what the driver has: a previous instance may have stopped charging */
 	self.stopped = read_sysfs(CHARGE_DISABLE) == 1;
+	reverse_off();
 	apply_fast_charge();
 	apply_limit();
 
@@ -243,8 +310,9 @@ int main(void)
 	g_unix_signal_add(SIGINT, on_signal, NULL);
 	g_main_loop_run(self.loop);
 
-	/* Never leave the battery without charging */
+	/* Never leave the battery without charging, nor sharing it */
 	set_stopped(FALSE);
+	reverse_off();
 	g_bus_unown_name(owner);
 	return 0;
 }

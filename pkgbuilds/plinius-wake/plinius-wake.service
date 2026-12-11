@@ -1,5 +1,5 @@
 [Unit]
-Description=Wake the screen by double tap or tilt
+Description=Wake the screen by double tap or tilt, glove mode of the touch screen
 # The touch driver and sensor-proxy-bridge (tilt, proximity) come from the Android container
 After=sensor-proxy-bridge.service
 

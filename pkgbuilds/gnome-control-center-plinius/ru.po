@@ -272,6 +272,15 @@ msgstr "Ярче при поднятии"
 msgid "A dimmed screen gets bright again, a dark one stays off"
 msgstr "Затемнённый экран снова становится ярким, выключенный остаётся выключенным"
 
+msgid "Touch Screen"
+msgstr "Сенсорный экран"
+
+msgid "Higher Sensitivity"
+msgstr "Повышенная чувствительность"
+
+msgid "For gloves and screen protectors"
+msgstr "Для перчаток и защитных плёнок"
+
 msgid "App Overview"
 msgstr "Обзор приложений"
 
@@ -496,6 +505,13 @@ msgstr "Быстрая зарядка"
 
 msgid "Charges faster with a suitable charger. The battery gets warmer."
 msgstr "Заряжает быстрее с подходящим зарядным устройством. Батарея сильнее нагревается."
+
+msgid "Battery Share"
+msgstr "Передача заряда"
+
+#, c-format
+msgid "Charges earbuds or a watch on the back of the phone. Turns off at %u %%."
+msgstr "Заряжает наушники или часы, положенные на заднюю панель телефона. Отключается при %u %%."
 
 #, c-format
 msgid "Charging stops at %u %% and starts again at %u %%"
@@ -1413,6 +1429,14 @@ msgstr "Перемешивать цифры PIN-кода"
 #: cc-plinius-keypad.c
 msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
 msgstr "Цифры на экране блокировки каждый раз в новом порядке, чтобы никто не узнал PIN-код по тому, куда нажимает палец."
+
+#: cc-plinius-keypad.c
+msgid "Camera on Lock Screen"
+msgstr "Камера на экране блокировки"
+
+#: cc-plinius-keypad.c
+msgid "A camera button in the lower right corner. Pictures can be taken without unlocking; only those taken then can be seen."
+msgstr "Кнопка камеры в правом нижнем углу. Снимать можно без разблокировки; видны только снятые тогда фотографии."
 
 #: cc-streaming-panel.c
 msgid "Resolution"

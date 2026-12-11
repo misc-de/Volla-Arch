@@ -23,7 +23,7 @@ gcc_test_setup (GccTest *t)
 
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (lock), "Screen Lock");
     adw_preferences_page_add (t->page, ADW_PREFERENCES_GROUP (lock));
-    added = cc_plinius_pinguard_setup (t->page);
+    added = cc_plinius_pinguard_setup (ADW_PREFERENCES_GROUP (lock));
 }
 
 gboolean
@@ -88,10 +88,10 @@ def test_switch_shows_the_marker(program, gcc_world, system, on):
     assert r.value("added") is True
     assert switch(screen) == (on, True)
     assert screen.one(type="AdwSwitchRow")["subtitle"] == SUBTITLE
-    # Below GNOME's lock options
+    # A row of GNOME's lock options, no group of its own
     groups = screen.find(type="AdwPreferencesGroup")
-    assert groups[0]["text"] == "Screen Lock"
-    assert any(c.get("text") == "Wait After Wrong PINs" for c in groups[1].walk())
+    assert [g["text"] for g in groups] == ["Screen Lock"]
+    assert any(c.get("text") == "Wait After Wrong PINs" for c in groups[0].walk())
     # Showing runs nothing
     assert gcc_world.fake_bin.calls("pkexec") == []
 

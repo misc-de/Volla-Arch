@@ -1,5 +1,5 @@
 [Unit]
-Description=Battery charging options (limit, fast charging)
+Description=Battery charging options (limit, fast charging, reverse charging)
 
 [Service]
 Type=dbus
@@ -10,8 +10,8 @@ RestartSec=3
 # Settings from GNOME Settings > Power
 StateDirectory=plinius-charge
 
-# Sandbox (docs/DIENSTE-HAERTEN.md): no capabilities, the charger's sysfs nodes are writable
-# for root or everyone
+# Sandbox (docs/DIENSTE-HAERTEN.md): no capabilities, the sysfs nodes it writes belong to root
+# (device-volla-ansuz: halium-sysfs-perms.rc)
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -37,6 +37,8 @@ UMask=0077
 PrivateNetwork=yes
 ProtectKernelTunables=yes
 ReadWritePaths=/sys/devices/platform/charger
+# The Qi chip's reverse charging (missing on the KVM preview)
+ReadWritePaths=-/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b
 RestrictAddressFamilies=AF_UNIX
 
 [Install]

@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 12:12:42 +0100
+Subject: [PATCH] power: Battery Share, plinius-charge's reverse charging
+
+Plinius: the Qi chip can charge earbuds or a watch on the back of the
+phone (plinius-charge's ReverseCharge). A "Battery Share" switch at the
+end of the charging group switches it; its subtitle names the battery
+level at which plinius-charge switches it off again. The switch follows
+the service: refused (no chip) it goes back at once, switched off at the
+stop level it follows the announcement.
+
+Without plinius-charge or without the chip nothing changes.
+---
+ panels/power/cc-power-panel.c | 34 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/panels/power/cc-power-panel.c b/panels/power/cc-power-panel.c
+index b1b258ac3..5aeefedfc 100644
+--- a/panels/power/cc-power-panel.c
++++ b/panels/power/cc-power-panel.c
+@@ -107,6 +107,8 @@ struct _CcPowerPanel {
+      * behind "Preserve Battery Health" while UPower has no thresholds, the battery condition */
+     GDBusProxy *plinius_charge;
+     GtkWidget *fast_charge_row;
++    /* Plinius: plinius-charge's reverse charging through the Qi chip */
++    GtkWidget *reverse_charge_row;
+     gboolean plinius_limit;
+     GtkWidget *battery_condition_group;
+     GDBusProxy *shell_brightness_proxy;
+@@ -172,6 +174,22 @@ plinius_fast_charge_changed_cb (CcPowerPanel *self)
+                            adw_switch_row_get_active (ADW_SWITCH_ROW (self->fast_charge_row)));
+ }
+ 
++/* Plinius: reverse charging switch of plinius-charge */
++static void
++plinius_reverse_charge_changed_cb (CcPowerPanel *self)
++{
++    gboolean on = adw_switch_row_get_active (ADW_SWITCH_ROW (self->reverse_charge_row));
++
++    cc_plinius_charge_set (self->plinius_charge, "ReverseCharge", on);
++    /* Refused by the service: the switch shows what it has. A battery at its stop level is
++     * switched off again by the service, which then announces it (plinius_battery_update) */
++    if (cc_plinius_charge_get (self->plinius_charge, "ReverseCharge") != on) {
++        g_signal_handlers_block_by_func (self->reverse_charge_row, plinius_reverse_charge_changed_cb, self);
++        adw_switch_row_set_active (ADW_SWITCH_ROW (self->reverse_charge_row), !on);
++        g_signal_handlers_unblock_by_func (self->reverse_charge_row, plinius_reverse_charge_changed_cb, self);
++    }
++}
++
+ static void
+ battery_health_radio_changed_cb (CcPowerPanel *self)
+ {
+@@ -291,12 +309,19 @@ plinius_battery_update (CcPowerPanel *self, gboolean upower_thresholds)
+         g_signal_handlers_unblock_by_func (self->fast_charge_row, plinius_fast_charge_changed_cb, self);
+     }
+ 
++    if (self->reverse_charge_row) {
++        g_signal_handlers_block_by_func (self->reverse_charge_row, plinius_reverse_charge_changed_cb, self);
++        adw_switch_row_set_active (ADW_SWITCH_ROW (self->reverse_charge_row),
++                                   cc_plinius_charge_get (self->plinius_charge, "ReverseCharge"));
++        g_signal_handlers_unblock_by_func (self->reverse_charge_row, plinius_reverse_charge_changed_cb, self);
++    }
++
+     /* The upstream radio rows only with a limit; the group as well for the fast charging switch */
+     gtk_widget_set_visible (gtk_widget_get_ancestor (GTK_WIDGET (self->maximize_charge_radio), ADW_TYPE_ACTION_ROW),
+                             upower_thresholds || self->plinius_limit);
+     gtk_widget_set_visible (gtk_widget_get_ancestor (GTK_WIDGET (self->preserve_battery_radio), ADW_TYPE_ACTION_ROW),
+                             upower_thresholds || self->plinius_limit);
+-    if (self->plinius_limit || (self->fast_charge_row && main_battery))
++    if (self->plinius_limit || ((self->fast_charge_row || self->reverse_charge_row) && main_battery))
+         gtk_widget_set_visible (GTK_WIDGET (self->battery_charging_section), TRUE);
+ }
+ 
+@@ -1408,6 +1433,13 @@ cc_power_panel_init (CcPowerPanel *self)
+             g_signal_connect_swapped (self->fast_charge_row, "notify::active",
+                                       G_CALLBACK (plinius_fast_charge_changed_cb), self);
+         }
++        /* Plinius: reverse charging, the last row of the group */
++        if (cc_plinius_charge_get (self->plinius_charge, "HasReverseCharge")) {
++            self->reverse_charge_row = cc_plinius_charge_reverse_row_new (self->plinius_charge);
++            adw_preferences_group_add (self->battery_charging_section, self->reverse_charge_row);
++            g_signal_connect_swapped (self->reverse_charge_row, "notify::active",
++                                      G_CALLBACK (plinius_reverse_charge_changed_cb), self);
++        }
+         g_signal_connect_object (self->plinius_charge, "g-properties-changed", G_CALLBACK (up_client_changed), self,
+                                  G_CONNECT_SWAPPED);
+     }

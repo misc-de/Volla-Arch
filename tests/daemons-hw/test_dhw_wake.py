@@ -412,6 +412,13 @@ static void command(const char *a)
 	} else if (!strcmp(w[0], "tap-event")) {
 		on_double_tap(self.tap_fd, G_IO_PRI, NULL);
 		keys();
+	} else if (!strcmp(w[0], "glove-file") || !strcmp(w[0], "glove-reset")) {
+		/* glove-file:<dir>: what the driver holds; glove-reset:<dir>: the chip forgot it */
+		g_autofree char *path = g_build_filename(w[1], "fts_glove_mode", NULL);
+		g_autofree char *text = NULL;
+		if (!strcmp(w[0], "glove-reset"))
+			g_file_set_contents(path, "0", -1, NULL);
+		printf("glove-file=%s\n", g_file_get_contents(path, &text, NULL, NULL) ? text : "-");
 	} else if (!strcmp(w[0], "tap-fd-bad")) {
 		/* The attribute went away under the open fd: reads fail */
 		dup2(open("/dev/null", O_WRONLY), self.tap_fd);
@@ -690,6 +697,68 @@ def test_double_tap_touch_module_comes_later(service):
     assert [line for line in r.stdout.splitlines() if line.startswith("rescan=")] == [
         "rescan=continue", "rescan=remove", "rescan=remove"]
     assert "Double tap to wake on" in r.stderr
+
+
+def touch_with_glove(d):
+    t = d / "spi/spi0.0"
+    t.mkdir(parents=True)
+    for name in ("fts_gesture_mode", "double_tap_pressed", "fts_glove_mode"):
+        (t / name).write_text("0")
+    return t
+
+
+def glove_files(out):
+    return [line.split("=", 1)[1] for line in out.splitlines() if line.startswith("glove-file=")]
+
+
+def test_glove_mode(service):
+    d, binary = service
+    t = touch_with_glove(d)
+    r = binary("start", f"glove-file:{t}", "get:HasGloveMode", "get:GloveMode", "set:GloveMode=true",
+               f"glove-file:{t}", "display:true", f"glove-reset:{t}", "display:false", "display:true",
+               f"glove-file:{t}", "set:GloveMode=true")
+    k = kv(r.stdout)
+    assert k["get HasGloveMode"] == "true" and k["get GloveMode"] == "false"
+    # Off at start: the driver is left alone; on: written, saved, announced once
+    assert glove_files(r.stdout) == ["0", "1", "0", "1"]
+    assert r.stdout.count("{'GloveMode': <true>}") == 1
+    assert "glove=true" in (d / "settings").read_text()
+    # The service ends: the chip back as the driver had it
+    assert (t / "fts_glove_mode").read_text() == "0"
+
+
+def test_glove_mode_off_writes_the_driver(service):
+    d, binary = service
+    t = touch_with_glove(d)
+    (d / "settings").write_text("[touch]\nglove=true\n")
+    r = binary("start", f"glove-file:{t}", "set:GloveMode=false", f"glove-file:{t}")
+    assert glove_files(r.stdout) == ["1", "0"]
+    assert "glove=false" in (d / "settings").read_text()
+
+
+def test_glove_mode_waits_for_the_touch_driver(service):
+    d, binary = service
+    (d / "settings").write_text("[touch]\nglove=true\n")
+    t = d / "spi/spi0.0"
+    r = binary("start", "state", "rescan", f"touch:{t}", f"glove-reset:{t}", "rescan", f"glove-file:{t}")
+    # Not there at start: looked for again until the touch module is loaded, then written
+    assert state_lines(r.stdout)[0]["rescan"] == "1"
+    assert [line for line in r.stdout.splitlines() if line.startswith("rescan=")] == [
+        "rescan=continue", "rescan=remove"]
+    assert glove_files(r.stdout)[-1] == "1"
+
+
+def test_touch_driver_without_glove_mode(service):
+    d, binary = service
+    t = d / "spi/spi0.0"
+    t.mkdir(parents=True)
+    (t / "fts_gesture_mode").write_text("0")
+    (t / "double_tap_pressed").write_text("0")
+    r = binary("start", "get:HasGloveMode", "set:GloveMode=true", "state")
+    assert kv(r.stdout)["get HasGloveMode"] == "false"
+    # Nothing to wait for and nothing written
+    assert state_lines(r.stdout)[-1]["rescan"] == "0"
+    assert not (t / "fts_glove_mode").exists()
 
 
 def test_rescan_stops_when_double_tap_is_switched_off(service):

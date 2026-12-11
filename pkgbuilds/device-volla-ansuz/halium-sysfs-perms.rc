@@ -1,0 +1,94 @@
+# Halium overlay, bound over vendor.lineage.powershare-service.default.rc:
+#
+# 1. LineageOS' powershare HAL stays off. plinius-charge switches the Qi chip's reverse charging
+#    itself (enabletx); a second writer would only fight it.
+# 2. The sysfs files the vendor's init.mt6878.rc makes writable for everyone (chmod 0666, on
+#    Android SELinux keeps apps away from them) belong to root and the group system again: the
+#    HALs in the container write them as system, our services as root without capabilities
+#    (they need to own the file). Without this any program of the user could stop charging,
+#    switch the charger's bypass, write the vibration motor's registers and calibration, the
+#    battery's stored data, the fingerprint and brightness state of the panel and the Qi chip
+#    (measured 2026-12-11: 36 files, find -perm -0002).
+#
+# On sys.boot_completed: the container's init runs its actions in the order they were queued, so
+# this comes after the chmod lines of the vendor's "on post-fs-data" and "on boot".
+on property:sys.boot_completed=1
+    # Charger: charging off, bypass, input limit (plinius-charge writes cmd_charge_disable)
+    chown root system /sys/devices/platform/charger/cmd_charge_disable
+    chmod 0664 /sys/devices/platform/charger/cmd_charge_disable
+    chown root system /sys/class/factory_charger/cmd_charge_disable
+    chmod 0664 /sys/class/factory_charger/cmd_charge_disable
+    chown root system /sys/class/factory_charger/cmd_bypass_charge
+    chmod 0664 /sys/class/factory_charger/cmd_bypass_charge
+    chown root system /sys/class/factory_charger/cmd_charge_power_limit
+    chmod 0664 /sys/class/factory_charger/cmd_charge_power_limit
+    # Qi chip: reverse charging, only plinius-charge
+    chown root root /sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx
+    chmod 0644 /sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx
+    # Battery data the vendor's settings app writes (still readable for UPower and the user)
+    chown root system /sys/class/battery_info/battery_capacity
+    chmod 0664 /sys/class/battery_info/battery_capacity
+    chown root system /sys/class/battery_info/cycle_count
+    chmod 0664 /sys/class/battery_info/cycle_count
+    chown root system /sys/class/battery_info/device_name
+    chmod 0664 /sys/class/battery_info/device_name
+    chown root system /sys/class/battery_info/manufacturer_date
+    chmod 0664 /sys/class/battery_info/manufacturer_date
+    chown root system /sys/class/battery_info/max_voltage
+    chmod 0664 /sys/class/battery_info/max_voltage
+    chown root system /sys/class/battery_info/serial_number
+    chmod 0664 /sys/class/battery_info/serial_number
+    chown root system /sys/class/battery_info/soh
+    chmod 0664 /sys/class/battery_info/soh
+    # Panel state for the fingerprint sensor under the display and the gestures
+    chown root system /sys/devices/platform/common_node/finger
+    chmod 0664 /sys/devices/platform/common_node/finger
+    chown root system /sys/devices/platform/common_node/gesture
+    chmod 0664 /sys/devices/platform/common_node/gesture
+    chown root system /sys/devices/platform/common_node/gesturesub
+    chmod 0664 /sys/devices/platform/common_node/gesturesub
+    chown root system /sys/devices/platform/common_node/hbmstate
+    chmod 0664 /sys/devices/platform/common_node/hbmstate
+    # Touch controller
+    chown root system /sys/devices/platform/soc/11013000.spi3/spi_master/spi3/spi3.0/state
+    chmod 0664 /sys/devices/platform/soc/11013000.spi3/spi_master/spi3/spi3.0/state
+    # Vibration motor (vibrator-ff-bridge writes activate and duration as root); calibration and
+    # registers only root
+    chown root system /sys/class/leds/vibrator/activate
+    chmod 0664 /sys/class/leds/vibrator/activate
+    chown root system /sys/class/leds/vibrator/activate_aw
+    chmod 0664 /sys/class/leds/vibrator/activate_aw
+    chown root system /sys/class/leds/vibrator/brightness
+    chmod 0664 /sys/class/leds/vibrator/brightness
+    chown root system /sys/class/leds/vibrator/duration
+    chmod 0664 /sys/class/leds/vibrator/duration
+    chown root system /sys/class/leds/vibrator/duration_aw
+    chmod 0664 /sys/class/leds/vibrator/duration_aw
+    chown root system /sys/class/leds/vibrator/gain
+    chmod 0664 /sys/class/leds/vibrator/gain
+    chown root system /sys/class/leds/vibrator/index
+    chmod 0664 /sys/class/leds/vibrator/index
+    chown root system /sys/class/leds/vibrator/loop
+    chmod 0664 /sys/class/leds/vibrator/loop
+    chown root system /sys/class/leds/vibrator/rtp
+    chmod 0664 /sys/class/leds/vibrator/rtp
+    chown root system /sys/class/leds/vibrator/seq
+    chmod 0664 /sys/class/leds/vibrator/seq
+    chown root system /sys/class/leds/vibrator/state
+    chmod 0664 /sys/class/leds/vibrator/state
+    chown root system /sys/class/leds/vibrator/state_aw
+    chmod 0664 /sys/class/leds/vibrator/state_aw
+    chown root system /sys/class/leds/vibrator/vmax
+    chmod 0664 /sys/class/leds/vibrator/vmax
+    chown root root /sys/class/leds/vibrator/cali
+    chmod 0644 /sys/class/leds/vibrator/cali
+    chown root root /sys/class/leds/vibrator/f0
+    chmod 0644 /sys/class/leds/vibrator/f0
+    chown root root /sys/class/leds/vibrator/f0_save
+    chmod 0644 /sys/class/leds/vibrator/f0_save
+    chown root root /sys/class/leds/vibrator/lra_resistance
+    chmod 0644 /sys/class/leds/vibrator/lra_resistance
+    chown root root /sys/class/leds/vibrator/ram_cali
+    chmod 0644 /sys/class/leds/vibrator/ram_cali
+    chown root root /sys/class/leds/vibrator/reg
+    chmod 0644 /sys/class/leds/vibrator/reg

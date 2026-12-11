@@ -272,6 +272,15 @@ msgstr "Éclaircir en le prenant"
 msgid "A dimmed screen gets bright again, a dark one stays off"
 msgstr "Un écran assombri redevient lumineux, un écran éteint reste éteint"
 
+msgid "Touch Screen"
+msgstr "Écran tactile"
+
+msgid "Higher Sensitivity"
+msgstr "Sensibilité accrue"
+
+msgid "For gloves and screen protectors"
+msgstr "Pour les gants et les protections d’écran"
+
 msgid "App Overview"
 msgstr "Vue des applications"
 
@@ -496,6 +505,13 @@ msgstr "Charge rapide"
 
 msgid "Charges faster with a suitable charger. The battery gets warmer."
 msgstr "Charge plus vite avec un chargeur adapté. La batterie chauffe davantage."
+
+msgid "Battery Share"
+msgstr "Partage de batterie"
+
+#, c-format
+msgid "Charges earbuds or a watch on the back of the phone. Turns off at %u %%."
+msgstr "Recharge des écouteurs ou une montre posés au dos du téléphone. S’arrête à %u %%."
 
 #, c-format
 msgid "Charging stops at %u %% and starts again at %u %%"
@@ -1407,6 +1423,14 @@ msgstr "Mélanger le pavé du code PIN"
 #: cc-plinius-keypad.c
 msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
 msgstr "Les chiffres de l’écran de verrouillage dans un nouvel ordre à chaque fois, pour que personne ne devine le code PIN d’après l’endroit où le doigt tape."
+
+#: cc-plinius-keypad.c
+msgid "Camera on Lock Screen"
+msgstr "Appareil photo sur l’écran de verrouillage"
+
+#: cc-plinius-keypad.c
+msgid "A camera button in the lower right corner. Pictures can be taken without unlocking; only those taken then can be seen."
+msgstr "Un bouton d’appareil photo en bas à droite. On peut prendre des photos sans déverrouiller ; seules celles prises alors sont visibles."
 
 #: cc-streaming-panel.c
 msgid "Resolution"

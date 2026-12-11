@@ -307,6 +307,15 @@ msgstr ""
 msgid "A dimmed screen gets bright again, a dark one stays off"
 msgstr ""
 
+msgid "Touch Screen"
+msgstr ""
+
+msgid "Higher Sensitivity"
+msgstr ""
+
+msgid "For gloves and screen protectors"
+msgstr ""
+
 msgid "App Overview"
 msgstr ""
 
@@ -530,6 +539,13 @@ msgid "Fast Charging"
 msgstr ""
 
 msgid "Charges faster with a suitable charger. The battery gets warmer."
+msgstr ""
+
+msgid "Battery Share"
+msgstr ""
+
+#, c-format
+msgid "Charges earbuds or a watch on the back of the phone. Turns off at %u %%."
 msgstr ""
 
 #, c-format
@@ -1548,6 +1564,14 @@ msgstr ""
 
 #: cc-plinius-keypad.c
 msgid "The digits of the lock screen in a new order each time, so nobody learns the PIN from where the finger taps."
+msgstr ""
+
+#: cc-plinius-keypad.c
+msgid "Camera on Lock Screen"
+msgstr ""
+
+#: cc-plinius-keypad.c
+msgid "A camera button in the lower right corner. Pictures can be taken without unlocking; only those taken then can be seen."
 msgstr ""
 
 #: cc-streaming-panel.c

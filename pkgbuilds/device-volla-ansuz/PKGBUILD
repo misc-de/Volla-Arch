@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=112
+pkgrel=113
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -141,7 +141,8 @@ source=(
 	plinius-connectivity-set
 	org.plinius.connectivity.policy
 	plinius-user-agent.sh
-	plinius-user-agent.sudoers)
+	plinius-user-agent.sudoers
+	halium-sysfs-perms.rc)
 sha256sums=(
 	'ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'a57351d5f4a5215df6dce38679b9de851a71fe9d26ce5a90381ab3ea463c6660'
@@ -250,7 +251,8 @@ sha256sums=(
 	'59dd097679ba927c89832c2e43b81f495f917aaa8103c4632fcd8f1371a58b74'
 	'a26c066cf7290c1a4fdf37e01c5a43062d74610680b4a27f7c28657c0146f196'
 	'3dedbaff673d1f5f0bd218e00f9fe62f1cb65ddae232350636a4332bce930674'
-	'2a24700bc7e6c6968cbd5146aac1f198cee6c213b7d7ba219b7d339282ceb39c')
+	'2a24700bc7e6c6968cbd5146aac1f198cee6c213b7d7ba219b7d339282ceb39c'
+	'7b4bf16ab277bb2b8456a0d5c0307ff8d204d453c5e83b2b99d1b2bbb8ba948d')
 
 package() {
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
@@ -296,6 +298,9 @@ package() {
 	install -Dm644 halium-android-off-apex.rc "$o/vendor/etc/init/cas-default.rc"
 	install -Dm644 halium-camera-service.rc "$o/system/etc/init/camera_service.rc"
 	install -Dm644 halium-neuralnetworks-shim.rc "$o/vendor/etc/init/android.hardware.neuralnetworks-shim-service-mtk.rc"
+	# powershare HAL off (plinius-charge drives the Qi chip), and the sysfs files the vendor makes
+	# writable for everyone back to root and the group system
+	install -Dm644 halium-sysfs-perms.rc "$o/vendor/etc/init/vendor.lineage.powershare-service.default.rc"
 	install -Dm644 50-plinius-powerkey.conf -t "$pkgdir/usr/lib/systemd/logind.conf.d"
 	# Phosh session: display scale, GL without Vulkan for apps
 	install -Dm644 phoc.ini -t "$pkgdir/etc/phosh"
