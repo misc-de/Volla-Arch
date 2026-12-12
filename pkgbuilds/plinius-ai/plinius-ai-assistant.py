@@ -6008,6 +6008,8 @@ def speak(text, lang, then=None):
     global SPEAKING
     v = voices()
     opts = {"voice": GLib.Variant("s", v[lang])} if lang in v else {}
+    if SPEAKER["on"]:
+        opts["target"] = GLib.Variant("s", SPEAKER_SINK)
     st = {"id": 0, "done": False, "stopped": False, "sub": 0}
 
     def after():
@@ -6296,6 +6298,11 @@ HEADSET_SINK = "bluez_output."  # a Bluetooth headset's (or car kit's) output, a
 HEADSET_WAIT = 8  # seconds for the voice link; plinius-dictate takes the phone's microphone after 4 itself
 HOLD_AFTER = 1.5  # seconds hands-free stays after the last word spoken: the next turn needs no new link
 HEADSET = {"on": False, "hold": None, "release": 0}  # this conversation uses the headset; its hold
+# The headset's microphone gave no word to a request from the phone's button (an earbud left in its case, still
+# connected): the request is asked once more through the phone's microphone, and this conversation answers
+# through the phone's loudspeaker, whatever the default output is
+SPEAKER = {"on": False}
+SPEAKER_SINK = "hal_output"  # audio-hal-bridge's loudspeaker
 PLAYER_PROPS = '{ application.name = "Assistant" node.description = "Assistant" }'
 
 
@@ -6344,6 +6351,22 @@ def release_headset():
     music (and learns that voice recognition is over)."""
     if HEADSET["hold"] is not None and not HEADSET["release"]:
         HEADSET["release"] = GLib.timeout_add(int(HOLD_AFTER * 1000), release_when_quiet)
+
+
+def drop_headset():
+    """The headset's microphone gave no word: its voice link ends now, not HOLD_AFTER later, so that the phone's
+    own microphone and loudspeaker take over at once (audio-hal-bridge sends everything to the headset while
+    the link stands)."""
+    if HEADSET["release"]:
+        GLib.source_remove(HEADSET["release"])
+        HEADSET["release"] = 0
+    hold, HEADSET["hold"] = HEADSET["hold"], None
+    HEADSET["on"] = False
+    if hold is not None:
+        playing = player() == "Playing"
+        hold.send_signal(signal.SIGTERM)
+        if playing:
+            keep_playing()  # back to music: what it paused plays on, as after a conversation
 
 
 def release_when_quiet():
@@ -6401,10 +6424,14 @@ def stop_keep_playing():
         RESUME["source"] = 0
 
 
-def tone():
-    """Two short rising notes, 16 kHz mono s16, with soft edges (no clicks)."""
+RISING = ((880, 70), (1320, 90))  # ready: speak now
+FALLING = ((1320, 70), (880, 110))  # nothing heard: the request is over
+
+
+def tone(notes=RISING):
+    """Two short notes, 16 kHz mono s16, with soft edges (no clicks)."""
     rate, out = 16000, []
-    for freq, ms in ((880, 70), (1320, 90)):
+    for freq, ms in notes:
         n = rate * ms // 1000
         out += [int(8000 * min(1.0, i / 80, (n - i) / 160) * math.sin(2 * math.pi * freq * i / rate))
                 for i in range(n)]
@@ -6413,15 +6440,30 @@ def tone():
 
 def ready_tone():
     """In the headset: the voice link stands, the assistant listens now. The user cannot see the notch."""
+    play_tone(tone())
+
+
+def play_tone(data):
+    """A tone of the assistant's own; through the loudspeaker while the conversation answers there."""
     if DRY:
         return
+    argv = ["pw-play", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--media-role",
+            "Notification", "-P", PLAYER_PROPS]
+    if SPEAKER["on"]:
+        argv += ["--target", SPEAKER_SINK]
     try:
-        p = Gio.Subprocess.new(["pw-play", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16",
-                                "--media-role", "Notification", "-P", PLAYER_PROPS, "-"],
-                               Gio.SubprocessFlags.STDIN_PIPE)
-        p.communicate_async(GLib.Bytes.new(tone()), None, None, None)
+        p = Gio.Subprocess.new(argv + ["-"], Gio.SubprocessFlags.STDIN_PIPE)
+        p.communicate_async(GLib.Bytes.new(data), None, None, None)
     except GLib.Error as e:
         log({"headset": "tone failed", "error": e.message})
+
+
+def nothing_heard():
+    """A request ends without a word heard: felt (two short pulses) and heard (the ready tone falling), so that
+    it is noticed with the screen off and the phone in a pocket too."""
+    feedback("button-pressed")
+    GLib.timeout_add(180, lambda: feedback("button-pressed") or False)
+    play_tone(tone(FALLING))
 
 
 class Round:
@@ -6433,12 +6475,14 @@ class Round:
     quiet = 0  # the QUIET timeout of a request after the button, while no word comes
     restart = False  # ... while the model was thinking: a new round starts once this one has unwound
 
-    def __init__(self, kind="command", confirm=None, lang=None, style=None, seconds=None):
+    def __init__(self, kind="command", confirm=None, lang=None, style=None, seconds=None, touch=False):
         self.kind, self.confirm, self.lang, self.style = kind, confirm, lang, style
+        self.touch = touch  # the phone's button started it: the phone is at hand
         self.t = {"press": time.monotonic()}
         self.raw2, self.silent, self.listen, self.listening = None, False, 0, True
         self.prefs = dict(PREFS)
         self.connecting = HEADSET["on"]  # the headset's voice link is not there yet
+        self.headset = HEADSET["on"]  # heard through the headset's microphone
         self.seconds = seconds or (12 if kind == "command" else 7)
         duck()  # music down while the microphone is open (a song's "ok" is no answer), up again once all is done
         self.sub = [SESSION.signal_subscribe("org.plinius.Dictate1", "org.plinius.Dictate1", sig, "/org/plinius/Dictate1",
@@ -6505,10 +6549,18 @@ class Round:
         set_phase("idle")
         if self.kind == "confirm":
             self.finish_confirm("")
-        else:
-            log({"result": "no voice link" if self.connecting else "no follow-up" if self.kind == "follow"
-                 else "nothing heard", "t": self.rel()})
-            end_round()
+            return False
+        result = "no voice link" if self.connecting else "no follow-up" if self.kind == "follow" else "nothing heard"
+        entry = {"result": result, "t": self.rel()}
+        if result == "nothing heard" and self.headset and self.touch:
+            entry["then"] = "phone"
+            log(entry)
+            ask_on_phone()
+            return False
+        log(entry)
+        if result != "no follow-up":  # after an answer the microphone just closes
+            nothing_heard()
+        end_round()
         return False
 
     def rel(self):
@@ -6825,6 +6877,7 @@ def end_round():
     headset goes back to music once the answer is spoken."""
     global CURRENT
     CURRENT = None
+    SPEAKER["on"] = False
     unduck()
     release_headset()
     GLib.timeout_add_seconds(2, refresh_vocab)  # names read anew while nothing listens, if they are old
@@ -6838,15 +6891,27 @@ def start_round(headset=None, touch=True):
         headset = HEADSET["hold"] is not None or default_source() == HEADSET_SOURCE
     HEADSET["on"] = headset
     if headset:
+        SPEAKER["on"] = False
         hold_headset()
     if touch:
         feedback("button-pressed")
     hush_ringing()
     try:
-        CURRENT = Round()
+        CURRENT = Round(touch=touch)
     except GLib.Error as e:
         log({"result": "dictate failed", "error": e.message})
         end_round()
+
+
+def ask_on_phone():
+    """A request from the phone's button heard nothing through the headset: the headset lets go, and the same
+    request is listened for once more through the phone's microphone (felt as a new press), its answer
+    through the loudspeaker."""
+    global CURRENT
+    CURRENT = None
+    drop_headset()
+    SPEAKER["on"] = True
+    start_round(headset=False)
 
 
 def interrupt():

@@ -45,6 +45,10 @@ def ai(monkeypatch, tmp_path):
     mod.OWNERS.update({"org.plinius.Dictate1": DICTATE, "org.plinius.Speech1": SPEECH})
     # WirePlumber's long press of a headset comes from :1.7 (from_unit has its own tests)
     monkeypatch.setattr(mod, "from_unit", lambda sender, units: sender == ":1.7" and units == mod.HANDSFREE_UNITS)
+    # No tone, player or hold ever runs on the host: subs below shows what was started
+    monkeypatch.setattr(FakeSub, "started", [])
+    monkeypatch.setattr(FakeSub, "fail", False)
+    monkeypatch.setattr(mod, "Gio", Proxy(mod.Gio, Subprocess=FakeSub))
     return mod
 
 
@@ -2123,6 +2127,151 @@ def test_ready_tone_without_a_player(ai, subs, monkeypatch):
     FakeSub.fail = True
     ai.ready_tone()
     assert logged == [{"headset": "tone failed", "error": "no pw-record"}]
+
+
+# --- nothing heard: felt and heard; through the headset from the phone's button, once more on the phone ---------
+@pytest.fixture
+def unheard(ai, subs, monkeypatch):
+    glib = FakeGLib()
+    monkeypatch.setattr(ai, "GLib", glib)
+    started, logged, felt = [], [], []
+    monkeypatch.setattr(ai, "call", lambda bus, name, path, iface, method, args=None, *a, **k:
+                        started.append(args.unpack()[0] if method == "StartWith" else {}) if "Start" in method else None)
+    monkeypatch.setattr(ai, "log", logged.append)
+    monkeypatch.setattr(ai, "feedback", felt.append)
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, language="auto"))
+    monkeypatch.setattr(ai, "hotwords", lambda *a: ())
+    monkeypatch.setattr(ai, "duck", lambda: None)
+    monkeypatch.setattr(ai, "hush_ringing", lambda: None)
+    monkeypatch.setattr(ai, "player", lambda: "Stopped")
+    monkeypatch.setattr(ai, "CURRENT", None)
+    monkeypatch.setitem(ai.SPEAKER, "on", False)
+    return glib, started, logged, felt
+
+
+def quiet_window(ai, glib):
+    (quiet,) = [s for s in listening(ai, glib) if glib.sources[s][1] == ai.QUIET]
+    return quiet
+
+
+def tones(subs):
+    return [p for p in subs if p.argv[0] == "pw-play"]
+
+
+def test_nothing_heard_is_felt_and_heard(ai, unheard, subs, monkeypatch):
+    glib, _started, logged, felt = unheard
+    monkeypatch.setattr(ai, "default_source", lambda: "hal_input")
+    ai.press()
+    assert felt == ["button-pressed"]
+    r = ai.CURRENT
+    glib.fire(quiet_window(ai, glib))
+    assert logged[-1]["result"] == "nothing heard" and "then" not in logged[-1] and ai.CURRENT is None
+    # Two short pulses: the second a moment after the first
+    assert felt == ["button-pressed", "button-pressed"]
+    (pulse,) = [s for s in glib.of_kind("timeout") if glib.sources[s][1] == 180]
+    assert glib.fire(pulse) is False and felt == ["button-pressed"] * 3
+    # The ready tone falling, through the default output
+    (p,) = tones(subs)
+    assert p.fed == ai.tone(ai.FALLING) and "--target" not in p.argv and not r.listening
+
+
+def test_the_falling_tone_is_the_ready_tone_turned_round(ai):
+    assert ai.FALLING == ((1320, 70), (880, 110)) and ai.RISING == ((880, 70), (1320, 90))
+    assert len(ai.tone(ai.FALLING)) == 2 * 16000 * 180 // 1000 and ai.tone() == ai.tone(ai.RISING)
+
+
+def test_no_voice_link_is_felt_too(ai, unheard, subs):
+    glib, _started, logged, felt = unheard
+    ai.HEADSET["on"] = True
+    ai.CURRENT = ai.Round(touch=True)
+    (wait,) = glib.of_kind("seconds")
+    glib.fire(wait)
+    assert logged[-1]["result"] == "no voice link" and felt == ["button-pressed"] and len(tones(subs)) == 1
+
+
+def test_the_microphone_open_after_an_answer_just_closes(ai, unheard, subs):
+    glib, _started, logged, felt = unheard
+    ai.CURRENT = ai.Round("follow", seconds=5)
+    (window,) = glib.of_kind("seconds")
+    glib.fire(window)
+    assert logged[-1]["result"] == "no follow-up" and felt == [] and tones(subs) == []
+
+
+def test_a_headset_that_hears_nothing_asks_again_on_the_phone(ai, unheard, subs, monkeypatch):
+    glib, started, logged, felt = unheard
+    monkeypatch.setattr(ai, "default_source", lambda: ai.HEADSET_SOURCE)  # the earbud in its case, connected
+    ai.press()
+    (hold,) = subs
+    first = ai.CURRENT
+    assert started == [{"microphone": "headset"}] and first.headset and first.touch
+    activity(first, "listening")  # the link stands: the ready tone in the headset
+    assert len(tones(subs)) == 1
+    glib.fire(quiet_window(ai, glib))
+    # Logged as nothing heard, then the headset lets go at once and the phone listens: felt as a new press
+    assert logged[-1] == {"result": "nothing heard", "t": first.rel(), "then": "phone"}
+    assert hold.signals == [ai.signal.SIGTERM] and ai.HEADSET == {"on": False, "hold": None, "release": 0}
+    second = ai.CURRENT
+    assert second is not first and not second.headset and second.touch and ai.SPEAKER["on"]
+    assert started[-1] == {} and felt == ["button-pressed", "button-pressed"]
+    assert not first.listening and len(tones(subs)) == 1  # nothing ended yet: no falling tone
+    # Nothing on the phone either: now it ends, felt, and the tone from the loudspeaker
+    glib.fire(quiet_window(ai, glib))
+    assert logged[-1]["result"] == "nothing heard" and "then" not in logged[-1] and ai.CURRENT is None
+    p = tones(subs)[-1]
+    assert p.fed == ai.tone(ai.FALLING) and p.argv[p.argv.index("--target") + 1] == "hal_output"
+    assert not ai.SPEAKER["on"]  # the conversation is over
+
+
+def test_a_sound_without_words_through_the_headset_asks_again(ai, unheard, subs, monkeypatch):
+    glib, started, logged, felt = unheard
+    monkeypatch.setattr(ai, "default_source", lambda: ai.HEADSET_SOURCE)
+    ai.press()
+    r = ai.CURRENT
+    activity(r, "listening")
+    activity(r, "speech")
+    activity(r, "listening")  # a sound without words: three seconds more for them, then over
+    glib.fire(quiet_window(ai, glib))
+    assert logged[-1]["then"] == "phone"  # still no word: asked again on the phone
+    ai.CURRENT.stop()
+
+
+def test_the_headset_s_own_press_does_not_ask_on_the_phone(ai, unheard, subs):
+    glib, _started, logged, felt = unheard
+    ai.start_round(headset=True, touch=False)  # its long press: the headset is worn
+    r = ai.CURRENT
+    activity(r, "listening")
+    glib.fire(quiet_window(ai, glib))
+    assert logged[-1] == {"result": "nothing heard", "t": r.rel()} and ai.CURRENT is None
+    assert felt == ["button-pressed"] and not ai.SPEAKER["on"]
+
+
+def test_the_answer_comes_from_the_loudspeaker(ai, voice, monkeypatch):
+    _session, calls = voice
+    monkeypatch.setitem(ai.SPEAKER, "on", True)
+    ai.speak("Heute hast du nichts vor.", "de")
+    assert calls == [("Speak", ("Heute hast du nichts vor.", {"voice": "de_thorsten", "target": "hal_output"}))]
+
+
+def test_a_new_request_through_the_headset_answers_there_again(ai, unheard, subs, monkeypatch):
+    monkeypatch.setitem(ai.SPEAKER, "on", True)
+    ai.start_round(headset=True)
+    assert not ai.SPEAKER["on"]
+    ai.CURRENT.stop()
+
+
+def test_dropping_the_headset_keeps_the_music_playing(ai, unheard, subs, monkeypatch):
+    glib = unheard[0]
+    resumed = []
+    monkeypatch.setattr(ai, "player", lambda: "Playing")
+    monkeypatch.setattr(ai, "keep_playing", lambda: resumed.append(1))
+    ai.HEADSET["on"] = True
+    ai.hold_headset()
+    ai.release_headset()  # a release still waiting goes too
+    (release,) = glib.of_kind("timeout")
+    ai.drop_headset()
+    assert release in glib.removed and ai.HEADSET == {"on": False, "hold": None, "release": 0} and resumed == [1]
+    ai.drop_headset()  # nothing held any more
+    assert resumed == [1]
 
 
 def voice_recognition(ai, active):

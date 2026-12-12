@@ -149,7 +149,9 @@ image to download yet.
   switched per area in Settings > Assistant, an area switched off is neither read nor used;
   with a Bluetooth headset it listens through the headset's microphone, a long press on the headset
   starts it, the conversation stays in hands-free, and music started in it plays on when the headset
-  goes back to music (on the headset, not for a moment on the loudspeaker)
+  goes back to music (on the headset, not for a moment on the loudspeaker); when the headset hears no word
+  after the phone's button (an earbud left in its case), the phone's microphone listens once more and the
+  answer comes from the loudspeaker; a request that heard nothing ends with two short pulses and a falling tone
 
 ### Open
 
