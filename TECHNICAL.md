@@ -54,20 +54,23 @@ image to download yet.
 - **Calls and messages:** outgoing and incoming calls over VoLTE through the earpiece, the speaker,
   a Bluetooth headset or a car kit (a headset hears the phone's ringtone and who is calling), with echo cancellation; SMS;
   cell broadcast warnings
-- **Mobile network:** mobile data
+- **Mobile network:** mobile data, from the first start: a new SIM gets the access point oFono
+  provisioned for it (by network and the SIM's provider name), with roaming off; mobile data that
+  stays connected without internet after a cell change reconnects by itself
 - **Connections:** Wi-Fi; hotspot, also sharing mobile data; NFC tags and cards; USB file sharing
-  and network; printing
-- **Audio:** speaker, headphones and microphone; Bluetooth headphones with their codec (SBC, AAC, aptX,
+  and network; printing; casting to TVs and speakers
+- **Audio:** speaker, headphones (also on USB-C) and microphone; the media keys of car kits and
+  headsets; Bluetooth headphones with their codec (SBC, AAC, aptX,
   aptX HD, LDAC, Opus, LC3) chosen on their device page, an equalizer per device on the phone and, for
-  Soundcore headphones, their own settings (noise canceling, equalizer, LDAC, buttons) on the same page
-- **Camera:** all four cameras in Snapshot with noise reduction: 64 MP main camera, 8 MP, 2 MP macro and 32 MP front camera; flashlight
+  Soundcore headphones, their own settings (noise canceling, equalizer, LDAC, buttons) on the same page; Bluetooth earbuds dialled back when the display comes on
+- **Camera:** all four cameras in Snapshot with noise reduction: 64 MP main camera, 8 MP, 2 MP macro and 32 MP front camera; flash and flashlight
 - **Unlocking:** fingerprint under the display; PIN or pattern; biometrics only after the first PIN;
   the PIN keypad's digits in a new random order each time
 - **Password Store:** the keyring of the apps' passwords opens with the first PIN on the lock
   screen and follows a new PIN, or asks for a password of its own; chosen at the first start,
   changed in Settings; no keyring prompt above the lock screen
 - **Security and privacy:** encryption of the data partition with a password at boot; a DNS filter
-  against ads, trackers and malware with rules per app; no forwarding between the phone's networks
+  against ads, trackers and malware with rules per app, also for clients of the hotspot and of USB; no forwarding between the phone's networks
   unless switched on in Settings (hotspot, USB network and Android have rules of their own); SSH
   over the USB network with a key, more networks and login with the PIN switched on in Settings;
   SSH host and login keys only Ed25519 and ML-DSA-44, neither RSA nor ECDSA, key exchange only
@@ -84,49 +87,10 @@ image to download yet.
 - **Everyday use:** search from the notch across apps; offline speech to text in the on-screen
   keyboard; offline speech output in the system language with Piper's voices or, as an optional
   download of all voices of the language at once, Phonon's natural ones; online accounts with
-  Nextcloud contacts, calendars and files; a desktop with the phone as its computer, on a PC
+  Nextcloud contacts, calendars and files; web apps from Settings; a desktop with the phone as its computer, on a PC
   over VNC (USB or Wi-Fi) or streamed to a TV, where running apps switch seamlessly between the
   phone and the desktop view
-
-### Partly working
-
-| Function | What works | What is missing |
-|---|---|---|
-| Standby, display off | 82 to 91 % of the time asleep, about 2 % battery per hour | what the sleeping phone draws is not broken down |
-| eSIM | profiles on the chip in Settings | moving an eSIM contract to the phone with guidance not tested as a whole |
-| Face unlock | unlocking on the phone's own NPU, entirely local | no liveness check, a photo may unlock |
-| App security | Access Control in Settings limits what each app may reach | not finished, not every way to a device or service is covered yet |
-| Camera | photos with noise reduction | motion and daylight still to be judged |
-| Android apps | Waydroid with a test image (Android 16, WayDroid-ATV's LineageOS 23.2): apps full screen in their own windows, drawn on the GPU (Mali, OpenGL ES 3.2, through the vendor's graphics HALs); sensors, GPS, vibration, battery and NFC of the phone through the HAL bridges; NFC passes between Linux and Android; sound through PipeWire; Android sleeps while the phone is locked and takes the phone's time zone, Phosh's keyboard layout, clock format, style and language, a display size like the phone's apps on its first start, no Trust of LineageOS (it judged the container, not the phone; no "Discover Trust" notice), Android's internal storage as ~/Android of the user (Android's owners kept, access for the user by ACL, Android's app data hidden), and a status bar without what Phosh's top bar shows; Android's image comes with the system updates (published next to the packages, its description named in the signed stamp of the channel, each file and image checked before Waydroid gets it; Android's own update page only shows which Android runs); a page of its own in Settings (Apps > Android, only with waydroid-plinius) sets Android up from the update channel, shows whether it runs (with Stop), its versions, updates and storage, and resets or removes it (an administrator's PIN, ~/Android only on request); Android's root stays in its container (AppArmor profile, a device filter without the phone's storage, no debugfs or configfs, no kernel settings, into the container only answers, out of it only DNS and DHCP to the phone, no adb) | no app store, an image of our own, the cameras in Android 16 (they came through the vendor's camera HAL with the Android 13 image), Bluetooth devices in Android apps, 32-bit apps with graphics, the vendor's whole binder still reaches Android |
-
-### Built, test on the device pending
-
-- media keys of a car kit or headset
-- calls and SMS while the phone sleeps
-- headphones on USB-C
-- casting to TVs and speakers
-- VPN connections
-- camera flash
-- pogo pin accessories
-- emergency calls
-- Advanced Mobile Location (AML): the position of an emergency call by SMS, nothing is sent until
-  a country's destination is known (Germany's is not public)
-- web apps from Settings
-- the DNS filter for clients of the hotspot and of USB
-- Bluetooth earbuds dialled back when the display comes on
-- mobile data that stays connected without internet after a cell change reconnects by itself
-  (plinius-datawatch)
-- mobile data from the first start: a new SIM gets the access point oFono provisioned for it
-  (by network and the SIM's provider name), with roaming off, once per SIM (plinius-mobile-data)
-- the kernel log in the journal without the vendor drivers' status lines: a sixth of the lines remain
-  (plinius-kmsg; all of them stay in dmesg)
-- mobile data per SIM card and billing period, per app and service (Android apps and the hotspot each
-  as a whole), with a data warning and a data limit that pauses mobile data until the next period or
-  "Turn On Again" (plinius-datausage, Settings > Mobile Network > Data Usage)
-- background downloads on a metered connection (mobile data): the update check once a week, the
-  vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
-  unless it was just switched on
-- a voice assistant in German, English, French and Spanish on the assistant button (the press set for it in Settings > Assistant Button,
+- **Voice assistant:** in German, English, French and Spanish on the assistant button (the press set for it in Settings > Assistant Button,
   a short press at first), off by default and not in the image: speech in
   (plinius-dictate; with a language set, what Parakeet took for another language is recognized
   again in that one by NeMo Canary; Parakeet prefers the words the assistant expects: command words
@@ -144,7 +108,7 @@ image to download yet.
   files and photos found in the own folders and opened;
   in Emilia music by name or genre, stations (one not saved from the station directory), the newest or
   an earlier podcast episode, a song from YouTube, what is new in the subscriptions and voice memos,
-  ended with the assistant button (plinius-ai, prototype); thanks or a goodbye end the conversation;
+  ended with the assistant button; thanks or a goodbye end the conversation;
   which data it may use (contacts, calls, messages, email, calendar, notifications, music, files) is
   switched per area in Settings > Assistant, an area switched off is neither read nor used;
   with a Bluetooth headset it listens through the headset's microphone, a long press on the headset
@@ -152,6 +116,34 @@ image to download yet.
   goes back to music (on the headset, not for a moment on the loudspeaker); when the headset hears no word
   after the phone's button (an earbud left in its case), the phone's microphone listens once more and the
   answer comes from the loudspeaker; a request that heard nothing ends with two short pulses and a falling tone
+
+### Partly working
+
+| Function | What works | What is missing |
+|---|---|---|
+| Standby, display off | 82 to 91 % of the time asleep, about 2 % battery per hour | what the sleeping phone draws is not broken down |
+| eSIM | profiles on the chip in Settings | moving an eSIM contract to the phone with guidance not tested as a whole |
+| Face unlock | unlocking on the phone's own NPU, entirely local | no liveness check, a photo may unlock |
+| App security | Access Control in Settings limits what each app may reach | not finished, not every way to a device or service is covered yet |
+| Camera | photos with noise reduction | motion and daylight still to be judged |
+| Android apps | Waydroid with a test image (Android 16, WayDroid-ATV's LineageOS 23.2): apps full screen in their own windows, drawn on the GPU (Mali, OpenGL ES 3.2, through the vendor's graphics HALs); sensors, GPS, vibration, battery and NFC of the phone through the HAL bridges; NFC passes between Linux and Android; sound through PipeWire; Android sleeps while the phone is locked and takes the phone's time zone, Phosh's keyboard layout, clock format, style and language, a display size like the phone's apps on its first start, no Trust of LineageOS (it judged the container, not the phone; no "Discover Trust" notice), Android's internal storage as ~/Android of the user (Android's owners kept, access for the user by ACL, Android's app data hidden), and a status bar without what Phosh's top bar shows; Android's image comes with the system updates (published next to the packages, its description named in the signed stamp of the channel, each file and image checked before Waydroid gets it; Android's own update page only shows which Android runs); a page of its own in Settings (Apps > Android, only with waydroid-plinius) sets Android up from the update channel, shows whether it runs (with Stop), its versions, updates and storage, and resets or removes it (an administrator's PIN, ~/Android only on request); Android's root stays in its container (AppArmor profile, a device filter without the phone's storage, no debugfs or configfs, no kernel settings, into the container only answers, out of it only DNS and DHCP to the phone, no adb) | no app store, an image of our own, the cameras in Android 16 (they came through the vendor's camera HAL with the Android 13 image), Bluetooth devices in Android apps, 32-bit apps with graphics, the vendor's whole binder still reaches Android |
+
+### Built, test on the device pending
+
+- calls and SMS while the phone sleeps
+- VPN connections
+- pogo pin accessories
+- emergency calls
+- Advanced Mobile Location (AML): the position of an emergency call by SMS, nothing is sent until
+  a country's destination is known (Germany's is not public)
+- the kernel log in the journal without the vendor drivers' status lines: a sixth of the lines remain
+  (plinius-kmsg; all of them stay in dmesg)
+- mobile data per SIM card and billing period, per app and service (Android apps and the hotspot each
+  as a whole), with a data warning and a data limit that pauses mobile data until the next period or
+  "Turn On Again" (plinius-datausage, Settings > Mobile Network > Data Usage)
+- background downloads on a metered connection (mobile data): the update check once a week, the
+  vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
+  unless it was just switched on
 
 ### Open
 
