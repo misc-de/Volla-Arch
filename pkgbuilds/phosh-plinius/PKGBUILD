@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=66
+pkgrel=67
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -209,6 +209,8 @@ source=(
 	0144-lockscreen-A-camera-button-that-opens-the-camera-ove.patch
 	0145-po-The-lock-screen-s-camera-button-in-every-language.patch
 	0146-settings-A-swipe-up-at-the-end-of-scrolling-content-.patch
+	0147-plugins-Share-Audio-quick-setting.patch
+	0148-po-The-Share-Audio-quick-setting-in-every-language.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -296,7 +298,7 @@ sha256sums=('SKIP'
 	'1bd69a14176e1b6b7bdc5911fbf1058813c61cb07c3cdcaa496dafab2984c1df'
 	'a5d864147ec93381ffef4d1c7b53f4b271ca70a47aad354c885756bb9cdf02fd'
 	'a8fcd469150acadd8dec4a6c7be4821db2c23edfd14c56d5813b25d00e85b1be'
-	'ee1a580a30584c92e2cb0b6ab47c89678fd58e09106bd5bcaa84ca7a117c2615'
+	'7ac230491fcb4e42473be8d563e60d6c807063efb9f17be859ebf24281ee73d2'
 	'bb14a4b48cfbad71b350f9191e76066139e5bda46ca5405de1de0becc39a27f4'
 	'2159b6fbebf5c7a153566898e0c4dc85449dad0f6f17b949654c874e9f4d1433'
 	'ed03b5628b57aa927b7568b78253afa3928ce158ce7ef41b1ee1d996bed7a26b'
@@ -362,6 +364,8 @@ sha256sums=('SKIP'
 	'efc0aa804889cd8257820d8d89396cab27516f09553a4ef751acf0fd955567d8'
 	'cf1c5d9b53cc292873e9ce50148e69158ccdbfc47fbd57371bd1fa1cd2df0946'
 	'4b80f28218d2b853fc45d1f963f7bffe80311ab7f7472d4d1d0e48b123b6fa20'
+	'46452feb96bd8d81273f8a457ba6a769828a29e09b42cbd17ee7265c0fef3d99'
+	'b4e09553762453cd8bc0aae95e931b111a16934a2eeecb04f425a88b0c9e6e5c'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -739,6 +743,10 @@ prepare() {
 	# Quick settings: with a status page open (or many notifications) the content scrolls and only
 	# the bottom handle drags the panel; a swipe up with the content already at its end closes it
 	patch -d phosh -Np1 -i "$srcdir/0146-settings-A-swipe-up-at-the-end-of-scrolling-content-.patch"
+	# Share Audio: a tile starts and stops the phone's Auracast broadcast (plinius-auracast) and shows
+	# its password while it runs; only unlocked it starts, a long press opens Settings > Bluetooth
+	patch -d phosh -Np1 -i "$srcdir/0147-plugins-Share-Audio-quick-setting.patch"
+	patch -d phosh -Np1 -i "$srcdir/0148-po-The-Share-Audio-quick-setting-in-every-language.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

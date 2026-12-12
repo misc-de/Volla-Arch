@@ -42,7 +42,7 @@ setting mobi.phosh.osk.Completers default 'words'
 setting org.gnome.desktop.a11y.applications screen-keyboard-enabled true
 setting org.gnome.system.location enabled true
 setting mobi.phosh.shell.emergency-calls enabled true
-setting mobi.phosh.shell.plugins quick-settings ['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', 'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', 'desktop-vnc-quick-setting', 'file-sharing-quick-setting']
+setting mobi.phosh.shell.plugins quick-settings ['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', 'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', 'desktop-vnc-quick-setting', 'file-sharing-quick-setting', 'auracast-quick-setting']
 setting mobi.phosh.shell.plugins status-icons ['camera-status-icon', 'nfc-status-icon']
 setting mobi.phosh.shell.lockscreen shuffle-keypad true
 setting mobi.phosh.shell favorites ['org.gnome.Calls.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', 'org.gnome.Calendar.desktop', 'org.gnome.Snapshot.desktop']

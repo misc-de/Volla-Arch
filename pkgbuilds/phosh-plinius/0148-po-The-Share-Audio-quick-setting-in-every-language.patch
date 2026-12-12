@@ -1,0 +1,173 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 12:31:00 +0100
+Subject: [PATCH 148/148] po: The Share Audio quick setting in every language
+
+---
+ po/de.po    | 9 +++++++++
+ po/es.po    | 9 +++++++++
+ po/fr.po    | 9 +++++++++
+ po/it.po    | 9 +++++++++
+ po/nl.po    | 9 +++++++++
+ po/pl.po    | 9 +++++++++
+ po/pt.po    | 9 +++++++++
+ po/pt_BR.po | 9 +++++++++
+ po/ru.po    | 9 +++++++++
+ 9 files changed, 81 insertions(+)
+
+diff --git a/po/de.po b/po/de.po
+index 260bc9b4..23ea1d54 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1874,3 +1874,12 @@ msgstr "Dateifreigabe, Netzwerk und Internet für einen angeschlossenen Computer
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Kamera"
++
++msgid "Share Audio Quick Setting"
++msgstr "Schnelleinstellung Ton teilen"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "Der Ton des Telefons für Auracast-Ohrhörer, -Hörgeräte und -Lautsprecher in der Nähe (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Ton teilen"
+diff --git a/po/es.po b/po/es.po
+index ca9db8a8..7ff284ef 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1204,3 +1204,12 @@ msgstr "Compartir archivos, red e Internet para un ordenador conectado (plinius-
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Cámara"
++
++msgid "Share Audio Quick Setting"
++msgstr "Ajuste rápido de Compartir audio"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "El sonido del teléfono para auriculares, audífonos y altavoces Auracast cercanos (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Compartir audio"
+diff --git a/po/fr.po b/po/fr.po
+index 94d0e3b7..f4105311 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1536,3 +1536,12 @@ msgstr "Partage de fichiers, réseau et Internet pour un ordinateur connecté (p
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Appareil photo"
++
++msgid "Share Audio Quick Setting"
++msgstr "Paramètre rapide Partager l’audio"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "Le son du téléphone pour les écouteurs, aides auditives et enceintes Auracast à proximité (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Partager l’audio"
+diff --git a/po/it.po b/po/it.po
+index 4a073fc4..601b3de4 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1286,3 +1286,12 @@ msgstr "Condivisione file, rete e Internet per un computer collegato (plinius-us
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Fotocamera"
++
++msgid "Share Audio Quick Setting"
++msgstr "Impostazione rapida Condividi audio"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "L’audio del telefono per auricolari, apparecchi acustici e altoparlanti Auracast vicini (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Condividi audio"
+diff --git a/po/nl.po b/po/nl.po
+index 24bb9659..282b4f46 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1857,3 +1857,12 @@ msgstr "Bestanden delen, netwerk en internet voor een aangesloten computer (plin
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Camera"
++
++msgid "Share Audio Quick Setting"
++msgstr "Snelle instelling Audio delen"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "Het geluid van de telefoon voor Auracast-oordopjes, -hoortoestellen en -luidsprekers in de buurt (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Audio delen"
+diff --git a/po/pl.po b/po/pl.po
+index b4968cf9..88dbc677 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1822,3 +1822,12 @@ msgstr "Udostępnianie plików, sieć i internet dla podłączonego komputera (p
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Aparat"
++
++msgid "Share Audio Quick Setting"
++msgstr "Szybkie ustawienie Udostępnianie dźwięku"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "Dźwięk telefonu dla pobliskich słuchawek, aparatów słuchowych i głośników Auracast (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Udostępnianie dźwięku"
+diff --git a/po/pt.po b/po/pt.po
+index a9a6b70d..e17d0193 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1807,3 +1807,12 @@ msgstr "Partilha de ficheiros, rede e Internet para um computador ligado (pliniu
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Câmara"
++
++msgid "Share Audio Quick Setting"
++msgstr "Definição rápida Partilhar áudio"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "O som do telemóvel para auriculares, aparelhos auditivos e altifalantes Auracast próximos (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Partilhar áudio"
+diff --git a/po/pt_BR.po b/po/pt_BR.po
+index 8a3c2b7d..4f480245 100644
+--- a/po/pt_BR.po
++++ b/po/pt_BR.po
+@@ -1899,3 +1899,12 @@ msgstr "Compartilhamento de arquivos, rede e internet para um computador conecta
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Câmera"
++
++msgid "Share Audio Quick Setting"
++msgstr "Configuração rápida Compartilhar áudio"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "O som do celular para fones, aparelhos auditivos e alto-falantes Auracast próximos (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Compartilhar áudio"
+diff --git a/po/ru.po b/po/ru.po
+index 9bce21cd..7e4404bf 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1919,3 +1919,12 @@ msgstr "Обмен файлами, сеть и интернет для подк
+ #: src/ui/lockscreen.ui
+ msgid "Camera"
+ msgstr "Камера"
++
++msgid "Share Audio Quick Setting"
++msgstr "Быстрая настройка «Поделиться звуком»"
++
++msgid "The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)"
++msgstr "Звук телефона для наушников, слуховых аппаратов и колонок Auracast поблизости (plinius-auracast)"
++
++msgid "Share Audio"
++msgstr "Поделиться звуком"
+-- 
+2.56.1
+

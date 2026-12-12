@@ -1,0 +1,41 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=plinius-auracast
+pkgver=0.1
+pkgrel=1
+pkgdesc="Share Audio: the phone as an Auracast broadcast that LE Audio earbuds, hearing aids and speakers nearby can listen to"
+arch=(any)
+license=(MIT)
+# plinius-auracast-daemon (a user service, started on demand over D-Bus as org.plinius.Auracast)
+# turns PipeWire's Bluetooth broadcast source on and off: a WirePlumber fragment with the role
+# bap_bcast_source and the broadcast's settings, then a restart of WirePlumber. A broadcast has a
+# new password at each start unless org.plinius.auracast says public. plinius-auracast-clean
+# removes a fragment left behind before WirePlumber starts. The quick setting (phosh-plinius) and
+# the page in Settings > Bluetooth (gnome-control-center-plinius) call the daemon.
+# Needs the kernel's ISO broadcaster setting and Broadcast Code (plinius-kernel 6.1.194-6) and
+# bluetoothd with the ISO socket (bluetooth-le-audio.conf of device-volla-ansuz, which depends on
+# this package).
+depends=(python python-gobject glib2 pipewire pipewire-audio wireplumber bluez systemd
+	'plinius-kernel>=6.1.194-6')
+source=(plinius-auracast-daemon.py
+	plinius-auracast.service
+	plinius-auracast-clean.service
+	org.plinius.Auracast.service
+	org.plinius.auracast.gschema.xml
+	LICENSE)
+sha256sums=('0df5645a93a232ef20a8aa6ef2ad7b4e20b638af627e96878b4e925be53c2c16'
+            '6108f29e0f65575a0680fbb7b2d7a7b6d4aceb8317741ba3f86a36a322edaa7d'
+            '2920f3aa6e0deddeb812af0ef404f5f5cb7ed3fbb15e8cf8224535d29b23d23c'
+            '526c8f776472eab3cc8f889c9131595429ad35181aa18e267a94201612675651'
+            'ac2d06ab8ac9cc4a912cd6a6481d6570d5ae68cd3c754cfe1a66e6058799d719'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+package() {
+	install -Dm755 plinius-auracast-daemon.py "$pkgdir/usr/lib/plinius-auracast/plinius-auracast-daemon"
+	install -Dm644 plinius-auracast.service plinius-auracast-clean.service -t "$pkgdir/usr/lib/systemd/user"
+	install -dm755 "$pkgdir/usr/lib/systemd/user/wireplumber.service.wants"
+	ln -s ../plinius-auracast-clean.service "$pkgdir/usr/lib/systemd/user/wireplumber.service.wants/plinius-auracast-clean.service"
+	install -Dm644 org.plinius.Auracast.service -t "$pkgdir/usr/share/dbus-1/services"
+	install -Dm644 org.plinius.auracast.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

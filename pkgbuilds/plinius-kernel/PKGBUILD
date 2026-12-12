@@ -26,6 +26,9 @@
 # upstream adds a lock to struct hci_dev, which the vendor modules see.
 # 0014 (no CVE): the management interface reports the controller's ISO Broadcaster and Sync
 # Receiver features as settings, as 6.6 does; BlueZ offers Auracast (BAP broadcast) only with them.
+# 0015 (no CVE): BT_ISO_QOS takes the encryption flag and Broadcast Code of 6.4's longer layout, so
+# an Auracast broadcast can have a password; they stay out of struct hci_conn and bt_iso_qos (two
+# types of their own in iso.c and hci_conn.c, which export nothing that reaches them).
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -43,7 +46,7 @@
 pkgname=plinius-kernel
 _kcommit=746b9617c0f195e71366a9db0f641589c7d377bc
 pkgver=6.1.194
-pkgrel=5
+pkgrel=6
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -83,7 +86,8 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         0011-Bluetooth-SMP-Serialize-link-key-updates-from-smp_no.patch
         0012-net-gro-invalidate-frag0-after-a-pull.patch
         0013-apparmor-a-regular-user-s-unconfined-task-may-not-ch.patch
-        0014-Bluetooth-MGMT-report-the-ISO-Broadcaster-and-Sync-R.patch)
+        0014-Bluetooth-MGMT-report-the-ISO-Broadcaster-and-Sync-R.patch
+        0015-Bluetooth-ISO-take-the-Broadcast-Code-of-a-broadcast.patch)
 sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
@@ -112,7 +116,8 @@ sha256sums=('0ab64d27365e75f7d728e30185926701d9c19e3e97e91b06b13262972bbdef0d'
             '6ea15582bc0ce33edc75b4a7c23696e244cb764da511fea5848df5898b0058d5'
             'aaa7a7f5f23c4741356bf1363a2eaae118698fb841f8c34896e08a30e12c335c'
             '66b5d5c41aaa4cb811ff16841df351975ad8a7329aba387f5e18c68ec4e3f7cd'
-            '67016a1440869ae69cbb0c6f2dbf54964e39ba19f4e1496f4180e7f0fe91fc87')
+            '67016a1440869ae69cbb0c6f2dbf54964e39ba19f4e1496f4180e7f0fe91fc87'
+            '0ddf90eee7167d477d80e73f9f6acaf4669813920fa51fe0fd574d28617bb986')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

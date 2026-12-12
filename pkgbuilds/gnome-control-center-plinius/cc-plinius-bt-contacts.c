@@ -28,6 +28,7 @@
 #define G_LOG_DOMAIN "cc-plinius-bt-contacts"
 
 #include "cc-plinius-bt-contacts.h"
+#include "cc-plinius-auracast.h"
 
 #include <errno.h>
 #include <string.h>
@@ -305,14 +306,16 @@ cc_plinius_bt_contacts_row_new (CcPanel *panel, gboolean on_privacy)
     return row;
 }
 
-/* Below the header bar, so that it shows also with Bluetooth off */
+/* Below the header bar, so that they show also with Bluetooth off: Contacts and Share Audio
+ * (cc-plinius-auracast.c), each only with its package */
 void
 cc_plinius_bt_contacts_add (CcPanel *panel, AdwToolbarView *toolbar)
 {
-    GtkWidget *list, *row;
+    GtkWidget *list, *row, *share;
 
     row = cc_plinius_bt_contacts_row_new (panel, FALSE);
-    if (row == NULL)
+    share = cc_plinius_auracast_row_new (panel);
+    if (row == NULL && share == NULL)
         return;
     list = gtk_list_box_new ();
     gtk_list_box_set_selection_mode (GTK_LIST_BOX (list), GTK_SELECTION_NONE);
@@ -321,6 +324,9 @@ cc_plinius_bt_contacts_add (CcPanel *panel, AdwToolbarView *toolbar)
     gtk_widget_set_margin_end (list, 12);
     gtk_widget_set_margin_top (list, 12);
     gtk_widget_set_margin_bottom (list, 6);
-    gtk_list_box_append (GTK_LIST_BOX (list), row);
+    if (row != NULL)
+        gtk_list_box_append (GTK_LIST_BOX (list), row);
+    if (share != NULL)
+        gtk_list_box_append (GTK_LIST_BOX (list), share);
     adw_toolbar_view_add_top_bar (toolbar, list);
 }

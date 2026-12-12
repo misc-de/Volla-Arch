@@ -56,6 +56,11 @@
 # controller's ISO Broadcaster and Sync Receiver LE features as the settings BlueZ checks before it
 # offers a broadcast source or sink endpoint (Auracast), with the bits BlueZ's lib/mgmt.h has.
 #
+# 6.1.194-6, patch 0015 (no CVE, docs/PLAN-AURACAST.md): BT_ISO_QOS takes the encryption flag and
+# Broadcast Code from 6.4's longer layout (BlueZ's struct bt_iso_bcast_qos) and hands them to LE
+# Create BIG and LE BIG Create Sync, so an Auracast broadcast can have a password. They stay out of
+# struct hci_conn and struct bt_iso_qos; the code is wiped after use.
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -188,6 +193,15 @@ def test_patches_apply_without_fuzz(trees):
     assert not list(new.rglob("*.rej"))
 
 
+# Types a patch may change: defined in a .c file whose exported symbols cannot reach them, so no
+# CRC sees them (test_private_types_reach_no_export)
+PRIVATE_TYPES = {
+    ("net/bluetooth/iso.c", "iso_pinfo"),
+    ("net/bluetooth/iso.c", "iso_bcast_qos_code"),
+    ("net/bluetooth/hci_conn.c", "bis_create"),
+}
+
+
 def changed_files(trees):
     orig, new, _ = trees
     return [p.relative_to(new) for p in new.rglob("*") if p.is_file()
@@ -201,7 +215,7 @@ def test_patches_change_no_type_definitions(trees):
         old = KMI.definitions((orig / rel).read_text(errors="replace"), genksyms=True)
         now = KMI.definitions((new / rel).read_text(errors="replace"), genksyms=True)
         changed += [f"{rel}: {k[0]} {k[1]}" for k in sorted(set(old) | set(now))
-                    if old.get(k) != now.get(k)]
+                    if old.get(k) != now.get(k) and (str(rel), k[1]) not in PRIVATE_TYPES]
     assert not changed, f"KMI types changed by a patch: {changed}"
 
 
@@ -880,3 +894,61 @@ def test_mgmt_reports_iso_broadcaster_and_sync_receiver(trees):
         body = function(src, name)
         assert "\tif (bis_capable(hdev))\n\t\tsettings |= MGMT_SETTING_ISO_BROADCASTER;\n" in body, name
         assert "\tif (sync_recv_capable(hdev))\n\t\tsettings |= MGMT_SETTING_ISO_SYNC_RECEIVER;\n" in body, name
+
+
+def test_private_types_reach_no_export(trees):
+    # genksyms sees a type of a .c file only through what that file exports
+    _, new, _ = trees
+    for path in sorted({p for p, _ in PRIVATE_TYPES}):
+        src = (new / path).read_text()
+        names = {n for p, n in PRIVATE_TYPES if p == path}
+        assert not path.startswith("include/"), path
+        for sym in re.findall(r"^EXPORT_SYMBOL(?:_GPL)?\((\w+)\);", src, re.M):
+            m = re.search(rf"^[a-z][\w *]*\b{sym}\(([^;{{]*)\)\n\{{", src, re.M)
+            assert m, f"no definition of {sym} in {path}"
+            head = src[m.start():m.end()]
+            assert not any(n in head for n in names), f"{sym} reaches {names}"
+    assert not re.search(r"^EXPORT_SYMBOL", (new / "net/bluetooth/iso.c").read_text(), re.M)
+
+
+def test_iso_takes_the_broadcast_code_of_the_longer_qos(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/iso.c").read_text()
+    # BlueZ's struct bt_iso_bcast_qos: 6.1's struct bt_iso_qos (32 bytes), then encryption at
+    # offset 32 and bcode at 33; the private struct has that layout
+    assert re.search(r"struct iso_bcast_qos_code \{\n\tstruct bt_iso_qos\tqos;\n"
+                     r"\t__u8\t+encryption;\n\t__u8\t+bcode\[16\];\n\};", src)
+    body = function(src, "iso_sock_setsockopt")
+    case = body[body.index("case BT_ISO_QOS:"):body.index("case BT_ISO_BASE:")]
+    assert "if (optlen >= offsetofend(struct iso_bcast_qos_code, bcode)) {" in case
+    # Only 0x01 encrypts (unicast leaves the bytes unused); a short QoS clears an earlier code
+    assert "iso_pi(sk)->bc_encryption = bq.encryption == 0x01;" in case
+    assert "memzero_explicit(&bq, sizeof(bq));" in case
+    short = case[case.index("} else {"):]
+    assert "iso_pi(sk)->bc_encryption = 0x00;" in short and "memzero_explicit(iso_pi(sk)->bc_code" in short
+    # The QoS checks stay in front: a rejected QoS changes nothing
+    assert case.index("check_qos(&qos)") < case.index("offsetofend")
+    assert "memzero_explicit(iso_pi(sk)->bc_code" in function(src, "iso_sock_destruct")
+    assert ("iso_pi(sk)->base, iso_pi(sk)->bc_encryption,\n\t\t\t       iso_pi(sk)->bc_code);"
+            in function(src, "iso_connect_bis"))
+    assert "iso_pi(sk)->bc_encryption,\n\t\t\t\t\t\t     iso_pi(sk)->bc_code);" in src
+
+
+def test_hci_conn_sends_the_broadcast_code_and_wipes_it(trees):
+    _, new, _ = trees
+    src = (new / "net/bluetooth/hci_conn.c").read_text()
+    for name, cmd in (("hci_le_create_big", "cp.bis"), ("hci_le_big_create_sync", "pdu.cp")):
+        body = function(src, name)
+        assert f"{cmd}.encryption = encryption;" in body, name
+        assert f"memcpy({cmd}.bcode, bcode, sizeof({cmd}.bcode));" in body, name
+        send = body.index("hci_send_cmd(")
+        assert body.index("memzero_explicit(", send) > send, f"{name} keeps the code on the stack"
+        assert body.rstrip().endswith("return err;"), name
+    # The code travels with the hci_conn reference and is freed with it on every way
+    connect = function(src, "hci_connect_bis")
+    assert "bc->conn = hci_conn_get(conn);" in connect
+    assert "hci_cmd_sync_queue(hdev, create_big_sync, bc," in connect
+    assert connect.count("kfree_sensitive(bc);") == 2
+    done = function(src, "create_big_complete")
+    assert done.rstrip().endswith("hci_conn_put(conn);\n\tkfree_sensitive(bc);")
+    assert "bc->encryption" in function(src, "create_big_sync")

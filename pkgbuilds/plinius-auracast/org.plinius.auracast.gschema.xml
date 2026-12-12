@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.plinius.auracast" path="/org/plinius/auracast/">
+    <key name="public" type="b">
+      <default>false</default>
+      <summary>Share audio without a password</summary>
+      <description>Anyone in range can listen to a broadcast without a password.</description>
+    </key>
+    <key name="quality" type="s">
+      <choices>
+        <choice value="standard"/>
+        <choice value="high"/>
+      </choices>
+      <default>'standard'</default>
+      <summary>Quality of the broadcast</summary>
+      <description>standard: 24 kHz mono, which every receiver plays; high: 48 kHz stereo.</description>
+    </key>
+  </schema>
+</schemalist>

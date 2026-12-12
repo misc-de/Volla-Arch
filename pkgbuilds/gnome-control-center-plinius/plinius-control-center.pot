@@ -6195,3 +6195,63 @@ msgstr ""
 
 msgid "Already installed"
 msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "A new one at each start"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Anyone nearby can listen"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off."
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "For Auracast earbuds, hearing aids and speakers"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "High (Stereo)"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "None, anyone nearby can listen"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Options"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Password"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Quality"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Share Audio"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Sharing could not start"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Standard (Mono)"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Standard plays on every receiver"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Switch on Bluetooth first"
+msgstr ""
+
+#: cc-plinius-auracast.c
+msgid "Without Password"
+msgstr ""

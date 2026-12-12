@@ -1,0 +1,420 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 12:30:00 +0100
+Subject: [PATCH 147/148] plugins: Share Audio quick setting
+
+Plinius: a tile starts and stops Share Audio, the phone as an Auracast
+broadcast (plinius-auracast, org.plinius.Auracast on the session
+bus), which LE Audio earbuds, hearing aids and speakers nearby can
+listen to. While it runs with a password, the tile shows the
+password, so it can be told to those who listen. It starts only
+while the phone is unlocked; stopping always works. The daemon
+starts on demand with the first tap, not for the tile. A long press
+opens Settings > Bluetooth > Share Audio. Without plinius-auracast
+the tile is hidden.
+---
+ .../auracast-quick-setting.c                  | 174 ++++++++++++++++++
+ .../auracast-quick-setting.desktop.in.in      |   8 +
+ .../auracast-quick-setting.h                  |  17 ++
+ .../icons/auracast-quick-setting-symbolic.svg |   3 +
+ .../icons/auracast-symbolic.svg               |   3 +
+ plugins/auracast-quick-setting/meson.build    |  48 +++++
+ .../phosh-plugin-auracast-quick-setting.c     |  39 ++++
+ ...ugin-auracast-quick-setting.gresources.xml |   7 +
+ plugins/auracast-quick-setting/qs.ui          |  16 ++
+ plugins/meson.build                           |   1 +
+ 10 files changed, 316 insertions(+)
+ create mode 100644 plugins/auracast-quick-setting/auracast-quick-setting.c
+ create mode 100644 plugins/auracast-quick-setting/auracast-quick-setting.desktop.in.in
+ create mode 100644 plugins/auracast-quick-setting/auracast-quick-setting.h
+ create mode 100644 plugins/auracast-quick-setting/icons/auracast-quick-setting-symbolic.svg
+ create mode 100644 plugins/auracast-quick-setting/icons/auracast-symbolic.svg
+ create mode 100644 plugins/auracast-quick-setting/meson.build
+ create mode 100644 plugins/auracast-quick-setting/phosh-plugin-auracast-quick-setting.c
+ create mode 100644 plugins/auracast-quick-setting/phosh-plugin-auracast-quick-setting.gresources.xml
+ create mode 100644 plugins/auracast-quick-setting/qs.ui
+
+diff --git a/plugins/auracast-quick-setting/auracast-quick-setting.c b/plugins/auracast-quick-setting/auracast-quick-setting.c
+new file mode 100644
+index 00000000..9f935504
+--- /dev/null
++++ b/plugins/auracast-quick-setting/auracast-quick-setting.c
+@@ -0,0 +1,174 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#include "auracast-quick-setting.h"
++#include "plugin-shell.h"
++#include "quick-setting.h"
++#include "status-icon.h"
++
++#include <glib/gi18n.h>
++
++#define AURACAST_NAME "org.plinius.Auracast"
++#define AURACAST_PATH "/org/plinius/Auracast"
++#define DAEMON "/usr/lib/plinius-auracast/plinius-auracast-daemon"
++
++/**
++ * PhoshAuracastQuickSetting:
++ *
++ * Share Audio: the phone as an Auracast broadcast (plinius-auracast), which LE Audio earbuds,
++ * hearing aids and speakers nearby can listen to. A tap starts or stops it; while it runs with a
++ * password, the tile shows the password, so it can be told to those who listen. It starts only
++ * while the phone is unlocked; stopping always works. A long press opens Settings > Bluetooth >
++ * Share Audio. Without plinius-auracast the tile is hidden.
++ */
++struct _PhoshAuracastQuickSetting {
++  PhoshQuickSetting  parent;
++
++  PhoshStatusIcon   *info;
++
++  GDBusProxy        *proxy;
++  GCancellable      *cancellable;
++  gboolean           busy;
++};
++G_DEFINE_TYPE (PhoshAuracastQuickSetting, phosh_auracast_quick_setting, PHOSH_TYPE_QUICK_SETTING);
++
++
++static gboolean
++proxy_bool (GDBusProxy *proxy, const char *name)
++{
++  g_autoptr (GVariant) value = proxy ? g_dbus_proxy_get_cached_property (proxy, name) : NULL;
++
++  return value && g_variant_is_of_type (value, G_VARIANT_TYPE_BOOLEAN) && g_variant_get_boolean (value);
++}
++
++
++static char *
++proxy_string (GDBusProxy *proxy, const char *name)
++{
++  g_autoptr (GVariant) value = proxy ? g_dbus_proxy_get_cached_property (proxy, name) : NULL;
++
++  return value && g_variant_is_of_type (value, G_VARIANT_TYPE_STRING) ? g_variant_dup_string (value, NULL)
++                                                                      : NULL;
++}
++
++
++/* Without a running daemon there are no cached properties: off */
++static void
++update (PhoshAuracastQuickSetting *self)
++{
++  gboolean active = proxy_bool (self->proxy, "Active");
++  g_autofree char *code = active ? proxy_string (self->proxy, "Code") : NULL;
++
++  phosh_quick_setting_set_active (PHOSH_QUICK_SETTING (self), active);
++  phosh_status_icon_set_info (self->info, code && *code ? code : _("Share Audio"));
++}
++
++
++static void
++on_called (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++  g_autoptr (GVariant) reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, &err);
++  PhoshAuracastQuickSetting *self;
++
++  if (!reply && g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++    return;
++  self = PHOSH_AURACAST_QUICK_SETTING (user_data);
++  self->busy = FALSE;
++  if (!reply) {
++    g_dbus_error_strip_remote_error (err);
++    g_warning ("Could not switch Share Audio: %s", err->message);
++  }
++  update (self);
++}
++
++
++static void
++on_clicked (PhoshAuracastQuickSetting *self)
++{
++  gboolean active = proxy_bool (self->proxy, "Active");
++
++  /* Starting restarts WirePlumber and takes a moment: one call at a time */
++  if (!self->proxy || self->busy)
++    return;
++  /* Nobody shares the phone's sound from the lock screen */
++  if (!active && phosh_shell_get_locked (phosh_shell_get_default ()))
++    return;
++  self->busy = TRUE;
++  /* The daemon starts on demand: the call may start it */
++  g_dbus_proxy_call (self->proxy, active ? "Stop" : "Start", NULL, G_DBUS_CALL_FLAGS_NONE, 30000,
++                     self->cancellable, on_called, self);
++}
++
++
++static void
++on_proxy_ready (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (GError) err = NULL;
++  GDBusProxy *proxy = g_dbus_proxy_new_for_bus_finish (res, &err);
++  PhoshAuracastQuickSetting *self;
++
++  if (!proxy) {
++    if (!g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_warning ("No proxy for plinius-auracast: %s", err->message);
++    return;
++  }
++  self = PHOSH_AURACAST_QUICK_SETTING (user_data);
++  self->proxy = proxy;
++  /* Started or stopped here, in Settings, by itself (silence, Bluetooth off); the daemon came
++   * or went */
++  g_signal_connect_object (proxy, "g-properties-changed", G_CALLBACK (update), self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (proxy, "notify::g-name-owner", G_CALLBACK (update), self, G_CONNECT_SWAPPED);
++  update (self);
++}
++
++
++static void
++phosh_auracast_quick_setting_dispose (GObject *object)
++{
++  PhoshAuracastQuickSetting *self = PHOSH_AURACAST_QUICK_SETTING (object);
++
++  g_cancellable_cancel (self->cancellable);
++  g_clear_object (&self->cancellable);
++  g_clear_object (&self->proxy);
++
++  G_OBJECT_CLASS (phosh_auracast_quick_setting_parent_class)->dispose (object);
++}
++
++
++static void
++phosh_auracast_quick_setting_class_init (PhoshAuracastQuickSettingClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
++
++  object_class->dispose = phosh_auracast_quick_setting_dispose;
++
++  gtk_widget_class_set_template_from_resource (widget_class,
++                                               "/mobi/phosh/plugins/auracast-quick-setting/qs.ui");
++  gtk_widget_class_bind_template_child (widget_class, PhoshAuracastQuickSetting, info);
++  gtk_widget_class_bind_template_callback (widget_class, on_clicked);
++}
++
++
++static void
++phosh_auracast_quick_setting_init (PhoshAuracastQuickSetting *self)
++{
++  gtk_widget_init_template (GTK_WIDGET (self));
++  gtk_icon_theme_add_resource_path (gtk_icon_theme_get_default (),
++                                    "/mobi/phosh/plugins/auracast-quick-setting/icons");
++
++  /* No tile without plinius-auracast */
++  gtk_widget_set_no_show_all (GTK_WIDGET (self), TRUE);
++  gtk_widget_set_visible (GTK_WIDGET (self), g_file_test (DAEMON, G_FILE_TEST_IS_EXECUTABLE));
++
++  update (self);
++  self->cancellable = g_cancellable_new ();
++  /* Not started for the tile: only a tap starts the daemon */
++  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START_AT_CONSTRUCTION, NULL,
++                            AURACAST_NAME, AURACAST_PATH, AURACAST_NAME, self->cancellable,
++                            on_proxy_ready, self);
++}
+diff --git a/plugins/auracast-quick-setting/auracast-quick-setting.desktop.in.in b/plugins/auracast-quick-setting/auracast-quick-setting.desktop.in.in
+new file mode 100644
+index 00000000..d18106a4
+--- /dev/null
++++ b/plugins/auracast-quick-setting/auracast-quick-setting.desktop.in.in
+@@ -0,0 +1,8 @@
++[Plugin]
++# Translators: This is an internal id, no need to translate it
++Id=@name@
++Name=Share Audio Quick Setting
++Types=quick-setting;
++Comment=The phone's sound for Auracast earbuds, hearing aids and speakers nearby (plinius-auracast)
++Plugin=@plugins_dir@/libphosh-plugin-@name@.so
++Icon=auracast-quick-setting
+diff --git a/plugins/auracast-quick-setting/auracast-quick-setting.h b/plugins/auracast-quick-setting/auracast-quick-setting.h
+new file mode 100644
+index 00000000..a0a69884
+--- /dev/null
++++ b/plugins/auracast-quick-setting/auracast-quick-setting.h
+@@ -0,0 +1,17 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include "quick-setting.h"
++
++G_BEGIN_DECLS
++
++#define PHOSH_TYPE_AURACAST_QUICK_SETTING phosh_auracast_quick_setting_get_type ()
++G_DECLARE_FINAL_TYPE (PhoshAuracastQuickSetting, phosh_auracast_quick_setting,
++                      PHOSH, AURACAST_QUICK_SETTING, PhoshQuickSetting)
++
++G_END_DECLS
+diff --git a/plugins/auracast-quick-setting/icons/auracast-quick-setting-symbolic.svg b/plugins/auracast-quick-setting/icons/auracast-quick-setting-symbolic.svg
+new file mode 100644
+index 00000000..82687e44
+--- /dev/null
++++ b/plugins/auracast-quick-setting/icons/auracast-quick-setting-symbolic.svg
+@@ -0,0 +1,3 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
++  <path fill="#222222" d="M 8 6 C 6.894531 6 6 6.894531 6 8 C 6 8.738281 6.402344 9.382812 7 9.726562 L 7 15 L 9 15 L 9 9.726562 C 9.597656 9.382812 10 8.738281 10 8 C 10 6.894531 9.105469 6 8 6 Z M 4.464844 4.464844 C 2.511719 6.417969 2.511719 9.582031 4.464844 11.535156 L 5.878906 10.121094 C 4.707031 8.949219 4.707031 7.050781 5.878906 5.878906 Z M 11.535156 4.464844 L 10.121094 5.878906 C 11.292969 7.050781 11.292969 8.949219 10.121094 10.121094 L 11.535156 11.535156 C 13.488281 9.582031 13.488281 6.417969 11.535156 4.464844 Z M 2.34375 2.34375 C -0.78125 5.46875 -0.78125 10.53125 2.34375 13.65625 L 3.757812 12.242188 C 1.414062 9.898438 1.414062 6.101562 3.757812 3.757812 Z M 13.65625 2.34375 L 12.242188 3.757812 C 14.585938 6.101562 14.585938 9.898438 12.242188 12.242188 L 13.65625 13.65625 C 16.78125 10.53125 16.78125 5.46875 13.65625 2.34375 Z"/>
++</svg>
+diff --git a/plugins/auracast-quick-setting/icons/auracast-symbolic.svg b/plugins/auracast-quick-setting/icons/auracast-symbolic.svg
+new file mode 100644
+index 00000000..82687e44
+--- /dev/null
++++ b/plugins/auracast-quick-setting/icons/auracast-symbolic.svg
+@@ -0,0 +1,3 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
++  <path fill="#222222" d="M 8 6 C 6.894531 6 6 6.894531 6 8 C 6 8.738281 6.402344 9.382812 7 9.726562 L 7 15 L 9 15 L 9 9.726562 C 9.597656 9.382812 10 8.738281 10 8 C 10 6.894531 9.105469 6 8 6 Z M 4.464844 4.464844 C 2.511719 6.417969 2.511719 9.582031 4.464844 11.535156 L 5.878906 10.121094 C 4.707031 8.949219 4.707031 7.050781 5.878906 5.878906 Z M 11.535156 4.464844 L 10.121094 5.878906 C 11.292969 7.050781 11.292969 8.949219 10.121094 10.121094 L 11.535156 11.535156 C 13.488281 9.582031 13.488281 6.417969 11.535156 4.464844 Z M 2.34375 2.34375 C -0.78125 5.46875 -0.78125 10.53125 2.34375 13.65625 L 3.757812 12.242188 C 1.414062 9.898438 1.414062 6.101562 3.757812 3.757812 Z M 13.65625 2.34375 L 12.242188 3.757812 C 14.585938 6.101562 14.585938 9.898438 12.242188 12.242188 L 13.65625 13.65625 C 16.78125 10.53125 16.78125 5.46875 13.65625 2.34375 Z"/>
++</svg>
+diff --git a/plugins/auracast-quick-setting/meson.build b/plugins/auracast-quick-setting/meson.build
+new file mode 100644
+index 00000000..956015dc
+--- /dev/null
++++ b/plugins/auracast-quick-setting/meson.build
+@@ -0,0 +1,48 @@
++# Plinius: Share Audio, the phone as an Auracast broadcast (plinius-auracast)
++name = 'auracast-quick-setting'
++
++auracast_quick_setting_resources = gnome.compile_resources(
++  'phosh-plugin-auracast-quick-setting-resources',
++  'phosh-plugin-auracast-quick-setting.gresources.xml',
++  c_name: 'phosh_plugin_auracast_quick_setting',
++)
++
++auracast_quick_setting_plugin_sources = files(
++  'auracast-quick-setting.c',
++  'phosh-plugin-auracast-quick-setting.c',
++)
++
++phosh_auracast_quick_setting_plugin = shared_module(
++  'phosh-plugin-auracast-quick-setting',
++  auracast_quick_setting_plugin_sources,
++  auracast_quick_setting_resources,
++  c_args: [
++    '-DG_LOG_DOMAIN="phosh-plugin-@0@"'.format(name),
++    '-DPLUGIN_NAME="@0@"'.format(name),
++  ],
++  dependencies: plugin_dep,
++  install: true,
++  install_dir: plugins_dir,
++)
++
++pluginconf = configuration_data()
++pluginconf.set('name', name)
++pluginconf.set('plugins_dir', plugins_dir)
++
++i18n.merge_file(
++  input: configure_file(
++    input: name + '.desktop.in.in',
++    output: name + '.desktop.in',
++    configuration: pluginconf,
++  ),
++  output: name + '.plugin',
++  po_dir: meson.project_source_root() / 'po',
++  install: true,
++  install_dir: plugins_dir,
++  type: 'desktop',
++)
++
++install_data(
++  'icons/auracast-quick-setting-symbolic.svg',
++  install_dir: phosh_plugin_icon_dir,
++)
+diff --git a/plugins/auracast-quick-setting/phosh-plugin-auracast-quick-setting.c b/plugins/auracast-quick-setting/phosh-plugin-auracast-quick-setting.c
+new file mode 100644
+index 00000000..3337a261
+--- /dev/null
++++ b/plugins/auracast-quick-setting/phosh-plugin-auracast-quick-setting.c
+@@ -0,0 +1,39 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ *
++ * Based on the location quick setting plugin
++ */
++
++#include "auracast-quick-setting.h"
++#include "phosh-plugin.h"
++
++#include <gio/gio.h>
++#include <gtk/gtk.h>
++
++char **g_io_phosh_plugin_auracast_quick_setting_query (void);
++
++void
++g_io_module_load (GIOModule *module)
++{
++  g_type_module_use (G_TYPE_MODULE (module));
++
++  g_io_extension_point_implement (PHOSH_PLUGIN_EXTENSION_POINT_QUICK_SETTING_WIDGET,
++                                  PHOSH_TYPE_AURACAST_QUICK_SETTING,
++                                  PLUGIN_NAME,
++                                  10);
++}
++
++void
++g_io_module_unload (GIOModule *module)
++{
++}
++
++char **
++g_io_phosh_plugin_auracast_quick_setting_query (void)
++{
++  char *extension_points[] = {PHOSH_PLUGIN_EXTENSION_POINT_QUICK_SETTING_WIDGET, NULL};
++
++  return g_strdupv (extension_points);
++}
+diff --git a/plugins/auracast-quick-setting/phosh-plugin-auracast-quick-setting.gresources.xml b/plugins/auracast-quick-setting/phosh-plugin-auracast-quick-setting.gresources.xml
+new file mode 100644
+index 00000000..9520b75d
+--- /dev/null
++++ b/plugins/auracast-quick-setting/phosh-plugin-auracast-quick-setting.gresources.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<gresources>
++  <gresource prefix="/mobi/phosh/plugins/auracast-quick-setting/">
++    <file preprocess="xml-stripblanks">qs.ui</file>
++    <file compressed="true">icons/auracast-symbolic.svg</file>
++  </gresource>
++</gresources>
+diff --git a/plugins/auracast-quick-setting/qs.ui b/plugins/auracast-quick-setting/qs.ui
+new file mode 100644
+index 00000000..c1959832
+--- /dev/null
++++ b/plugins/auracast-quick-setting/qs.ui
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<interface>
++  <requires lib="gtk+" version="3.24"/>
++  <template class="PhoshAuracastQuickSetting" parent="PhoshQuickSetting">
++    <property name="status-icon">info</property>
++    <signal name="clicked" handler="on_clicked" object="PhoshAuracastQuickSetting" swapped="yes"/>
++    <!-- The Share Audio page of GNOME Settings (Bluetooth) -->
++    <property name="long-press-action-name">panel.launch-panel</property>
++    <property name="long-press-action-target">(&quot;bluetooth&quot;, [&lt;&quot;plinius-share-audio&quot;&gt;])</property>
++  </template>
++  <object class="PhoshStatusIcon" id="info">
++    <property name="visible">1</property>
++    <property name="pixel-size">16</property>
++    <property name="icon-name">auracast-symbolic</property>
++  </object>
++</interface>
+diff --git a/plugins/meson.build b/plugins/meson.build
+index 19befe15..cc4b4288 100644
+--- a/plugins/meson.build
++++ b/plugins/meson.build
+@@ -68,6 +68,7 @@ lockscreen_plugins = [
+ ]
+ 
+ quick_setting_plugins = [
++  'auracast-quick-setting',
+   'caffeine-quick-setting',
+   'cardshare-quick-setting',
+   'cast-quick-setting',
+-- 
+2.56.1
+

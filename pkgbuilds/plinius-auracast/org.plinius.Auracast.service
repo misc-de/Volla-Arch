@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.plinius.Auracast
+Exec=/bin/false
+SystemdService=plinius-auracast.service

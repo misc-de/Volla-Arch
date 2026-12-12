@@ -5769,3 +5769,48 @@ msgstr "Der Assistent denkt mit dem hier gewählten Modell. Die Modelle werden v
 
 msgid "Already installed"
 msgstr "Bereits installiert"
+
+msgid "A new one at each start"
+msgstr "Bei jedem Start ein neues"
+
+msgid "Anyone nearby can listen"
+msgstr "Jeder in der Nähe kann mithören"
+
+msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off."
+msgstr "Alle in der Nähe mit einem Auracast-Empfänger können hören, was das Telefon abspielt. Das Teilen endet nach fünf Minuten ohne Ton und wenn Bluetooth ausgeht."
+
+msgid "For Auracast earbuds, hearing aids and speakers"
+msgstr "Für Auracast-Ohrhörer, -Hörgeräte und -Lautsprecher"
+
+msgid "High (Stereo)"
+msgstr "Hoch (Stereo)"
+
+msgid "None, anyone nearby can listen"
+msgstr "Keins, jeder in der Nähe kann mithören"
+
+msgid "Options"
+msgstr "Optionen"
+
+msgid "Password"
+msgstr "Passwort"
+
+msgid "Quality"
+msgstr "Qualität"
+
+msgid "Share Audio"
+msgstr "Ton teilen"
+
+msgid "Sharing could not start"
+msgstr "Teilen konnte nicht starten"
+
+msgid "Standard (Mono)"
+msgstr "Standard (Mono)"
+
+msgid "Standard plays on every receiver"
+msgstr "Standard spielt auf jedem Empfänger"
+
+msgid "Switch on Bluetooth first"
+msgstr "Zuerst Bluetooth einschalten"
+
+msgid "Without Password"
+msgstr "Ohne Passwort"

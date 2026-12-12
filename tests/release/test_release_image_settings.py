@@ -45,7 +45,7 @@ EXPECTED = {
     ("mobi.phosh.shell.plugins", "quick-settings"): (
         "['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', "
         "'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', "
-        "'desktop-vnc-quick-setting', 'file-sharing-quick-setting']"),
+        "'desktop-vnc-quick-setting', 'file-sharing-quick-setting', 'auracast-quick-setting']"),
     ("mobi.phosh.shell.plugins", "status-icons"): "['camera-status-icon', 'nfc-status-icon']",
     ("mobi.phosh.shell.lockscreen", "shuffle-keypad"): "true",
     ("mobi.phosh.shell", "favorites"): (

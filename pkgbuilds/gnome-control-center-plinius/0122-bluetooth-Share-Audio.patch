@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:00:00 +0100
+Subject: [PATCH] bluetooth: Share Audio
+
+Plinius: "Share Audio", a row at the top of the Bluetooth panel below
+Contacts, opens a page to share the phone's sound as an Auracast
+broadcast through plinius-auracast: the switch, the password with a
+button for a new one, "Without Password" and the quality. The page has
+the tag plinius-share-audio for the quick setting's long press. The row
+and the page are in cc-plinius-auracast.c, added by the PKGBUILD next
+to cc-plinius-bt-contacts.c, which puts the row into its list; nothing
+of it shows without plinius-auracast.
+---
+ panels/bluetooth/meson.build | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/panels/bluetooth/meson.build b/panels/bluetooth/meson.build
+index 4181894..813d6f1 100644
+--- a/panels/bluetooth/meson.build
++++ b/panels/bluetooth/meson.build
+@@ -28,6 +28,7 @@ blueprints = custom_target(
+ sources = files(
+   'cc-bluetooth-panel.c',
+   'cc-plinius-bt-contacts.c',
++  'cc-plinius-auracast.c',
+ )
+ 
+ sources += gnome.compile_resources(
+-- 
+2.56.1
+

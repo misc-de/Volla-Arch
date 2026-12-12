@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=47
+pkgrel=48
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -19,7 +19,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-hidden-wifi.*, cc-plinius-battery-usage.*, cc-plinius-dnsfilter.*,
 # cc-plinius-webapps.*, cc-plinius-widevine.*, cc-plinius-appearance.*, cc-plinius-bgcolor.*,
 # cc-plinius-connections.*, cc-plinius-file-sharing.*,
-# cc-plinius-bt-contacts.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
+# cc-plinius-bt-contacts.*, cc-plinius-auracast.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
 # cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*, cc-password-store-dialog.*,
 # cc-ai-panel.*, cc-plinius-pkg.*, cc-plinius-widgets.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
 license=(GPL-2.0-or-later MIT)
@@ -294,6 +294,8 @@ source=(
 	0119-privacy-screen-The-lock-options-in-one-group-with-ours.patch
 	0120-power-Battery-Share-plinius-charge-s-reverse-charging.patch
 	0121-Keyboard-the-assistant-button-first-on-Assistant.patch
+	cc-plinius-auracast.c cc-plinius-auracast.h
+	0122-bluetooth-Share-Audio.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -456,14 +458,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'461f31cc6fdac071404ca45378d296cb492d87aee0fd574e00c9e9d0018fab1f'
-	'24a3eed60b20c27700ff210651279ddd322b4e09828b4a61cef7e8c985490e5b'
-	'a8e1fc53b8160ac8b0c0aa0dc6decf8e2676a0b66d60daf756ee449c0511c9e7'
-	'9d6fbfe23d65afda67bb5896f61197662efaa6a836549cce71ab7878123dbcce'
-	'7e20fb07bc984fffbf15c30e0ef972523f3ce2a3b00058229609d9404a58a08e'
-	'56963a3bf1a93798c8114e522707ced8ada4d5f476867d16e4b127219fda352c'
-	'065352a9fa5f6b3d7b6da1b050cf594b80e841af303d1847e70d77d2b6e4fa99'
-	'd4e8df1f18adfb2d51c5b7a16b8abc54007ef8f9f35d570fdcb33c51eb575a98'
+	'fe99df77d2e5a91aea09502c1f33797f730b24b44000a03910348fcab5ea2307'
+	'01d1ceebb6fd70232e882a003bef1e8aa6fa628b32b1a0a890e799c2a40413f3'
+	'e1ac017b193a8fe74abd22c45e1a5375b40cd0a7ed1ada776a5369ab9d90a32e'
+	'05dc6c4c6d86d9b44fe52c29d0c2b14f6d6bcc85f5f2ad54a19c10c8fcecbf10'
+	'ca97b64e43631b206bcf76f40a5e56152e9b075183740bc576438195d42d89fd'
+	'6665ce2534c3eb26efd285277051f4f9b1ec5766522668c662677f003b52e132'
+	'c307c5e6ee0f4489dfb97e66dd671535f4824bd5a6100b54c972633321fee678'
+	'd565446dfd3639056744fe3129b27f04488620f6aa593da378a4c12a1a16f15e'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'38e2196c771566c58cf1306a3670f5393f3a359ea90738218e2da50c1accb768'
@@ -482,7 +484,7 @@ sha256sums=('SKIP'
 	'5a537ce91ff2f2576f3a568082b1cfc4a900104eca6aa4697022686bd83109e1'
 	'3b90aa5e4fe6e98fe1b338d15bf5a3b67abda896a4a2ffc7f4c6cd3784a171f2'
 	'5997e7ee63c314232d282ab630de912ddb39a56a36b528d83c42950c0a5c2f01'
-	'9239ad24b3c1cb663f26d6c90c2e6552931cc823d2f939144a9d4e0c5c58f2d1'
+	'1c2d397ace01a2b6e05d8bc6fb9cbd97279e5ea484c2662de344f6c2f2267d8d'
 	'4c99592761b969e55100777663e82aac1fa03c21eb746a2e8a39b2f3542a7bb4'
 	'8e84d96a7441ade7bc598d81b56f88a236eedbfda72c13d69876bd39c13de27d'
 	'86757a46f08a2709f51ebb22228d6668962fb9e9dd60eb6931cbe47b855ce083'
@@ -558,7 +560,10 @@ sha256sums=('SKIP'
 	'071ef33e2b23bddf465847785a7d0461164d9cb52257c9c59ae7333f638b716d'
 	'910dbd4f95ccc3960aa48d5d247cdce2b0d75160fae4687d4f434048123a83db'
 	'bae4ad17ff8e634cef8000fc10c554cbd66741444aff7af7bdae7cca9313265b'
-	'98999290fb4565b4a2e285359493e15af174ac115561cf5f024fcf7cf33f2943')
+	'98999290fb4565b4a2e285359493e15af174ac115561cf5f024fcf7cf33f2943'
+	'6e789453cecec7c54f159bc96521dd32d3759ce36307ed25659ca47aa7fbb146'
+	'6c665dfe3fb06788f26f617ec6d0144cb08f45c8816a7d7d231583ad3fe7801b'
+	'79f84098b001addcb3d459224ffc8e17dc12c18cb0705306ebb1f0bbc865344a')
 
 prepare() {
 	cd gnome-control-center
@@ -961,6 +966,11 @@ prepare() {
 	# Keyboard has GNOME's name again; the assistant button's row is the first one on Assistant
 	# (plinius-ai), only without it on Keyboard (cc-plinius-hubs.c)
 	patch -Np1 -i "$srcdir/0121-Keyboard-the-assistant-button-first-on-Assistant.patch"
+	# Bluetooth: "Share Audio" below Contacts, a page to share the phone's sound as an Auracast
+	# broadcast (plinius-auracast): switch, password, "Without Password", quality; its tag
+	# plinius-share-audio for the quick setting's long press; nothing without plinius-auracast
+	cp "$srcdir"/cc-plinius-auracast.{c,h} panels/bluetooth/
+	patch -Np1 -i "$srcdir/0122-bluetooth-Share-Audio.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po

@@ -5769,3 +5769,48 @@ msgstr "De assistent denkt met het hier gekozen model. De modellen worden van Hu
 
 msgid "Already installed"
 msgstr "Al geïnstalleerd"
+
+msgid "A new one at each start"
+msgstr "Bij elke start een nieuw"
+
+msgid "Anyone nearby can listen"
+msgstr "Iedereen in de buurt kan meeluisteren"
+
+msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off."
+msgstr "Iedereen in de buurt met een Auracast-ontvanger kan horen wat de telefoon afspeelt. Delen stopt na vijf minuten zonder geluid en als Bluetooth uitgaat."
+
+msgid "For Auracast earbuds, hearing aids and speakers"
+msgstr "Voor Auracast-oordopjes, -hoortoestellen en -luidsprekers"
+
+msgid "High (Stereo)"
+msgstr "Hoog (stereo)"
+
+msgid "None, anyone nearby can listen"
+msgstr "Geen, iedereen in de buurt kan meeluisteren"
+
+msgid "Options"
+msgstr "Opties"
+
+msgid "Password"
+msgstr "Wachtwoord"
+
+msgid "Quality"
+msgstr "Kwaliteit"
+
+msgid "Share Audio"
+msgstr "Audio delen"
+
+msgid "Sharing could not start"
+msgstr "Delen kon niet starten"
+
+msgid "Standard (Mono)"
+msgstr "Standaard (mono)"
+
+msgid "Standard plays on every receiver"
+msgstr "Standaard speelt op elke ontvanger"
+
+msgid "Switch on Bluetooth first"
+msgstr "Zet eerst Bluetooth aan"
+
+msgid "Without Password"
+msgstr "Zonder wachtwoord"

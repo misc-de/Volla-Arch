@@ -1,0 +1,11 @@
+[Unit]
+Description=Share Audio: the phone as an Auracast broadcast
+Documentation=file:///usr/lib/plinius-auracast/plinius-auracast-daemon
+
+[Service]
+Type=dbus
+BusName=org.plinius.Auracast
+# -I: neither PYTHONPATH nor the user's site-packages
+ExecStart=/usr/bin/python3 -I /usr/lib/plinius-auracast/plinius-auracast-daemon
+Restart=on-failure
+NoNewPrivileges=yes

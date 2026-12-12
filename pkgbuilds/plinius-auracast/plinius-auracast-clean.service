@@ -1,0 +1,14 @@
+[Unit]
+Description=Share Audio: no broadcast left over from before the login
+Documentation=file:///usr/lib/plinius-auracast/plinius-auracast-daemon
+# The fragment holds a broadcast's settings and password; WirePlumber must not start with it
+Before=wireplumber.service
+
+[Service]
+Type=oneshot
+# Once per session: a restart of WirePlumber (a broadcast starting) must keep the fragment
+RemainAfterExit=yes
+ExecStart=/usr/bin/rm -f %h/.config/wireplumber/wireplumber.conf.d/90-plinius-auracast.conf
+
+[Install]
+WantedBy=wireplumber.service

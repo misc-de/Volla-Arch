@@ -51,10 +51,14 @@ gcc_test_setup (GccTest *t)
 
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
+    # cc_plinius_bt_contacts_add () also adds Share Audio (cc-plinius-auracast.c, test_gcc_auracast)
     return build_panel(gcc_session, tmp_path_factory.mktemp("bt-contacts"), "bt_contacts",
-                       ["cc-plinius-bt-contacts.c"], GLUE,
+                       ["cc-plinius-bt-contacts.c", "cc-plinius-auracast.c"], GLUE,
                        replacements={"cc-plinius-bt-contacts.c": [
-                           (f'"{PBAP_ASK}"', f'"{{root}}{PBAP_ASK}"')]})
+                           (f'"{PBAP_ASK}"', f'"{{root}}{PBAP_ASK}"')],
+                           "cc-plinius-auracast.c": [
+                           ('"/usr/lib/plinius-auracast/plinius-auracast-daemon"',
+                            '"{root}/usr/lib/plinius-auracast/plinius-auracast-daemon"')]})
 
 
 @pytest.fixture
