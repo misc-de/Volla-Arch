@@ -102,8 +102,8 @@ PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news
 # Only these rounds log what was heard and said: requests to the phone itself, which name no one. Any other
 # (a free question, a translation, music, weather, a request into personal data or one taken for another
 # intent) and every round on the locked phone log only the category and timings.
-LOGGED_TEXT = {"time", "date", "battery", "timer", "alarm", "setting"}
-LOCKED_OK = {"time", "date", "battery", "timer", "alarm", "weather", "translate", "question", "other"}
+LOGGED_TEXT = {"time", "date", "battery", "timer", "alarm", "setting", "update"}
+LOCKED_OK = {"time", "date", "battery", "timer", "alarm", "weather", "translate", "question", "other", "update"}
 LOCKED_SETTINGS = {"torch", "silent", "volume", "brightness"}
 LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep", "memo"}
 
@@ -273,6 +273,8 @@ MEMO = re.compile(r"\b(memo|sprachnotiz\w*|sprachmemo\w*|nimm (\w+ ){0,2}auf|auf
 def rules(text, intent):
     if SUBSCRIBED.search(text) and NEW.search(text) and not SENDING.search(text):
         return "music"  # new episodes or videos: Emilia's, before the phone's news ("Gibt's was Neues bei YouTube?")
+    if update_request(text, intent):
+        return "update"  # system updates and restarts: before the apps ("Starte das Telefon neu" is no app)
     if MEMO.search(text) and not QFORM.search(text):
         return "music"
     if re.search(r"visitenkarte|business card|carte de visite", text, re.I) and re.search(
@@ -654,7 +656,9 @@ def warm_prompts(sleep=time.sleep):
 def cancel_work():
     for job in WORK:
         job["cancelled"] = True
-        sock = job["conn"].sock
+        if job.get("stop") is not None:
+            job["stop"]()  # a program waited for (in_thread)
+        sock = job["conn"].sock if job.get("conn") is not None else None
         if sock is not None:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
@@ -4091,6 +4095,446 @@ def follow_news(ctx, text, f, lang, rnd):
     return None
 
 
+# --- system updates: found and installed by plinius-software ----------------------------------------------------
+# "Gibt es Updates?" asks plinius-software as Settings' Updates page does (--updates-json: checkupdates on a copy of
+# the databases, nothing changes; measured 3 s); "Welche?" names them; "Bitte installieren" runs its plinius-pkg
+# upgrade through pkexec, so Phosh asks for the PIN as in Settings. Once that is done the result is said, with the
+# restart it needs (plinius-restart: the apps, Phosh or the phone), done after a spoken yes. Checking also works on
+# the locked phone (package names are nobody's data); installing and restarting only on the unlocked one.
+SOFTWARE = "/usr/bin/plinius-software"
+PKG_HELPER = "/usr/lib/plinius-software/plinius-pkg"
+RESTARTER = "/usr/lib/plinius-software/plinius-restart"
+RESTART_RESULT = "/run/plinius-pkg/restart.json"  # what plinius-pkg upgrade found needs a restart
+UPDATE_CHECK_TIMEOUT = 180  # seconds for the check; the button ends it earlier
+UPDATE_NAMES = 6  # updates named at most; more are counted
+PKEXEC_CANCELLED = (126, 127)  # the PIN was not given
+UPDATE = {"running": False, "level": None, "apps": []}  # an installation under way; the restart the last one needs
+UPDATE_WORDS = re.compile(r"\b((system|software)[- ]?)?updates?\b|\baktualisierung\w*|\baktualisier(e|en)?\b|"
+                          r"\bmises? à jour\b|\bmet(s|tre)? à jour\b|\bactualizaci\w+|\bactualiz(a|ar|o|ad|ame)\b|"
+                          r"\bactualíz\w+", re.I)
+PLAY_IN = re.compile(r"\bspiel\w* (sie|die|das|es|alle)\b.*\bein\b", re.I)  # "Spiel sie ein": installed, not played
+INSTALL = re.compile(r"\b(instal\w*|instál\w*|einspiel\w*|spiel\w* (sie|die|das|es|alle)\b.*\bein\b|aktualisier(e|en)?\b|"
+                     r"mach\w* (sie|die|das|es|alle)\b|leg\w* los|go ahead|update (it|them|the phone|the system|everything|now)\b|"
+                     r"met(s|tre)? à jour|fais(-les| les)\b|actualiza\b|actualízal\w*|actualizar\b|actualice\b|hazlo)|"
+                     r"^\W*(please\s+)?update\b", re.I)
+DONE = re.compile(r"\b(installiert|installed|aktualisiert|updated|installé(e|s|es)?|instalad[oa]s?|actualizad[oa]s?|"
+                  r"wurden|worden)\b", re.I)  # asked whether they are installed: answered, never installed
+LIST = re.compile(r"\b(welche\w*|was für|zähl\w* (sie |die )?auf|nenn\w*|lies\w*|vorlesen|which|what are they|list|"
+                  r"name them|read them|lesquel\w*|quels?|quelles?|lis-les|cuál\w*|qué son|dime|léel\w*)\b", re.I)
+RESTART_ASK = re.compile(r"\b(neu ?start\w*|start\w*\s+(\S+\s+){0,3}neu\b|neu (booten|hochfahren)|reboot\w*|restart\w*|"
+                         r"redémarr\w*|reinici\w*)", re.I)
+DEVICE = re.compile(r"\b(telefon|handy|smartphone|gerät|system|phone|device|téléphone|portable|appareil|système|"
+                    r"teléfono|móvil|sistema|dispositivo)\b", re.I)
+SHELL_WORD = re.compile(r"\b(phosh|oberfläche|benutzeroberfläche|interface|shell|interfaz)\b", re.I)
+APPS_WORD = re.compile(r"\b(apps|anwendungen|programme|applications|aplicaciones)\b", re.I)
+NEED = re.compile(r"\b(muss|müssen|musst|brauch\w*|nötig|need\w*|must|have to|faut|dois|doit|hay que|tengo que|"
+                  r"tiene que|necesit\w*)\b", re.I)
+PKGNAME = re.compile(r"^[a-z0-9@_+][a-z0-9@._+-]*$")
+
+
+def update_request(text, intent):
+    """Whether the text asks about updates or for a restart of the phone (not "Starte das Lied neu")."""
+    if intent in ("call", "email", "message", "calendar", "contact") or SENDING.search(text):
+        return False
+    if RESTART_ASK.search(text):
+        return bool(DEVICE.search(text) or SHELL_WORD.search(text) or APPS_WORD.search(text)
+                    or len(text.split()) <= 3) and not FOREIGN.search(text)
+    return bool(UPDATE_WORDS.search(text)) and not WEATHER.search(text)
+
+
+def in_thread(work, stop=None):
+    """work() in a thread while the main loop keeps running, as the model's answers are awaited: the button raises
+    Cancelled here, and stop() ends the work."""
+    job = {"conn": None, "stop": stop, "done": False, "cancelled": False, "result": None, "error": None}
+    ctx = GLib.MainContext.default()
+
+    def run():
+        try:
+            job["result"] = work()
+        except Exception as e:
+            job["error"] = e
+        finally:
+            job["done"] = True
+            ctx.wakeup()
+
+    WORK.append(job)
+    try:
+        threading.Thread(target=run, daemon=True).start()
+        while not job["done"] and not job["cancelled"]:
+            ctx.iteration(True)
+    finally:
+        WORK.remove(job)
+    if job["cancelled"]:
+        raise Cancelled()
+    if job["error"] is not None:
+        raise job["error"]
+    return job["result"]
+
+
+def update_check(timeout=UPDATE_CHECK_TIMEOUT):
+    """plinius-software's check (a dict: code, packages as [name, old, new], flatpaks as [id, version, remote],
+    held), None when there was none (offline, no plinius-software)."""
+    proc = {}
+
+    def check():
+        p = proc["p"] = subprocess.Popen([SOFTWARE, "--updates-json"], stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, text=True)
+        try:
+            out, _ = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            raise
+        return json.loads(out)
+
+    def stop():
+        if proc.get("p") is not None:
+            proc["p"].terminate()
+
+    try:
+        found = in_thread(check, stop)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return found if isinstance(found, dict) and found.get("code") in (0, 2) else None
+
+
+def app_name(desktop_ids):
+    """The name of the first of these apps the app grid shows, None for none."""
+    for d in desktop_ids:
+        try:
+            info = Gio.DesktopAppInfo.new(d)
+        except (TypeError, GLib.Error):
+            info = None
+        if info is not None and info.should_show():
+            return info.get_name()
+    return None
+
+
+def spoken_package(pkg):
+    """A package's name as said: "gnome-control-center-plinius" as "gnome control center". Android's image comes
+    with a name of its own ("Android 16 (LineageOS 23.2)")."""
+    if not PKGNAME.match(pkg):
+        return pkg
+    return re.sub(r"-plinius$", "", pkg).replace("-", " ").replace("_", " ")
+
+
+def update_names(found):
+    """What to say for the updates: the app's name for a package that brings an app, else the package's name; Flatpak
+    apps by their names. Apps first, each name once."""
+    pkgs = [p[0] for p in found.get("packages") or []]
+    real = [p for p in pkgs if PKGNAME.match(p)]
+    desktops = {}
+    if real:
+        try:
+            out = subprocess.run(["pacman", "-Ql", "--", *real], capture_output=True, text=True, timeout=20).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        for line in out.splitlines():
+            pkg, _, path = line.partition(" ")
+            if path.startswith("/usr/share/applications/") and path.endswith(".desktop"):
+                desktops.setdefault(pkg, []).append(os.path.basename(path))
+    apps, others = [], []
+    for p in pkgs:
+        name = app_name(desktops.get(p, []))
+        (apps if name else others).append(name or spoken_package(p))
+    for app_id, *_ in found.get("flatpaks") or []:
+        apps.append(app_name([app_id + ".desktop"]) or app_id.rsplit(".", 1)[-1])
+    names, seen = [], set()
+    for n in apps + others:
+        if n.casefold() not in seen:
+            seen.add(n.casefold())
+            names.append(n)
+    return names
+
+
+def say_updates(names, lang):
+    if len(names) <= UPDATE_NAMES:
+        return join_names(names, lang) + "."
+    more = len(names) - (UPDATE_NAMES - 1)
+    return ", ".join(names[:UPDATE_NAMES - 1]) + {"de": f" und {more} weitere.", "en": f" and {more} more.",
+                                                  "fr": f" et {more} autres.", "es": f" y {more} más."}.get(
+        lang, f" and {more} more.")
+
+
+def round_locked(rnd):
+    return rnd.locked if getattr(rnd, "locked", None) is not None else locked()
+
+
+def still_installing(f, lang):
+    return P(lang, f, de=("Die Updates werden gerade installiert.", "Die Updates laufen noch."),
+             en="The updates are being installed.", fr="Les mises à jour sont en cours d'installation.",
+             es="Las actualizaciones se están instalando.")
+
+
+def held_text(f, lang):
+    return P(lang, f, de=("Ein Systemupdate wird noch getestet und kommt von selbst.",
+                          "Ein Systemupdate wird noch getestet, das kommt von selbst."),
+             en="A system update is still being tested and will come by itself.",
+             fr="Une mise à jour du système est encore en test et arrivera d'elle-même.",
+             es="Una actualización del sistema aún se está probando y llegará sola.")
+
+
+def do_update(text, f, lang, rnd):
+    """"Gibt es Updates?", "Welche Updates gibt es?", "Installier die Updates", "Starte das Telefon neu"."""
+    if RESTART_ASK.search(text):
+        return restart_request(text, f, lang, rnd)
+    if UPDATE["running"]:
+        return still_installing(f, lang)
+    install = bool(INSTALL.search(text)) and not QFORM.search(text) and not DONE.search(text)
+    if install and round_locked(rnd):
+        return unlock_first(f, lang)
+    found = update_check()
+    if found is None:
+        return P(lang, f, de=("Ich konnte nicht nach Updates schauen. Ist das Telefon online?",
+                              "Ich konnte nicht nachschauen. Bist du online?"),
+                 en="I couldn't check for updates. Is the phone online?",
+                 fr="Je n'ai pas pu chercher de mises à jour. Le téléphone est-il en ligne ?",
+                 es=("No he podido buscar actualizaciones. ¿Está el teléfono conectado?",
+                     "No he podido buscar actualizaciones. ¿Tienes conexión?"))
+    n = len(found.get("packages") or []) + len(found.get("flatpaks") or [])
+    if not n:
+        reply = P(lang, f, de=("Nein, das System ist auf dem neuesten Stand.", "Nein, alles aktuell."),
+                  en="No, everything is up to date.", fr="Non, tout est à jour.",
+                  es=("No, todo está al día.", "No, todo al día."))
+        return reply + " " + held_text(f, lang) if found.get("held") else reply
+    if install:
+        return start_install(f, lang)
+    names = update_names(found)
+    remember(rnd, "updates", names, lang)
+    if LIST.search(text):
+        return say_updates(names, lang)
+    return P(lang, f, de=("Ja, es gibt ein Update.", "Ja, eins.") if n == 1 else
+             (f"Ja, es gibt {n} Updates.", f"Ja, {n} Stück."),
+             en="Yes, one update." if n == 1 else f"Yes, {n} updates.",
+             fr="Oui, une mise à jour." if n == 1 else f"Oui, {n} mises à jour.",
+             es="Sí, una actualización." if n == 1 else f"Sí, {n} actualizaciones.")
+
+
+def follow_updates(ctx, text, f, lang, rnd):
+    """"Welche?" names the updates found, "Bitte installieren" installs them. Anything else is a new request."""
+    if len(text.split()) > 10 or (FOREIGN.search(text) and not PLAY_IN.search(text)) or TILE.search(text) \
+            or RESTART_ASK.search(text):
+        return None
+    if INSTALL.search(text) and not QFORM.search(text) and not DONE.search(text):
+        forget()
+        if UPDATE["running"]:
+            return still_installing(f, lang)
+        if round_locked(rnd):
+            return unlock_first(f, lang)
+        return start_install(f, lang)
+    if LIST.search(text) or MORE.search(text):
+        ctx.at = time.monotonic()
+        rnd.listen = FOLLOW_LISTEN
+        return say_updates(ctx.items, lang)
+    return None
+
+
+def start_install(f, lang):
+    """Said first, then installed: the PIN dialog comes after the words, and the button during them stops it all."""
+    return SpeakThen(P(lang, f, de="Die Updates werden installiert.", en="Installing the updates.",
+                       fr="J'installe les mises à jour.", es="Instalo las actualizaciones."),
+                     lambda: run_upgrade(f, lang))
+
+
+def run_upgrade(f, lang):
+    """plinius-pkg upgrade through pkexec, without waiting: the assistant stays free meanwhile, and the result is said
+    once it is there (upgrade_done). plinius-pkg runs as a unit of its own and goes on if the assistant ends."""
+    UPDATE.update(running=True, level=None, apps=[])
+    log({"update": "started"})
+    try:
+        proc = Gio.Subprocess.new(["pkexec", PKG_HELPER, "upgrade"],
+                                  Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
+    except GLib.Error:
+        upgrade_done(1, f, lang)
+        return
+
+    def done(p, res):
+        try:
+            p.wait_finish(res)
+            code = p.get_exit_status() if p.get_if_exited() else 1
+        except GLib.Error:
+            code = 1
+        upgrade_done(code, f, lang)
+
+    proc.wait_async(None, done)
+
+
+def upgrade_done(code, f, lang):
+    UPDATE["running"] = False
+    log({"update": "done", "code": code})
+    if code in (0, 7, 13):  # system packages, only Flatpak apps, only Android's image
+        return installed(f, lang)
+    if code in PKEXEC_CANCELLED:
+        text = P(lang, f, de="Abgebrochen, es wurde nichts installiert.", en="Cancelled, nothing was installed.",
+                 fr="Annulé, rien n'a été installé.", es="Cancelado, no se ha instalado nada.")
+    elif code == 6:
+        text = P(lang, f, de=("Es gab nichts zu installieren.", "Da war nichts zu installieren."),
+                 en="There was nothing to install.", fr="Il n'y avait rien à installer.", es="No había nada que instalar.")
+    elif code == 9:
+        text = P(lang, f, de=("Es läuft schon eine andere Installation.", "Da läuft schon eine Installation."),
+                 en="Another installation is already running.", fr="Une autre installation est déjà en cours.",
+                 es="Ya hay otra instalación en marcha.")
+    elif code == 10:
+        text = P(lang, f, de=("Der Akku ist zu schwach. Bitte schließen Sie das Ladegerät an.",
+                              "Der Akku ist zu schwach, häng das Handy ans Ladegerät."),
+                 en="The battery is too low. Please connect the charger.",
+                 fr="La batterie est trop faible. Branchez le chargeur.",
+                 es=("La batería está demasiado baja. Conecte el cargador.",
+                     "La batería está demasiado baja. Conecta el cargador."))
+    elif code == 12:
+        text = P(lang, f, de="Die Updates ließen sich nicht überprüfen, es wurde nichts installiert.",
+                 en="The updates could not be verified; nothing was installed.",
+                 fr="Les mises à jour n'ont pas pu être vérifiées ; rien n'a été installé.",
+                 es="No se pudieron verificar las actualizaciones; no se ha instalado nada.")
+    else:
+        text = P(lang, f, de=("Die Installation hat nicht geklappt. Versuchen Sie es in den Einstellungen unter Updates.",
+                              "Die Installation hat nicht geklappt. Versuch es in den Einstellungen unter Updates."),
+                 en="The installation failed. Try it in Settings, Updates.",
+                 fr="L'installation a échoué. Essayez dans Paramètres, Mises à jour.",
+                 es=("La instalación ha fallado. Inténtelo en Configuración, Actualizaciones.",
+                     "La instalación ha fallado. Inténtalo en Configuración, Actualizaciones."))
+    announce(text, f, lang)
+
+
+def restart_apps(result):
+    """The names of this user's apps a restart closes and opens again, as one list."""
+    names = []
+    for a in result.get("apps") or []:
+        if a.get("uid") != os.getuid() or not a.get("id"):
+            continue
+        name = app_name([a["id"] + ".desktop"]) or a["id"]
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def need_restart(level, apps, f, lang):
+    """What has to restart for the new versions, said."""
+    if level == "apps":
+        many = len(apps) > 1
+        who = join_names(apps, lang)
+        return P(lang, f, de=f"Dafür {'müssen' if many else 'muss'} {who} neu starten.",
+                 en=f"{who} must restart for them.",
+                 fr=f"{who} {'doivent' if many else 'doit'} redémarrer pour cela.",
+                 es=f"{who} {'tienen' if many else 'tiene'} que reiniciarse.")
+    if level == "ui":
+        return P(lang, f, de=("Dafür muss Phosh neu starten, das Telefon wird dabei gesperrt.",
+                              "Phosh muss dafür neu starten, das Handy sperrt sich dabei."),
+                 en="Phosh must restart for them; the phone locks.",
+                 fr="Phosh doit redémarrer pour cela, le téléphone se verrouille.",
+                 es=("Phosh tiene que reiniciarse y el teléfono se bloqueará.",
+                     "Phosh tiene que reiniciarse y el móvil se bloqueará."))
+    return P(lang, f, de=("Dafür muss das Telefon neu starten.", "Das Handy muss dafür neu starten."),
+             en="The phone must restart for them.", fr="Le téléphone doit redémarrer pour cela.",
+             es=("El teléfono tiene que reiniciarse.", "El móvil tiene que reiniciarse."))
+
+
+def installed(f, lang):
+    """The installation is done: said, with the restart it needs asked about (on the locked phone only named: a yes
+    from whoever is near would restart it)."""
+    try:
+        with open(RESTART_RESULT) as fh:
+            result = json.load(fh)
+    except (OSError, ValueError):
+        result = {}
+    result = result if isinstance(result, dict) else {}
+    level = result.get("level", "reboot")  # without an answer a reboot, as Settings offers
+    apps = restart_apps(result)
+    if level not in ("apps", "ui", "reboot") or (level == "apps" and not apps):
+        level = None
+    UPDATE.update(level=level, apps=apps)
+    done = P(lang, f, de=("Die Updates sind installiert.", "Die Updates sind drauf."), en="The updates are installed.",
+             fr="Les mises à jour sont installées.", es="Las actualizaciones están instaladas.")
+    if level is None:
+        return announce(done, f, lang)
+    need = done + " " + need_restart(level, apps, f, lang)
+    if locked():
+        return announce(need, f, lang)
+    question = need + " " + P(lang, f, de=("Jetzt neu starten?", "Jetzt?"), en="Restart now?",
+                              fr="Redémarrer maintenant ?", es=("¿Reinicio ahora?", "¿Ahora?"))
+    return announce(question, f, lang, Confirm(question, lambda: restart_now(level)))
+
+
+def restart_request(text, f, lang, rnd):
+    """"Starte das Telefon neu" (always), "Starte Phosh neu" and "Starte die Apps neu" (after an update that needs
+    it), "Muss ich neu starten?"."""
+    pending = UPDATE["level"]
+    if UPDATE["running"]:
+        return P(lang, f, de=("Erst wenn die Updates installiert sind.", "Erst wenn die Updates drauf sind."),
+                 en="Once the updates are installed.", fr="Une fois les mises à jour installées.",
+                 es="Cuando las actualizaciones estén instaladas.")
+    if NEED.search(text) or QFORM.search(text):
+        if pending is None:
+            return P(lang, f, de=("Nein, ein Neustart ist nicht nötig.", "Nein, nicht nötig."),
+                     en="No, no restart is needed.", fr="Non, pas besoin de redémarrer.",
+                     es=("No, no hace falta reiniciar.", "No, no hace falta."))
+        return need_restart(pending, UPDATE["apps"], f, lang)
+    if round_locked(rnd):
+        return unlock_first(f, lang)
+    wants = "ui" if SHELL_WORD.search(text) else "apps" if APPS_WORD.search(text) else \
+        "reboot" if DEVICE.search(text) or pending is None else pending
+    if wants in ("ui", "apps") and pending in (None, "reboot"):
+        if pending == "reboot":
+            return need_restart("reboot", [], f, lang)
+        return P(lang, f, de=("Das ist gerade nicht nötig.", "Ist gerade nicht nötig."), en="That isn't needed now.",
+                 fr="Ce n'est pas nécessaire pour l'instant.", es="Ahora no hace falta.")
+    if wants == "apps" and not UPDATE["apps"]:
+        wants = "ui"  # the update needs Phosh, which brings the apps along
+    if wants == "reboot":
+        question = P(lang, f, de=("Soll ich das Telefon neu starten?", "Handy neu starten?"), en="Restart the phone?",
+                     fr=("Voulez-vous redémarrer le téléphone ?", "Je redémarre le téléphone ?"),
+                     es=("¿Reinicio el teléfono?", "¿Reinicio el móvil?"))
+    elif wants == "ui":
+        question = P(lang, f, de=("Soll ich Phosh neu starten? Das Telefon wird dabei gesperrt.",
+                                  "Phosh neu starten? Das Handy sperrt sich dabei."),
+                     en="Restart Phosh? The phone locks.", fr="Redémarrer Phosh ? Le téléphone se verrouille.",
+                     es=("¿Reinicio Phosh? El teléfono se bloqueará.", "¿Reinicio Phosh? El móvil se bloqueará."))
+    else:
+        who = join_names(UPDATE["apps"], lang)
+        question = P(lang, f, de=(f"Soll ich {who} neu starten?", f"{who} neu starten?"), en=f"Restart {who}?",
+                     fr=f"Redémarrer {who} ?", es=f"¿Reinicio {who}?")
+    return Confirm(question, lambda: restart_now(wants))
+
+
+def restart_now(level):
+    """After the yes: the phone through logind, or the apps or Phosh through plinius-restart in a scope of its own
+    (it restarts this assistant too). Nothing said."""
+    UPDATE.update(level=None, apps=[])
+    log({"update": "restart", "level": level})
+    if level == "reboot":
+        call(Gio.bus_get_sync(Gio.BusType.SYSTEM), "org.freedesktop.login1", "/org/freedesktop/login1",
+             "org.freedesktop.login1.Manager", "Reboot", GLib.Variant("(b)", (True,)), timeout=30000)
+    else:
+        Gio.Subprocess.new(["systemd-run", "--user", "--scope", "--collect", "--quiet", "--",
+                            RESTARTER, "apply", level, RESTART_RESULT], Gio.SubprocessFlags.NONE)
+    return None
+
+
+def announce(text, f, lang, confirm=None):
+    """Say what came later (an installation finished) once nothing else is under way; a question then waits for its
+    answer like any other. Returns False: as a GLib source it runs once."""
+    if CURRENT is not None or SPEAKING is not None or MEMO_STATE["on"]:
+        GLib.timeout_add_seconds(2, announce, text, f, lang, confirm)
+        return False
+    record("a", text)
+    log({"intent": "update", "text": text, "asks": confirm is not None})
+
+    def listen():
+        global CURRENT
+        feedback("button-pressed")
+        try:
+            CURRENT = Round("confirm", confirm, lang, "formal" if f else "casual")
+        except GLib.Error as e:
+            log({"result": "dictate failed", "error": e.message})
+            end_round()
+
+    try:
+        speak(text, lang, then=listen if confirm is not None else None)
+    except GLib.Error:
+        pass  # no voice: Settings' Updates page still has it
+    return False
+
+
 # --- new SMS read aloud as they come (with a headset or car kit, or always) --------------------------------------
 CHATTY_LAST = "SELECT COALESCE(MAX(id), 0) FROM messages"
 CHATTY_NEW = ("SELECT m.id, t.name, t.alias, m.body, m.body_type FROM messages m JOIN threads t ON t.id = m.thread_id "
@@ -4313,6 +4757,8 @@ def unclear(text):
 
 def follow_up(ctx, text, f, lang, rnd):
     """Reply to a question about the last answer, or None when the text is a new request."""
+    if ctx.kind == "updates":
+        return follow_updates(ctx, text, f, lang, rnd)
     if ctx.kind == "news":  # "Lies die Nachrichten vor" names what FOREIGN takes for a new request
         return follow_news(ctx, text, f, lang, rnd)
     if ctx.kind == "alarms":  # "Den Wecker um sieben" names a Wecker, which FOREIGN takes for a new request
@@ -6185,8 +6631,8 @@ class Round:
 
     def follow(self, text, is_locked):
         """(f, lang, reply) when the text asks about the last answer, else None."""
-        if is_locked:
-            forget()  # what the last answer named is personal
+        if is_locked and (LAST is None or LAST.kind != "updates"):
+            forget()  # what the last answer named is personal (updates are nobody's)
         ctx = context()
         if ctx is not None and ctx.kind in CONTEXT_AREA and CONTEXT_AREA[ctx.kind] not in ACCESS:
             forget()  # its area was switched off since
@@ -6297,6 +6743,8 @@ class Round:
                 reply = do_calendar(text, f, lang, self)
             elif intent == "news":
                 reply = do_news(text, f, lang, self)
+            elif intent == "update":
+                reply = do_update(text, f, lang, self)
             elif intent == "music":
                 reply = do_music(text, f, lang, self)
             elif intent == "question":

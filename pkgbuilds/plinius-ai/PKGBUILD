@@ -2,7 +2,7 @@
 
 pkgname=plinius-ai
 pkgver=0.1
-pkgrel=27
+pkgrel=28
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -29,6 +29,8 @@ license=(MIT)
 # chatty-plinius (org.plinius.Chatty1.SendSms), calls through gnome-calls-plinius (org.plinius.Calls1.Dial), emergency
 # calls through GNOME Calls' EmergencyCalls after a yes. Both take these requests only from the AppArmor profile
 # plinius.ai (plinius-apparmor); Python runs with -I, so PYTHONPATH and the user's site-packages are not read.
+# System updates as Settings has them: checked by plinius-software, installed by its plinius-pkg through
+# pkexec (Phosh asks for the PIN), the restart they need (apps, Phosh, the phone) after a spoken yes.
 depends=(python python-gobject glib2 gtk4 libadwaita llama.cpp 'plinius-assist>=0.3-4' 'plinius-dictate>=0.5' 'plinius-dictate-models>=1-3' plinius-dictate-canary plinius-speech
 	evolution-data-server libical libsecret pipewire wireplumber networkmanager systemd)
 # The wake word (plinius-wakeword) is gone: an update removes it with its service and settings
@@ -47,7 +49,8 @@ optdepends=('emilia>=0.8.68: music, radio, podcasts, YouTube and voice memos (MC
 	'plinius-datausage: mobile data used'
 	'plinius-energy: battery use per app'
 	'snapshot: taking photos'
-	'gnome-maps: routes and places')
+	'gnome-maps: routes and places'
+	'plinius-software: checking for and installing system updates')
 _langs=(de es fr it nl pl pt ru)
 source=(plinius-ai-assistant.py
 	plinius-ai-assistant.service
@@ -60,7 +63,7 @@ source=(plinius-ai-assistant.py
 	org.plinius.Assistant-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}")
-sha256sums=('21feb4b6f191ea1e552003c7a6aa2de18e322f37ef43ba9a02653210509f4661'
+sha256sums=('10ce15b7d3bd7febd82ccca45047ab4116903e3053ca26c48e142b6b1a7df0e0'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'a4aa03e96729144f313c43a497898f1ab95bd6e150f1c3528eb3b8dc0ef86e10'
 	'050eff11222653af5c7a161587c19ce8341aa0802044278e125552db1e547637'
