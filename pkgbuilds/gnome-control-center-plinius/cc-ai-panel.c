@@ -2,6 +2,8 @@
  * cc-ai-panel.c
  *
  * Plinius: "Assistant", a panel of its own in the sidebar below Android, for plinius-ai (docs/PLAN-KI.md):
+ * - Assistant Button, the first row: the button's page (the panel "assistant") as a page of this
+ *   panel (cc-plinius-hubs.c); without plinius-ai it is on the Keyboard page.
  * - Voice Assistant: the switch enables the user unit plinius-ai-assistant.service and starts it
  *   ("systemctl --user enable --now"), off disables and stops it; the language model server
  *   (plinius-ai-llm.service, PartOf= the assistant) goes with it. Whether it is on is the link
@@ -44,6 +46,7 @@
 
 #include "cc-ai-panel.h"
 #include "shell/cc-application.h"
+#include "shell/cc-plinius-hubs.h"
 
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
@@ -1172,6 +1175,9 @@ cc_ai_panel_init (CcAiPanel *self)
 
     self->settings = g_settings_new (AI_SCHEMA);
     self->cancellable = g_cancellable_new ();
+
+    /* The assistant button first, as a page of this panel (cc-plinius-hubs.c) */
+    cc_plinius_hub_add_rows (CC_PANEL (self), ADW_PREFERENCES_PAGE (page), "ai");
 
     /* The assistant and its model */
     self->assistant_row = switch_row (P_("Voice Assistant"), NULL);

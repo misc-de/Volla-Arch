@@ -2037,10 +2037,6 @@ msgid "Display"
 msgstr ""
 
 #: cc-panel-loader.c
-msgid "Keyboard & Buttons"
-msgstr ""
-
-#: cc-panel-loader.c
 msgid "Your Account"
 msgstr ""
 

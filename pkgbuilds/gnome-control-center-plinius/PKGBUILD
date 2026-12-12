@@ -293,6 +293,7 @@ source=(
 	0118-common-Package-helpers-and-small-widgets-that-severa.patch
 	0119-privacy-screen-The-lock-options-in-one-group-with-ours.patch
 	0120-power-Battery-Share-plinius-charge-s-reverse-charging.patch
+	0121-Keyboard-the-assistant-button-first-on-Assistant.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -426,7 +427,7 @@ sha256sums=('SKIP'
 	'f2bbf358d7e15ba5086673d11844b2330f2afe60d7beb3207dac401dc381c4c7'
 	'aa6171e06da2ffdf20d7cf5ac9aa33f8a1d4691de7b4dd110220610172015a2c'
 	'e012316bac540b9aba7badf0f4022a4e78f8ce5b9eaa06bc3bb25adc10af4ca6'
-	'20c5ca2e03f35fc10c4d6f3712670260a3e56455f3c189e1de881d9bb68e0489'
+	'76f5f567e0071247d07d6fe74b08b00c4fafd75bad35f28eb4e002900cef6eb8'
 	'4445fb3dfc9cb470d58d4f4d866d70bead9da49e45e872bbf6f46cce1da107c7'
 	'cedda7bcd3122c8cc951abfc3e1a40cd353da83d2ef3d55968fbb3e72d6784a0'
 	'a8be46026e0cfe2bf5099913d464861f25d27b7ddcfbd731f669cd53514170ff'
@@ -455,14 +456,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'054528bdc28ca2f0bc5f04ec3f22e2840d72f6f4f5e1cd32e6e1a123c1fb89bc'
-	'c5ef67164cc34f325e35920598d97128f3e4e0c06929ac1067e07fc434609f24'
-	'f975ae9e21871aad8a02955d106bfd4cb887767ee98d00357dd3b3b5311e33f4'
-	'9c8290d4100f57b070db22e98cd516c68d2354cd9d7a0a97ad684a8a6672bf01'
-	'1fba39ac2daa3aa061ddda6465bd8904db9a0fa7cb0c7900d91760e298297ef4'
-	'51f44c9b3f9a662e517a555f899d2c082c2daeffc98ad547cd0aa890902328d3'
-	'324c9503be3afd844e096c1763d0d4c04d63958ed204e0736691ba6d32979728'
-	'659885b5c13bd69df0c0eb17411adafca20c309fd7ee29b9fefe5de19910d25b'
+	'461f31cc6fdac071404ca45378d296cb492d87aee0fd574e00c9e9d0018fab1f'
+	'24a3eed60b20c27700ff210651279ddd322b4e09828b4a61cef7e8c985490e5b'
+	'a8e1fc53b8160ac8b0c0aa0dc6decf8e2676a0b66d60daf756ee449c0511c9e7'
+	'9d6fbfe23d65afda67bb5896f61197662efaa6a836549cce71ab7878123dbcce'
+	'7e20fb07bc984fffbf15c30e0ef972523f3ce2a3b00058229609d9404a58a08e'
+	'56963a3bf1a93798c8114e522707ced8ada4d5f476867d16e4b127219fda352c'
+	'065352a9fa5f6b3d7b6da1b050cf594b80e841af303d1847e70d77d2b6e4fa99'
+	'd4e8df1f18adfb2d51c5b7a16b8abc54007ef8f9f35d570fdcb33c51eb575a98'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'38e2196c771566c58cf1306a3670f5393f3a359ea90738218e2da50c1accb768'
@@ -545,7 +546,7 @@ sha256sums=('SKIP'
 	'3dee9ebbb5d707d3fa806efaeb568e2aecb3d7a6f940b1bd8db0a9a7f324b43d'
 	'7b850465c97e38400c6965ef74a1faf1b45c1e02e9399b16e8f642579e506f5d'
 	'0c2a3059afb70cdd8d0633e5b893dcc0957b8300ac1c312dd115a0b44d57db78'
-	'de7f02e6a1f7dcea9271c70082e56cfe15a3c3f70f6bef9e207a7c63ee536004'
+	'aaac369acf795321b26fe181c85a4f598db1532e1105b85afffdecd925f37b1f'
 	'af8753535db4055cf50d0520a997b90a056e3cc0d7a5a8a953de506ca2e49455'
 	'8d0ba6bcc3ec4f9270a5bb0c36cfe01b44b316eec5f2bb90ca7426162c34c7bc'
 	'ff788184ac5d5d4e06385be7fa6598993a1a9a42615304286d4265e58b0dd933'
@@ -556,7 +557,8 @@ sha256sums=('SKIP'
 	'a0bf03a1019e0062e0a225b633cf98443da1b14709f6f5af7a99124021d58226'
 	'071ef33e2b23bddf465847785a7d0461164d9cb52257c9c59ae7333f638b716d'
 	'910dbd4f95ccc3960aa48d5d247cdce2b0d75160fae4687d4f434048123a83db'
-	'bae4ad17ff8e634cef8000fc10c554cbd66741444aff7af7bdae7cca9313265b')
+	'bae4ad17ff8e634cef8000fc10c554cbd66741444aff7af7bdae7cca9313265b'
+	'98999290fb4565b4a2e285359493e15af174ac115561cf5f024fcf7cf33f2943')
 
 prepare() {
 	cd gnome-control-center
@@ -956,6 +958,9 @@ prepare() {
 	patch -Np1 -i "$srcdir/0119-privacy-screen-The-lock-options-in-one-group-with-ours.patch"
 	# Power: "Battery Share", plinius-charge's reverse charging through the Qi chip
 	patch -Np1 -i "$srcdir/0120-power-Battery-Share-plinius-charge-s-reverse-charging.patch"
+	# Keyboard has GNOME's name again; the assistant button's row is the first one on Assistant
+	# (plinius-ai), only without it on Keyboard (cc-plinius-hubs.c)
+	patch -Np1 -i "$srcdir/0121-Keyboard-the-assistant-button-first-on-Assistant.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po

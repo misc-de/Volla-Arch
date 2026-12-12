@@ -1887,9 +1887,6 @@ msgstr "Accu"
 msgid "Display"
 msgstr "Beeldscherm"
 
-msgid "Keyboard & Buttons"
-msgstr "Toetsenbord en knoppen"
-
 msgid "Your Account"
 msgstr "Je account"
 

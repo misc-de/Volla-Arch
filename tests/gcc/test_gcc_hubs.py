@@ -11,6 +11,7 @@
 
 import pytest
 
+from fake_schemas import schemas_without
 from gcc_harness import (Node, build_panel, call, click, dump, gcc_session, gcc_world, settle,  # noqa: F401
                          wait_for)
 
@@ -229,7 +230,7 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 CHILDREN = {"connected-devices": ["usb", "streaming", "printers", "mouse", "wacom"],
             "accounts": ["users", "online-accounts"],
-            "keyboard": ["assistant"],
+            "ai": ["assistant"],
             "system": ["updates"],
             "security": ["updates"]}
 ALL = sorted({p for ps in CHILDREN.values() for p in ps})
@@ -263,6 +264,12 @@ def model_text(panels=MODEL, visibility=None):
 
 
 @pytest.fixture(scope="module")
+def no_ai_schemas(gcc_session, tmp_path_factory):
+    """The session's schemas without plinius-ai's org.plinius.ai: no Assistant panel"""
+    return schemas_without(gcc_session, tmp_path_factory.mktemp("hubs-no-ai"), "org.plinius.ai")
+
+
+@pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
     return build_panel(gcc_session, tmp_path_factory.mktemp("hubs"), "hubs",
                        ["cc-plinius-hubs.c", "cc-plinius-hub-panels.c"], GLUE,
@@ -270,8 +277,10 @@ def program(gcc_session, tmp_path_factory):
                        flags=["-DGCC_REAL_SHELL_MODEL"])
 
 
-def run(world, program, steps, hub=None, panels=MODEL, visibility=None, built_in=ALL, **kw):
+def run(world, program, steps, hub=None, panels=MODEL, visibility=None, built_in=ALL, schemas=None, **kw):
     world.extra_env["GCC_TEST_BUILT_IN"] = ",".join(built_in)
+    if schemas:
+        world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(schemas)
     params = {"model": model_text(panels, visibility)}
     if hub:
         params["hub"] = hub
@@ -288,7 +297,8 @@ def hub_rows(screen):
     ("usb", "connected-devices"), ("streaming", "connected-devices"),
     ("printers", "connected-devices"), ("mouse", "connected-devices"),
     ("wacom", "connected-devices"), ("users", "accounts"), ("online-accounts", "accounts"),
-    ("assistant", "keyboard"),
+    # With plinius-ai on the voice assistant's page
+    ("assistant", "ai"),
     # Its first hub is the one it opens on
     ("updates", "system"),
     # Panels with a row of their own in the list
@@ -297,6 +307,15 @@ def hub_rows(screen):
 def test_hub_of(program, gcc_world, panel, hub):
     r = run(gcc_world, program, [call("hub_of", panel)])
     assert r.value("hub_of") == hub
+
+
+def test_without_plinius_ai_the_assistant_button_is_on_keyboard(program, gcc_world, no_ai_schemas):
+    r = run(gcc_world, program, [call("hub_of", "assistant"), call("hub_of", "usb", label="usb"),
+                                 call("parameters", "assistant", None)], schemas=no_ai_schemas)
+    assert r.value("hub_of") == "keyboard"
+    # Nothing else moves
+    assert r.value("usb") == "connected-devices"
+    assert r.value("parameters") == "[<'assistant'>]"
 
 
 @pytest.mark.parametrize("parameters, result", [
@@ -356,13 +375,26 @@ def test_accounts_has_users_and_online_accounts(program, gcc_world):
 
 
 @pytest.mark.parametrize("hub, rows", [
-    ("keyboard", [("Assistant Button", "Short, double and long press")]),
+    ("ai", [("Assistant Button", "Short, double and long press")]),
+    # With plinius-ai the button is no longer on Keyboard
+    ("keyboard", []),
     ("system", [("Updates", "System and app updates")]),
     ("security", [("Updates", "System and app updates")]),
 ])
 def test_rows_on_other_hubs(program, gcc_world, hub, rows):
     r = run(gcc_world, program, [settle(), dump("main")], hub=hub)
     assert hub_rows(r.dump("main")) == rows
+
+
+@pytest.mark.parametrize("hub, rows", [
+    ("keyboard", [("Assistant Button", "Short, double and long press")]),
+    ("ai", []),
+])
+def test_without_plinius_ai_the_row_is_on_keyboard(program, gcc_world, no_ai_schemas, hub, rows):
+    r = run(gcc_world, program, [settle(), dump("main"), call("open", "assistant")], hub=hub, schemas=no_ai_schemas)
+    assert hub_rows(r.dump("main")) == rows
+    # A page of the hub it has its row on, only there
+    assert (r.value("open") is not None) == bool(rows)
 
 
 def test_a_panel_not_built_in_or_without_desktop_file_gets_no_row(program, gcc_world):

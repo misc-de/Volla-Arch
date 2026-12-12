@@ -1893,9 +1893,6 @@ msgstr "Батарея"
 msgid "Display"
 msgstr "Экран"
 
-msgid "Keyboard & Buttons"
-msgstr "Клавиатура и кнопки"
-
 msgid "Your Account"
 msgstr "Ваша учётная запись"
 

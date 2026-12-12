@@ -5,7 +5,8 @@
 # org.plinius.ai (pkgbuilds/plinius-ai/org.plinius.ai.gschema.xml, compiled into the session's
 # schemas). The catalog is compiled with small downloads: each model
 # fetched(url) of 1000 bytes with its SHA-256, but Qwen3.5 2B with a SHA-256 no download has and
-# Qwen3.5 4B too big for any storage.
+# Qwen3.5 4B too big for any storage. The hubs' rows (cc-plinius-hubs.c, tested in
+# test_gcc_hubs.py) come from a stand-in that adds a group with one row named after the hub.
 
 import hashlib
 import os
@@ -70,6 +71,20 @@ GLUE = r'''
 #include "cc-ai-panel.h"
 
 GType gcc_test_panel_get_type (void);
+
+/* Stand-in for cc-plinius-hubs.c: a group with one row that names the hub, where the real one
+ * puts its group */
+void
+cc_plinius_hub_add_rows (CcPanel *panel, AdwPreferencesPage *page, const char *hub_id)
+{
+    GtkWidget *group = adw_preferences_group_new ();
+    GtkWidget *row = adw_action_row_new ();
+    g_autofree char *title = g_strdup_printf ("Hub Rows of %s", hub_id);
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), row);
+    adw_preferences_page_add (page, ADW_PREFERENCES_GROUP (group));
+}
 
 CcPanel *
 gcc_test_create_panel (GccTest *t)
@@ -204,8 +219,14 @@ def test_page_with_the_assistant_off_and_a_model(program, gcc_world, phone):
     r = gcc_world.run(program, [settle(), dump("page")])
     s = r.dump("page")
     groups = s.find(type="AdwPreferencesGroup")
-    assert [g.get("subtitle") for g in groups] == [None, None, None, None]
-    assert [g.get("text") for g in groups] == [None, "Conversation", "Access to Your Data", "Online Sources"]
+    assert [g.get("subtitle") for g in groups] == [None, None, None, None, None]
+    assert [g.get("text") for g in groups] == [None, None, "Conversation", "Access to Your Data", "Online Sources"]
+    # The assistant button first, the rows of the hub "ai"; then the assistant and its model
+    def rows_of(group):
+        return [n["text"] for n in group.walk() if n.get("type") in ("AdwActionRow", "AdwSwitchRow")]
+
+    assert rows_of(groups[0]) == ["Hub Rows of ai"]
+    assert rows_of(groups[1]) == [ASSISTANT, "Language Model"]
     sw = switch(s, ASSISTANT)
     assert sw["active"] is False and sw.get("sensitive", True) is True
     assert sw["subtitle"] == "Off: the button does what is set for it"

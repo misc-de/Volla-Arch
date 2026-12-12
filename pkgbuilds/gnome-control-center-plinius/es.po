@@ -1887,9 +1887,6 @@ msgstr "Batería"
 msgid "Display"
 msgstr "Pantalla"
 
-msgid "Keyboard & Buttons"
-msgstr "Teclado y botones"
-
 msgid "Your Account"
 msgstr "Tu cuenta"
 

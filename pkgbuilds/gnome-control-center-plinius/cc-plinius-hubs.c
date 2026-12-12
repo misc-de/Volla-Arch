@@ -22,7 +22,14 @@
 typedef struct {
     const char *panel;
     const char *hub;
+    /* A hub that is only there with a package: the entry counts only with (requires) or without
+     * (unless) this GSettings schema */
+    const char *requires;
+    const char *unless;
 } HubChild;
+
+/* The voice assistant's settings (plinius-ai); its panel is listed only with them */
+#define AI_SCHEMA "org.plinius.ai"
 
 /* In the order of the rows on the hub's page */
 static const HubChild hub_children[] = {
@@ -33,11 +40,29 @@ static const HubChild hub_children[] = {
     { "wacom", "connected-devices" },
     { "users", "accounts" },
     { "online-accounts", "accounts" },
-    { "assistant", "keyboard" },
+    /* The assistant button first on the voice assistant's page; without it, with the keyboard */
+    { "assistant", "ai", .requires = AI_SCHEMA },
+    { "assistant", "keyboard", .unless = AI_SCHEMA },
     /* A panel twice: its first hub is the one it opens on, the second only has a row to it */
     { "updates", "system" },
     { "updates", "security" },
 };
+
+static gboolean
+schema_installed (const char *schema_id)
+{
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+    g_autoptr(GSettingsSchema) schema = source ? g_settings_schema_source_lookup (source, schema_id, TRUE) : NULL;
+
+    return schema != NULL;
+}
+
+/* Whether the entry counts on this phone */
+static gboolean
+hub_child_applies (const HubChild *child)
+{
+    return (!child->requires || schema_installed (child->requires)) && (!child->unless || !schema_installed (child->unless));
+}
 
 /**
  * cc_plinius_hub_of:
@@ -50,7 +75,7 @@ const char *
 cc_plinius_hub_of (const char *panel_id)
 {
     for (gsize i = 0; i < G_N_ELEMENTS (hub_children); i++)
-        if (g_strcmp0 (hub_children[i].panel, panel_id) == 0)
+        if (g_strcmp0 (hub_children[i].panel, panel_id) == 0 && hub_child_applies (&hub_children[i]))
             return hub_children[i].hub;
     return NULL;
 }
@@ -179,7 +204,7 @@ row_new (const char *panel_id)
 /**
  * cc_plinius_hub_add_rows:
  * @panel: the hub
- * @page: where the rows go, in a group of their own at the end
+ * @page: where the rows go, in a group of their own after the groups already there
  * @hub_id: the hub's id
  *
  * Adds a row for each panel on the hub's page and makes the panels pages of the hub. They are only
@@ -198,7 +223,7 @@ cc_plinius_hub_add_rows (CcPanel *panel, AdwPreferencesPage *page, const char *h
         GType type;
         GtkWidget *row;
 
-        if (g_strcmp0 (hub_children[i].hub, hub_id) != 0)
+        if (g_strcmp0 (hub_children[i].hub, hub_id) != 0 || !hub_child_applies (&hub_children[i]))
             continue;
 
         type = cc_panel_loader_get_panel_type (hub_children[i].panel);

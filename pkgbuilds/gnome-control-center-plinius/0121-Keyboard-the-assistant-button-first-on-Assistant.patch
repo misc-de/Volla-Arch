@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 12:00:00 +0100
+Subject: [PATCH] Keyboard, the assistant button first on Assistant
+
+Plinius: the panel list named the keyboard panel "Keyboard & Buttons"
+because the assistant button's page was a row on it. With the voice
+assistant (plinius-ai) that row is now the first one on the Assistant
+panel, where the button's actions are chosen next to the assistant it
+starts; the keyboard panel has GNOME's own name "Keyboard" again.
+
+Without plinius-ai there is no Assistant panel: the row stays on the
+Keyboard page. Which hub has the row is decided in cc-plinius-hubs.c.
+---
+ panels/keyboard/cc-keyboard-panel.c | 6 ++++--
+ shell/cc-panel-loader.c             | 1 -
+ shell/cc-panel.c                    | 2 +-
+ 3 files changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/panels/keyboard/cc-keyboard-panel.c b/panels/keyboard/cc-keyboard-panel.c
+index 09bf67eec..01a01f977 100644
+--- a/panels/keyboard/cc-keyboard-panel.c
++++ b/panels/keyboard/cc-keyboard-panel.c
+@@ -133,7 +133,8 @@ cc_keyboard_panel_set_property (GObject *object, guint property_id, const GValue
+ {
+     switch (property_id) {
+     case PROP_PARAMETERS:
+-        /* Plinius: "keyboard assistant" opens the assistant button's page (cc-plinius-hubs.c) */
++        /* Plinius: "keyboard assistant" opens the assistant button's page without the AI panel
++         * (cc-plinius-hubs.c) */
+         cc_panel_set_parameters (CC_PANEL (object), g_value_get_variant (value));
+         break;
+ 
+@@ -224,7 +225,8 @@ cc_keyboard_panel_init (CcKeyboardPanel *self)
+ 
+     /* Plinius: the on-screen keyboard below the input sources, the microphone key first */
+     cc_plinius_osk_style_setup (self->preferences_page);
+-    /* Plinius: the assistant button as a page of this panel (cc-plinius-hubs.c) */
++    /* Plinius: the assistant button as a page of this panel when there is no AI panel (plinius-ai)
++     * to have it (cc-plinius-hubs.c) */
+     cc_plinius_hub_add_rows (CC_PANEL (self), self->preferences_page, "keyboard");
+ 
+     self->input_source_settings = g_settings_new ("org.gnome.desktop.input-sources");
+diff --git a/shell/cc-panel-loader.c b/shell/cc-panel-loader.c
+index 591411b99..c9fb16b48 100644
+--- a/shell/cc-panel-loader.c
++++ b/shell/cc-panel-loader.c
+@@ -294,7 +294,6 @@ static const PanelLabels panel_labels[] = {
+     { "privacy", N_("Privacy"), N_("Location, cameras, diagnostics and file history"), NULL },
+     { "power", N_("Battery"), NULL, NULL },
+     { "display", N_("Display"), NULL, N_("Brightness;Dim;Blank;Screen Off;Timeout;") },
+-    { "keyboard", N_("Keyboard & Buttons"), NULL, NULL },
+     { "users", N_("Local Accounts"), N_("Your account and the other accounts on this phone"), N_("Users;Add User;Other Accounts;") },
+ };
+ 
+diff --git a/shell/cc-panel.c b/shell/cc-panel.c
+index 37a14e6a8..e65fa9bde 100644
+--- a/shell/cc-panel.c
++++ b/shell/cc-panel.c
+@@ -140,7 +140,7 @@ set_subpage (CcPanel *panel, const gchar *tag)
+  * @parameters: (nullable): the panel's parameters (type "av")
+  *
+  * Plinius: what the "parameters" property does, for a panel that overrides it and still wants a
+- * subpage opened from them (Keyboard & Buttons with its assistant button page).
++ * subpage opened from them (Keyboard with the assistant button's page when there is no AI panel).
+  */
+ void
+ cc_panel_set_parameters (CcPanel *panel, GVariant *parameters)
+-- 
+2.56.1
+
