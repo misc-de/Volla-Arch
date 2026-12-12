@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=65
+pkgrel=66
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -208,6 +208,7 @@ source=(
 	0143-notify-manager-The-notification-list-for-the-voice-a.patch
 	0144-lockscreen-A-camera-button-that-opens-the-camera-ove.patch
 	0145-po-The-lock-screen-s-camera-button-in-every-language.patch
+	0146-settings-A-swipe-up-at-the-end-of-scrolling-content-.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -360,6 +361,7 @@ sha256sums=('SKIP'
 	'dd1f02f5ae249c7f2d7c62a5e35c11b3bde7510ebbab90868f3f62a9f477ed20'
 	'efc0aa804889cd8257820d8d89396cab27516f09553a4ef751acf0fd955567d8'
 	'cf1c5d9b53cc292873e9ce50148e69158ccdbfc47fbd57371bd1fa1cd2df0946'
+	'4b80f28218d2b853fc45d1f963f7bffe80311ab7f7472d4d1d0e48b123b6fa20'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -734,6 +736,9 @@ prepare() {
 	# it); without the camera always allowed, the PIN first
 	patch -d phosh -Np1 -i "$srcdir/0144-lockscreen-A-camera-button-that-opens-the-camera-ove.patch"
 	patch -d phosh -Np1 -i "$srcdir/0145-po-The-lock-screen-s-camera-button-in-every-language.patch"
+	# Quick settings: with a status page open (or many notifications) the content scrolls and only
+	# the bottom handle drags the panel; a swipe up with the content already at its end closes it
+	patch -d phosh -Np1 -i "$srcdir/0146-settings-A-swipe-up-at-the-end-of-scrolling-content-.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

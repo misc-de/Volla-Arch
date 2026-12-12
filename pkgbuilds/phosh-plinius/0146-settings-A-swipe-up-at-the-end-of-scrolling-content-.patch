@@ -1,0 +1,122 @@
+From 43c07628050d5017d3d88a6f1052f07da0167ed2 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:19:57 +0100
+Subject: [PATCH 146/146] settings: A swipe up at the end of scrolling content closes
+ the panel
+
+With a quick setting's status page open (or many notifications) the
+content is taller than the panel and scrolls, so only the handle at the
+very bottom drags the panel up. A swipe up anywhere else did nothing.
+
+A swipe up that starts with the content already scrolled to its end has
+nothing left to scroll: once it has gone 60 px up (and more up than
+sideways) it closes the panel, and nothing below the finger gets a click
+out of it. A swipe that scrolls the content scrolls only, and nothing
+changes while the content fits or on the lock screen.
+---
+ src/settings.c | 68 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 68 insertions(+)
+
+diff --git a/src/settings.c b/src/settings.c
+index a0b7386e..ada19274 100644
+--- a/src/settings.c
++++ b/src/settings.c
+@@ -75,6 +75,10 @@ typedef struct _PhoshSettings {
+   GtkWidget *scale_torch;
+   gboolean   setting_torch;
+   gboolean   syncing_torch; /* Plinius: the slider follows the LED, not the user */
++
++  /* Plinius: a swipe up at the end of content that scrolls closes the panel */
++  GtkGesture *swipe_close;
++  gboolean    swipe_at_end;
+ } PhoshSettings;
+ 
+ 
+@@ -178,6 +182,68 @@ calc_drag_handle_offset (PhoshSettings *self)
+ }
+ 
+ 
++/*
++ * Plinius: while the content scrolls (an open quick setting's status page,
++ * many notifications) only the handle at the very bottom drags the panel,
++ * see calc_drag_handle_offset(). A swipe up that starts with the content
++ * already scrolled to its end has nothing left to scroll: it closes the
++ * panel. A swipe that scrolls the content first scrolls only.
++ */
++#define SWIPE_CLOSE_DISTANCE 60
++
++static gboolean
++content_scrolls (PhoshSettings *self)
++{
++  return gtk_widget_get_allocated_height (GTK_WIDGET (self->box)) >
++         gtk_widget_get_allocated_height (self->scrolled_window);
++}
++
++
++static void
++on_swipe_close_begin (PhoshSettings *self, double x, double y)
++{
++  GtkAdjustment *adj;
++
++  self->swipe_at_end = FALSE;
++  if (self->on_lockscreen || !content_scrolls (self))
++    return;
++
++  adj = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (self->scrolled_window));
++  self->swipe_at_end = gtk_adjustment_get_value (adj) >=
++                       gtk_adjustment_get_upper (adj) - gtk_adjustment_get_page_size (adj) - 1;
++}
++
++
++static void
++on_swipe_close_update (PhoshSettings *self, double off_x, double off_y, GtkGesture *gesture)
++{
++  if (!self->swipe_at_end)
++    return;
++
++  if (-off_y < SWIPE_CLOSE_DISTANCE || -off_y < 2 * ABS (off_x))
++    return;
++
++  self->swipe_at_end = FALSE;
++  /* Nothing below the finger gets a click out of this swipe */
++  gtk_gesture_set_state (gesture, GTK_EVENT_SEQUENCE_CLAIMED);
++  g_signal_emit (self, signals[SETTING_DONE], 0);
++}
++
++
++static void
++setup_swipe_close (PhoshSettings *self)
++{
++  self->swipe_close = gtk_gesture_drag_new (self->scrolled_window);
++  gtk_gesture_single_set_touch_only (GTK_GESTURE_SINGLE (self->swipe_close), TRUE);
++  gtk_event_controller_set_propagation_phase (GTK_EVENT_CONTROLLER (self->swipe_close),
++                                              GTK_PHASE_CAPTURE);
++  g_signal_connect_object (self->swipe_close, "drag-begin",
++                           G_CALLBACK (on_swipe_close_begin), self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (self->swipe_close, "drag-update",
++                           G_CALLBACK (on_swipe_close_update), self, G_CONNECT_SWAPPED);
++}
++
++
+ static void
+ on_size_allocate (PhoshSettings *self)
+ {
+@@ -397,6 +463,7 @@ phosh_settings_dispose (GObject *object)
+   PhoshSettings *self = PHOSH_SETTINGS (object);
+ 
+   g_clear_object (&self->torch_manager);
++  g_clear_object (&self->swipe_close);
+ 
+   G_OBJECT_CLASS (phosh_settings_parent_class)->dispose (object);
+ }
+@@ -492,6 +559,7 @@ phosh_settings_init (PhoshSettings *self)
+   gtk_widget_init_template (GTK_WIDGET (self));
+ 
+   g_signal_connect (self, "size-allocate", G_CALLBACK (on_size_allocate), NULL);
++  setup_swipe_close (self);
+ }
+ 
+ 
+-- 
+2.56.1
+
