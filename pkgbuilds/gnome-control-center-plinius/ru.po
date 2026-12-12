@@ -5795,3 +5795,6 @@ msgstr "Слова"
 
 msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
 msgstr "Ассистент думает с помощью выбранной здесь модели. Модели загружаются с Hugging Face и затем работают только на телефоне."
+
+msgid "Already installed"
+msgstr "Уже установлено"

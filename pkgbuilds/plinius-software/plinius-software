@@ -1089,6 +1089,9 @@ class AppRow(Gtk.Box):
         extra = " · " + _("Part of the system") if app.installed and not app.removal else ""
         if app.source == FLATPAK:
             extra += " · Flathub"
+        # Explore lists an installed app only under "Recommended": say so before its page offers "Open"
+        if app.installed and not self.remove_button:
+            extra = " · " + _("Already installed") + (" · Flathub" if app.source == FLATPAK else "")
         self.badge.set_text(LABELS[app.rating] + extra)
 
 
@@ -1336,12 +1339,12 @@ class DetailPage(Adw.NavigationPage):
 
 
 class CategoryPage(Adw.NavigationPage):
-    """Offered apps of one CATEGORIES group."""
+    """The apps one CATEGORIES group lists (Window.listed)."""
 
     def __init__(self, win, title, categories):
         super().__init__(title=title)
         model = Gtk.FilterListModel(model=win.store, filter=Gtk.CustomFilter.new(
-            lambda a: win.offered(a) and in_category(a, categories)))
+            lambda a: win.listed(a, categories)))
         view = Adw.ToolbarView(content=win.app_list(model))
         view.add_top_bar(Adw.HeaderBar())
         self.set_child(view)
@@ -1517,6 +1520,14 @@ class Window(Adw.ApplicationWindow):
         """What "Explore" offers: not installed, rating selected (menu at the top right)."""
         return not app.installed and app.rating in self.shown
 
+    def listed(self, app, categories):
+        """What a group lists: what "Explore" offers, and under "Recommended" also the apps of the
+        selection that are installed already (their page opens them instead of installing)."""
+        if not in_category(app, categories):
+            return False
+        return self.offered(app) or (categories == "recommended" and app.installed
+                                     and app.recommended and not app.hidden)
+
     def searching(self):
         return self.search_bar.get_search_mode() and self.search.get_text().strip()
 
@@ -1539,12 +1550,11 @@ class Window(Adw.ApplicationWindow):
             self.explore_stack.set_visible_child_name(
                 "list" if self.explore_model.get_n_items() else "empty")
             return
-        offered = [a for a in (self.store.get_item(i) for i in range(self.store.get_n_items()))
-                   if self.offered(a)]
+        apps = [self.store.get_item(i) for i in range(self.store.get_n_items())]
         for row, categories in self.category_rows:
-            n = sum(1 for a in offered if in_category(a, categories))
+            n = sum(1 for a in apps if self.listed(a, categories))
             row.set_subtitle(ngettext("{n} app", "{n} apps", n).format(n=n))
-            # Hide empty groups, e.g. "Recommended" once everything is installed
+            # Hide empty groups, e.g. a category whose apps are all installed
             row.set_visible(n > 0)
         self.explore_stack.set_visible_child_name("categories")
 

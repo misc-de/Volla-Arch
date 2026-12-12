@@ -589,6 +589,50 @@ def test_explore_counts_what_can_be_installed_by_category(program, gcc_world, ph
     assert not r.warnings()
 
 
+def test_recommended_lists_the_selection_installed_too_and_opens_it(program, gcc_world, phone):
+    # The selection is preinstalled: "Recommended" shows it all the same, an installed app says
+    # so and its page opens it; the other groups keep offering only what is not installed
+    software(phone)
+    phone.write("/usr/share/plinius-apps/recommended.list", "firefox\ngnome-weather\ngnome-clocks\n")
+    phone.app(component("org.mozilla.firefox", "Firefox", "Web browser", pkg="firefox",
+                        categories=["Network"], form_factor="mobile"),
+              component("org.gnome.Weather", "Weather", "Forecasts", pkg="gnome-weather",
+                        categories=["Utility"], form_factor="mobile", desktop="org.gnome.Weather.desktop"),
+              # Installed, but a helper the app grid does not show
+              component("org.gnome.Clocks", "Clocks", "Time", pkg="gnome-clocks", categories=["Utility"],
+                        form_factor="mobile", desktop="org.gnome.Clocks.desktop"),
+              # Installed and not in the selection
+              component("org.gnome.Maps", "Maps", "Find places", pkg="gnome-maps", categories=["Utility"],
+                        form_factor="mobile", desktop="org.gnome.Maps.desktop"))
+    phone.package("firefox")
+    for name in ("gnome-weather", "gnome-clocks", "gnome-maps"):
+        phone.package(name, installed=True)
+    gcc_world.fake_bin.stub("weather-app")
+    phone.desktop("org.gnome.Weather", "Weather", exec_="weather-app")
+    phone.desktop("org.gnome.Clocks", "Clocks", extra="NoDisplay=true\n")
+    phone.desktop("org.gnome.Maps", "Maps")
+    r = gcc_world.run(program, [
+        CATALOG_READY, dump("explore"), click(type="AdwActionRow", text="Recommended"), settle(200),
+        dump("recommended"),
+        {"op": "action", "target": {"type": "GtkListView", "within": {"type": "AdwNavigationPage",
+                                                                       "text": "Recommended"}},
+         "name": "list.activate-item", "value": "uint32 1"},
+        wait_for(type="AdwSpinner", gone=True, timeout=10000), dump("details"),
+        click(type="GtkButton", text="Open"), wait(300)])
+    rows = category_rows(r.dump("explore"))
+    assert rows["Recommended"] == "2 apps"
+    assert rows["All Apps"] == rows["Communication & Internet"] == "1 app"
+    assert "Utilities" not in rows
+    assert app_rows(r.dump("recommended"), "Recommended") == [
+        ("Firefox", "Web browser", "For phones", ["success"]),
+        ("Weather", "Forecasts", "For phones · Already installed", ["success"])]
+    page = r.dump("details").within(type="AdwNavigationPage", text="Weather")
+    assert page.has(type="GtkButton", text="Open", classes=["suggested-action"])
+    assert not page.has(type="GtkButton", text="Install")
+    assert gcc_world.fake_bin.calls("weather-app") == [[]]
+    assert not r.warnings()
+
+
 def ratings_catalog(phone):
     software(phone)
     phone.write("/usr/share/plinius-software/apps.conf",

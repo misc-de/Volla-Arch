@@ -6196,3 +6196,6 @@ msgstr ""
 
 msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
 msgstr ""
+
+msgid "Already installed"
+msgstr ""

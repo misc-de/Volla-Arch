@@ -660,3 +660,6 @@ msgstr "Android {android} (LineageOS {lineage})"
 #: plinius-software
 msgid "unknown"
 msgstr "unbekannt"
+
+msgid "Already installed"
+msgstr "Bereits installiert"

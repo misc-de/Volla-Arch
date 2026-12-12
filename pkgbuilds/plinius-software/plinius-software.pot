@@ -644,3 +644,6 @@ msgstr ""
 #: plinius-software
 msgid "unknown"
 msgstr ""
+
+msgid "Already installed"
+msgstr ""

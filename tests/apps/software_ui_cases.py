@@ -300,6 +300,39 @@ def test_category_page_and_details(mod, ui):
     assert button_labels(mod, detail) == ["Install"]
 
 
+def test_recommended_lists_the_selection_installed_too_and_opens_it(mod, ui):
+    # The selection is preinstalled: "Recommended" shows it all the same, an installed app says
+    # so and its page opens it; other groups keep offering only what is not installed
+    hidden = make_app(mod, "org.a.Hidden", "Hidden", installed=True, recommended=True,
+                      extra="<launchable type='desktop-id'>org.plinius.uitest.Hidden.desktop</launchable>")
+    assert hidden.hidden
+    ui.apps = catalog_apps(mod) + [
+        make_app(mod, "org.a.Notes", "Notes", installed=True, categories=["Office"], removal=["notes"],
+                 recommended=True,
+                 extra="<launchable type='desktop-id'>org.plinius.uitest.Open.desktop</launchable>"),
+        make_app(mod, "org.a.Flat", "Flat", installed=True, source="flatpak", recommended=True),
+        hidden]
+    win = ui.window()
+    rows = category_rows(win)
+    assert rows["Recommended"] == "3 apps"
+    assert rows["Office & Documents"] is None and rows["All Apps"] == "2 apps"
+    row, = [r for r, c in win.category_rows if r.get_title() == "Recommended"]
+    row.emit("activated")
+    page = win.nav.get_visible_page()
+    view, = find(page, mod.Gtk.ListView)
+    assert [a.name for a in items(view.get_model())] == ["Chat", "Notes", "Flat"]
+    app_row = mod.AppRow()
+    app_row.bind(items(view.get_model())[1])
+    assert app_row.badge.get_text() == "For phones · Already installed"
+    app_row.bind(items(view.get_model())[2])
+    assert app_row.badge.get_text() == "For phones · Already installed · Flathub"
+    app_row.bind(items(view.get_model())[0])
+    assert app_row.badge.get_text() == "For phones"
+    view.emit("activate", 1)
+    detail = win.nav.get_visible_page()
+    assert detail.get_title() == "Notes" and button_labels(mod, detail) == ["Open", "Remove"]
+
+
 def test_rows_are_shown_for_the_apps(mod, ui):
     ui.apps = catalog_apps(mod)
     win = ui.window()

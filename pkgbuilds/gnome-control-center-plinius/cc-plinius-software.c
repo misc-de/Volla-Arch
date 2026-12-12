@@ -1887,6 +1887,19 @@ offered (Software *sw, CcpApp *app)
     return !app->installed && sw->shown[app->rating];
 }
 
+/* What group @group lists: what Explore offers, and under "Recommended" also the apps of the
+ * selection that are installed already (their page opens them instead of installing) */
+static gboolean
+listed (Software *sw, CcpApp *app, gsize group)
+{
+    if (!in_category (app, group))
+        return FALSE;
+    if (offered (sw, app))
+        return TRUE;
+    return app->installed && app->recommended && !app->hidden &&
+           g_strcmp0 (categories[group].categories[0], CATEGORY_RECOMMENDED) == 0;
+}
+
 static char **
 search_words (Software *sw)
 {
@@ -1944,10 +1957,8 @@ update_explore (Software *sw)
     for (guint i = 0; i < n_apps; i++) {
         g_autoptr(CcpApp) app = g_list_model_get_item (store, i);
 
-        if (!offered (sw, app))
-            continue;
         for (gsize g = 0; g < G_N_ELEMENTS (categories); g++)
-            if (in_category (app, g))
+            if (listed (sw, app, g))
                 counts[g]++;
     }
     for (gsize g = 0; g < G_N_ELEMENTS (categories); g++) {
@@ -1957,7 +1968,7 @@ update_explore (Software *sw)
 
         g_string_replace (s, "{n}", n, 0);
         adw_action_row_set_subtitle (ADW_ACTION_ROW (sw->category_rows[g]), s->str);
-        /* Hide empty groups, e.g. "Recommended" once everything is installed */
+        /* Hide empty groups, e.g. a category whose apps are all installed */
         gtk_widget_set_visible (sw->category_rows[g], counts[g] > 0);
     }
     gtk_stack_set_visible_child_name (sw->explore_stack, "categories");
@@ -2023,6 +2034,9 @@ row_bind (GtkSignalListItemFactory *factory, GtkListItem *item)
     gtk_widget_add_css_class (badge, ratings[app->rating].style);
     if (app->source == SOURCE_FLATPAK)
         g_string_append_printf (text, " · %s", remote_title (app->remote));
+    /* Only "Recommended" lists installed apps: say so before the page offers "Open" */
+    if (app->installed)
+        g_string_append_printf (text, " · %s", P_("Already installed"));
     gtk_label_set_text (GTK_LABEL (badge), text->str);
 }
 
@@ -2069,7 +2083,7 @@ category_filter (gpointer item, gpointer data)
 {
     CategoryFilter *cf = data;
 
-    return offered (cf->sw, item) && in_category (item, cf->group);
+    return listed (cf->sw, item, cf->group);
 }
 
 static void

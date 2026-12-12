@@ -5769,3 +5769,6 @@ msgstr "Woorden"
 
 msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
 msgstr "De assistent denkt met het hier gekozen model. De modellen worden van Hugging Face gedownload en werken daarna alleen op de telefoon."
+
+msgid "Already installed"
+msgstr "Al geïnstalleerd"
