@@ -91,32 +91,40 @@ starts, and an emergency call has never gone over a real network.
   Nextcloud contacts, calendars and files; web apps from Settings; a desktop with the phone as its computer, on a PC
   over VNC (USB or Wi-Fi) or streamed to a TV, where running apps switch seamlessly between the
   phone and the desktop view
-- **Voice assistant:** in German, English, French and Spanish on the assistant button (the press set for it in Settings > Assistant Button,
-  a short press at first), off by default and not in the image: speech in
-  (plinius-dictate; with a language set, what Parakeet took for another language is recognized
-  again in that one by NeMo Canary; Parakeet prefers the words the assistant expects: command words
-  in German, English, French and Spanish and the names of contacts, stations, podcasts, artists and apps), a local language model (llama.cpp; Gemma 4 E2B by default,
-  Gemma 4 E4B, Qwen3.5 2B or 4B to choose, downloaded from Hugging Face in GNOME Settings, not packaged), spoken answers (plinius-speech); time, timers, quick settings, contacts (also by a name
-  heard differently, by sound; a name heard only roughly alike is asked about, and what is confirmed
-  is learned), calls (asked which number when there are several), mail (sent from
-  the online account, a copy in its Sent folder), SMS (through Chatty) and calendar entries (new,
-  moved, deleted) after a spoken yes; an emergency call after a yes, also when locked; an incoming
-  call answered, declined or silenced by voice; new mail and SMS read aloud, new SMS also as they
-  come with a headset; apps opened by name, routes and places in the maps, a photo with the camera,
-  mobile data, screen time and battery use per app; alarms set, listed, snoozed and stopped (GNOME
-  Clocks, ringing from suspend too); the weather from Open-Meteo once switched on as an online
-  source; a word or sentence translated by the local model and spoken with that language's voice;
-  files and photos found in the own folders and opened;
-  in Emilia music by name or genre, stations (one not saved from the station directory), the newest or
-  an earlier podcast episode, a song from YouTube, what is new in the subscriptions and voice memos,
-  ended with the assistant button; thanks or a goodbye end the conversation;
-  which data it may use (contacts, calls, messages, email, calendar, notifications, music, files) is
-  switched per area in Settings > Assistant, an area switched off is neither read nor used;
-  with a Bluetooth headset it listens through the headset's microphone, a long press on the headset
-  starts it, the conversation stays in hands-free, and music started in it plays on when the headset
-  goes back to music (on the headset, not for a moment on the loudspeaker); when the headset hears no word
-  after the phone's button (an earbud left in its case), the phone's microphone listens once more and the
-  answer comes from the loudspeaker; a request that heard nothing ends with two short pulses and a falling tone
+- **Voice assistant:** in German, English, French and Spanish; off by default and not in the image
+    - **Start:** the assistant button (the press chosen in Settings > Assistant Button, a short one
+      at first) or a long press on a Bluetooth headset; thanks or a goodbye end the conversation
+    - **Hearing:** speech recognition on the phone with Parakeet (plinius-dictate), which prefers the
+      words the assistant expects: commands and the names of contacts, stations, podcasts, artists
+      and apps; with a language set, NeMo Canary recognizes again what Parakeet took for another
+      language
+    - **Thinking:** a local language model with llama.cpp: Gemma 4 E2B by default, Gemma 4 E4B,
+      Qwen3.5 2B or 4B to choose, downloaded from Hugging Face in Settings, not packaged
+    - **Speaking:** spoken answers with plinius-speech; a request that heard nothing ends with two
+      short pulses and a falling tone
+    - **Calls and messages:** calls (asked which number when there are several), mail (sent from the
+      online account, a copy in Sent) and SMS (through Chatty); an incoming call answered, declined
+      or silenced; new mail and SMS read aloud, new SMS with a headset also as they arrive; contacts
+      also by a name heard differently: a name heard only roughly alike is asked about, what is
+      confirmed is learned
+    - **Time and calendar:** the time, timers; alarms set, listed, snoozed and stopped (GNOME Clocks,
+      ringing from suspend too); calendar entries made, moved and deleted
+    - **Phone and apps:** quick settings; apps opened by name; routes and places in Maps; a photo with
+      the camera; mobile data, screen time and battery use per app; files and photos in the own
+      folders found and opened
+    - **Music in Emilia:** music by name or genre, stations (one not saved from the station
+      directory), the newest or an earlier podcast episode, a song from YouTube, what is new in the
+      subscriptions, voice memos; stopped with the assistant button
+    - **Knowledge:** the weather from Open-Meteo once switched on as an online source; a word or
+      sentence translated by the local model and spoken with that language's voice
+    - **Safety:** calls, mail, SMS and calendar changes only after a spoken yes; an emergency call
+      after a yes, also when locked; which data it may use (contacts, calls, messages, email,
+      calendar, notifications, music, files) is switched per area in Settings > Assistant, an area
+      switched off is neither read nor used
+    - **Bluetooth headset:** it listens through the headset's microphone and the conversation stays in
+      hands-free; music started in it plays on on the headset afterwards, not for a moment on the
+      loudspeaker; when the headset hears no word (an earbud left in its case), the phone's
+      microphone listens once more and the answer comes from the loudspeaker
 
 ### Partly working
 
