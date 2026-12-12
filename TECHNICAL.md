@@ -14,7 +14,7 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
 | Kernel | own `plinius-kernel` 6.1.194: UT's Halium kernel (`android14-6.1-halium`, 6.1.145) merged with Google's ACK `android14-6.1` and linux-6.1.y, with the interface of the prebuilt MediaTek modules kept (2560 symbol CRCs checked at each build); boot header v4, separate `init_boot` partition |
 | Kernel support | Google ACK `android14-6.1` until **2029-07-01**, kernel.org 6.1 LTS until Dec 2027 (planned) |
 | Reference port | Ubuntu Touch 24.04, official reference port, largely usable day to day |
-| Build host | Manjaro x86_64 with `qemu-user-static-binfmt` (aarch64 chroot without Docker) |
+| Build host | Arch x86_64 with `qemu-user-static-binfmt` (aarch64 chroot without Docker); aarch64 natively on a phone with a Dimensity 900 |
 
 ## Basic decisions
 
