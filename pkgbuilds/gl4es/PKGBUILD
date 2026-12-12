@@ -8,7 +8,7 @@
 # else changes, libGL and libEGL stay glvnd's.
 pkgname=gl4es
 pkgver=1.1.6.r151.g8b1a3da5
-pkgrel=1
+pkgrel=2
 pkgdesc="Desktop OpenGL 2.1 on the device's GLES driver, for programs started with gl4es"
 arch=(aarch64)
 url="https://github.com/ptitSeb/gl4es"

@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261211.0610
+pkgver=20261212.1022
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -87,7 +87,7 @@ conflicts_aarch64=(
 	"libgcrypt>1.12.5-1"  # linked by gnome-keyring-plinius
 	"libgee>0.20.8-1"  # linked by gnome-calls-plinius
 	"libglibutil>1.0.83-1"  # linked by libdbusaccess
-	"libglvnd>1.7.0-3"  # linked by gl4es
+	"libglvnd>1.7.1-1"  # linked by gl4es
 	"libgmobile>0.7.5-1"  # linked by phoc-plinius
 	"libgoa>3.58.1-1"  # linked by gnome-control-center-plinius
 	"libgtop>2.41.5-1"  # linked by gnome-control-center-plinius
