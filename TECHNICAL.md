@@ -80,7 +80,7 @@ starts, and an emergency call has never gone over a real network.
 - **Location and sensors:** GPS outdoors; rotation, light, proximity, compass, wake on pick up;
   a step counter (the Steps app: the steps of each day against a daily goal, counted by the sensor
   hub also while the phone sleeps, stored on the phone only); vibration
-- **Battery:** charging limit; wireless charging with Qi
+- **Battery:** charging limit; wireless charging with Qi; the phone as a power bank, charging other devices by Qi and over USB
 - **System and updates:** apps and updates from our own signed repository; a self-test after each
   boot with a way back from the last update; kernel updates as a package with the previous kernel
   as a fallback; restarting the UI from the power menu; compressed memory (zram) and a swap file
