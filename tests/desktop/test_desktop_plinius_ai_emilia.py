@@ -4,6 +4,7 @@
 # test_desktop_plinius_ai.py.
 
 import datetime
+import email.utils
 import json
 
 import pytest
@@ -19,8 +20,8 @@ NOW = datetime.datetime.now(datetime.timezone.utc)
 
 
 def rfc(days_ago):
-    """A podcast feed's date, days_ago days back."""
-    return (NOW - datetime.timedelta(days=days_ago)).strftime("%a, %d %b %Y %H:%M:%S +0000")
+    """A podcast feed's date, days_ago days back: English names whatever locale an earlier test set"""
+    return email.utils.format_datetime((NOW - datetime.timedelta(days=days_ago)).replace(tzinfo=datetime.timezone.utc))
 
 
 def iso(days_ago):
