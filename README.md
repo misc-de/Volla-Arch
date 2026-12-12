@@ -267,7 +267,8 @@ The phone has 12&nbsp;GB of memory. Linux with Phosh needs 2 to 5&nbsp;GB of it,
 Android apps 1 to 2&nbsp;GB more, and Firefox and every web app you open about 1&nbsp;GB
 each.
 
-The system takes up 40&nbsp;GB; everything else stays free for your own files. A microSD card
+The system gets a space of its own of 40&nbsp;GB, of which it takes up about 7&nbsp;GB once
+installed, 9&nbsp;GB with Android; everything else stays free for your own files. A microSD card
 should have 64&nbsp;GB or more, up to 1&nbsp;TB; installed inside the phone,
 Arch Linux gets all of its storage.
 
