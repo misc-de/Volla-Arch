@@ -1,8 +1,8 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=muga
-pkgver=0.5.22
-pkgrel=3
+pkgver=0.5.24
+pkgrel=1
 pkgdesc="Photo and video gallery, the image viewer and video player of the Plinius"
 arch=(any)
 url="https://github.com/misc-de/Muga"
@@ -11,9 +11,10 @@ license=(MIT)
 # runtime would add 1.9 GiB for them, and a sandbox cannot reach the GPU through libhybris.
 # GTK plays videos through GStreamer: playbin (base), the MP4 and Matroska demuxers (good); the
 # hardware decoders come from plinius-vdec. gst-plugin-gtk4 shows streams that GTK's own media
-# file cannot play, such as a web video with separate picture and sound.
+# file cannot play, such as a web video with separate picture and sound. yt-dlp names the
+# streams behind a video page, for playing and for downloading it.
 depends=(gtk4 libadwaita libsecret gstreamer gst-plugins-base gst-plugins-good gst-plugin-gtk4
-	python python-cairo python-defusedxml python-gobject 'python-pillow>=13')
+	python python-cairo python-defusedxml python-gobject 'python-pillow>=13' yt-dlp)
 # Muga is the video player as well: it takes Showtime's place on devices that have it
 replaces=(showtime)
 makedepends=(git python-build python-installer python-setuptools python-wheel)
@@ -23,7 +24,7 @@ optdepends=(
 	'libgexiv2: metadata written by the camera'
 )
 # Commit of the release: a tag can be moved later, a commit hash cannot.
-_commit=2862c4e270061840b9c3b69d1a089191976b9808
+_commit=6cdf138be6631e3adcacbd3322a1f196fe81536b
 source=("git+$url.git#commit=$_commit"
 	de.cais.Muga.desktop
 	mimeapps.list)

@@ -189,9 +189,10 @@ def test_versions_and_ids_agree():
     assert ('install -Dm644 de.cais.multimedia.json -t '
             '"$pkgdir/usr/lib/mozilla/native-messaging-hosts"') in pkgbuild
     assert f'"$pkgdir/usr/lib/firefox/browser/extensions/{addon_id}.xpi"' in pkgbuild
-    # mobile-config-firefox forces it on from that very path
+    # mobile-config-firefox forces it on from that very path, the image has the package
     policy = (PKG / "mobile-config-firefox" / "PKGBUILD").read_text()
     assert f'"{addon_id}": "/usr/lib/firefox/browser/extensions",' in policy
+    assert re.search(r"\splinius-multimedia\s", (PKG.parent / "image" / "mkimage.sh").read_text())
 
 
 def test_the_host_needs_the_muga_that_plays_links():
