@@ -43,10 +43,11 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
 ## State
 
 Arch runs from the internal storage of one Plinius Plus, in place of Volla OS, as its owner's daily
-phone. **It is not ready for anyone else:** the data partition with the system on it is encrypted
-(LUKS2, password at boot), but the bootloader stays unlocked, so nothing verifies what starts;
-user data has no backup, and an emergency call has never gone over a real network. There is no
-image to download yet.
+phone. An image for download installs with Plinius Boot on a microSD card or the internal storage;
+at the first start the phone asks for its PIN, language, keyboard and time zone. **It is an early
+project and not yet a finished system for everyone:** the data partition with the system on it is
+encrypted (LUKS2, password at boot), but the bootloader stays unlocked, so nothing verifies what
+starts, and an emergency call has never gone over a real network.
 
 ### Works
 
@@ -149,7 +150,6 @@ image to download yet.
 
 - Wi-Fi calling
 - assisted GPS
-- an image for download with a first start for strangers
 
 ## Compared to other systems
 
