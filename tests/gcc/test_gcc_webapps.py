@@ -164,6 +164,11 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
         g_object_unref (button);
         return TRUE;
     }
+    if (g_str_equal (name, "visible_page")) {
+        /* The tag of the page on show */
+        json_builder_add_string_value (result, adw_navigation_page_get_tag (adw_navigation_view_get_visible_page (t->nav)));
+        return TRUE;
+    }
     return FALSE;
 }
 '''
@@ -472,6 +477,11 @@ def look_up(url):
 
 def save(text="Add"):
     return [click(type="GtkButton", text=text, within=EDITOR), wait_for(gone=True, **EDITOR)]
+
+
+def shown(label):
+    """The tag of the page on show, as r.value(label)."""
+    return call("visible_page", label=label)
 
 
 def entry_value(screen, title):
@@ -1930,14 +1940,15 @@ def test_add_opens_the_search_with_manually_beside_it(program, gcc_world, phone)
     phone.catalog(answer(*SHOPS), answer(*SHOPS))
     r = gcc_world.run(program, [*open_search(), wait_for(type="AdwActionRow", text="Shopping"), dump("search"),
                                 click(type="GtkButton", text="Manually", within=SEARCH), editor_open(), dump("editor"),
-                                set_text("https://shop.example/", **ADDRESS), *save(), wait_for(gone=True, **SEARCH),
-                                dump("list")])
+                                set_text("https://shop.example/", **ADDRESS), *save(), wait_for(**SEARCH),
+                                shown("saved"), back(), wait_for(gone=True, **SEARCH), dump("list")])
     search = r.dump("search")
     # The first page after Add: the search field, the groups below it, Manually at the top right
     assert search.one(**SEARCH)["text"] == "Add Web App"
     assert search.within(**SEARCH).has(type="GtkButton", text="Manually")
     assert entry_value(r.dump("editor"), "Address") == "" and entry_value(r.dump("editor"), "Name") == ""
-    # Saved: back to the list, past the search
+    # Saved: back to the search, for the next one; from there to the list with the new web app
+    assert r.value("saved") == "plinius-webapp-search"
     assert app_rows(r.dump("list")) == [("shop.example", "shop.example", True)]
     assert phone.catalog_calls() == [["--offline"], []]
     assert not r.warnings()
@@ -2050,11 +2061,13 @@ def test_nothing_found_offers_entering_manually(program, gcc_world, phone):
     r = gcc_world.run(program, [*open_search(), wait_for(type="AdwActionRow", text="Shopping"),
                                 set_text("nothing like it", **SEARCH_ENTRY), wait(500), dump("none"),
                                 click(type="GtkButton", text="Enter Manually"), editor_open(),
-                                set_text("https://own.example/", **ADDRESS), *save(), wait_for(gone=True, **SEARCH),
-                                dump("list")])
+                                set_text("https://own.example/", **ADDRESS), *save(), wait_for(**SEARCH),
+                                dump("back"), back(), wait_for(gone=True, **SEARCH), dump("list")])
     status = r.dump("none").within(**SEARCH).one(type="AdwStatusPage")
     assert (status["text"], status["subtitle"]) == ("No Web Apps Found", "Add the website with its address instead.")
     assert not rows(r.dump("none"))
+    # Back to the search as it was left: what was typed is still there
+    assert r.dump("back").within(**SEARCH).one(type="AdwStatusPage")["text"] == "No Web Apps Found"
     assert app_rows(r.dump("list")) == [("own.example", "own.example", True)]
 
 
@@ -2069,7 +2082,8 @@ def test_an_entry_fills_in_the_page_with_its_icon_and_adds_it(program, gcc_world
     r = gcc_world.run(program, [*open_search(), wait_for(type="AdwActionRow", text="Shopping"),
                                 *open_category("Shopping"), click(type="AdwActionRow", text="Shop", within=CATEGORY),
                                 editor_open(), wait(1500), dump("editor"), set_text("https://shop.example/other", **ADDRESS),
-                                wait(1500), *save(), wait_for(gone=True, **CATEGORY), dump("list")])
+                                wait(1500), *save(), wait_for(**CATEGORY), dump("group"), back(), wait_for(**SEARCH),
+                                back(), wait_for(gone=True, **SEARCH), dump("list")])
     ed = r.dump("editor")
     assert ed.one(**EDITOR)["text"] == "Add Web App"
     assert entry_value(ed, "Address") == "https://shop.example/start" and entry_value(ed, "Name") == "Shop"
@@ -2089,7 +2103,9 @@ def test_an_entry_fills_in_the_page_with_its_icon_and_adds_it(program, gcc_world
     facts = pixbuf_facts(phone.data / app / conf["Icon"])
     assert facts[:2] == (128, 128) and facts[3][:3] == BLUE[:3] and facts[4][3] == 0
     assert pixel(phone.data / app / conf["Icon"], 12, 64) == BLUE
-    # Back to the list, past the group and the search
+    # Back to the group it was chosen in, for the next one
+    assert not r.dump("group").has(**EDITOR)
+    assert names(r.dump("group"), CATEGORY) == ["Shop"]
     assert not r.dump("list").has(**SEARCH) and not r.dump("list").has(**CATEGORY)
     assert app_rows(r.dump("list")) == [("Shop", "shop.example", True)]
     assert not r.warnings()
@@ -2106,7 +2122,10 @@ def test_an_entry_without_icon_looks_on_the_website(program, gcc_world, phone):
                                 set_text("shop", **SEARCH_ENTRY), wait(500),
                                 click(type="AdwActionRow", text="Shop", within=SEARCH), editor_open(),
                                 wait_for(gone=True, type="GtkLabel", text=LOOKING, timeout=20000), dump("editor"),
-                                *save(), wait_for(gone=True, **SEARCH)])
+                                *save(), wait_for(**SEARCH), shown("saved"), dump("found")])
+    # Back to the web apps found, the query still typed
+    assert r.value("saved") == "plinius-webapp-search"
+    assert names(r.dump("found")) == ["Shop"]
     # The catalog's name stays, not the website's title
     assert entry_value(r.dump("editor"), "Name") == "Shop"
     app = only_id(phone)
@@ -2118,11 +2137,12 @@ def test_the_same_entry_twice_is_two_web_apps(program, gcc_world, phone):
     phone.firefox()
     shop = entry("shop", "Shop", "https://shop.example/")
     phone.catalog(answer(shop), answer(shop))
-    steps = [*open_search(), wait_for(type="AdwActionRow", text="Shopping"), *open_category("Shopping"),
-             click(type="AdwActionRow", text="Shop", within=CATEGORY), editor_open(), *save(),
-             wait_for(gone=True, **SEARCH)]
-    gcc_world.run(program, [*steps, *steps])
+    pick = [click(type="AdwActionRow", text="Shop", within=CATEGORY), editor_open(), *save(), wait_for(**CATEGORY)]
+    # The second one right from the group the first was added in
+    r = gcc_world.run(program, [*open_search(), wait_for(type="AdwActionRow", text="Shopping"),
+                                *open_category("Shopping"), *pick, *pick, shown("after")])
     assert len(phone.ids()) == 2
+    assert r.value("after") == "plinius-webapp-category"
 
 
 @pytest.mark.parametrize("online, shown", [

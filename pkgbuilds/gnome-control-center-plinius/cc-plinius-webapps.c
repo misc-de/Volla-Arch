@@ -2381,7 +2381,6 @@ typedef struct {
     char *auto_name;        /* what the website called itself and we filled in */
     guint fetch_timeout;
     GCancellable *fetch_cancellable;
-    AdwNavigationPage *origin; /* weak: the search it was opened from, saving goes back past it */
 } Editor;
 
 static void
@@ -2393,26 +2392,17 @@ editor_free (Editor *e)
     g_clear_object (&e->fetch_cancellable);
     g_clear_object (&e->icon);
     g_free (e->auto_name);
-    if (e->origin)
-        g_object_remove_weak_pointer (G_OBJECT (e->origin), (gpointer *) &e->origin);
     webapp_free (e->app);
     webapps_unref (e->w);
     g_free (e);
 }
 
-/* Back from the page: past the search to the list */
+/* Back from the page to the one it was opened from: the list, a group or the search, ready
+ * for the next web app */
 static void
 editor_done (Editor *e)
 {
-    GtkWidget *nav = gtk_widget_get_ancestor (GTK_WIDGET (e->page), ADW_TYPE_NAVIGATION_VIEW);
-    AdwNavigationPage *before = NULL;
-
-    if (e->origin && nav)
-        before = adw_navigation_view_get_previous_page (ADW_NAVIGATION_VIEW (nav), e->origin);
-    if (before)
-        adw_navigation_view_pop_to_page (ADW_NAVIGATION_VIEW (nav), before);
-    else
-        gtk_widget_activate_action (GTK_WIDGET (e->page), "navigation.pop", NULL);
+    gtk_widget_activate_action (GTK_WIDGET (e->page), "navigation.pop", NULL);
 }
 
 static void
@@ -2974,10 +2964,9 @@ add_identity_row (Editor *e, AdwPreferencesGroup *group)
 }
 
 /* The page of @app, or of a new web app: empty, or filled in from @template (a catalog entry,
- * without id) with the icon file @icon. @origin: the search it was opened from when adding */
+ * without id) with the icon file @icon */
 static void
-open_editor_full (WebApps *w, const WebApp *app, const WebApp *template, const char *icon,
-                  AdwNavigationPage *origin)
+open_editor_full (WebApps *w, const WebApp *app, const WebApp *template, const char *icon)
 {
     Editor *e = g_new0 (Editor, 1);
     GtkWidget *toolbar, *header, *prefs, *box, *status, *buttons, *button;
@@ -2997,11 +2986,6 @@ open_editor_full (WebApps *w, const WebApp *app, const WebApp *template, const c
         e->app->browser = g_strdup (default_engine ()->id);
         e->app->frameless = TRUE;
     }
-    if (origin) {
-        e->origin = origin;
-        g_object_add_weak_pointer (G_OBJECT (origin), (gpointer *) &e->origin);
-    }
-
     prefs = adw_preferences_page_new ();
 
     /* The icon, and where it comes from */
@@ -3115,7 +3099,7 @@ open_editor_full (WebApps *w, const WebApp *app, const WebApp *template, const c
 static void
 open_editor (WebApps *w, const WebApp *app)
 {
-    open_editor_full (w, app, NULL, NULL, NULL);
+    open_editor_full (w, app, NULL, NULL);
 }
 
 /* ----- Adding: the search in the catalog, or Manually ----- */
@@ -3314,7 +3298,7 @@ catalog_row_activated (AdwActionRow *row, Search *s)
     CatalogEntry *c = g_object_get_data (G_OBJECT (row), "catalog-entry");
 
     if (c)
-        open_editor_full (s->w, NULL, &c->app, c->icon, s->page);
+        open_editor_full (s->w, NULL, &c->app, c->icon);
 }
 
 static GtkWidget *
@@ -3544,7 +3528,7 @@ search_run (Search *s, gboolean online)
 static void
 manually_clicked (Search *s)
 {
-    open_editor_full (s->w, NULL, NULL, NULL, s->page);
+    open_editor_full (s->w, NULL, NULL, NULL);
 }
 
 /* Add: the search field, the entries right below it, Manually at the top right */
