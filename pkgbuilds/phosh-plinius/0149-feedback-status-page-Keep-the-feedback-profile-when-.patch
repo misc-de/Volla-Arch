@@ -1,0 +1,63 @@
+From 3166fb9e92819210ba479cc15e0ddac1f3431f62 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 14:08:15 +0100
+Subject: [PATCH 149/149] feedback-status-page: Keep the feedback profile when
+ Do Not Disturb is already on
+
+Do Not Disturb is stored as org.gnome.desktop.notifications show-banners.
+When Phosh starts, binding the setting to the status page's property
+reads the stored state and switches it from off to on, so the page acted
+as if the user had just turned Do Not Disturb on: it switched feedbackd
+to the silent profile. A user who keeps Do Not Disturb on but turned the
+sound back on found the phone silent again after every restart.
+
+Reading the stored state now only sets the page's property. The profile
+still goes to silent when Do Not Disturb is switched on, and back when it
+is switched off.
+
+Signed-off-by: misc-de <misc-de@users.noreply.github.com>
+---
+ src/feedback-status-page.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/feedback-status-page.c b/src/feedback-status-page.c
+index 34212c8..36171ab 100644
+--- a/src/feedback-status-page.c
++++ b/src/feedback-status-page.c
+@@ -35,6 +35,8 @@ struct _PhoshFeedbackStatusPage {
+   GtkImage       *icon;
+   gboolean        do_not_disturb;
+   char           *prev_profile;
++  /* The stored state is being read, nobody switched */
++  gboolean        loading;
+ };
+ G_DEFINE_TYPE (PhoshFeedbackStatusPage, phosh_feedback_status_page, PHOSH_TYPE_STATUS_PAGE)
+ 
+@@ -64,6 +66,12 @@ set_do_not_disturb (PhoshFeedbackStatusPage *self, gboolean do_not_disturb)
+   g_debug ("Do not disturb: %d", do_not_disturb);
+   self->do_not_disturb = do_not_disturb;
+ 
++  /* Do not disturb that was already on keeps the feedback profile the user chose since */
++  if (self->loading) {
++    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_DO_NOT_DISTURB]);
++    return;
++  }
++
+   if (self->do_not_disturb) {
+     g_free (self->prev_profile);
+     self->prev_profile = g_strdup (phosh_feedback_manager_get_profile (manager));
+@@ -183,9 +191,11 @@ phosh_feedback_status_page_init (PhoshFeedbackStatusPage *self)
+                                NULL, NULL, NULL);
+ 
+   settings = g_settings_new (PHOSH_NOTIFICATIONS_SCHEMA_ID);
++  self->loading = TRUE;
+   g_settings_bind (settings, PHOSH_NOTIFICATIONS_KEY_SHOW_BANNERS,
+                    self, "do-not-disturb",
+                    G_SETTINGS_BIND_DEFAULT | G_SETTINGS_BIND_INVERT_BOOLEAN);
++  self->loading = FALSE;
+ }
+ 
+ 
+-- 
+2.56.1
+

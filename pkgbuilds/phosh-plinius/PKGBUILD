@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=67
+pkgrel=68
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -211,6 +211,7 @@ source=(
 	0146-settings-A-swipe-up-at-the-end-of-scrolling-content-.patch
 	0147-plugins-Share-Audio-quick-setting.patch
 	0148-po-The-Share-Audio-quick-setting-in-every-language.patch
+	0149-feedback-status-page-Keep-the-feedback-profile-when-.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -366,6 +367,7 @@ sha256sums=('SKIP'
 	'4b80f28218d2b853fc45d1f963f7bffe80311ab7f7472d4d1d0e48b123b6fa20'
 	'46452feb96bd8d81273f8a457ba6a769828a29e09b42cbd17ee7265c0fef3d99'
 	'b4e09553762453cd8bc0aae95e931b111a16934a2eeecb04f425a88b0c9e6e5c'
+	'73ddcc579c7c3ba68b3c8417f27d4a24947ae508c87ff168ff159b3115747ec2'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -747,6 +749,7 @@ prepare() {
 	# its password while it runs; only unlocked it starts, a long press opens Settings > Bluetooth
 	patch -d phosh -Np1 -i "$srcdir/0147-plugins-Share-Audio-quick-setting.patch"
 	patch -d phosh -Np1 -i "$srcdir/0148-po-The-Share-Audio-quick-setting-in-every-language.patch"
+	patch -d phosh -Np1 -i "$srcdir/0149-feedback-status-page-Keep-the-feedback-profile-when-.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
