@@ -9,7 +9,12 @@ Assistant button -> org.plinius.Dictate1 -> stage 1 (category, Gemma 4 E2B with 
 stage 2 (details with a grammar per category) -> action -> reply from templates -> org.plinius.Speech1.
 Calls, mail, SMS, calendar entries (new, moved, deleted: of a series only the one) and switching Wi-Fi off ask
 back ("ja"/"nein") before they act. Days are understood as dates too ("am 24. Dezember", "am vierundzwanzigsten",
-"in drei Tagen"); "Wie viele Termine …" is answered with the number. A new event without a day goes on the day
+"in drei Tagen"), spans too: weeks start as Settings › Region › Formats says (Monday in Germany) ("nächste Woche", "übernächste Woche", "Montag nächste
+Woche"), months ("nächsten Monat", "im Januar"), "die nächsten drei Tage", "bis Freitag"; a span not understood is
+asked for, never taken for today. Over several days each event is said with its day. Asked at a time ("Was ist
+Montag um 15 Uhr?", "Bin ich morgen um 10 frei?"), in a part of the day ("heute Abend"), for what is left ("noch")
+or for a title ("Wann ist der Zahnarzt?"), only that is answered; "Und danach?" goes on past the list, "Und
+davor?" back. "Wie viele Termine …" is answered with the number. A new event without a day goes on the day
 the last calendar answer was about ("Was ist am Freitag?" - "Trag um 15 Uhr Zahnarzt ein"), as does a move "auf
 den Tag"; what is still missing of title, day and time (or "ganztägig") is asked for one at a time. "Notruf", "Ruf die Polizei" or "Wähl 112" ask "Notruf 1 1 2 wählen?" and dial
 it through Calls (org.gnome.Calls.EmergencyCalls) after "ja": also on the locked phone, whatever the settings
@@ -292,6 +297,8 @@ def rules(text, intent):
         return "stats"  # mobile data, screen time, battery per app: the phone's own figures, not the model's
     if MAIL_WORD.search(text) and MAIL_NEWS.search(text) and not SENDING.search(text):
         return "news"  # "Hab ich neue Mails?", "Lies meine Mails vor": the inbox, not writing one
+    if SMS_ASK.search(text) and not SENDING.search(SMS_ASK.sub(" ", text)):
+        return "news"  # "Von wem ist die SMS?", "Was hat Tom geschrieben?": read, not written
     if NEWS.search(text) and intent not in ("music", "setting", "timer", "email", "contact") \
             and not SENDING.search(text) and not re.match(r"\s*(ruf|call|appelle)", text, re.I):
         return "news"  # no category of the model: rules alone, like the date
@@ -317,9 +324,29 @@ def rules(text, intent):
         return "question"
     if intent in ("contact", "other", "question") and EVENT_CHANGE.search(text) and not CONTACT_WORD.search(text):
         return "calendar"  # "Lösch den Zahnarzt" is no contact: contacts are never deleted or moved here
+    if intent in ("time", "question", "other") and schedule_question(text):
+        return "calendar"  # "Was ist am Freitag um 14 Uhr?" came as time, "Habe ich morgen Zeit?" as a question
     if intent in ACTIONS and QFORM.search(text):
         return "question"
     return intent
+
+
+WHEN_DO_I = re.compile(r"^\W*(und\s+|and\s+)?(wann (hab|habe|hast) (ich|du)|when do i have|quand (ai-je|est-ce que j'ai)|"
+                       r"cuándo tengo)\b", re.I)
+WHEN_EVENT = re.compile(r"^\W*(und\s+|and\s+)?(wann|when|quand|cuándo)\b.*(termin|appointment|meeting|rendez-vous|cita)",
+                        re.I)  # "Wann ist der nächste Zahnarzttermin?"
+WHAT_AT = re.compile(r"^\W*(und\s+|and\s+)?(was (ist|steht|hab|habe|hast)|what('s| is| do i have)|is there anything|"
+                     r"qu'est-ce (qu'il y a|que j'ai)|qué (hay|tengo))\b", re.I)
+
+
+def schedule_question(text):
+    """A question about the own day that the model takes for another: "Wann habe ich wieder Hausarzt?", "Habe ich
+    morgen um 10 Uhr Zeit?", "Was ist am Freitag um 14 Uhr?"."""
+    if WHEN_DO_I.search(text) or WHEN_EVENT.search(text):
+        return True
+    today = datetime.date.today()
+    me = re.search(r"\b(ich|i|je|j'|tengo|estoy)\b", text, re.I)  # "Hast du heute Zeit für mich?" is no schedule
+    return bool(parse_day(text, today)) and (bool(FREE.search(text) and me) or bool(WHAT_AT.search(text) and parse_clock(text)))
 
 
 EVENT_CHANGE = re.compile(r"\b(lösch\w*|verschieb\w*|verleg\w*|streich\w*|absag\w*|sag\w* .*\bab\b|delete|reschedule|"
@@ -3276,9 +3303,132 @@ def explicit_date(t, today):
     return None
 
 
+WEEK_AFTER_NEXT = re.compile(r"\bübernächste[nrs]?\s+woche\b|\bweek after next\b")
+NEXT_WEEK = re.compile(r"\b(nächste[nrs]?|kommende[nrs]?|folgende[nrs]?)\s+woche\b|\bnext week\b|\b(the )?coming week\b|"
+                       r"\bsemaine (prochaine|qui vient)\b|\bprochaine semaine\b|\bpróxima semana\b|"
+                       r"\bsemana (que viene|próxima|siguiente)\b")
+THIS_WEEK = re.compile(r"\b(diese[nrs]?|laufende[nrs]?)\s+woche\b|\bthis week\b|\bcette semaine\b|\besta semana\b")
+NEXT_WEEKEND = re.compile(r"\b(nächste[ns]?|kommende[ns]?)\s+wochenende\b|\bnext weekend\b|\bweek-end prochain\b|"
+                          r"\bprochain week-end\b|\bpróximo fin de semana\b|\bfin de semana que viene\b")
+THIS_MONTH = re.compile(r"\b(diese[nrs]?|laufende[nrs]?)\s+monat\b|\bthis month\b|\bce mois(-ci)?\b|\beste mes\b")
+NEXT_MONTH = re.compile(r"\b(nächste[nrs]?|kommende[nrs]?|folgende[nrs]?)\s+monat\b|\bnext month\b|\bmois prochain\b|"
+                        r"\bpróximo mes\b|\bmes (que viene|próximo|siguiente)\b")
+MONTH_AFTER_NEXT = re.compile(r"\bübernächste[nrs]?\s+monat\b|\bmonth after next\b")
+# "die nächsten drei Tage", "in den kommenden zwei Wochen", "the next 5 days", "les 3 prochains jours"
+NEXT_DAYS = re.compile(r"\b(?:nächsten|kommenden|next|coming|próximos|siguientes)\s+(\w+)\s+(tage?n?|days|jours|d[ií]as|"
+                       r"wochen|weeks|semaines|semanas)\b|\bles\s+(\w+)\s+prochain(?:e?s)\s+(jours|semaines)\b")
+UNTIL_DAY = re.compile(r"\b(?:bis(?:\s+(?:zum|zur|am|einschließlich))?|until|till|through|jusqu'(?:à|au)|hasta(?:\s+el)?)\s+(.+)$")
+MONTH_END = re.compile(r"\b(monatsende|ende (des|dieses) monats|end of (the|this) month|fin du mois|fin de mes)\b")
+WEEK_END = re.compile(r"\b(ende der woche|end of (the|this) week|fin de (la|cette) semaine)\b")
+
+
+LOCALE_SCHEMA = "org.gnome.system.locale"
+WEEK_FIRST = {}  # formats locale -> the day its weeks start on
+
+
+def formats_locale():
+    """The locale of Settings › Region › Formats (empty there: the language's), as the session's LC_TIME."""
+    source = Gio.SettingsSchemaSource.get_default()
+    region = gset(LOCALE_SCHEMA, "region") if source is not None and source.lookup(LOCALE_SCHEMA, True) else ""
+    return region or os.environ.get("LC_ALL") or os.environ.get("LC_TIME") or os.environ.get("LANG") or "C"
+
+
+def locale_week(name):
+    """glibc's first_weekday and week-1stday of a locale ("2", "19971130"); None when it is not installed."""
+    try:
+        out = subprocess.run(["locale", "-k", "first_weekday", "week-1stday"], capture_output=True, text=True,
+                             timeout=5, env=dict(os.environ, LC_ALL=name))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    values = dict(re.findall(r"^([\w-]+)=(\S+)$", out.stdout, re.M))
+    if out.returncode or out.stderr.strip() or not {"first_weekday", "week-1stday"} <= values.keys():
+        return None
+    return values["first_weekday"], values["week-1stday"]
+
+
+def first_weekday():
+    """The day a week starts on, 0 Monday to 6 Sunday, by the Formats (de_DE Monday, en_US Sunday): GNOME's
+    calendars count so. Monday when the locale gives none (C, not installed)."""
+    name = formats_locale()
+    if name not in WEEK_FIRST:
+        week = locale_week(name) if name.split(".")[0] not in ("C", "POSIX") else None
+        try:
+            base = datetime.datetime.strptime(week[1], "%Y%m%d").date()
+            WEEK_FIRST[name] = (base.weekday() + int(week[0]) - 1) % 7
+        except (TypeError, ValueError):
+            WEEK_FIRST[name] = 0
+    return WEEK_FIRST[name]
+
+
+def week_start(today, k=0):
+    """The first day of this week (k 0), the next (1), the one after (2), the week starting on first_weekday()
+    (Monday to Sunday in Germany, Sunday to Saturday in the US)."""
+    back = (today.weekday() - first_weekday()) % 7
+    return today - datetime.timedelta(back) + datetime.timedelta(7 * k)
+
+
+def week_rest(today):
+    """What is left of this week, today included."""
+    return today, (week_start(today, 1) - today).days
+
+
+def month_span(year, month, today):
+    """(first day, days) of a month; of the running one only what is left of it."""
+    first = max(datetime.date(year, month, 1), today)
+    return first, (datetime.date(year + month // 12, month % 12 + 1, 1) - first).days
+
+
+def month_ahead(today, k):
+    m = today.month - 1 + k
+    return month_span(today.year + m // 12, m % 12 + 1, today)
+
+
+def parse_span(t, today):
+    """A span of several days: weeks (first_weekday() on), months, "die nächsten drei Tage"; a weekday with its
+    week ("Montag nächste Woche") is that one day. None else."""
+    week = 2 if WEEK_AFTER_NEXT.search(t) else 1 if NEXT_WEEK.search(t) else 0 if THIS_WEEK.search(t) else None
+    if week is not None:
+        for i, rx in enumerate(WEEKDAYS):
+            if re.search(rx, t):
+                return week_start(today, week) + datetime.timedelta((i - first_weekday()) % 7), 1
+        return week_rest(today) if week == 0 else (week_start(today, week), 7)
+    sat = today + datetime.timedelta((5 - today.weekday()) % 7)
+    if NEXT_WEEKEND.search(t):  # on a weekday the coming one, on a weekend the one after
+        return (sat + datetime.timedelta(7) if today.weekday() >= 5 else sat), 2
+    if re.search(r"wochenende|weekend|week-end|fin de semana", t):
+        return (today, 7 - today.weekday()) if today.weekday() >= 5 else (sat, 2)
+    for k, rx in ((2, MONTH_AFTER_NEXT), (1, NEXT_MONTH), (0, THIS_MONTH)):
+        if rx.search(t):
+            return month_ahead(today, k)
+    m = NEXT_DAYS.search(t)
+    if m:
+        word, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        n = COUNT_WORD.get(word) or num(word) or de_number(word)
+        if n and n <= 366:
+            return today, n * (7 if unit[0] in "ws" else 1)
+    m = re.search(r"\b(?:im|in|en|for|during|au mois de)\s+(" + MONTH_RX + r")\b", fold(t.replace("ß", "ss")))
+    if m:  # "im Januar", "in March", "en janvier": the whole month, the next time it comes
+        month = MONTH_NUM[m.group(1)]
+        return month_span(today.year + (month < today.month), month, today)
+    return None
+
+
 def parse_day(s, today):
     """(first day, days) for a spoken time span; None if no day words."""
     t = s.lower()
+    m = UNTIL_DAY.search(t)
+    if m:  # "bis Freitag", "von Montag bis Mittwoch", "bis Ende des Monats"
+        rest, before = m.group(1), t[:m.start()]
+        end = month_ahead(today, 0) if MONTH_END.search(rest) else \
+            week_rest(today) if WEEK_END.search(rest) else \
+            parse_day(rest, today) or parse_day("am " + rest, today)  # "bis zum 20."
+        start = parse_day(before, today) if before.strip() else None
+        first = start[0] if start else today
+        if end and end[0] + datetime.timedelta(end[1] - 1) >= first:
+            return first, (end[0] - first).days + end[1]
+    span = parse_span(t, today)
+    if span:
+        return span
     if re.search(r"übermorgen|day after tomorrow|après-demain|pasado mañana", t):
         return today + datetime.timedelta(2), 1
     if re.search(r"heute|today|tonight|aujourd'hui|ce soir|\bhoy\b|esta (mañana|tarde|noche)", t):
@@ -3286,13 +3436,6 @@ def parse_day(s, today):
     if re.search(r"\bmorgen\b|tomorrow|demain", t) and not re.search(r"heute morgen|this morning", t) or \
             re.search(r"\bmañana\b", re.sub(r"(de|por) la mañana", "", t)):
         return today + datetime.timedelta(1), 1
-    if re.search(r"wochenende|weekend|week-end|fin de semana", t):
-        sat = today + datetime.timedelta((5 - today.weekday()) % 7)
-        return (today, 7 - today.weekday()) if today.weekday() >= 5 else (sat, 2)
-    if re.search(r"nächste woche|next week|semaine prochaine|(la )?(próxima semana|semana (que viene|próxima))", t):
-        return today + datetime.timedelta(7 - today.weekday()), 7
-    if re.search(r"diese woche|this week|cette semaine|esta semana", t):
-        return today, 7 - today.weekday()
     d = explicit_date(t, today)
     if d is not None:
         return d, 1
@@ -3307,6 +3450,8 @@ def parse_day(s, today):
             delta = (i - today.weekday()) % 7
             if delta == 0 and re.search(r"nächst|next|prochain|próximo|que viene", t):
                 delta = 7
+            if re.search(r"übernächst", t):  # "übernächsten Freitag": the one after the coming one
+                delta += 7
             return today + datetime.timedelta(delta), 1
     return None
 
@@ -3550,11 +3695,11 @@ def do_calendar(text, f, lang, rnd):
     raw = llm(S2["calendar"], text, G2["calendar"], 40)
     p = [x.strip() for x in raw.split("|")] + ["-", "-"]
     action, when, title = p[0], p[1], p[2]
-    if action == "list" and parse_day(when, datetime.date.today()) is None and re.search(r"nächste[rn]? termin|next (meeting|appointment|event)|prochain rendez|"
-                                                                                            r"(próxima|siguiente) cita", text, re.I):
-        action = "next"
-    if action == "add" and YES_NO.search(text) and not ADD.search(text):
-        action = "list"  # measured: "habe ich am 4. Januar einen Termin." (no "?") came as "add"
+    if action == "add" and (YES_NO.search(text) or QFORM.search(text)) and not ADD.search(text):
+        action = "list"  # measured: "habe ich am 4. Januar einen Termin." (no "?") and "Wann ist mein erster
+        # Termin morgen?" came as "add"
+    if action in ("list", "next"):  # "Wann ist mein nächster Termin?", "Was ist mein erster Termin morgen?"
+        action = "next" if NEXT_ONE.search(text) and not HOW_MANY.search(text) else "list"
     rnd.raw2 = action
     now = datetime.datetime.now().astimezone()
     today = now.date()
@@ -3580,20 +3725,60 @@ def do_calendar(text, f, lang, rnd):
         draft = {"title": None if no_title(title) else title, "day": day[0] if day else asked, "clock": clock,
                  "allday": not clock and bool(ALLDAY.search(text))}
         return add_event(draft, f, lang, rnd)
-    if action == "next":
-        evs = [e for e in events(now, now + datetime.timedelta(days=30)) if e[0] >= now or e[1]]
-        if not evs:
-            return P(lang, f, de="In den nächsten 30 Tagen steht nichts an.", en="Nothing in the next 30 days.",
-                     fr="Rien dans les 30 prochains jours.", es="Nada en los próximos 30 días.")
-        st = evs[0][0]
-        remember(rnd, "events", evs, lang, said=1)
-        return P(lang, f, de=f"{upper_first(say_day(st.date(), lang, today))} {say_events(evs[:1], lang, today)}.",
-                 en=f"{upper_first(say_day(st.date(), lang, today))} {say_events(evs[:1], lang, today)}.",
-                 fr=f"{upper_first(say_day(st.date(), lang, today))} {say_events(evs[:1], lang, today)}.",
-                 es=f"{upper_first(say_day(st.date(), lang, today))} {say_events(evs[:1], lang, today)}.")
-    count = bool(HOW_MANY.search(text))
-    return calendar_list(parse_day(when, today) or parse_day(text, today) or (today, 1), f, lang, rnd,
-                         count=count, yes_no=not count and bool(YES_NO.search(text)))
+    # the title only when it was said: the model makes one of "Termine" or of nothing
+    title = None if no_title(title) or not any(w in fold(text) for w in words_of(title) - NOT_A_TITLE) else title
+    # the wider of the model's time words and the sentence's: "Habe ich bis Freitag noch was?" came as "Freitag"
+    day = max((d for d in (parse_day(when, today), parse_day(text, today)) if d), key=lambda d: d[1], default=None)
+    if action == "next" and day:  # the first (or last) of a span: "Wann fängt morgen mein erster Termin an?"
+        return one_of_span(day, title, LAST_ONE.search(text) is not None, f, lang, rnd, now)
+    if action == "next" or day is None and title:  # "Wann ist der nächste Zahnarzt?", "Wann ist das Konzert?"
+        return next_event(title, f, lang, rnd, now)
+    if day is None and PERIOD.search(text):  # a span not understood is asked for, never taken for today
+        rnd.listen = FOLLOW_ASK
+        month = MONTHS[lang][today.month % 12]
+        return P(lang, f, de=(f"Welchen Zeitraum meinen Sie? Zum Beispiel diese Woche, nächste Woche oder im {month}.",
+                              f"Welchen Zeitraum meinst du? Zum Beispiel diese Woche, nächste Woche oder im {month}."),
+                 en=f"Which period do you mean? For example this week, next week or in {month}.",
+                 fr=f"Quelle période ? Par exemple cette semaine, la semaine prochaine ou en {month}.",
+                 es=f"¿Qué periodo? Por ejemplo esta semana, la semana que viene o en {month}.")
+    return span_answer(text, day or (today, 1), f, lang, rnd, title, when)
+
+
+def next_event(title, f, lang, rnd, now):
+    """The next event (in 30 days), or the next of a title (in a year)."""
+    days = 366 if title else 30
+    evs = [e for e in events(now, now + datetime.timedelta(days=days)) if (e.start >= now or e.allday) and
+           (not title or title_fits(title, e.summary))]
+    if not evs and title:
+        return P(lang, f, de=(f"In den nächsten zwölf Monaten finde ich nichts zu {title}.",
+                              f"In den nächsten zwölf Monaten find ich nichts zu {title}."),
+                 en=f"Nothing about {title} in the next twelve months.",
+                 fr=f"Rien pour {title} dans les douze prochains mois.",
+                 es=f"No encuentro nada de {title} en los próximos doce meses.")
+    if not evs:
+        return P(lang, f, de="In den nächsten 30 Tagen steht nichts an.", en="Nothing in the next 30 days.",
+                 fr="Rien dans les 30 prochains jours.", es="Nada en los próximos 30 días.")
+    remember(rnd, "events", evs, lang, said=1)
+    return say_one(evs[0], lang)
+
+
+def say_one(e, lang):
+    """"Am Freitag, 18. Dezember um 13:50 Uhr Hausarzt."; "Morgen ganztägig Urlaub."."""
+    today = datetime.date.today()
+    return f"{upper_first(say_day(e.start.date(), lang, today))} {say_events([e], lang, today)}."
+
+
+def one_of_span(day, title, last, f, lang, rnd, now):
+    """The first (or last) event of a span still to come."""
+    start = datetime.datetime(day[0].year, day[0].month, day[0].day).astimezone()
+    evs = [e for e in events(start, start + datetime.timedelta(days=day[1])) if (e.start >= now or e.allday) and
+           (not title or title_fits(title, e.summary))]
+    if not evs:
+        return calendar_list(day, f, lang, rnd, keep=lambda e: False, about=title)
+    k = len(evs) - 1 if last else 0
+    remember(rnd, "events", evs, lang, said=k + 1, day=day)
+    LAST.focus = k  # "Und danach?", "Und davor?"
+    return say_one(evs[k], lang)
 
 
 # "Habe ich am Freitag einen Termin?", "ob ich dort was vorhabe": answered "Ja, um 10 Uhr ..." or "Nein, ..."
@@ -3604,6 +3789,24 @@ YES_NO = re.compile(r"^\W*(?:und|also|sag mal|and|so|et|y)?\W*(hab|habe|hast|hat
 
 ALLDAY = re.compile(r"\b(ganzt[äa]gig\w*|den ganzen tag|all[- ]day|the whole day|toute la journ[ée]e|todo el d[ií]a)\b", re.I)
 HOW_MANY = re.compile(r"\b(wie ?viele?|anzahl|how many|combien|cu[áa]nt[oa]s)\b", re.I)
+# one event, not a list: "Wann ist mein nächster Termin?", "der erste Termin morgen", "das nächste Mal Training"
+NEXT_ONE = re.compile(r"\b(nächste[rnms]?\s+(\w*termin\w*|mal|eintrag)|(erste[rnm]?|letzte[rnm]?)\s+\w*termin\w*|"
+                      r"als nächstes|next (meeting|appointment|event|one|time)|what'?s next|"
+                      r"(first|last) (meeting|appointment|event)|(prochain|premier|dernier) rendez|prochaine fois|"
+                      r"(próxima|siguiente|primera|última) (cita|vez))\b", re.I)
+# a span the words name but parse_day does not know: asked for, never taken for today
+PERIOD = re.compile(r"\b(woche|wochen|monat|monate|monats|jahr|jahres|week|weeks|month|months|year|semaine|semaines|"
+                    r"mois|année|semana|semanas|mes|meses|año)\b", re.I)
+FREE = re.compile(r"\b(zeit|frei|free|available|have time|libre|disponible|du temps|tiempo)\b", re.I)  # "Habe ich morgen Zeit?"
+REST = re.compile(r"\b(noch|still|left|encore|todavía|aún|quedan?)\b", re.I)  # "Was steht heute noch an?"
+_WD = r"(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)?"  # "Freitagabend"
+DAY_PARTS = [((5, 12), re.compile(r"\b(" + _WD + r"vormittags?|morgens|heute morgen|morgen früh|this morning|"
+                                  r"in the morning|ce matin|le matin|du matin|por la mañana|esta mañana)\b", re.I)),
+             ((11, 14), re.compile(r"\b(" + _WD + r"mittags?|at noon|lunchtime|à midi|ce midi|a mediodía|al mediodía)\b",
+                                   re.I)),
+             ((12, 18), re.compile(r"\b(" + _WD + r"nachmittags?|afternoon|après-midi|por la tarde|esta tarde)\b", re.I)),
+             ((17, 24), re.compile(r"\b(" + _WD + r"abends?|heute nacht|tonight|in the evening|this evening|ce soir|"
+                                   r"le soir|du soir|por la noche|esta noche)\b", re.I))]
 # the day asked about last, in a move's target or a new event: "auf den Tag", "dahin", "that day"
 DAY_REF = re.compile(r"\b(an dem tag|an diesem tag|am (selben|gleichen) tag|den tag|diesen tag|dahin|dorthin|da|"
                      r"that day|the same day|then|there|ce jour(-là)?|le même jour|ese día|el mismo día|ahí|allí)\b", re.I)
@@ -3613,7 +3816,13 @@ ADD = re.compile(r"\b(trag\w*|eintrag\w*|einzutragen|notier\w*|anleg\w*|leg\w*|v
 
 NOT_A_TITLE = {"termin", "eintrag", "etwas", "was", "neuen", "neue", "neuer", "einen", "ein", "eine", "appointment", "event",
                "meeting", "entry", "something", "new", "an", "a", "rendez", "vous", "un", "une", "nouveau", "nouvel",
-               "quelque", "chose", "cita", "evento", "una", "nueva", "nuevo", "algo", "-"}  # folded
+               "quelque", "chose", "cita", "evento", "una", "nueva", "nuevo", "algo", "-", "termine", "eintrage",
+               "appointments", "events", "meetings", "entries", "citas", "eventos", "sachen", "zeit", "frei", "free",
+               "time", "plans", "plane", "vor", "nichts", "anything", "rien", "nada", "libre", "mein", "meine", "my",
+               "mon", "mes", "mi", "mis", "der", "die", "das", "den", "the", "le", "la", "el", "anzahl", "wieviele",
+               "viele", "welche", "alle", "erste", "erster", "ersten", "letzte", "letzter", "letzten", "nachste",
+               "nachster", "nachsten", "number", "first", "last", "next", "premier", "dernier", "prochain",
+               "primera", "ultima", "proxima", "cuantas"}  # folded: the words of a question, not of a title
 
 
 def no_title(title):
@@ -3709,39 +3918,167 @@ def follow_draft(ctx, text, f, lang, rnd):
     return add_event(d, f, lang, rnd)
 
 
-def calendar_list(day, f, lang, rnd, count=False, yes_no=False):
+def say_span(day, lang, today):
+    """A span as said back: "morgen", "nächste Woche", "am Wochenende", "im Januar", "bis Freitag, 18. Dezember"."""
+    first, n = day
+    if n == 1:
+        return say_day(first, lang, today)
+    last = first + datetime.timedelta(n - 1)
+    words = None
+    if first.weekday() == 5 and n == 2:
+        words = {"de": "am Wochenende", "en": "this weekend", "fr": "ce week-end", "es": "este fin de semana"} \
+            if (first - today).days < 7 else \
+            {"de": "nächstes Wochenende", "en": "next weekend", "fr": "le week-end prochain", "es": "el próximo fin de semana"}
+    elif n == 7 and first == week_start(today, 1):
+        words = {"de": "nächste Woche", "en": "next week", "fr": "la semaine prochaine", "es": "la semana que viene"}
+    elif n == 7 and first == week_start(today, 2):
+        words = {"de": "übernächste Woche", "en": "the week after next", "fr": "dans deux semaines",
+                 "es": "dentro de dos semanas"}
+    elif first == today and last == week_start(today, 1) - datetime.timedelta(1):
+        words = {"de": "diese Woche", "en": "this week", "fr": "cette semaine", "es": "esta semana"}
+    elif (first.day == 1 or first == today) and first.month == last.month and (last + datetime.timedelta(1)).day == 1:
+        month = MONTHS[lang][first.month - 1]
+        words = {"de": f"im {month}", "en": f"in {month}", "fr": f"en {month}", "es": f"en {month}"}
+    if words:
+        return words[lang]
+    a, b = say_day(first, lang, today), say_day(last, lang, today)
+
+    def bare(d):  # "am Freitag, 18. Dezember" -> "Freitag, 18. Dezember"
+        return re.sub(r"^(am|on|le|el) ", "", d)
+    if lang == "de":
+        return f"bis {bare(b)}" if first == today else f"von {bare(a)} bis {bare(b)}"
+    if lang == "en":
+        return f"until {bare(b)}" if first == today else f"from {bare(a)} to {bare(b)}"
+    if lang == "fr":  # "jusqu'au vendredi 18 décembre", "du lundi 14 décembre au vendredi 18 décembre"
+        to = f"au {bare(b)}" if b.startswith("le ") else f"à {b}"
+        return f"jusqu'{to}" if first == today else (f"du {bare(a)}" if a.startswith("le ") else f"de {a}") + " " + to
+    if first == today:  # "hasta el viernes 18 de diciembre", "del lunes 14 de diciembre al viernes 18 de diciembre"
+        return f"hasta {b}"
+    if a.startswith("el ") and b.startswith("el "):
+        return f"del {bare(a)} al {bare(b)}"
+    return f"desde {a} hasta {b}"
+
+
+PART_WORDS = {"de": ["Vormittag", "Mittag", "Nachmittag", "Abend"], "en": ["morning", "noon", "afternoon", "evening"],
+              "fr": ["matin", "midi", "après-midi", "soir"], "es": ["por la mañana", "a mediodía", "por la tarde", "por la noche"]}
+
+
+def say_part(d, k, lang, today):
+    """A part of a day: "heute Abend", "morgen Vormittag", "am Freitagabend, 18. Dezember", "tomorrow evening"."""
+    delta, word = (d - today).days, PART_WORDS[lang][k]
+    if lang == "de":
+        if delta in (0, 1, 2):
+            return f"{say_day(d, lang, today)} {word}"
+        return f"am {DAYS['de'][d.weekday()]}{word.lower()}, {d.day}. {MONTHS['de'][d.month - 1]}"
+    if lang == "en":
+        if delta == 0:
+            return ["this morning", "today at noon", "this afternoon", "this evening"][k]
+        return f"{say_day(d, lang, today)} {word}" if delta == 1 and k != 1 else \
+            f"{say_day(d, lang, today)} {['in the morning', 'at noon', 'in the afternoon', 'in the evening'][k]}"
+    if lang == "fr":
+        if delta == 0:
+            return ["ce matin", "ce midi", "cet après-midi", "ce soir"][k]
+        return f"demain {word}" if delta == 1 else \
+            f"{say_day(d, lang, today)} {['au matin', 'à midi', 'dans l’après-midi', 'au soir'][k]}"
+    if delta == 0:
+        return ["esta mañana", "hoy a mediodía", "esta tarde", "esta noche"][k]
+    return f"{say_day(d, lang, today)} {word}"
+
+
+def count_words(n, lang):
+    return {"de": "einen Termin" if n == 1 else f"{n} Termine", "en": "one event" if n == 1 else f"{n} events",
+            "fr": "un rendez-vous" if n == 1 else f"{n} rendez-vous", "es": "una cita" if n == 1 else f"{n} citas"}[lang]
+
+
+def lead(word, body, lang):
+    """"Ja, " / "Nein, " before an answer, or the answer alone with its first letter up."""
+    if word is None:
+        return upper_first(body)
+    return {"yes": {"de": "Ja", "en": "Yes", "fr": "Oui", "es": "Sí"},
+            "no": {"de": "Nein", "en": "No", "fr": "Non", "es": "No"}}[word][lang] + ", " + body
+
+
+def span_answer(text, day, f, lang, rnd, title=None, when=""):
+    """The events of a span as the words ask for them: at a time ("Was ist Montag um 15 Uhr?"), in a part of the
+    day ("heute Abend"), only those still to come ("noch"), of one title; counted, yes or no, or whether it is free
+    ("Habe ich morgen Zeit?")."""
+    count, free = bool(HOW_MANY.search(text)), bool(FREE.search(text))
+    yes_no = not count and not free and bool(YES_NO.search(text))
+    today = datetime.date.today()
+    keeps, label = [], None
+    if day[1] == 1:
+        clock = parse_clock(when) or parse_clock(text)
+        if clock:
+            return calendar_at(day[0], clock, f, lang, rnd, yes_no, free)
+        for k, (hours, rx) in enumerate(DAY_PARTS):
+            if rx.search(text):
+                midnight = datetime.datetime(day[0].year, day[0].month, day[0].day).astimezone()
+                a, b = (midnight + datetime.timedelta(hours=h) for h in hours)
+                keeps.append(lambda e, a=a, b=b: not e.allday and e.start < b and max(e.end or e.start, e.start) >= a)
+                label = say_part(day[0], k, lang, today)
+                break
+    if REST.search(text):
+        now = clock_now()
+        keeps.append(lambda e: e.allday or (e.end or e.start) > now)
+    if title:
+        keeps.append(lambda e: title_fits(title, e.summary))
+    return calendar_list(day, f, lang, rnd, count=count, yes_no=yes_no, free=free,
+                         keep=(lambda e: all(k(e) for k in keeps)) if keeps else None, label=label, about=title)
+
+
+def calendar_at(d, clock, f, lang, rnd, yes_no=False, free=False):
+    """What is on in the hour from a time ("Was ist Montag um 15 Uhr?"); "Habe ich morgen um 10 Zeit?" is yes
+    when nothing is."""
+    today = datetime.date.today()
+    midnight = datetime.datetime(d.year, d.month, d.day).astimezone()
+    t0 = midnight.replace(hour=clock[0], minute=clock[1])
+    evs = [e for e in events(midnight, midnight + datetime.timedelta(days=1)) if not e.allday and
+           e.start < t0 + datetime.timedelta(hours=1) and max(e.end or e.start, e.start + datetime.timedelta(minutes=1)) > t0]
+    remember(rnd, "events", evs, lang, said=len(evs), day=(d, 1))
+    when = f"{say_day(d, lang, today)} {at_clock(clock[0], clock[1], lang)}"
+    if not evs:
+        body = P(lang, f, de=(f"{when} haben Sie nichts eingetragen.", f"{when} hast du nichts vor."),
+                 en=f"nothing {when}.", fr=f"rien {when}.", es=(f"{when} no tiene nada.", f"{when} no tienes nada."))
+        return lead("yes" if free else "no" if yes_no else None, body, lang)
+    return lead("no" if free else "yes" if yes_no else None,
+                f"{say_day(d, lang, today)} {say_events(evs, lang, today)}.", lang)
+
+
+def calendar_list(day, f, lang, rnd, count=False, yes_no=False, free=False, keep=None, label=None, about=None):
     """The events of a span (first day, days); remembered for follow-up questions. count: the number first, as
     asked ("Wie viele Termine habe ich morgen?"); yes_no: "Ja, um 10 Uhr und um 17 Uhr." or "Nein, ..." to
-    "Habe ich morgen einen Termin?", the titles on asking ("Welche sind das?")."""
+    "Habe ich morgen einen Termin?", the titles on asking ("Welche sind das?"); free: "Ja, ..." when nothing is.
+    keep: the events that count; label: the span as said when it is narrower than its days ("heute Abend");
+    about: the title asked for, named when nothing fits. Over several days each event comes with its day."""
     today = datetime.date.today()
     start = datetime.datetime(day[0].year, day[0].month, day[0].day).astimezone()
-    evs = events(start, start + datetime.timedelta(days=day[1]))
-    span = say_day(day[0], lang, today) if day[1] == 1 else {"de": "in dem Zeitraum", "en": "in that time",
-                                                             "fr": "sur cette période", "es": "en ese tiempo"}[lang]
-    remember(rnd, "events", evs, lang, said=1 if day[1] > 1 else min(4, len(evs)), day=day,
+    evs = [e for e in events(start, start + datetime.timedelta(days=day[1])) if keep is None or keep(e)]
+    span = label or say_span(day, lang, today)
+    multi = day[1] > 1
+    remember(rnd, "events", evs, lang, said=min(3 if multi else 4, len(evs)), day=day,
              listen=FOLLOW_LISTEN if evs or day[1] == 1 else 0)  # an empty day can still get an event
-    if yes_no and not evs:
-        return P(lang, f, de=(f"Nein, {span} haben Sie keine Termine.", f"Nein, {span} hast du nichts vor."),
-                 en=f"No, nothing {span}.", fr=f"Non, rien {span}.",
-                 es=(f"No, {span} no tiene citas.", f"No, {span} no tienes nada."))
-    if yes_no and day[1] == 1:
-        times = say_times(evs, lang)
-        return P(lang, f, de=f"Ja, {times}.", en=f"Yes, {times}.", fr=f"Oui, {times}.", es=f"Sí, {times}.")
-    if yes_no:
-        lead = {"de": "Ja. ", "en": "Yes. ", "fr": "Oui. ", "es": "Sí. "}[lang]
-        return lead + calendar_list(day, f, lang, rnd)
     if not evs:
-        return P(lang, f, de=(f"{upper_first(span)} haben Sie keine Termine.", f"{upper_first(span)} hast du nichts vor."),
-                 en=f"Nothing {span}.", fr=f"Rien {span}.",
-                                        es=(f"{upper_first(span)} no tiene citas.", f"{upper_first(span)} no tienes nada."))
-    if day[1] > 1:
-        return P(lang, f, de=(f"Sie haben {len(evs)} Termine, der erste {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
-                              f"{len(evs)} Termine, der erste {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}."),
-                 en=f"{len(evs)} events, the first {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
-                 fr=f"{len(evs)} rendez-vous, le premier {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
-                 es=(f"Tiene {len(evs)} citas, la primera {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}.",
-                     f"{len(evs)} citas, la primera {say_day(evs[0][0].date(), lang, today)} {say_events(evs[:1], lang, today)}."))
+        if about:
+            body = P(lang, f, de=(f"{span} finde ich nichts zu {about}.", f"{span} find ich nichts zu {about}."),
+                     en=f"nothing about {about} {span}.", fr=f"rien pour {about} {span}.",
+                     es=f"{span} no encuentro nada de {about}.")
+        else:
+            body = P(lang, f, de=(f"{span} haben Sie keine Termine.", f"{span} hast du nichts vor."),
+                     en=f"nothing {span}.", fr=f"rien {span}.", es=(f"{span} no tiene citas.", f"{span} no tienes nada."))
+        return lead("yes" if free else "no" if yes_no else None, body, lang)
     n = len(evs)
+    if multi:
+        items = say_dated(evs[:3], lang, today)
+        if n > 3:
+            items += {"de": f", und {n - 3} weitere", "en": f", and {n - 3} more", "fr": f", et {n - 3} autres",
+                      "es": f", y {n - 3} más"}[lang]
+        cw = count_words(n, lang)
+        body = P(lang, f, de=(f"{span} haben Sie {cw}: {items}.", f"{span} hast du {cw}: {items}."),
+                 en=f"{span} you have {cw}: {items}.", fr=f"{span}, vous avez {cw} : {items}.",
+                 es=(f"{span} tiene {cw}: {items}.", f"{span} tienes {cw}: {items}."))
+        return lead("yes" if yes_no else None, body, lang)
+    if yes_no:
+        return lead("yes", f"{say_times(evs, lang)}.", lang)
     if count:
         return P(lang, f, de=(f"{upper_first(span)} haben Sie {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}.",
                               f"{upper_first(span)} hast du {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}."),
@@ -3749,7 +4086,7 @@ def calendar_list(day, f, lang, rnd, count=False, yes_no=False):
                  fr=f"{n} rendez-vous {span} : {say_events(evs, lang, today)}.",
                  es=(f"{upper_first(span)} tiene {n} cita{'s' if n > 1 else ''}: {say_events(evs, lang, today)}.",
                      f"{upper_first(span)} tienes {n} cita{'s' if n > 1 else ''}: {say_events(evs, lang, today)}."))
-    return P(lang, f, de=(f"{upper_first(span)} haben Sie {len(evs)} Termin{'e' if len(evs) > 1 else ''}: {say_events(evs, lang, today)}.",
+    return P(lang, f, de=(f"{upper_first(span)} haben Sie {n} Termin{'e' if n > 1 else ''}: {say_events(evs, lang, today)}.",
                           f"{upper_first(span)}: {say_events(evs, lang, today)}."),
              en=f"{upper_first(span)}: {say_events(evs, lang, today)}.", fr=f"{upper_first(span)} : {say_events(evs, lang, today)}.",
                                                                          es=f"{upper_first(span)}: {say_events(evs, lang, today)}.")
@@ -3768,15 +4105,15 @@ NEWS = re.compile(r"\b(neuigkeit\w*|(was|etwas|irgendwas|nichts) neues|(gibt'?s|
 SENDING = re.compile(r"\b(schreib\w*|schick\w*|send\w*|write|écri\w*|envoie\w*|escrib\w*|escríbe\w*|envía\w*|envia\w*|"
                      r"mand\w*|mánda\w*)\b", re.I)
 ONLY_CALLS = re.compile(r"\b(anruf\w*|angerufen|calls?|called|appels?|appelé|llamadas?|llamado)\b", re.I)
-ONLY_MESSAGES = re.compile(r"\b(nachricht\w*|sms|messages?|textos?|mensajes?)\b", re.I)
+ONLY_MESSAGES = re.compile(r"\b(nachricht\w*|sms|messages?|texts?|textos?|mensajes?)\b", re.I)
 MAIL_WORD = re.compile(r"\b(e-?mails?|mails?|posteingang|inbox|courriels?|correos?|bandeja de entrada)\b", re.I)
 MAIL_NEWS = re.compile(r"\b(neu\w*|ungelesen\w*|new|unread|nouveaux?|nouvelles?|non lus?|lies\w*|vorlesen|read|lis|"
                        r"lisez|hab\w*|gibt|have|got|any|ai-je|j'ai|nuevos?|sin leer|lee\w*|lée\w*|tengo|hay)\b", re.I)
-CHATTY_UNREAD = ("SELECT t.id, t.name, t.alias, COUNT(m.id) FROM threads t "
+CHATTY_UNREAD = ("SELECT t.id, t.name, t.alias, COUNT(m.id), MAX(m.id) FROM threads t "
                  "JOIN messages m ON m.thread_id = t.id AND m.id >= t.last_read_id "  # Chatty counts the same way
                  "WHERE t.last_read_id IS NOT NULL AND t.visibility = 0 AND m.direction = 1 "
                  "GROUP BY t.id ORDER BY MAX(m.time) DESC")
-CHATTY_TEXTS = ("SELECT m.body, m.body_type FROM messages m JOIN threads t ON t.id = m.thread_id "
+CHATTY_TEXTS = ("SELECT m.id, m.time, m.body, m.body_type FROM messages m JOIN threads t ON t.id = m.thread_id "
                 "WHERE t.id = ? AND m.id >= t.last_read_id AND m.direction = 1 ORDER BY m.id")
 
 
@@ -3835,7 +4172,7 @@ def contacts_by_number():
 
 
 def unread_messages(path=None):
-    """[(thread id, address, alias, count)] of the chats with unread incoming messages, newest first; archived
+    """[(thread id, address, alias, count, newest id)] of the chats with unread incoming messages, newest first; archived
     and blocked chats stay out."""
     return read_db(path or CHATTY_DB, CHATTY_UNREAD)
 
@@ -3843,7 +4180,7 @@ def unread_messages(path=None):
 def message_texts(thread_id, lang, path=None):
     """The unread incoming messages of a chat as text; a picture or a file only by name."""
     out = []
-    for body, kind in read_db(path or CHATTY_DB, CHATTY_TEXTS, (thread_id,)):
+    for _, _, body, kind in read_db(path or CHATTY_DB, CHATTY_TEXTS, (thread_id,)):
         if kind in (3, 4):  # HTML
             body = html.unescape(re.sub(r"<[^>]+>", " ", body))
         elif kind == 2:  # HTML-escaped text
@@ -3896,6 +4233,8 @@ def do_news(text, f, lang, rnd):
     unless a chat has a name of its own), without email the notifications of mail apps stay out too."""
     if MAIL_WORD.search(text):
         return do_mail(text, f, lang, rnd)
+    if SMS_ASK.search(text):  # "Von wem ist die SMS?", "Lies die neue Nachricht vor", "Was hat Tom geschrieben?"
+        return sms_entry(text, f, lang, rnd) if "messages" in ACCESS else no_access("messages", f, lang)
     calls_only = bool(ONLY_CALLS.search(text)) and not ONLY_MESSAGES.search(text)
     messages_only = bool(ONLY_MESSAGES.search(text)) and not calls_only
     if calls_only and "calls" not in ACCESS:
@@ -3925,14 +4264,14 @@ def do_news(text, f, lang, rnd):
                        en=f"A missed call{by('from', names)}." if total == 1 else f"{total} missed calls{by('from', names, True)}.",
                        fr=f"Un appel manqué{by('de', names)}." if total == 1 else f"{total} appels manqués{by('de', names, True)}.",
                        es=f"Una llamada perdida{by('de', names)}." if total == 1 else f"{total} llamadas perdidas{by('de', names, True)}."))
-    chats = [] if calls_only or "messages" not in ACCESS else unread_messages()
+    chats = [] if calls_only or "messages" not in ACCESS else \
+        [c for c in unread_messages() if c[4] > SMS_SEEN.get(c[0], 0)]  # all of a chat read out: not new any more
     if chats:
         names = []
-        for tid, address, alias, _ in chats:
-            c = book.get(tail(address))
-            name = c[0] if c else alias if alias and not re.fullmatch(r"[\d\s+()/-]+", alias) else None
-            names.append(name)
-            items.append(("chat", (tid, name or unknown)))
+        for tid, address, alias, count, _ in chats:
+            chat = chat_of(tid, address, alias, book, count)
+            names.append(chat.name)
+            items.append(("chat", chat))
         total = sum(c[3] for c in chats)
         parts.append(P(lang, f, de=f"Eine neue Nachricht{by('von', names)}." if total == 1 else
                        f"{total} neue Nachrichten{by('von', names, True)}.",
@@ -3940,6 +4279,10 @@ def do_news(text, f, lang, rnd):
                        fr=f"Un nouveau message{by('de', names)}." if total == 1 else
                        f"{total} nouveaux messages{by('de', names, True)}.",
                        es=f"Un mensaje nuevo{by('de', names)}." if total == 1 else f"{total} mensajes nuevos{by('de', names, True)}."))
+    if messages_only and items:  # "Vorlesen?": the conversation goes on message by message
+        sms_context(rnd, [c for _, c in items], lang, "read")
+        return Ask(" ".join(parts) + " " + P(lang, f, de=("Soll ich vorlesen?", "Vorlesen?"), en="Read them?",
+                                             fr="Je les lis ?", es=("¿Los leo?", "¿Los leo?")))
     if calls_only or messages_only:
         if items:
             remember(rnd, "news", items, lang)
@@ -4072,27 +4415,362 @@ def follow_news(ctx, text, f, lang, rnd):
             return no_access("email", f, lang)
         ctx.at = time.monotonic()
         return read_mails(mails, f, lang, rnd)
+    if (READ.search(text) or WHO_WROTE.search(text) or REPLY.search(text)) and "messages" not in ACCESS:
+        return no_access("messages", f, lang)
+    if chats and (READ.search(text) or WHO_WROTE.search(text) or REPLY.search(text)):
+        return follow_sms(sms_context(rnd, chats, lang), text, f, lang, rnd)  # message by message from here
     if READ.search(text):
-        if "messages" not in ACCESS:
-            return no_access("messages", f, lang)
-        if not chats:
-            return P(lang, f, de=("Da ist nichts zum Vorlesen.", "Nix zum Vorlesen."), en="Nothing to read.",
-                     fr="Rien à lire.", es=("No hay nada que leer.", "Nada que leer."))
-        said = words_of(text)
-        picked = [c for c in chats if words_of(c[1]) & said - STOPWORDS] or chats
-        lines = []
-        for tid, name in picked:
-            lines += [f"{name}: {t}" for t in message_texts(tid, lang)][:4 - len(lines)]
-            if len(lines) >= 4:
-                break
-        ctx.at = time.monotonic()
-        rnd.listen = FOLLOW_LISTEN
-        if not lines:
-            return P(lang, f, de=("Die Nachrichten sind inzwischen gelesen.", "Schon gelesen."),
-                     en="They have been read since.", fr="Ils ont été lus entre-temps.",
-                                                      es=("Ya se han leído entretanto.", "Ya están leídos."))
-        return " ".join(s if s.endswith((".", "!", "?", "…")) else s + "." for s in lines)
+        return P(lang, f, de=("Da ist nichts zum Vorlesen.", "Nix zum Vorlesen."), en="Nothing to read.",
+                 fr="Rien à lire.", es=("No hay nada que leer.", "Nada que leer."))
     return None
+
+
+# --- an SMS conversation: who wrote, read out, reply, the next one ---------------------------------------------
+# "Hab ich neue SMS?" - "Eine neue Nachricht von Anna. Vorlesen?" - "Ja" - "Anna: Kommst du? Antworten?" - "Ja" -
+# "Was soll ich antworten?" - "Bin gleich da" - "Soll ich „Bin gleich da“ an Anna senden?" - "Ja" - "SMS ist
+# unterwegs. Noch eine neue Nachricht von Tom. Vorlesen?". Each step can also be said at once ("Von wem ist die
+# SMS?", "Antworte ihr, dass ich später komme", "Die nächste", "Ruf sie zurück", "Was hat Tom geschrieben?").
+# Chatty's history is only read: what was read out here is kept in memory, so "noch eine" is one not read out yet.
+Chat = collections.namedtuple("Chat", "tid address name count", defaults=(1,))  # name None: an unknown number
+SMS_SEEN = {}  # chat id -> the newest incoming message read out here
+CHATTY_IN = ("SELECT m.id, m.time, m.body, m.body_type FROM messages m WHERE m.thread_id = ? AND m.direction = 1 "
+             "ORDER BY m.id DESC LIMIT ?")
+CHATTY_NEWEST = ("SELECT t.id, t.name, t.alias FROM threads t JOIN messages m ON m.thread_id = t.id "
+                 "WHERE m.direction = 1 AND t.visibility = 0 GROUP BY t.id ORDER BY MAX(m.id) DESC LIMIT 1")
+CHATTY_THREADS = "SELECT id, name, alias FROM threads WHERE visibility = 0"
+WHO_WROTE = re.compile(r"\b(von wem|wer (hat|hatte) (mir )?(\w+ )?(geschrieben|geschickt|gesimst)|wer (war|ist) (das|es)|"
+                       r"wer schreibt|who('s| is) it from|from whom|who (sent|wrote|texted)( me)?|who is it|de qui|"
+                       r"qui (m'a |a )?(écrit|envoyé)|de quién|quién (me )?(ha )?(escrito|mandado|enviado)|quién es)\b", re.I)
+REPLY = re.compile(r"\b(antwort(e|en|est|et)?|schreib\w* (ihr|ihm|ihnen)?\s*zurück|zurückschreiben|reply|answer|"
+                   r"write back|text back|répond\w*|respond\w*|respónde\w*|contest\w*|contésta\w*)\b", re.I)
+REPLY_HEAD = re.compile(r"^\W*(bitte\s+|please\s+|por favor,?\s+)?(antwort(en|est|et|e)?\b|schreib\w*(\s+(ihr|ihm|ihnen))?\s+"
+                        r"zurück|zurückschreiben|reply|answer|write back|text back|répond\w*|respond\w*|respónde\w*|"
+                        r"contest\w*|contésta\w*)(\s+(ihr|ihm|ihnen|darauf|him|her|them|to (him|her|them|it)|lui|leur|"
+                        r"a (él|ella)))?(\s+(bitte|please|por favor))?\s*[:,.]?\s*", re.I)
+NEXT_MSG = re.compile(r"\b(weiter\w*|nächste\w*|noch (eine|einer|welche|was|mehr)|andere\w*|next|another|any more|"
+                      r"suivant\w*|autre\w*|siguiente\w*|otr[oa]s?)\b", re.I)
+WHEN_SENT = re.compile(r"\b(wann|when|quand|cuándo)\b", re.I)
+NEW_WORD = re.compile(r"\b(neu\w*|ungelesen\w*|new|unread|nouveaux?|nouvelles?|non lus?|nuevos?|sin leer)\b", re.I)
+SMS_ASK = re.compile(
+    r"\bvon wem (ist|war|kam|kommt|sind) (die |das |diese |meine )?(letzte |neue |neueste )?(sms|nachricht)|"
+    r"\bwer hat (mir )?(zuletzt |gerade |eben |vorhin )?(geschrieben|gesimst|eine (sms|nachricht) geschickt)|"
+    r"\b(lies|vorlesen)\b.*\b(sms|nachricht\w*)\b|\b(sms|nachricht\w*)\b.*\bvor(lesen)?\b|"
+    r"\bwas (hat|schreibt|schrieb) (mir )?\w+( \w+)? (geschrieben|geschickt|gesimst)|\bletzten? (sms|nachricht)|"
+    r"\bread (me )?(my |the )?(new |last |latest )?(texts?|messages?|sms)\b|\bwho (texted|messaged|wrote to) me|"
+    r"\bwhat did \w+( \w+)? (write|text|send)|\b(last|latest) (text|message|sms)\b|"
+    r"\blis(-moi)? (mes|les|le|mon) (nouveaux? |derniers? )?(sms|messages?)|\bqui m'a (écrit|envoyé)|"
+    r"\b(dernier|dernière) (sms|message)|\blée(me)? (mis|los|el) (nuevos? |últimos? )?(sms|mensajes?)|"
+    r"\blee(me)? (mis|los|el) (nuevos? |últimos? )?(sms|mensajes?)|\bquién me ha (escrito|mandado)|"
+    r"\búltimo (sms|mensaje)", re.I)
+FROM_NAME = re.compile(r"\b(?:von|from|de)\s+(?!wem\b|quién\b|qui\b|whom\b)(.+?)\s*(?:\bvor(?:lesen)?)?\W*$|"
+                       r"\bwas (?:hat|schreibt|schrieb)\s+(?:mir\s+)?(.+?)\s+(?:geschrieben|geschickt|gesimst)|"
+                       r"\bwhat did\s+(.+?)\s+(?:write|text|send)|"
+                       r"\bqué (?:me )?(?:ha escrito|escribió|ha mandado)\s+(.+?)\W*$", re.I)
+
+
+class Ask(str):
+    """A reply that asks back: the microphone opens for the answer, after a confirmed action too."""
+
+
+def chat_of(tid, address, alias, book, count=1):
+    c = book.get(tail(address or ""))
+    name = c[0] if c else alias if alias and not re.fullmatch(r"[\d\s+()/-]+", alias) else None
+    return Chat(tid, address, name, count)
+
+
+def from_whom(chat, lang):
+    """After "von", "from": the name, or the number read out."""
+    if chat.name:
+        return chat.name
+    return {"de": "einer unbekannten Nummer, ", "en": "an unknown number, ", "fr": "un numéro inconnu, ",
+            "es": "un número desconocido, "}[lang] + digits(chat.address, lang)
+
+
+def chat_label(chat, lang):
+    return chat.name or {"de": "Unbekannte Nummer", "en": "Unknown number", "fr": "Numéro inconnu",
+                         "es": "Número desconocido"}[lang]
+
+
+def to_whom(chat, lang):
+    """The recipient with its preposition: "an Anna", "an die Nummer …", "au numéro …"."""
+    if chat.name:
+        return {"de": "an ", "en": "to ", "fr": "à ", "es": "a "}[lang] + chat.name
+    return {"de": "an die Nummer ", "en": "to the number ", "fr": "au numéro ", "es": "al número "}[lang] + \
+        digits(chat.address, lang)
+
+
+def chat_rows(tid, lang, n=None):
+    """[(id, time, text)] of a chat's incoming messages, oldest first: the unread ones, or (n) the newest n."""
+    rows = read_db(CHATTY_DB, CHATTY_IN, (tid, n)) if n else read_db(CHATTY_DB, CHATTY_TEXTS, (tid,))
+    out = []
+    for mid, at, body, kind in sorted(rows):
+        text = message_body(body, kind, lang)
+        if text:
+            out.append((mid, at, text if len(text) <= 200 else text[:200].rsplit(" ", 1)[0] + " …"))
+    return out
+
+
+def new_chats(book, skip=()):
+    """The chats with unread messages not read out here yet, newest first."""
+    return [chat_of(tid, address, alias, book, count) for tid, address, alias, count, last in unread_messages()
+            if last > SMS_SEEN.get(tid, 0) and tid not in skip]
+
+
+def sent_when(at, lang):
+    """"heute um 14:05 Uhr" for a message's time."""
+    t, today = datetime.datetime.fromtimestamp(at), datetime.date.today()
+    day = {"de": "gestern", "en": "yesterday", "fr": "hier", "es": "ayer"}[lang] \
+        if t.date() == today - datetime.timedelta(days=1) else say_day(t.date(), lang, today)
+    return f"{day} {at_clock(t.hour, t.minute, lang)}"
+
+
+def offer_read(chats, f, lang, again=False):
+    """"Eine neue Nachricht von Anna. Vorlesen?", "Neue Nachrichten von Tom und Anna. Vorlesen?" (again: "Noch …");
+    the first named is read on a yes."""
+    n = chats[0].count
+    if len(chats) > 1:
+        more = len(chats) - 3
+        who = join_names([from_whom(c, lang) for c in chats[:3]] + ([{
+            "de": f"{more} weiteren", "en": f"{more} more", "fr": f"{more} autres", "es": f"{more} más"}[lang]]
+            if more > 0 else []), lang)
+        head = P(lang, f, de=f"{'Noch neue' if again else 'Neue'} Nachrichten von {who}.",
+                 en=f"{'More new' if again else 'New'} messages from {who}.",
+                 fr=f"{'Encore de nouveaux' if again else 'De nouveaux'} messages de {who}.",
+                 es=f"{'Más mensajes nuevos' if again else 'Mensajes nuevos'} de {who}.")
+    else:
+        who = from_whom(chats[0], lang)
+        head = P(lang, f, de=(("Noch eine" if again else "Eine") + f" neue Nachricht von {who}." if n == 1 else
+                              ("Noch " if again else "") + f"{n} neue Nachrichten von {who}."),
+                 en=(("Another" if again else "A") + f" new message from {who}." if n == 1 else
+                     f"{n} {'more ' if again else ''}new messages from {who}."),
+                 fr=(("Encore un" if again else "Un") + f" nouveau message de {who}." if n == 1 else
+                     f"{'Encore ' if again else ''}{n} nouveaux messages de {who}."),
+                 es=(("Otro" if again else "Un") + f" mensaje nuevo de {who}." if n == 1 else
+                     f"{'Otros ' if again else ''}{n} mensajes nuevos de {who}."))
+    return Ask(head + " " + P(lang, f, de=("Soll ich vorlesen?", "Vorlesen?"), en="Read it?", fr="Je lis ?",
+                              es="¿Lo leo?"))
+
+
+def sms_context(rnd, chats, lang, asks=None, focus=0):
+    remember(rnd, "sms", chats, lang, listen=FOLLOW_ASK)
+    LAST.focus, LAST.asks = focus, asks
+    return LAST
+
+
+def sms_read(ctx, k, f, lang, rnd):
+    """The messages of one chat not read out yet (or its newest, with its time), then "Antworten?"."""
+    c = ctx.items[k]
+    rows = [r for r in chat_rows(c.tid, lang) if r[0] > SMS_SEEN.get(c.tid, 0)][:4]
+    label = chat_label(c, lang)
+    if not rows:
+        rows = chat_rows(c.tid, lang, 1)
+        if rows:
+            label += f", {sent_when(rows[-1][1], lang)}"
+    if not rows:
+        ctx.asks = None
+        return P(lang, f, de=("Da ist nichts zum Vorlesen.", "Nix zum Vorlesen."), en="Nothing to read.",
+                 fr="Rien à lire.", es=("No hay nada que leer.", "Nada que leer."))
+    SMS_SEEN[c.tid] = max(SMS_SEEN.get(c.tid, 0), rows[-1][0])
+    ctx.focus, ctx.asks, ctx.at = k, "reply", time.monotonic()
+    rnd.listen = FOLLOW_ASK
+    texts = " ".join(t if t.endswith((".", "!", "?", "…")) else t + "." for _, _, t in rows)
+    return Ask(f"{label}: {texts} " + P(lang, f, de=("Möchten Sie antworten?", "Antworten?"), en="Reply?",
+                                        fr="Vous répondez ?", es=("¿Quiere responder?", "¿Respondes?")))
+
+
+def sms_next(ctx, f, lang, rnd, read=False):
+    """The next chat with messages not read out yet: offered, or (read) read out at once."""
+    others = new_chats(contacts_by_number() if "contacts" in ACCESS else {}, ctx.skip)
+    if not others:
+        ctx.asks = None
+        rnd.listen = FOLLOW_LISTEN
+        return P(lang, f, de="Keine weiteren neuen Nachrichten.", en="No more new messages.",
+                 fr="Plus de nouveaux messages.", es="No hay más mensajes nuevos.")
+    skip = ctx.skip
+    ctx = sms_context(rnd, others, lang, "read")
+    ctx.skip = skip
+    return sms_read(ctx, 0, f, lang, rnd) if read else offer_read(others, f, lang, again=True)
+
+
+def reply_body(text):
+    """What to send of "Antworte: bin gleich da" ("Bin gleich da"); "Antworte ihr, dass ich später komme" goes
+    through the model ("Ich komme später."). Empty when nothing was said after the word."""
+    m = REPLY_HEAD.match(text)
+    rest = text[m.end():].strip() if m else text.strip()
+    if not rest or not re.search(r"\w", rest):
+        return ""
+    if not m or re.match(r"(dass|that|que|qu')\b", rest, re.I):
+        raw = llm(S2["message"], text, G2["message"], 160)
+        body = " | ".join(p.strip() for p in raw.split(" | ")[1:]).strip()
+        if body:
+            return body
+    rest = rest.strip(" \"'„“”«»")
+    return rest[:1].upper() + rest[1:]
+
+
+def sms_reply(ctx, k, body, f, lang):
+    """Read out what goes to whom; "ja" sends it and offers the next new message."""
+    c = ctx.items[k]
+    to = to_whom(c, lang)
+    q = P(lang, f, de=(f"Soll ich „{body}“ {to} senden?", f"„{body}“ {to} senden?"), en=f"Send “{body}” {to}?",
+          fr=f"J'envoie « {body} » {to} ?", es=(f"¿Envío «{body}» {to}?", f"¿Mando «{body}» {to}?"))
+    skip = set(ctx.skip) | {c.tid}
+
+    def go():
+        if DRY:
+            return None
+        try:
+            send_sms(re.sub(r"[^\d+]", "", c.address), body)
+        except NotSent as e:
+            return not_sent(e.args[0], "message", f, lang)
+        sent = P(lang, f, de=("Die SMS ist unterwegs.", "SMS ist unterwegs."), en="Your text is on its way.",
+                 fr="Le SMS est parti.", es=("El SMS está en camino.", "SMS enviado."))
+        others = new_chats(contacts_by_number() if "contacts" in ACCESS else {}, skip)
+        if others:
+            sms_context(None, others, lang, "read").skip = skip
+            return Ask(sent + " " + offer_read(others, f, lang, again=True))
+        sms_context(None, [c], lang).skip = skip  # "Gibt es noch eine?" can still follow
+        return sent
+    return Confirm(q, go)
+
+
+def pick_chat(ctx, text):
+    """The chat the words name (a word of its name, or counted), else None."""
+    i = ordinal(text, len(ctx.items))
+    if i is not None and i < len(ctx.items):
+        return i
+    said = words_of(text) - STOPWORDS
+    hits = [k for k, c in enumerate(ctx.items) if c.name and {w for w in words_of(c.name) if len(w) >= 3} & said]
+    return hits[0] if len(hits) == 1 else None
+
+
+def follow_sms(ctx, text, f, lang, rnd):
+    """The next step of an SMS conversation, or None when the words are another request."""
+    if TILE.search(text):
+        return None
+    asks, ctx.asks = ctx.asks, None
+    k = ctx.focus if ctx.focus is not None and ctx.focus < len(ctx.items) else 0
+    if asks == "body":  # the words are the answer to send
+        if re.fullmatch(r"\W*(nein|nee|no|non|abbrechen|cancel|annule[rz]?|cancela)\W*", text, re.I) or \
+                NOBODY.search(text) and len(text.split()) <= 3:
+            return P(lang, f, de="Abgebrochen.", en="Cancelled.", fr="Annulé.", es="Cancelado.")
+        body = text.strip(" \"'„“”«»")
+        return sms_reply(ctx, k, body[:1].upper() + body[1:], f, lang)
+    ctx.at = time.monotonic()
+    if NEXT_MSG.search(text) and not REPLY.search(text) and pick_chat(ctx, text) is None:
+        return sms_next(ctx, f, lang, rnd, read=bool(READ.search(text)))
+    if not ctx.items:
+        return None
+    picked = pick_chat(ctx, text)
+    k = k if picked is None else picked
+    c = ctx.items[k]
+    if REPLY.search(text):
+        body = reply_body(text)
+        if not body:
+            ctx.focus, ctx.asks = k, "body"
+            rnd.listen = FOLLOW_ASK
+            return Ask(P(lang, f, de="Was soll ich antworten?", en="What should I reply?",
+                         fr="Que dois-je répondre ?", es="¿Qué respondo?"))
+        return sms_reply(ctx, k, body, f, lang)
+    short = len(text.split()) <= 3
+    if asks == "reply" and is_yes(text):
+        ctx.focus, ctx.asks = k, "body"
+        rnd.listen = FOLLOW_ASK
+        return Ask(P(lang, f, de="Was soll ich antworten?", en="What should I reply?", fr="Que dois-je répondre ?",
+                     es="¿Qué respondo?"))
+    if asks == "read" and is_yes(text):
+        return sms_read(ctx, k, f, lang, rnd)
+    if asks in ("read", "reply") and short and NO.search(text):
+        ctx.skip.add(c.tid)
+        return sms_next(ctx, f, lang, rnd)
+    if (CALLING.search(text) or BACK.search(text)) and len(text.split()) <= 6:
+        forget()
+        if c.name and "contacts" in ACCESS:
+            return call_confirm((c.name, [("TEL", "CELL", c.address)]), "any", f, lang, rnd)
+        return call_confirm(re.sub(r"[^\d+]", "", c.address), "any", f, lang, rnd)
+    if READ.search(text):
+        return sms_read(ctx, k, f, lang, rnd)
+    if WHO_WROTE.search(text):
+        read = asks == "reply"  # asked of the chat just read out: that one, and a reply is offered again
+        ctx.focus, ctx.asks = k, "reply" if read else "read"
+        rnd.listen = FOLLOW_ASK
+        who = join_names([from_whom(x, lang) for x in ctx.items[:3]], lang) if picked is None and not read \
+            else from_whom(c, lang)
+        then = P(lang, f, de=("Möchten Sie antworten?", "Antworten?"), en="Reply?", fr="Vous répondez ?",
+                 es=("¿Quiere responder?", "¿Respondes?")) if read else \
+            P(lang, f, de=("Soll ich vorlesen?", "Vorlesen?"), en="Read it?", fr="Je lis ?", es="¿Lo leo?")
+        return Ask(P(lang, f, de=f"Von {who}.", en=f"From {who}.", fr=f"De {who}.", es=f"De {who}.") + " " + then)
+    if WHEN_SENT.search(text) and len(text.split()) <= 6:
+        rows = chat_rows(c.tid, lang, 1)
+        if rows:
+            ctx.focus = k
+            rnd.listen = FOLLOW_LISTEN
+            return upper_first(sent_when(rows[-1][1], lang)) + "."
+    return None
+
+
+def sender_named(text):
+    m = FROM_NAME.search(text)
+    name = next((g for g in m.groups() if g), None) if m else None
+    if not name:
+        return None
+    name = re.sub(r"^(mir|me|der|dem|den|die)\s+", "", name.strip(), flags=re.I)
+    name = re.sub(r"\s+(vor|bitte|please|por favor)$", "", name, flags=re.I).strip(" ?.!")
+    return name if name and not re.fullmatch(r"(heute|gestern|today|yesterday|hoy|ayer|aujourd'hui|hier)", name, re.I) \
+        else None
+
+
+def sms_from_contact(c, f, lang, rnd):
+    """The chat with a contact: its unread messages, else its newest, read out."""
+    who, fields = c
+    tails = {tail(n) for _, n in phones(fields) if tail(n)}
+    threads = [(tid, name, alias) for tid, name, alias in read_db(CHATTY_DB, CHATTY_THREADS) if tail(name) in tails]
+    rows = [(chat_rows(tid, lang, 1) or [(0, 0, "")])[-1][0] for tid, _, _ in threads]
+    if not threads or not max(rows):
+        return P(lang, f, de=f"Von {who} finde ich keine Nachricht.", en=f"I can't find a message from {who}.",
+                 fr=f"Je ne trouve pas de message de {who}.", es=f"No encuentro ningún mensaje de {who}.")
+    tid, address, _ = threads[rows.index(max(rows))]
+    ctx = sms_context(rnd, [Chat(tid, address, who)], lang)
+    return sms_read(ctx, 0, f, lang, rnd)
+
+
+def sms_entry(text, f, lang, rnd):
+    """"Von wem ist die SMS?", "Lies die neue Nachricht vor", "Was hat Tom geschrieben?", "Wer hat mir zuletzt
+    geschrieben?": the unread first, else the newest message."""
+    name = sender_named(text)
+    if name:
+        if "contacts" not in ACCESS:
+            return no_access("contacts", f, lang)
+        c = pick_contact(name, f, lang, rnd, lambda c, r: sms_from_contact(c, f, lang, r))
+        return c if isinstance(c, str) else sms_from_contact(c, f, lang, rnd)
+    book = contacts_by_number() if "contacts" in ACCESS else {}
+    chats = new_chats(book)
+    if not chats:
+        if NEW_WORD.search(text):
+            return P(lang, f, de=("Sie haben keine neuen Nachrichten.", "Keine neuen Nachrichten."),
+                     en="No new messages.", fr="Aucun nouveau message.",
+                     es=("No tiene mensajes nuevos.", "No hay mensajes nuevos."))
+        newest = read_db(CHATTY_DB, CHATTY_NEWEST)
+        if not newest:
+            return P(lang, f, de="Da ist keine Nachricht.", en="There are no messages.", fr="Aucun message.",
+                     es="No hay ningún mensaje.")
+        chat = chat_of(*newest[0], book)
+        ctx = sms_context(rnd, [chat], lang)
+        if WHO_WROTE.search(text) and not READ.search(text):
+            rows = chat_rows(chat.tid, lang, 1)
+            ctx.asks = "read"
+            rnd.listen = FOLLOW_ASK
+            when = sent_when(rows[-1][1], lang) if rows else ""
+            return Ask(P(lang, f, de=f"Die letzte Nachricht kam {when} von {from_whom(chat, lang)}.",
+                         en=f"The last message came {when} from {from_whom(chat, lang)}.",
+                         fr=f"Le dernier message est arrivé {when}, de {from_whom(chat, lang)}.",
+                         es=f"El último mensaje llegó {when}, de {from_whom(chat, lang)}.").replace("  ", " ") + " " +
+                       P(lang, f, de=("Soll ich vorlesen?", "Vorlesen?"), en="Read it?", fr="Je lis ?", es="¿Lo leo?"))
+        return sms_read(ctx, 0, f, lang, rnd)
+    ctx = sms_context(rnd, chats, lang, "read")
+    if READ.search(text):
+        return sms_read(ctx, 0, f, lang, rnd)
+    return offer_read(chats, f, lang)
 
 
 # --- system updates: found and installed by plinius-software ----------------------------------------------------
@@ -4537,7 +5215,7 @@ def announce(text, f, lang, confirm=None):
 
 # --- new SMS read aloud as they come (with a headset or car kit, or always) --------------------------------------
 CHATTY_LAST = "SELECT COALESCE(MAX(id), 0) FROM messages"
-CHATTY_NEW = ("SELECT m.id, t.name, t.alias, m.body, m.body_type FROM messages m JOIN threads t ON t.id = m.thread_id "
+CHATTY_NEW = ("SELECT m.id, t.name, t.alias, m.body, m.body_type, t.id FROM messages m JOIN threads t ON t.id = m.thread_id "
               "WHERE m.id > ? AND m.direction = 1 AND t.visibility = 0 AND m.time >= ? ORDER BY m.id")
 READ_EVERY = 5     # seconds between two looks at Chatty's history
 READ_RECENT = 600  # seconds a message may be old and still be read aloud (one that came during a call)
@@ -4615,7 +5293,7 @@ def announce_messages():
     unknown = {"de": "einer unbekannten Nummer", "en": "an unknown number", "fr": "un numéro inconnu",
                                                                             "es": "un número desconocido"}[lang]
     lines, senders = [], []
-    for _, address, alias, body, kind in new[:3]:
+    for _, address, alias, body, kind, _ in new[:3]:
         c = book.get(tail(address or ""))
         who = c[0] if c else alias if alias and not re.fullmatch(r"[\d\s+()/-]+", alias) else unknown
         text = message_body(body, kind, lang)
@@ -4643,6 +5321,11 @@ def announce_messages():
              es="Mensaje nuevo de " if len(new) == 1 else f"{len(new)} mensajes nuevos. ")
     said = head + " ".join(lines) + ({"de": f" Und {more} weitere.", "en": f" And {more} more.",
                                       "fr": f" Et {more} autres.", "es": f" Y {more} más."}[lang] if more else "")
+    chats = {}
+    for mid, address, alias, _, _, tid in new[:3]:  # read out: "Antworte: …" goes to the last one
+        SMS_SEEN[tid] = max(SMS_SEEN.get(tid, 0), mid)
+        chats[tid] = chat_of(tid, address, alias, book)
+    sms_context(None, list(chats.values()), lang, focus=len(chats) - 1)
     record("a", said)
     if not DRY:
         speak(said, lang)  # the speech turns the music down while it speaks
@@ -4662,6 +5345,7 @@ class Context:
     def __init__(self, kind, items, lang, said=None, day=None, resume=None, learn=None):
         self.kind, self.items, self.lang, self.day, self.resume = kind, list(items), lang, day, resume
         self.learn = learn  # the name as heard: the contact picked is learned for it
+        self.asks, self.skip = None, set()  # an SMS conversation: the question asked, the chats passed over
         self.said = len(self.items) if said is None else said  # how many of them were read out
         self.focus = 0 if self.said == 1 else None              # the one asked about last
         self.at = time.monotonic()
@@ -4702,7 +5386,10 @@ MORE = re.compile(r"\b(welche noch|was noch|sonst noch|die (anderen|restlichen|�
                   r"qué más|algo más|el resto|(los|las) otr[oa]s)\b", re.I)
 AFTER = re.compile(r"^(und )?(danach|dann)\b|\b(der|den|die) nächsten?\b(?!\s+(woche|monat|tag|termin))|what('s| is) (after|next)|"
                    r"\band then\b|\bafter that\b|\bet après\b|\bensuite\b|^(y )?(después|luego)\b|\by después\b|"
-                   r"\b(el|la) siguiente\b", re.I)
+                   r"\b(el|la) siguiente\b|\bdanach\b|\banschlie(ß|ss)end\b|\bals nächstes\b|\bafterwards\b|"
+                   r"\bthe one after\b|\bnext one\b|\b(le|la) suivante?\b|\bdespués de (ese|esa|eso)\b", re.I)
+BEFORE = re.compile(r"\b(davor|vorher|(der|den) vorherige[nm]?|before (that|it)|the one before|previous one|"
+                    r"avant (ça|celui-ci|cela)|(le|la) précédente?|antes de (ese|esa|eso)|(el|la) anterior)\b", re.I)
 WHERE = re.compile(r"\b(wo|wohin|ort|adresse|where|location|place|où|lieu|adresse|dónde|lugar|dirección)\b", re.I)
 UNTIL = re.compile(r"\b(bis wann|wie lange|endet|ende|aufhör\w*|how long|until when|when does it end|ends?|"
                    r"jusqu'à quand|combien de temps|fin(it)?|hasta cuándo|cuánto dura|termina)\b", re.I)
@@ -4767,6 +5454,8 @@ def follow_up(ctx, text, f, lang, rnd):
         return follow_files(ctx, text, f, lang, rnd)
     if ctx.kind == "draft":  # a title can be any word
         return follow_draft(ctx, text, f, lang, rnd)
+    if ctx.kind == "sms":  # an answer to send can be any word
+        return follow_sms(ctx, text, f, lang, rnd)
     if len(text.split()) > 10 or FOREIGN.search(text) or TILE.search(text):
         return None
     ctx.at = time.monotonic()  # a conversation keeps its context
@@ -4814,19 +5503,40 @@ def follow_contacts(ctx, text, f, lang, rnd):
     return ctx.resume(ctx.items[i], rnd)
 
 
-def pick_events(ctx, text):
-    """Indexes of the events the text points at: by count, by start time or by a word of the title."""
+def day_in_ctx(ctx, text, today):
+    """The day the text names; over a span listed before, a weekday is the one in it ("Was war das am Montag um
+    15 Uhr?" after "übernächste Woche")."""
+    day = parse_day(text, today)
+    if day and day[1] == 1 and ctx.day and ctx.day[1] > 1 and not 0 <= (day[0] - ctx.day[0]).days < ctx.day[1] and \
+            any(re.search(rx, text, re.I) for rx in WEEKDAYS):
+        inside = [ctx.day[0] + datetime.timedelta(k) for k in range(min(ctx.day[1], 7))]
+        same = [d for d in inside if d.weekday() == day[0].weekday()]
+        if same:
+            return same[0], 1
+    return day
+
+
+def pick_events(ctx, text, day=None):
+    """Indexes of the events the text points at: by count, by start time or by a word of the title; of the one
+    day named when the events were of several."""
     i = ordinal(text, len(ctx.items))
     if i is not None:
         return [i]
+    on_day = day is not None and day[1] == 1 and ctx.day is not None and ctx.day[1] > 1
+
+    def fits(e):
+        return not on_day or e.start.date() == day[0]
     clock = parse_clock(text)
     if clock:
         hits = [k for k, e in enumerate(ctx.items)
-                if not e.allday and (e.start.hour % 12, e.start.minute) == (clock[0] % 12, clock[1])]
+                if fits(e) and not e.allday and (e.start.hour % 12, e.start.minute) == (clock[0] % 12, clock[1])]
         if hits:
             return hits
     said = words_of(text) - STOPWORDS
-    return [k for k, e in enumerate(ctx.items) if said & {w for w in words_of(e.summary) if len(w) >= 4}]
+    hits = [k for k, e in enumerate(ctx.items) if fits(e) and said & {w for w in words_of(e.summary) if len(w) >= 4}]
+    if not hits and on_day and not clock:  # "Was ist am Montag?" after a week: the events of that day
+        hits = [k for k, e in enumerate(ctx.items) if fits(e)]
+    return hits
 
 
 FILLER = {"bitte", "mal", "doch", "noch", "einfach", "gleich", "please", "just", "plait", "favor", "termin", "termine",
@@ -4846,15 +5556,21 @@ def say_dated(evs, lang, today):
     return ", ".join(f"{say_day(e.start.date(), lang, today)} {say_events([e], lang, today)}" for e in evs)
 
 
+SPAN_END = re.compile(r"week-?ends?|fin de semana|wochenende|monatsende|\b(ende|end|fin)\s+(der|dieser|des|dieses|"
+                      r"of the|of this|de la|de cette|du|de)\s+\w+", re.I)
+
+
 def follow_events(ctx, text, f, lang, rnd):
     today = datetime.date.today()
-    if re.match(r"\s*(und|and|et|y)\b", text, re.I) and len(text.split()) <= 5:
-        day = parse_day(text, today)
-        if day:
-            return calendar_list(day, f, lang, rnd)
+    if re.match(r"\s*(und|and|et|y)\b", text, re.I) and len(text.split()) <= 7:
+        day = day_in_ctx(ctx, text, today) or \
+            (ctx.day if ctx.day and ctx.day[1] == 1 and parse_clock(text) else None)  # "Und um 14 Uhr?": that day
+        bare = SPAN_END.sub("", text)  # "Et ce week-end ?", "Und bis Ende der Woche?" ask for no end
+        if day and not any(rx.search(bare) for rx in (WHERE, UNTIL, ABOUT, CHANGE)):
+            return span_answer(text, day, f, lang, rnd)  # "Und morgen?", "Und nächsten Monat?", "Und am Montag um 3?"
     if not ctx.items or CALLING.search(text) or ADD.search(text) and not CHANGE.search(text):
         return None  # a new event goes to the calendar, on the day asked about
-    day = parse_day(text, today)
+    day = day_in_ctx(ctx, text, today)
     if day and not CHANGE.search(text) and not (ctx.day and 0 <= (day[0] - ctx.day[0]).days < ctx.day[1]):
         return None  # "Habe ich am zweiten Januar einen Termin?" after the 4th: another day, asked anew
     n = len(ctx.items)
@@ -4872,18 +5588,30 @@ def follow_events(ctx, text, f, lang, rnd):
         s += {"de": f", und {rest} weitere", "en": f", and {rest} more", "fr": f", et {rest} autres",
                                                                          "es": f", y {rest} más"}[lang] if rest else ""
         return s[0].upper() + s[1:] + "."
-    if AFTER.search(text):
+    if AFTER.search(text) and not CHANGE.search(text):
         k = (ctx.focus if ctx.focus is not None else ctx.said - 1) + 1
-        if k >= n:
-            return P(lang, f, de=("Danach kommt nichts mehr.", "Danach nichts mehr."), en="Nothing after that.",
-                     fr="Rien après.", es=("Después no hay nada más.", "Nada más después."))
+        if k >= n:  # past the list: the calendar's next one after its last
+            last = ctx.items[-1]
+            later = [e for e in events(last.start, last.start + datetime.timedelta(days=60))
+                     if (e.start, e.summary) > (last.start, last.summary)]
+            if not later:
+                return P(lang, f, de=("Danach kommt nichts mehr.", "Danach nichts mehr."), en="Nothing after that.",
+                         fr="Rien après.", es=("Después no hay nada más.", "Nada más después."))
+            ctx.items.append(later[0])
+            ctx.day, n = None, n + 1  # now of more than its span: each said with its day
         picked = [k]
         ctx.said = max(ctx.said, k + 1)
+    elif BEFORE.search(text) and not CHANGE.search(text):
+        k = (ctx.focus if ctx.focus is not None else 0) - 1
+        if k < 0:
+            return P(lang, f, de=("Davor kommt keiner.", "Davor nichts."), en="Nothing before that.",
+                     fr="Rien avant.", es=("Antes no hay nada.", "Nada antes."))
+        picked = [k]
     else:
         change = CHANGE.search(text)
         m = TARGET.search(text) if change and not DELETE.search(text) else None
         before = text[:m.start()] if m else text
-        picked = pick_events(ctx, before)  # "auf 16 Uhr" is where it goes, not which
+        picked = pick_events(ctx, before, day)  # "auf 16 Uhr" is where it goes, not which
         said = parse_day(before, today) if change else None
         if change and (not picked and names_other(before) or said and ctx.day and said[0] != ctx.day[0]):
             return None  # "Verschieb das Training", "Verschieb den Zahnarzt vom Mittwoch": not one listed
@@ -6261,10 +6989,14 @@ def refresh_vocab(force=False):
 
 # The follow-up questions on the days of a calendar answer, as follow_events takes them ("Und morgen?" was heard
 # as "T S F"); written as Parakeet writes them at the start of a sentence, its tokens tell case apart.
-FOLLOW_DAYS = {"de": ("Und heute", "Und morgen", "Und übermorgen", "Und nächste Woche", "Und am Wochenende"),
-               "en": ("And today", "And tomorrow", "And the day after tomorrow", "And next week", "And this weekend"),
-               "fr": ("Et aujourd'hui", "Et demain", "Et après-demain", "Et la semaine prochaine", "Et ce week-end"),
-               "es": ("Y hoy", "Y mañana", "Y pasado mañana", "Y la próxima semana", "Y el fin de semana")}
+FOLLOW_DAYS = {"de": ("Und heute", "Und morgen", "Und übermorgen", "Und nächste Woche", "Und am Wochenende",
+                      "Und nächsten Monat"),
+               "en": ("And today", "And tomorrow", "And the day after tomorrow", "And next week", "And this weekend",
+                      "And next month"),
+               "fr": ("Et aujourd'hui", "Et demain", "Et après-demain", "Et la semaine prochaine", "Et ce week-end",
+                      "Et le mois prochain"),
+               "es": ("Y hoy", "Y mañana", "Y pasado mañana", "Y la próxima semana", "Y el fin de semana",
+                      "Y el mes que viene")}
 FOLLOW_ON = {"de": "Und am {}", "en": "And on {}", "fr": "Et {}", "es": "Y el {}"}
 
 
@@ -6648,6 +7380,10 @@ class Round:
             record("u", text)
         if reply:
             record("a", reply)
+            if isinstance(reply, Ask) and not locked():  # "SMS ist unterwegs. Noch eine … Vorlesen?"
+                log({"confirm": yes, "t": self.rel(), "listen": FOLLOW_ASK})
+                speak(reply, self.lang, then=lambda: listen_again(FOLLOW_ASK))
+                return False
             speak(reply, self.lang)
         elif text:
             record("d" if yes else "c")
@@ -6849,7 +7585,8 @@ class Round:
         elif not self.silent:  # commands just happen; only answers and failures are spoken
             # a question ("Wen meinst du?") always waits for its answer, any other answer with the setting, never on
             # the locked phone: whoever is near it would be heard without a press of the button
-            seconds = FOLLOW_ASK if self.listen == FOLLOW_ASK else FOLLOW_LISTEN if self.prefs["follow-up-listening"] \
+            seconds = FOLLOW_ASK if self.listen == FOLLOW_ASK or isinstance(reply, Ask) else \
+                FOLLOW_LISTEN if self.prefs["follow-up-listening"] \
                 and not held else 0
             speak(reply, lang, then=(lambda: listen_again(seconds)) if seconds else None)
             if seconds:

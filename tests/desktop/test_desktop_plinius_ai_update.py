@@ -32,6 +32,7 @@ def ai(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     mod = load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
+    mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
     mod.forget()
     mod.UPDATE.update(running=False, level=None, apps=[])
     monkeypatch.setattr(mod, "log", lambda e: None)

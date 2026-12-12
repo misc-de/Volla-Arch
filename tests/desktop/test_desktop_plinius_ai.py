@@ -49,6 +49,7 @@ def ai(monkeypatch, tmp_path):
     monkeypatch.setattr(FakeSub, "started", [])
     monkeypatch.setattr(FakeSub, "fail", False)
     monkeypatch.setattr(mod, "Gio", Proxy(mod.Gio, Subprocess=FakeSub))
+    monkeypatch.setattr(mod, "first_weekday", lambda: 0)  # weeks from Monday, whatever this computer's formats
     return mod
 
 
@@ -560,14 +561,16 @@ def test_more_reads_the_rest_then_says_that_was_all(ai, monkeypatch):
 
 
 def test_more_over_several_days_names_the_day(ai, monkeypatch):
-    evs = [ai.Event(at(9, day=d), False, f"Punkt {d}") for d in range(1, 4)]
+    evs = [ai.Event(at(9, day=d), False, f"Punkt {d}") for d in range(1, 6)]
     monkeypatch.setattr(ai, "events", lambda s, e: evs)
-    reply = ai.calendar_list((TODAY, 7), False, "en", Rnd())
-    assert reply.startswith("3 events, the first")
+    reply = ai.calendar_list((TODAY + datetime.timedelta(1), 7), False, "en", Rnd())
+    first = ai.say_day(TODAY + datetime.timedelta(1), "en", TODAY)
+    assert reply.startswith(f"From {first[3:] if first.startswith('on ') else first} to ")
+    assert f"you have 5 events: {first} at 9 am Punkt 1, " in reply and reply.endswith("Punkt 3, and 2 more.")
     reply, rnd = ask(ai, "and the others?", lang="en")
-    # the first one was read out already
-    second, third = (ai.say_day(TODAY + datetime.timedelta(d), "en", TODAY) for d in (2, 3))
-    assert reply == f"{second[0].upper()}{second[1:]} at 9 am Punkt 2, {third} at 9 am Punkt 3."
+    # the first three were read out already
+    fourth, fifth = (ai.say_day(TODAY + datetime.timedelta(d), "en", TODAY) for d in (4, 5))
+    assert reply == f"{fourth[0].upper()}{fourth[1:]} at 9 am Punkt 4, {fifth} at 9 am Punkt 5."
     assert rnd.listen == ai.FOLLOW_LISTEN and ai.context().focus is None
 
 
@@ -3318,7 +3321,7 @@ def test_dates_said_with_their_day(ai, text, day):
     assert ai.parse_day(text, DAY0) == (day, 1)
 
 
-@pytest.mark.parametrize("text", ["um 10.30", "am 31.02.", "am 30. Februar", "im Dezember", "am nächsten Tag",
+@pytest.mark.parametrize("text", ["um 10.30", "am 31.02.", "am 30. Februar", "Dezember", "am nächsten Tag",
                                   "in vielen Tagen", "am Termin", "el dentista"])
 def test_no_date_in_it(ai, text):
     assert ai.explicit_date(text, DAY0) is None
@@ -5178,3 +5181,355 @@ def test_the_model_through_a_missing_socket(ai, monkeypatch, tmp_path):
     monkeypatch.setattr(ai, "LLM_SOCKET", str(tmp_path / "none.sock"))
     with pytest.raises(OSError):
         ai.llm("system", "Wie spät ist es")
+
+
+# --- calendar: weeks, months, spans, times of day, titles ------------------------------------------------------
+SAT, WED = datetime.date(2026, 12, 12), datetime.date(2026, 12, 16)
+D = datetime.date
+
+
+@pytest.mark.parametrize("text, today, first, days", [
+    ("Wie viele Termine habe ich nächste Woche", SAT, D(2026, 12, 14), 7),  # a week runs Monday to Sunday
+    ("Die Anzahl der Termine nächster Woche.", SAT, D(2026, 12, 14), 7),     # heard so on the phone
+    ("habe ich in der nächsten Woche was", WED, D(2026, 12, 21), 7),
+    ("kommende Woche", WED, D(2026, 12, 21), 7), ("übernächste Woche", SAT, D(2026, 12, 21), 7),
+    ("diese Woche", WED, WED, 5), ("Montag nächste Woche", WED, D(2026, 12, 21), 1),
+    ("nächste Woche am Freitag", SAT, D(2026, 12, 18), 1), ("diese Woche Freitag", WED, D(2026, 12, 18), 1),
+    ("übernächsten Freitag", WED, D(2026, 12, 25), 1),
+    ("nächstes Wochenende", WED, D(2026, 12, 19), 2), ("nächstes Wochenende", SAT, D(2026, 12, 19), 2),
+    ("diesen Monat", SAT, SAT, 20), ("im Dezember", SAT, SAT, 20), ("nächsten Monat", SAT, D(2027, 1, 1), 31),
+    ("übernächsten Monat", SAT, D(2027, 2, 1), 28), ("im Januar", SAT, D(2027, 1, 1), 31),
+    ("im März", SAT, D(2027, 3, 1), 31), ("in den nächsten drei Tagen", SAT, SAT, 3),
+    ("die nächsten 2 Wochen", SAT, SAT, 14), ("bis Freitag", SAT, SAT, 7), ("von Montag bis Mittwoch", SAT, D(2026, 12, 14), 3),
+    ("bis Ende des Monats", SAT, SAT, 20), ("bis morgen", SAT, SAT, 2), ("bis zum 20.", SAT, SAT, 9),
+    ("bis Ende der Woche", WED, WED, 5),
+    ("next week", SAT, D(2026, 12, 14), 7), ("the week after next", SAT, D(2026, 12, 21), 7),
+    ("next month", SAT, D(2027, 1, 1), 31), ("in March", SAT, D(2027, 3, 1), 31), ("the next 5 days", SAT, SAT, 5),
+    ("until Friday", SAT, SAT, 7), ("monday next week", SAT, D(2026, 12, 14), 1),
+    ("la semaine prochaine", SAT, D(2026, 12, 14), 7), ("le mois prochain", SAT, D(2027, 1, 1), 31),
+    ("en janvier", SAT, D(2027, 1, 1), 31), ("les 3 prochains jours", SAT, SAT, 3), ("jusqu'à vendredi", SAT, SAT, 7),
+    ("la semana que viene", SAT, D(2026, 12, 14), 7), ("el mes que viene", SAT, D(2027, 1, 1), 31),
+    ("en enero", SAT, D(2027, 1, 1), 31), ("los próximos 3 días", SAT, SAT, 3), ("hasta el viernes", SAT, SAT, 7),
+])
+def test_spans(ai, text, today, first, days):
+    assert ai.parse_day(text, today) == (first, days)
+
+
+@pytest.mark.parametrize("text", ["bis wann geht das", "um 9 bis 10 Uhr", "die nächsten Tage", "in vielen Wochen"])
+def test_no_span_in_it(ai, text):
+    assert ai.parse_day(text, SAT) is None
+
+
+@pytest.mark.parametrize("day, lang, words", [
+    ((D(2026, 12, 14), 7), "de", "nächste Woche"), ((D(2026, 12, 21), 7), "de", "übernächste Woche"),
+    ((D(2026, 12, 14), 7), "en", "next week"), ((D(2026, 12, 21), 7), "fr", "dans deux semaines"),
+    ((D(2026, 12, 14), 7), "es", "la semana que viene"),
+    ((SAT, 2), "de", "am Wochenende"), ((D(2026, 12, 19), 2), "de", "nächstes Wochenende"),
+    ((D(2026, 12, 19), 2), "en", "next weekend"), ((SAT, 2), "fr", "ce week-end"),
+    ((D(2027, 1, 1), 31), "de", "im Januar"), ((D(2027, 1, 1), 31), "en", "in January"),
+    ((D(2027, 1, 1), 31), "fr", "en janvier"), ((D(2027, 1, 1), 31), "es", "en enero"), ((SAT, 20), "de", "im Dezember"),
+    ((SAT, 7), "de", "bis Freitag, 18. Dezember"), ((SAT, 7), "en", "until Friday, December 18"),
+    ((SAT, 7), "fr", "jusqu'au vendredi 18 décembre"), ((SAT, 7), "es", "hasta el viernes 18 de diciembre"),
+    ((D(2026, 12, 15), 3), "de", "von Dienstag, 15. Dezember bis Donnerstag, 17. Dezember"),
+    ((D(2026, 12, 15), 3), "en", "from Tuesday, December 15 to Thursday, December 17"),
+    ((D(2026, 12, 15), 3), "fr", "du mardi 15 décembre au jeudi 17 décembre"),
+    ((D(2026, 12, 15), 3), "es", "del martes 15 de diciembre al jueves 17 de diciembre"),
+    ((D(2026, 12, 13), 3), "de", "von morgen bis Dienstag, 15. Dezember"),
+    ((D(2026, 12, 13), 3), "fr", "de demain au mardi 15 décembre"),
+    ((D(2026, 12, 13), 3), "es", "desde mañana hasta el martes 15 de diciembre"),
+    ((SAT, 3), "de", "bis übermorgen"), ((SAT, 3), "fr", "jusqu'à après-demain"),
+    ((SAT, 4), "fr", "jusqu'au mardi 15 décembre"), ((SAT, 4), "es", "hasta el martes 15 de diciembre"),
+])
+def test_say_span(ai, day, lang, words):
+    assert ai.say_span(day, lang, SAT) == words
+
+
+def test_say_span_this_week(ai):
+    assert ai.say_span((WED, 5), "de", WED) == "diese Woche" and ai.say_span((WED, 5), "es", WED) == "esta semana"
+    assert ai.say_span((WED, 1), "de", WED) == "heute"
+
+
+@pytest.mark.parametrize("day, k, lang, words", [
+    (SAT, 3, "de", "heute Abend"), (D(2026, 12, 13), 0, "de", "morgen Vormittag"),
+    (D(2026, 12, 18), 3, "de", "am Freitagabend, 18. Dezember"), (SAT, 3, "en", "this evening"),
+    (D(2026, 12, 13), 3, "en", "tomorrow evening"), (D(2026, 12, 13), 1, "en", "tomorrow at noon"),
+    (D(2026, 12, 18), 2, "en", "on Friday, December 18 in the afternoon"), (SAT, 2, "fr", "cet après-midi"),
+    (D(2026, 12, 13), 0, "fr", "demain matin"), (D(2026, 12, 18), 3, "fr", "le vendredi 18 décembre au soir"),
+    (SAT, 3, "es", "esta noche"), (D(2026, 12, 18), 0, "es", "el viernes 18 de diciembre por la mañana"),
+])
+def test_say_part(ai, day, k, lang, words):
+    assert ai.say_part(day, k, lang, SAT) == words
+
+
+NEXT_MON = TODAY - datetime.timedelta(TODAY.weekday()) + datetime.timedelta(7)
+
+
+def on(day, h, m=0):
+    return datetime.datetime(day.year, day.month, day.day, h, m).astimezone()
+
+
+@pytest.fixture
+def week(ai, monkeypatch):
+    """Next week a doctor on Friday at 13:50, the week after a dentist on Monday at 9 and a workshop on Wednesday."""
+    fri, mon2, wed2 = NEXT_MON + datetime.timedelta(4), NEXT_MON + datetime.timedelta(7), NEXT_MON + datetime.timedelta(9)
+    evs = [ai.Event(on(fri, 13, 50), False, "Hausarzt", on(fri, 14, 50)),
+           ai.Event(on(mon2, 9), False, "Zahnarzt", on(mon2, 10), "Praxis Beispiel"),
+           ai.Event(on(wed2, 15), False, "Workshop", on(wed2, 17))]
+    monkeypatch.setattr(ai, "events", lambda s, e: [x for x in evs if s <= x.start < e])
+    ai.forget()
+    return evs
+
+
+def say(ai, evs, lang="de"):
+    return ai.say_dated(evs, lang, TODAY)
+
+
+def calendar(ai, monkeypatch, text, raw, f=False, lang="de"):
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: raw)
+    return ai.do_calendar(text, f, lang, Rnd())
+
+
+@pytest.mark.parametrize("text, raw", [
+    ("Wie viele Termine habe ich nächste Woche?", "list | nächste Woche | -"),
+    ("Die Anzahl der Termine nächster Woche.", "list | nächster Woche | -"),
+    ("Was steht nächste Woche an?", "list | nächste Woche | Termine"),        # "Termine" is no title
+    ("Was steht nächste Woche an?", "list | nächste Woche | Arbeit"),         # nor one that was not said
+    ("Wieviele Termine habe ich nächste Woche?", "next | nächste Woche | -"),  # counted, not the first only
+])
+def test_next_week_is_monday_to_sunday(ai, week, monkeypatch, text, raw):
+    assert calendar(ai, monkeypatch, text, raw) == f"Nächste Woche hast du einen Termin: {say(ai, week[:1])}."
+
+
+def test_spans_answered(ai, week, monkeypatch):
+    assert calendar(ai, monkeypatch, "Habe ich übernächste Woche einen Termin?", "list | übernächste Woche | -") == \
+        f"Ja, übernächste Woche hast du 2 Termine: {say(ai, week[1:])}."
+    assert calendar(ai, monkeypatch, "Habe ich nächste Woche einen Arzttermin?", "list | nächste Woche | Arzttermin") == \
+        f"Ja, nächste Woche hast du einen Termin: {say(ai, week[:1])}."
+    assert calendar(ai, monkeypatch, "Habe ich nächste Woche Zahnarzt?", "list | nächste Woche | Zahnarzt", f=True) == \
+        "Nein, nächste Woche finde ich nichts zu Zahnarzt."
+    assert calendar(ai, monkeypatch, "Habe ich nächste Woche Zeit?", "list | nächste Woche | -") == \
+        f"Nächste Woche hast du einen Termin: {say(ai, week[:1])}."
+    assert calendar(ai, monkeypatch, "Do I have anything next week?", "list | next week | -", lang="en") == \
+        f"Yes, next week you have one event: {say(ai, week[:1], 'en')}."
+    assert calendar(ai, monkeypatch, "¿Cuántas citas tengo la semana que viene?", "list | la semana que viene | -",
+                    lang="es") == f"La semana que viene tienes una cita: {say(ai, week[:1], 'es')}."
+    assert calendar(ai, monkeypatch, "Combien de rendez-vous la semaine prochaine ?", "list | la semaine prochaine | -",
+                    lang="fr") == f"La semaine prochaine, vous avez un rendez-vous : {say(ai, week[:1], 'fr')}."
+
+
+def test_an_empty_span_and_one_not_understood(ai, week, monkeypatch):
+    third = NEXT_MON + datetime.timedelta(14)
+    assert calendar(ai, monkeypatch, "Was ist in drei Wochen los?", f"list | {third:%d.%m.} bis {third + datetime.timedelta(6):%d.%m.} | -",
+                    f=True).endswith("haben Sie keine Termine.")
+    rnd = Rnd()
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "list | dieses Jahr | -")
+    month = ai.MONTHS["de"][TODAY.month % 12]
+    assert ai.do_calendar("Wie viele Termine habe ich dieses Jahr?", False, "de", rnd) == \
+        f"Welchen Zeitraum meinst du? Zum Beispiel diese Woche, nächste Woche oder im {month}."
+    assert rnd.listen == ai.FOLLOW_ASK
+
+
+def test_by_title(ai, week, monkeypatch):
+    assert calendar(ai, monkeypatch, "Wann ist der Zahnarzt?", "list | - | Zahnarzt") == ai.say_one(week[1], "de")
+    assert calendar(ai, monkeypatch, "Wann ist mein nächster Zahnarzttermin?", "next | - | Zahnarzttermin") == \
+        ai.say_one(week[1], "de")
+    assert calendar(ai, monkeypatch, "Wann ist der Steuerberater?", "list | - | Steuerberater") == \
+        "In den nächsten zwölf Monaten find ich nichts zu Steuerberater."
+    assert calendar(ai, monkeypatch, "When is the dentist?", "next | - | dentist", lang="en") == \
+        "Nothing about dentist in the next twelve months."
+    reply, _ = ask(ai, "Wo ist das?")  # the one found can be asked about
+    assert reply is None or "dentist" not in reply
+    calendar(ai, monkeypatch, "Wann ist der Zahnarzt?", "list | - | Zahnarzt")
+    assert ask(ai, "Wo ist das?")[0] == "Zahnarzt: Praxis Beispiel."
+
+
+def test_first_and_last_of_a_span(ai, week, monkeypatch):
+    assert calendar(ai, monkeypatch, "Wann ist mein erster Termin übernächste Woche?", "next | übernächste Woche | -") == \
+        ai.say_one(week[1], "de")
+    assert ai.context().focus == 0
+    assert calendar(ai, monkeypatch, "Was ist mein letzter Termin übernächste Woche?", "next | übernächste Woche | -") == \
+        ai.say_one(week[2], "de")
+    assert ask(ai, "Und davor?")[0] == ai.say_one(week[1], "de")[:-1] + ", Praxis Beispiel."
+    assert ask(ai, "Und davor?")[0] == "Davor nichts."
+    empty = TODAY + datetime.timedelta(40)  # nothing that day: said as for a list
+    assert calendar(ai, monkeypatch, "Wann ist mein erster Termin dann?", f"next | {empty:%d.%m.%Y} | -") == \
+        f"{ai.upper_first(ai.say_day(empty, 'de', TODAY))} hast du nichts vor."
+
+
+def test_at_a_time(ai, week, monkeypatch):
+    fri = NEXT_MON + datetime.timedelta(4)
+    day = ai.say_day(fri, "de", TODAY)
+    assert calendar(ai, monkeypatch, "Was ist am Freitag nächste Woche um 14 Uhr?", "list | Freitag nächste Woche um 14 Uhr | -") == \
+        f"{ai.upper_first(day)} um 13:50 Uhr Hausarzt."
+    assert calendar(ai, monkeypatch, "Habe ich am Freitag nächste Woche um 16 Uhr Zeit?", "list | Freitag nächste Woche um 16 Uhr | -") == \
+        f"Ja, {day} um 16 Uhr hast du nichts vor."
+    assert calendar(ai, monkeypatch, "Bin ich am Freitag nächste Woche um 14 Uhr frei?", "list | Freitag nächste Woche um 14 Uhr | -",
+                    f=True) == f"Nein, {day} um 13:50 Uhr Hausarzt."
+    assert calendar(ai, monkeypatch, "Habe ich am Freitag nächste Woche um 9 einen Termin?", "list | Freitag nächste Woche um 9 | -") == \
+        f"Nein, {day} um 9 Uhr hast du nichts vor."
+    assert calendar(ai, monkeypatch, "Habe ich am Freitag nächste Woche um 13 Uhr einen Termin?", "list | Freitag nächste Woche um 13 Uhr | -") == \
+        f"Ja, {day} um 13:50 Uhr Hausarzt."  # in the hour from 13
+    assert calendar(ai, monkeypatch, "Habe ich am Freitag nächste Woche um 15 Uhr einen Termin?", "list | Freitag nächste Woche um 15 Uhr | -") == \
+        f"Nein, {day} um 15 Uhr hast du nichts vor."  # it ended at 14:50
+    assert calendar(ai, monkeypatch, "Is anything on Friday next week at 2 pm?", "list | Friday next week at 2 pm | -", lang="en") == \
+        f"Yes, {ai.say_day(fri, 'en', TODAY)} at 1:50 pm Hausarzt."
+    assert calendar(ai, monkeypatch, "What is on Friday next week at 5 pm?", "list | Friday next week at 5 pm | -", lang="en") == \
+        f"Nothing {ai.say_day(fri, 'en', TODAY)} at 5 pm."
+    assert ask(ai, "Und um 14 Uhr?")[0] == f"{ai.upper_first(day)} um 13:50 Uhr Hausarzt."
+
+
+@pytest.fixture
+def today_evs(ai, monkeypatch):
+    now = datetime.datetime(TODAY.year, TODAY.month, TODAY.day, 12).astimezone()
+    monkeypatch.setattr(ai, "clock_now", lambda: now)
+    evs = [ai.Event(at(8), False, "Frühstück", at(9)), ai.Event(at(14), False, "Arbeit", at(16)),
+           ai.Event(at(19, 30), False, "Kino", at(22)), ai.Event(at(0), True, "Geburtstag", at(0, day=1))]
+    monkeypatch.setattr(ai, "events", lambda s, e: sorted((x for x in evs if s <= x.start < e), key=lambda x: x.start))
+    ai.forget()
+    return evs
+
+
+@pytest.mark.parametrize("text, raw, reply", [
+    ("Was habe ich heute Abend vor?", "list | heute Abend | -", "Heute Abend: um 19:30 Uhr Kino."),
+    ("Was ist heute Vormittag?", "list | heute Vormittag | -", "Heute Vormittag: um 8 Uhr Frühstück."),
+    ("Habe ich heute Nachmittag einen Termin?", "list | heute Nachmittag | -", "Ja, um 14 Uhr."),
+    ("Was steht heute noch an?", "list | heute | -",
+     "Heute: ganztägig Geburtstag, um 14 Uhr Arbeit und um 19:30 Uhr Kino."),
+    ("Wie viele Termine habe ich heute noch?", "list | heute | -",
+     "Heute hast du 3 Termine: ganztägig Geburtstag, um 14 Uhr Arbeit und um 19:30 Uhr Kino."),
+    ("Habe ich heute Mittag Zeit?", "list | heute Mittag | -", "Ja, heute Mittag hast du nichts vor."),
+])
+def test_parts_of_the_day_and_what_is_left(ai, today_evs, monkeypatch, text, raw, reply):
+    assert calendar(ai, monkeypatch, text, raw) == reply
+
+
+def test_part_of_the_day_in_other_languages(ai, today_evs, monkeypatch):
+    assert calendar(ai, monkeypatch, "What do I have this evening?", "list | this evening | -", lang="en") == \
+        "This evening: at 7:30 pm Kino."
+    assert calendar(ai, monkeypatch, "Qu'est-ce que j'ai ce soir ?", "list | ce soir | -", lang="fr") == \
+        f"Ce soir : {ai.say_events(today_evs[2:3], 'fr', TODAY)}."
+    assert calendar(ai, monkeypatch, "¿Qué tengo esta noche?", "list | esta noche | -", lang="es").startswith("Esta noche: ")
+
+
+# --- calendar: follow-ups over a span ---------------------------------------------------------------------------
+def test_which_one_on_a_day_of_the_week_listed(ai, week, monkeypatch):
+    calendar(ai, monkeypatch, "Was steht übernächste Woche an?", "list | übernächste Woche | -")
+    # "am Montag" is the Monday of the week listed, not the coming one
+    reply, _ = ask(ai, "Welcher Termin war das am Montag um 9 Uhr?")
+    assert reply == f"{ai.upper_first(ai.say_day(week[1].start.date(), 'de', TODAY))} um 9 Uhr Zahnarzt, Praxis Beispiel."
+    assert ask(ai, "Was ist am Mittwoch?")[0] == f"{ai.upper_first(ai.say_day(week[2].start.date(), 'de', TODAY))} um 15 Uhr Workshop."
+    assert ask(ai, "Und am Montag?")[0] == f"{ai.upper_first(ai.say_day(week[1].start.date(), 'de', TODAY))}: um 9 Uhr Zahnarzt."
+    assert ask(ai, "Und nächste Woche?")[0] == f"Nächste Woche hast du einen Termin: {say(ai, week[:1])}."
+
+
+def test_after_goes_past_the_list(ai, week, monkeypatch):
+    calendar(ai, monkeypatch, "Was steht nächste Woche an?", "list | nächste Woche | -")
+    reply, _ = ask(ai, "Welcher Termin kommt danach?")
+    assert reply == f"{ai.upper_first(ai.say_day(week[1].start.date(), 'de', TODAY))} um 9 Uhr Zahnarzt, Praxis Beispiel."
+    assert ask(ai, "Und dann?")[0] == f"{ai.upper_first(ai.say_day(week[2].start.date(), 'de', TODAY))} um 15 Uhr Workshop."
+    assert ask(ai, "Und danach?")[0] == "Danach nichts mehr."
+    assert ask(ai, "Und davor?")[0] == f"{ai.upper_first(ai.say_day(week[1].start.date(), 'de', TODAY))} um 9 Uhr Zahnarzt, Praxis Beispiel."
+
+
+def test_a_day_or_time_not_in_the_span_is_a_new_request(ai, week, monkeypatch):
+    calendar(ai, monkeypatch, "Was steht übernächste Woche an?", "list | übernächste Woche | -")
+    assert ask(ai, "Was war am Montag um 11 Uhr?")[0] is None  # nothing listed then: asked anew
+    ai.calendar_list((NEXT_MON + datetime.timedelta(7), 3), False, "de", Rnd())  # Monday to Wednesday
+    assert ask(ai, "Was ist am Freitag?")[0] is None
+    rest = ai.say_span((TODAY, 7 - TODAY.weekday()), "de", TODAY)  # "diese Woche", "am Wochenende" on a Saturday
+    assert ask(ai, "Und bis Ende der Woche?")[0] == f"{ai.upper_first(rest)} hast du nichts vor."
+
+
+# --- calendar: what Gemma made of real sentences on the phone ----------------------------------------------------
+@pytest.mark.parametrize("text, model, intent", [
+    ("Was ist am Freitag um 14 Uhr?", "time", "calendar"), ("Habe ich morgen um 10 Uhr Zeit?", "question", "calendar"),
+    ("Bin ich am Freitag um 15 Uhr frei?", "question", "calendar"), ("Habe ich morgen frei?", "question", "calendar"),
+    ("Wann habe ich wieder Hausarzt?", "question", "calendar"),
+    ("Wann ist der nächste Zahnarzttermin?", "question", "calendar"),
+    ("Do I have time tomorrow at 10?", "question", "calendar"), ("¿Qué tengo el viernes a las tres?", "other", "calendar"),
+    ("Hast du heute Zeit für mich?", "question", "question"), ("Wann ist Ostern?", "question", "question"),
+    ("Was ist um 14 Uhr?", "time", "time"), ("Wie spät ist es?", "time", "time"),
+])
+def test_schedule_questions_go_to_the_calendar(ai, text, model, intent):
+    assert ai.rules(text, model) == intent
+
+
+@pytest.mark.parametrize("text, raw", [
+    ("Die Anzahl der Termine nächster Woche.", "list | nächster Woche | Die Anzahl der Termine"),
+    ("Wieviele Termine habe ich nächste Woche?", "list | nächste Woche | Termine"),
+])
+def test_question_words_are_no_title(ai, week, monkeypatch, text, raw):
+    assert calendar(ai, monkeypatch, text, raw) == f"Nächste Woche hast du einen Termin: {say(ai, week[:1])}."
+
+
+def test_what_gemma_gave(ai, week, monkeypatch):
+    # "add" for questions: no event is added, the one asked for is said
+    assert calendar(ai, monkeypatch, "Wann ist mein erster Termin übernächste Woche?",
+                    "add | übernächste Woche | erster Termin") == ai.say_one(week[1], "de")
+    assert calendar(ai, monkeypatch, "Wann habe ich wieder Zahnarzt?", "add | wieder Zahnarzt | Zahnarzt") == \
+        ai.say_one(week[1], "de")
+    # "bis" dropped by the model: the sentence's span is the wider one
+    fri = NEXT_MON + datetime.timedelta(4)
+    span = ai.say_span((TODAY, (fri - TODAY).days + 1), "de", TODAY)
+    assert calendar(ai, monkeypatch, "Habe ich bis Freitag nächste Woche noch was?", "list | Freitag | -") == \
+        f"Ja, {span} hast du einen Termin: {say(ai, week[:1])}."
+
+
+# --- the first day of the week, from Settings › Region › Formats -------------------------------------------------
+def test_weeks_start_on_sunday_in_the_us(ai, monkeypatch):
+    monkeypatch.setattr(ai, "first_weekday", lambda: 6)
+    assert ai.parse_day("next week", SAT) == (D(2026, 12, 13), 7)       # Sunday to Saturday
+    assert ai.parse_day("this week", WED) == (WED, 4)
+    assert ai.parse_day("monday next week", SAT) == (D(2026, 12, 14), 1)
+    assert ai.parse_day("sunday next week", SAT) == (D(2026, 12, 13), 1)
+    assert ai.say_span((D(2026, 12, 13), 7), "en", SAT) == "next week"
+
+
+@pytest.mark.parametrize("region, env, week, first", [
+    ("de_DE.UTF-8", {}, ("2", "19971130"), 0), ("", {"LANG": "en_US.UTF-8"}, ("1", "19971130"), 6),
+    ("", {"LC_TIME": "ar_EG.UTF-8"}, ("7", "19971130"), 5), ("xx_YY", {}, None, 0), ("C.UTF-8", {}, ("7", "19971130"), 0),
+])
+def test_first_weekday_follows_the_formats(tmp_path, monkeypatch, region, env, week, first):
+    ai = load(monkeypatch, tmp_path)
+    for k in ("LC_ALL", "LC_TIME", "LANG"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(ai, "gset", lambda schema, key: region)
+    monkeypatch.setattr(ai.Gio, "SettingsSchemaSource", types.SimpleNamespace(
+        get_default=lambda: types.SimpleNamespace(lookup=lambda schema, rec: schema == ai.LOCALE_SCHEMA)))
+    asked = []
+    monkeypatch.setattr(ai, "locale_week", lambda name: asked.append(name) or week)
+    assert ai.first_weekday() == first
+    assert ai.first_weekday() == first and len(asked) <= 1  # asked once per locale
+    assert ai.formats_locale() == (region or next(iter(env.values()), "C"))
+
+
+def test_formats_without_the_schema(tmp_path, monkeypatch):
+    ai = load(monkeypatch, tmp_path)
+    monkeypatch.setattr(ai.Gio, "SettingsSchemaSource", types.SimpleNamespace(get_default=lambda: None))
+    for k in ("LC_ALL", "LC_TIME", "LANG"):
+        monkeypatch.delenv(k, raising=False)
+    assert ai.formats_locale() == "C"
+
+
+def test_locale_week_asks_glibc(tmp_path, monkeypatch):
+    ai = load(monkeypatch, tmp_path)
+    runs = []
+
+    def run(argv, **kw):
+        runs.append((argv, kw["env"]["LC_ALL"]))
+        return types.SimpleNamespace(returncode=0, stdout=out[0], stderr=err[0])
+    out, err = ["first_weekday=2\nweek-1stday=19971130\n"], [""]
+    monkeypatch.setattr(ai.subprocess, "run", run)
+    assert ai.locale_week("de_DE.UTF-8") == ("2", "19971130")
+    assert runs[-1] == (["locale", "-k", "first_weekday", "week-1stday"], "de_DE.UTF-8")
+    err[0] = "locale: Cannot set LC_ALL to default locale"  # not installed
+    assert ai.locale_week("xx_YY") is None
+    out[0], err[0] = "first_weekday=2\n", ""
+    assert ai.locale_week("de_DE") is None
+
+    def broken(*a, **k):
+        raise OSError("no locale")
+    monkeypatch.setattr(ai.subprocess, "run", broken)
+    assert ai.locale_week("de_DE") is None

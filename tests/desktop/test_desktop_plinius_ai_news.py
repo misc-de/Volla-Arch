@@ -25,6 +25,7 @@ def ai(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     mod = load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
+    mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
     mod.forget()
     return mod
 
@@ -199,7 +200,7 @@ def chatty(ai, tmp_path):
 
 def test_unread_chats_newest_first(ai, chatty):
     path, anna, tom = chatty
-    assert ai.unread_messages(path) == [(tom, "+4930555123", "Tom Beispiel", 1), (anna, "+491701234567", None, 2)]
+    assert ai.unread_messages(path) == [(tom, "+4930555123", "Tom Beispiel", 1, 5), (anna, "+491701234567", None, 2, 4)]
 
 
 def test_the_texts_of_a_chat_without_markup(ai, chatty):
@@ -307,7 +308,7 @@ def sources(ai, monkeypatch):
 
 def test_everything_in_one_answer(ai, sources):
     sources["missed"] = [("+491701234567", 2), ("+4940777888", 1)]
-    sources["chats"] = [(7, "+4930555123", None, 1)]
+    sources["chats"] = [(7, "+4930555123", None, 1, 107)]
     sources["notes"] = [("", "Firefox", "Download fertig.")]
     rnd = Rnd()
     reply = ai.do_news("Gibt's was Neues?", False, "de", rnd)
@@ -316,15 +317,15 @@ def test_everything_in_one_answer(ai, sources):
     ctx = ai.context()
     assert ctx.kind == "news" and rnd.listen == ai.FOLLOW_LISTEN
     assert ctx.items == [("call", ANNA), ("call", ("plus 4 9 4 0 7 7 7 8 8 8", [("TEL", "CELL", "+4940777888")])),
-                         ("chat", (7, "Tom Muster"))]
+                         ("chat", ai.Chat(7, "+4930555123", "Tom Muster", 1))]
 
 
 def test_one_of_each_in_english_and_french(ai, sources):
     sources["missed"] = [("+491701234567", 1)]
-    sources["chats"] = [(7, "+4940777888", "Chorgruppe", 3)]
+    sources["chats"] = [(7, "+4940777888", "Chorgruppe", 3, 107)]
     assert ai.do_news("What's new?", False, "en", Rnd()) == \
         "A missed call from Anna Beispiel. 3 new messages, from Chorgruppe."
-    sources["chats"] = [(7, "+4940777888", "+49 40 777888", 1), (8, "+4940777999", None, 1)]
+    sources["chats"] = [(7, "+4940777888", "+49 40 777888", 1, 107), (8, "+4940777999", None, 1, 108)]
     assert ai.do_news("Quoi de neuf ?", True, "fr", Rnd()) == \
         "Un appel manqué de Anna Beispiel. 2 nouveaux messages, de 2 numéros inconnus."
 
@@ -354,7 +355,7 @@ def test_nothing_new(ai, sources, f, lang, said):
 
 
 def test_asked_about_calls_only(ai, sources):
-    sources["chats"] = [(7, "+4930555123", None, 1)]
+    sources["chats"] = [(7, "+4930555123", None, 1, 107)]
     sources["notes"] = [("", "Firefox", "Download fertig")]
     assert ai.do_news("Wer hat angerufen?", False, "de", Rnd()) == "Keine verpassten Anrufe."
     sources["missed"] = [("+491701234567", 1)]
@@ -367,8 +368,12 @@ def test_asked_about_messages_only(ai, sources):
     sources["missed"] = [("+491701234567", 1)]
     assert ai.do_news("Hab ich neue Nachrichten?", True, "de", Rnd()) == "Sie haben keine neuen Nachrichten."
     assert ai.do_news("Nouveaux messages ?", False, "fr", Rnd()) == "Aucun nouveau message."
-    sources["chats"] = [(7, "+4930555123", None, 2)]
-    assert ai.do_news("Neue SMS?", False, "de", Rnd()) == "2 neue Nachrichten, von Tom Muster."
+    sources["chats"] = [(7, "+4930555123", None, 2, 107)]
+    rnd = Rnd()
+    assert ai.do_news("Neue SMS?", False, "de", rnd) == "2 neue Nachrichten, von Tom Muster. Vorlesen?"
+    ctx = ai.context()  # read one by one from here: "Ja" reads Tom's
+    assert ctx.kind == "sms" and ctx.asks == "read" and rnd.listen == ai.FOLLOW_ASK
+    assert ctx.items == [ai.Chat(7, "+4930555123", "Tom Muster", 2)]
     assert ai.do_news("Missed calls?", False, "en", Rnd()) == "A missed call from Anna Beispiel."
 
 
@@ -423,29 +428,39 @@ def test_a_call_to_someone_else_is_a_new_request(ai):
 
 @pytest.fixture
 def texts(ai, monkeypatch):
-    by_thread = {7: ["Bin unterwegs.", "Kommst du"], 8: ["Eins", "Zwei", "Drei"]}
-    monkeypatch.setattr(ai, "message_texts", lambda tid, lang: by_thread.get(tid, []))
+    """Tom's two unread, the choir's three; each message's id and time with it."""
+    by_thread = {7: [(1, 100, "Bin unterwegs."), (2, 110, "Kommst du")], 8: [(3, 120, "Eins"), (4, 130, "Zwei"),
+                                                                           (5, 140, "Drei")]}
+    monkeypatch.setattr(ai, "chat_rows", lambda tid, lang, n=None: by_thread.get(tid, [])[-n:] if n else
+                        by_thread.get(tid, []))
+    monkeypatch.setattr(ai, "unread_messages", lambda: [(7, "+4930555123", None, 2, 2), (8, "+4940777888", "Chor", 3, 5)])
+    monkeypatch.setattr(ai, "contacts_by_number", lambda: {})
+    ai.ACCESS = set(ai.AREAS)
     return by_thread
 
 
+def chats(ai):
+    return [("chat", ai.Chat(7, "+4930555123", "Tom Muster", 2)), ("chat", ai.Chat(8, "+4940777888", "Chor", 3))]
+
+
 def test_read_the_messages_out(ai, texts):
-    news(ai, [("call", ANNA), ("chat", (7, "Tom Muster")), ("chat", (8, "Chor"))])
+    news(ai, [("call", ANNA)] + chats(ai))
     reply, rnd = ask(ai, "Lies sie vor")
-    assert reply == "Tom Muster: Bin unterwegs. Tom Muster: Kommst du. Chor: Eins. Chor: Zwei."
-    assert rnd.listen == ai.FOLLOW_LISTEN and ai.context() is not None  # "Ruf zurück" may still follow
+    assert reply == "Tom Muster: Bin unterwegs. Kommst du. Antworten?" and isinstance(reply, ai.Ask)
+    assert rnd.listen == ai.FOLLOW_ASK and ai.context().kind == "sms" and ai.context().asks == "reply"
 
 
 def test_read_one_chat_by_name(ai, texts):
-    news(ai, [("chat", (7, "Tom Muster")), ("chat", (8, "Chor"))])
-    assert ask(ai, "Was schreibt der Chor?")[0] == "Chor: Eins. Chor: Zwei. Chor: Drei."
-    assert ask(ai, "Lies die Nachrichten vor")[0].startswith("Tom Muster: Bin unterwegs.")
+    news(ai, chats(ai))
+    assert ask(ai, "Was schreibt der Chor?")[0] == "Chor: Eins. Zwei. Drei. Antworten?"
+    assert ask(ai, "Lies die Nachrichten vor")[0].startswith("Chor, ")  # read out already: the newest, with its time
 
 
 def test_read_with_nothing_to_read(ai, texts):
     news(ai, [("call", ANNA)])
     assert ask(ai, "Lies vor")[0] == "Nix zum Vorlesen."
-    news(ai, [("chat", (9, "Paul"))], lang="en")
-    assert ask(ai, "Read them", lang="en")[0] == "They have been read since."
+    news(ai, [("chat", ai.Chat(9, "+4940111222", "Paul"))], lang="en")
+    assert ask(ai, "Read them", lang="en")[0] == "Nothing to read."
 
 
 def test_anything_else_after_the_news_is_a_new_request(ai):

@@ -27,6 +27,7 @@ def ai(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     mod = load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
+    mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
     mod.forget()
     return mod
 
@@ -174,7 +175,7 @@ def at_today(h, m=0):
 
 @pytest.fixture
 def sources(ai, monkeypatch):
-    s = {"missed": [("+491701234567", 2), ("+4940777888", 1)], "chats": [(7, "+4930555123", None, 1)],
+    s = {"missed": [("+491701234567", 2), ("+4940777888", 1)], "chats": [(7, "+4930555123", None, 1, 107)],
          "notes": [("org.example.Mail.desktop", "Mail", "Neue Mail von Tom"), ("", "Firefox", "Download fertig.")],
          "events": [ai.Event(at_today(23, 59), False, "Zahnarzt")]}
     book = {ai.tail(ANNA[1][1][2]): ANNA, ai.tail(TOM[1][1][2]): TOM}
@@ -206,16 +207,16 @@ def test_news_with_everything_open(ai, sources):
 
 def test_news_without_contacts_names_nobody(ai, sources):
     without(ai, "contacts")
-    sources["chats"].append((8, "+4940111222", "Chorgruppe", 2))
+    sources["chats"].append((8, "+4940111222", "Chorgruppe", 2, 108))
     reply = ai.do_news("Gibt's was Neues?", False, "de", Rnd())
     # No "from" for numbers only; a chat with a name of its own keeps it, the others count as unknown
     assert reply.startswith("3 verpasste Anrufe. 3 neue Nachrichten, von Chorgruppe und einer unbekannten Nummer. ")
     assert "contacts" not in sources["read"]
-    sources["chats"] = [(7, "+4930555123", None, 1)]
+    sources["chats"] = [(7, "+4930555123", None, 1, 107)]
     sources["missed"] = [("+491701234567", 1)]
     assert ai.do_news("What's new?", False, "en", Rnd()).startswith("A missed call. A new message. ")
     assert ai.do_news("Quoi de neuf ?", False, "fr", Rnd()).startswith("Un appel manqué. Un nouveau message. ")
-    sources["missed"], sources["chats"] = [("+491701234567", 2)], [(7, "+4930555123", None, 4)]
+    sources["missed"], sources["chats"] = [("+491701234567", 2)], [(7, "+4930555123", None, 4, 107)]
     assert ai.do_news("What's new?", False, "en", Rnd()).startswith("2 missed calls. 4 new messages. ")
     assert ai.do_news("Quoi de neuf ?", False, "fr", Rnd()).startswith("2 appels manqués. 4 nouveaux messages. ")
 

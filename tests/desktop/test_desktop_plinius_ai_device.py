@@ -79,7 +79,9 @@ def ai(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    return load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
+    mod = load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
+    mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
+    return mod
 
 
 @pytest.fixture
@@ -1286,9 +1288,13 @@ def test_yes_or_no_in_the_language(ai, jan4, lang, f, none, some):
 
 def test_yes_or_no_for_more_days_and_many_events(ai, jan4):
     day, shown = jan4
-    assert ai.calendar_list((day, 7), False, "de", Rnd(), yes_no=True) == "Nein, in dem Zeitraum hast du nichts vor."
+    span = ai.say_span((day, 7), "de", datetime.date.today())  # "von Montag, 4. Januar bis Sonntag, 10. Januar"
+    assert ai.calendar_list((day, 7), False, "de", Rnd(), yes_no=True) == f"Nein, {span} hast du nichts vor."
     shown += [ev(ai, day, h, f"T{h}") for h in range(8, 14)]
-    assert ai.calendar_list((day, 7), False, "de", Rnd(), yes_no=True).startswith("Ja. 6 Termine, der erste ")
+    first3 = ai.say_dated(shown[:3], "de", datetime.date.today())
+    assert ai.calendar_list((day, 7), False, "de", Rnd(), yes_no=True) == \
+        f"Ja, {span} hast du 6 Termine: {first3}, und 3 weitere."
+    assert ai.context().said == 3
     assert ai.calendar_list((day, 1), False, "en", Rnd(), yes_no=True) == \
         "Yes, at 8 am, at 9 am, at 10 am and at 11 am, and 2 more."
 
@@ -1359,7 +1365,7 @@ def test_next_appointment_said_as_a_list(ai, monkeypatch):
 
 def test_a_plain_list_goes_to_the_day(ai, monkeypatch):
     days = []
-    monkeypatch.setattr(ai, "calendar_list", lambda day, f, lang, rnd, count, yes_no: days.append((day, count)) or "Nichts.")
+    monkeypatch.setattr(ai, "calendar_list", lambda day, f, lang, rnd, count, yes_no, **kw: days.append((day, count)) or "Nichts.")
     answer(ai, monkeypatch, "list | - | -")
     assert ai.do_calendar("Was steht an?", False, "de", Rnd()) == "Nichts."
     assert ai.do_calendar("Wie viele Termine habe ich?", False, "de", Rnd()) == "Nichts."

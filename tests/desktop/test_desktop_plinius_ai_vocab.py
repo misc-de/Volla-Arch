@@ -26,6 +26,7 @@ def ai(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     mod = load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
+    mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
     mod.forget()
     mod.ACCESS = set(ALL)
     mod.LEARN = None
@@ -127,8 +128,9 @@ def test_hotwords_take_the_follow_up_days_while_events_can_be_asked_about(ai, mo
     ai.remember(None, "events", [], "de")
     words = ai.hotwords("de", set(ALL))
     # After the command words, before the names: "Und morgen?" was heard as "T S F"
-    assert words[9:14] == ["Und heute", "Und morgen", "Und übermorgen", "Und nächste Woche", "Und am Wochenende"]
-    assert words[14:21] == [f"Und am {d}" for d in ai.DAYS["de"]] and words[21:] == ["Anna Müller"]
+    assert words[9:15] == ["Und heute", "Und morgen", "Und übermorgen", "Und nächste Woche", "Und am Wochenende",
+                           "Und nächsten Monat"]
+    assert words[15:22] == [f"Und am {d}" for d in ai.DAYS["de"]] and words[22:] == ["Anna Müller"]
     # Each language its own, in the form of its follow-up question
     assert "And tomorrow" in ai.hotwords("en", set(ALL)) and "And on Friday" in ai.hotwords("en", set(ALL))
     assert "Et demain" in ai.hotwords("fr", set(ALL)) and "Et vendredi" in ai.hotwords("fr", set(ALL))
@@ -146,12 +148,12 @@ def test_hotwords_take_the_follow_up_days_while_events_can_be_asked_about(ai, mo
 def test_follow_up_days_are_what_follow_events_takes(ai, monkeypatch):
     """Every phrase passed as a hotword, said as such, lists that day: none is a phrase the assistant ignores."""
     listed = []
-    monkeypatch.setattr(ai, "calendar_list", lambda day, f, lang, rnd: listed.append(day) or "ok")
+    monkeypatch.setattr(ai, "calendar_list", lambda day, f, lang, rnd, **kw: listed.append(day) or "ok")
     for lang in ai.FOLLOW_DAYS:
         ai.remember(None, "events", [], lang)
         for phrase in ai.follow_words(lang, set(ALL)):
             assert ai.follow_up(ai.context(), phrase + "?", False, lang, Rnd()) == "ok", phrase
-    assert len(listed) == 4 * 12
+    assert len(listed) == 4 * 13
 
 
 def test_hotwords_once_each_and_at_most_600(ai):
